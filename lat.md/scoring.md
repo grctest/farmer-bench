@@ -4,6 +4,8 @@ Benchmark comparison rests on dual-basis NAV scoring, ranked outcomes, season or
 
 Scores always carry both holding and forced-liquidation bases so snapshots, drivers, and leaderboards cannot silently disagree. See [[persistence#Manifests and archives]] for how scores are sealed.
 
+The sections split that contract by concern: [[scoring#NAV and outcomes]] owns the two bases and the bankruptcy gate, [[scoring#NAV and outcomes#Single-authority valuation adjustments]] pins which module prices herds, structures, and growing crops, and [[scoring#NAV and outcomes#Optional NAV buckets and settlement posting#Audit bucket serialization]] covers the optional NAV fields carried in result records. [[scoring#Season orchestration]] describes the execution loop, [[scoring#Rankability and validity gates]] governs publication eligibility, and [[scoring#Failure attribution]] keeps harness faults distinct from context limits.
+
 ## NAV and outcomes
 
 NAV is the single source of truth for farm value, with bankruptcy forcing the liquidation basis.
@@ -16,6 +18,8 @@ Terminal herd value and structure write-downs are each owned by one authority so
 
 Terminal herd value follows [[src/farmbench/engine/zone-observability.ts#livestockNavValueCents]], which rescales the opening baseline by surviving head, health and condition; the signed delta lands in the herd bucket of [[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]] so head loss moves NAV once. Structure write-downs are owned by [[src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage]]: scoring prices the published `fullResaleValueCents` basis and applies one condition write-down, so the net equals the recorded resale value. [[src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS]] is the sole growing-crop haircut authority; [[src/farmbench/engine/crop-valuation.ts#growingCropValueCents]] reports the unhaircut mark.
 
+The scaling bounds are explicit: `livestockNavValueCents` caps the head ratio at 1.5× and the health/condition ratios at 1.2×, bounds all inputs, and falls back to the herd's raw `valueCents` when the opening head or value is non-positive. `applyStructureWeatherDamage` clamps severity to `[0,1]`, converts it to a whole percent of the storm cap, lowers both condition and resale value together, and records the storm; severity 0 is a strict no-op. `growingCropValueCents` returns zero for failed or non-annual stands, prices yield potential × cumulative quality × GDD progress against net price (reference price minus harvest cost, floored at zero), and multiplies repeat-cut flowers by remaining cuts. The 0.85 growing haircut is repeated in crop-valuation only as a legacy alias for importers; the scoring table remains the authority. See [[scoring#NAV and outcomes]].
+
 ### Optional NAV buckets and settlement posting
 
 Optional NAV buckets are signed, neutral when their seam is absent, and priced by the shared NAV and posting seams.
@@ -26,11 +30,15 @@ Optional NAV buckets are signed, neutral when their seam is absent, and priced b
 
 The two audit buckets are enumerable, optional NAV fields with slots in [[src/farmbench/runner/results.ts]], so score cards survive validation and persistence. They stay outside all NAV sums, so values already inside structures and obligations are never counted twice.
 
+The `NavBreakdownSchema` declares `infrastructureAssetNavCents`, `manureFacilityNavCents`, and `complianceLiabilityNavCents` as `Type.Optional(MoneySchema)` inside a `NavBreakdown` with `additionalProperties: false`, so a manifest may carry or omit each one without failing validation — an absent seam is neutral, not an error. This is what lets value already counted inside `structures` (manure facilities) or `obligations` (MMP filing fee) be exposed for audit without double-counting. The same breakdown is wrapped under both `holding` and `forced` by `DualBasisNavSchema`, so switching leaderboard basis cannot drop an audit bucket, and `createRunResultRecord`/`buildLeaderboard` consume only schema-valid records; see [[scoring#NAV and outcomes]] and [[persistence#Manifests and archives]].
+
 ## Season orchestration
 
 A season runs every declared seed-by-model attempt once with bounded parallelism and sealed provenance.
 
 [[src/farmbench/season/orchestration.ts#orchestrateSeason]] sorts attempts into stable order, prefetches providers, enforces per-provider concurrency, and records [[src/farmbench/season/orchestration.ts#AttemptManifest]] results with content hashes. Each attempt executes provider days via [[src/farmbench/providers/session.ts#runProviderDay]], which loops morning to night with per-phase prompts, retries, and explicit failure outcomes. Medians aggregate by provider and model key.
+
+`orchestrateSeason` clamps concurrency to `MAX_PARALLEL_RUNS_CAP` and an optional per-provider `ProviderSemaphore`, and preflights each model *without* a probe prompt so scripted providers keep deterministic scripts and no scored tokens are spent. A failed preflight aborts the whole matrix before any attempt runs; a harness exception is recorded once and never retried. Progress is journalled `started` then terminal around every `executeAttempt`, and non-rankable `harness_error` manifests still occupy their declared slot. Results are re-sorted by `runId`, and `medianNavByModel` keys on provider **and** `modelKey` while reading forced-liquidation NAV, so two providers serving the same model name cannot merge or mix bases. `runProviderDay` derives its round budget from `PHASE_WINDOWS` and never throws on provider errors — they end the day. See [[season-workflows#Progress and resume]].
 
 ## Rankability and validity gates
 
@@ -38,8 +46,12 @@ Only clean completed and bankrupt outcomes rank; everything else is auditable bu
 
 [[src/farmbench/runner/rankability.ts#isRankable]] is the canonical predicate shared by cards, manifests, and gates, with [[src/farmbench/runner/rankability.ts#MIN_RANKED_ATTEMPTS]] guarding small-sample publication. [[src/farmbench/runner/rankability.ts#RANKABLE_OUTCOMES]] lists the eligible outcomes, while [[src/farmbench/runner/rankability.ts#shouldExcludeFromRanking]] and [[src/farmbench/runner/rankability.ts#requiresSameSeedReplacement]] apply exclusions. The V1–V9 publication gates in [[src/farmbench/validity/gates.ts#ValidityGateId]] check horizon, fairness evidence, outcome handling, and basis consistency before any leaderboard counts.
 
+`isRankable` simply negates `shouldExcludeFromRanking`, which excludes on an explicit flag, any failure class, verification telemetry showing reviewed-bad or more unreviewed than verified work (reason `UNVERIFIED_DELEGATED_WORK`), or any outcome outside `completed`/`bankrupt`. `MIN_RANKED_ATTEMPTS` is 5 and `isSmallRankedSample` discloses small samples rather than silently dropping them. Only `harness_error` needs a same-seed replacement. The base gates are V1 deterministic fairness, V2 completion handling, V3 archive integrity, V4 rule/scoring correctness, V5 feasibility, V6 exploits, V7 dominance, V8 calibration, and V9 tool-boundary security; each fails closed when its evidence section is missing. V10 'Ranked sample sufficiency' is conditional — evaluated only when a leaderboard count is supplied — and fairness evidence pins seed-set, start-state, prompt, rules, tools, settings, inspection, stance, difficulty, observability, and perturbation knobs. See [[season-workflows#Reports]].
+
 ## Failure attribution
 
 Terminal failures keep their own class so context limits are not mistaken for harness bugs.
 
 [[src/farmbench/season/attempt.ts#seasonFailureClass]] preserves `context_overflow` as a distinct failure class while still excluding it from ranking. Attempt manifests also carry bounded harness faults and non-fatal telemetry warnings for diagnosis.
+
+`seasonFailureClass` is exported for contract tests because the outcome → season-class mapping is a published ranking input: `completed` and `bankrupt` return `null`, `harness_error`/`context_overflow`/`round_budget`/`no_action_response` are preserved verbatim, and everything else falls through to `classifyFailure`. The separate `DAY_OUTCOME_TO_FARM_OUTCOME` table maps a `context_overflow` day outcome to the `agent_failure` farm outcome, so a context limit is never mistaken for a harness bug while remaining non-rankable. Only `harness_error` triggers a same-seed replacement, so a context-overflow attempt is excluded without consuming a replacement slot. `recordHarnessFailure` scores the unchanged opening state as `agent_failure` with zero usage, and `fallbackHarnessManifest` handles the case where recovery itself fails. See [[season-workflows#Attempt execution module]].

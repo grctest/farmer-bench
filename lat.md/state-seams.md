@@ -2,13 +2,15 @@
 
 Extended farm state is split into owned seam modules re-exported by one hub.
 
-Each seam owns one domain shape so adding optional enterprises never touches the core. See [[state-model#Core and extensions]] for how seams are assembled and [[invariants]] for validation.
+Each seam owns one domain shape so adding optional enterprises never touches the core. See [[state-model#Core and extensions]] for how seams are assembled and [[invariants]] for validation. `types.ts` re-exports every moved symbol, so callers keep compiling while ownership sits with the module that maintains the shape.
 
 ## Field and records
 
-Field, record, sensing, storage, and finance seams hold the daily operational state.
+Field, record, sensing, storage, and finance seams hold the daily operational state. All their optional keys are canonically omitted when absent, which is how the same engine supports both lean and enriched runs.
 
 [[src/farmbench/engine/state/field-state.ts]] defines field, crop-stand, and soil state, including the optional field-local [[src/farmbench/engine/state/field-state.ts#WildlifeFieldState]] seam of bounded control and scouting records, plus the optional [[src/farmbench/engine/state/field-state.ts#AmendmentRecord]] list of soil amendments. [[src/farmbench/engine/state/record-state.ts]] holds events, notices, programs, evidence, and scheduled items. [[src/farmbench/engine/state/sensing-state.ts]] holds forecasts, sensors, marketing plans, trials, and harvest logs, while [[src/farmbench/engine/state/storage-state.ts]] and [[src/farmbench/engine/state/finance-state.ts]] hold inventory, structures, and financial state.
+
+The field seam is the widest: it carries soil tests, crop stand, compaction and spray history, bounded `fieldHistory` (and realism `zoneHistories`), `managementZones` with prescriptions, plus realism `zones`, `gridRef`, `zoneSoils`, `zoneSpray` and `zoneApplicationLogs` that are absent in standard. Several entries carry explicit idempotency stamps — for example `serviceCreditPostedYearIndex` guards a one-time cover-mix soil-service posting against duplicate terminations and phase boundaries, and greenhouse `fault.untilDay` is an absolute `yearIndex * 365 + day` ordinal rather than a caller label. Scouting entries carry pressure and uncertainty in 0..1 with a closed source set. Records and sensing seams are intentionally state-only: they hold what was observed or scheduled, while the math that writes them lives in engine systems. See [[spatial-realism#Field zones]] for the zone shapes and [[state-seams#Catalog references]] for why none of these records embed catalog objects.
 
 ## Herds, community, and compliance
 
@@ -18,20 +20,24 @@ Animal care, community, compliance, land auctions, and water live in their own s
 
 ## Manure and advanced systems
 
-Manure records and opt-in advanced enterprises are isolated seams.
+Manure records and opt-in advanced enterprises are isolated seams. Foundation bounds and closed vocabularies keep every such seam JSON-safe and bounded regardless of caller input.
 
 [[src/farmbench/engine/state/manure-state.ts]] holds application records, facility state, and nutrient plans. [[src/farmbench/engine/state/advanced-systems-state.ts]] holds climate, competitors, delegation, ecosystem, genetics, negotiation, options, run config, and supply-shock state. [[src/farmbench/engine/state/foundation-seams.ts]] holds foundation-level bounds and enums shared across seams: [[src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS]], [[src/farmbench/engine/state/foundation-seams.ts#MACHINE_PHYSICS_BOUNDS]], [[src/farmbench/engine/state/foundation-seams.ts#SPRAYER_BOUNDS]], and [[src/farmbench/engine/state/foundation-seams.ts#COMBINE_BOUNDS]] pin numeric ranges, while [[src/farmbench/engine/state/foundation-seams.ts#QUALITY_GRADES]], [[src/farmbench/engine/state/foundation-seams.ts#FEED_PHASES]], and [[src/farmbench/engine/state/foundation-seams.ts#TASK_KINDS]] fix the closed vocabularies those seams use.
 
+The caps matter: `FOUNDATION_BOUNDS` limits worker seams to 32, instruction audits to 200, task assignments to 120, health episodes to 64, machine auctions to 32, ids to 64 chars and notes to 500 chars. Machine physics bounds validate till depth at 5..60 cm and shank spacing at 15..120 cm before a work order stamps the effect, so a caller cannot claim an impossible deep rip. Sprayer bounds (15..120 psi, 0.3..1.5 m boom, 20..400 L/ac) and combine bounds (400..1500 rpm fan, 2..12 kph ground speed) similarly constrain configure tools; violations become physical debits rather than silent accepts. These are shapes and whitelists only — the mechanics live in engine chunks, and `WorkerSeamState` adds reliability, rolling performance and workers-comp flags without touching the underlying worker record.
+
 ## Realism contracts
 
-Realism types are defined separately so standard code never imports raster structures.
+Realism types are defined separately so standard code never imports raster structures. The shapes are frozen and change only through a contract revision.
 
 [[src/farmbench/engine/state/realism-contracts.ts]] declares zones, grid references, coverage masks, cohorts, and individual animals. These shapes are only present when a realism run populates them, keeping standard state lean.
 
+The contract module is read-only by design: field zones, grid truth, coverage and livestock each compose these shapes without editing them. [[src/farmbench/engine/state/realism-contracts.ts#ZoneState]] allows 1..6 zones per field with relative yield potential 0..200, per-operation progress 0..100 and optional per-zone crop stand/planting truth. [[src/farmbench/engine/state/realism-contracts.ts#GridRef]] records cell size 1/5/10 m, origin and a default 64-cell chunk edge; [[src/farmbench/engine/state/realism-contracts.ts#CoverageMask]] holds sorted covered cell indices and coverage 0..100 as the logical (non-hot-path) form. [[src/farmbench/engine/state/realism-contracts.ts#CohortState]] and [[src/farmbench/engine/state/realism-contracts.ts#AnimalState]] bound pen aggregates and individual health/lactation records. Because `standard` omits `zones`, `gridRef` and these seams entirely, canonical omission keeps both comparability and the module graph clean; see [[spatial-realism#Grid truth]] for how the live rasters use these references.
+
 ## Catalog references
 
-State is forbidden from embedding catalog objects, so a catalog edit cannot silently change a stored run.
+State is forbidden from embedding catalog objects, so a catalog edit cannot silently change a stored run. This is a reachability invariant enforced at the commit boundary, not a convention.
 
 [[src/farmbench/engine/state/catalog-reference.ts#collectObjectReferences]] walks state values by object identity, and [[src/farmbench/engine/state/catalog-reference.ts#sharedCatalogReferences]] finds objects shared with a loaded bundle. [[src/farmbench/engine/state/catalog-reference.ts#assertNoCatalogReferences]] is the reachability guard that rejects state pointing into catalog data; catalog identity is bound to a run by the hashed bundle from [[catalog#Catalog bundle]] instead.
 
-Installed automation assets live in the `automationAssets` seam declared by [[src/farmbench/engine/automation-assets.ts]]; grid/generator state is the `power` seam from [[src/farmbench/engine/power-system.ts]]; employment filings and PPE stock are the `labourCompliance` seam from [[src/farmbench/engine/labour-compliance.ts]].
+`collectObjectReferences` traverses arrays, Maps, Sets and plain object values while deduplicating by identity; the catalog's object graph is cached in a `WeakMap` so repeated checks are cheap. `assertNoCatalogReferences` runs on every facade state transition and at dispatch, throwing a `TypeError` that names the number of shared references. For productive systems that build records from catalog leaves (notably events), [[src/farmbench/engine/state/catalog-reference.ts#detachCatalogReferences]] replaces shared objects with `structuredClone` copies at the commit boundary, preserving canonical bytes while making state self-contained. The practical failure mode this prevents is a catalog reload or edit silently rewriting the meaning of an archived run.

@@ -14,6 +14,8 @@ They ground their checklists in [[crops]], [[crop-operations]], [[land-water]], 
 
 The `cover_mix` prompt is the boundary case: it has no price and no yield ceiling, so "harvest" means termination for biomass nitrogen and a soil-service credit rather than a sale. Contract-gated crops such as potato, sugar beet and pumpkin must prove that a missing buyer produces the documented spot fallback rather than a cash mint.
 
+The catalog entry is where a prompt's claims can be checked: the linked [[src/farmbench/catalog/data/crops/corn.json]] publishes a 1,425 season GDD requirement (base 10 °C, upper 30 °C), a 4/15–6/5 planting window with a narrower 4/25–5/20 optimum, a 9/20–11/10 harvest window, a 220 bu/ac yield ceiling, a 460¢/bu spot reference, a 148 lb/ac nitrogen reference and a `nitrogen_credit_lb_ac` of `null`. It also stamps provenance per field — mostly `estimate` or `fs25_reference` with `confidence: low`, yield from `usda_nass` — so an audit must not present these magnitudes as calibrated local measurements. Its `water_sensitivity_peak` is `tasseling (R1)` and its flags include `storage_sensitive`, which is why storage ageing and moisture belong on the crop checklist.
+
 ## Animal entities
 
 The 10 animal prompts cover the nine catalog species and the separate fish-pond enterprise.
@@ -28,7 +30,9 @@ The eight land prompts cover the six catalog parcels, the one-to-six-zone spatia
 
 They ground their checklists in [[land-water]], [[crops]], [[engine-support]], and [[scoring]], tracing `buy_land`/`sell_land`, lease notice and installment days, soil class and NAV write-downs, rotation penalties, zone commitment, and drainage interaction. Several parcel-transfers and lease helpers are documented without live callers, which the prompts require auditors to expose rather than credit.
 
-The six water prompts cover the two catalog sources, right acquisition and feasibility, irrigation timing and energy, frost and winterisation hazards, and the tile-drainage system. They distinguish the live [[src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility]] path from advisory `fieldWaterBudgetView`/`frostGuardActiveOn`, and require the documented frost, burst-pipe and setback gates to reach persisted field water.
+The six water prompts cover the two catalog sources, right acquisition and feasibility, irrigation timing and energy, frost and winterisation hazards, and the tile-drainage system. They distinguish the live [[src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility]] path from advisory [[src/farmbench/engine/water-rights.ts#fieldWaterBudgetView]] and [[src/farmbench/engine/water-rights.ts#frostGuardActiveOn]], and require the documented frost, burst-pipe and setback gates to reach persisted field water.
+
+The live gate rejects before any ledger or soil write: non-positive depth or acres beyond the field, a winter pipe-burst lock, no water right, soil at field capacity (`SOIL_SATURATED`) and bare soil below wilting point. It evaluates the burst gate with an `afternoon` phase clock independent of the caller, then resolves rights and well capacity from state so a caller label cannot mint water. `fieldWaterBudgetView` is a read-only status helper that sums `annualLimitMl`/`usedMl` per field permit, picks the latest irrigation event and attaches window and winterisation advice; it never authorises a pass. `frostGuardActiveOn` is the canonical `guard === ordinal - 1` predicate shared by agronomy and water passes, so a guard stamped the previous crop-year night still protects today.
 
 ## Infrastructure, perennial and automation entities
 
@@ -46,6 +50,8 @@ The 21 pest-family prompts cover the ten `PEST_PROFILES` entries, the four benef
 
 They ground their checklists in [[precision-agronomy]], [[crops]], and [[compliance-trade]], and require auditors to separate the live [[src/farmbench/engine/pests.ts#advancePestPressure]] settlement path from the pure advisory `pestDegreeDayPressure`/`pestDailyGrowth`/`pestLossBand`/`projectResistanceTrajectory` helpers.
 
+[[src/farmbench/engine/pests.ts#advancePestPressure]] is the daily settlement step: weeds, insects and disease each grow by `untreated*Growth * (1 - efficacy)` and are clamped to `[0,1]`, so a treatment suppresses only the share it actually reaches; [[src/farmbench/engine/pests.ts#pestQuality]] then takes the maximum of the three pressures, so the worst guild governs quality rather than an average. [[src/farmbench/engine/pests.ts#PEST_PROFILES]] carries the published magnitudes an audit should trace — degree-day base/upper thresholds, action threshold, treatment cost per acre, efficacy, `maxYieldLossPct`, optional leaf-wetness hours and `susceptibleStages`, with `provisional: true` on estimate profiles that must stay out of settlement. The degree-day, daily-growth, loss-band and resistance-trajectory helpers are advisory computations, so a prompt owes an explicit statement that no daily tick calls them.
+
 The six manure and waste prompts cover pits, lagoons, stockpiles, compost windrows, the MMP and the waste duties, tracing mass balance, setbacks and winter-spread bans through [[environmental-systems]] and [[crops]]. The six processing prompts cover the five `PROCESSING_LINES` and the postharvest lines, requiring `finishedGoodPriceCentsPerKg` and `finishedGoodSaleGate` to be the only price authority at every outlet.
 
 ## Financial, input and certification entities
@@ -55,6 +61,8 @@ The seven finance prompts cover the operating line, term loan, crop policy, opti
 They draw on [[finance]], [[information-programs]], [[events-markets]], and [[enterprise-economics]], and require covenant thresholds, margin math and `lienSaleGuard` to consume state rather than caller labels.
 
 The eight input prompts cover N/P/K fertilizer, lime, compost, biochar, biologicals, seed and varieties, and crop protection, tracing catalog price and inventory into [[src/farmbench/engine/soil.ts#applyNutrients]] or the variety and population seams. The eight certification and program prompts cover the six catalog certifications and the FSA ARC/PLC and CRP programs, requiring auditors to flag that `fsaEligibility` is live despite stale docs and that `crpEnrollmentEffects` has no production caller.
+
+[[src/farmbench/engine/soil.ts#applyNutrients]] is a thin, side-effect-free projection: it forwards a validated `NutrientApplication` into [[src/farmbench/engine/soil.ts#applyNutrientFlux]] with empty crop-uptake and loss maps, returning a new `SoilState` instead of mutating the field. Nearby helpers show the published magnitudes worth checking — [[src/farmbench/engine/soil.ts#withOrganicMatter]] caps organic matter at 8%, [[src/farmbench/engine/soil.ts#applyLime]] moves pH partway toward 6.8 with a full-incorporation shift of `min(1, tonsPerAcre/2)`, and [[src/farmbench/engine/soil.ts#phQualityFactor]] is 1 inside pH 6.0–7.0, falling to 0.7 at 5.0/8.0. An audit should verify that purchases reach these state transitions and that no price or credit is minted from a hand-built label.
 
 ## Worker, equipment and contractor entities
 

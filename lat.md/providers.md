@@ -4,11 +4,15 @@ Provider adapters normalize model I/O at the boundary; the session loop turns on
 
 Adapters never touch farm state or simulation rules. Everything model-specific — retries, timeouts, tool-call parsing, telemetry — is confined here and recorded as evidence. See [[tools#Observations]] for what models are shown.
 
+The boundary is deliberate: adapters normalize text, tool calls, token usage, latency and classified errors into one contract, but never read or mutate farm state. Two helpers live outside the day loop and are evidence-only: parity checks compare prompt fingerprints and tool schemas across adapters on the same seed ([[providers#Providers#Retries, telemetry, and evidence]]) and do not change run outcomes.
+
 ## Provider contract
 
 One request/response contract covers text, tool calls, usage, latency, and classified errors.
 
 [[src/farmbench/providers/types.ts#ProviderAdapter]] is the adapter interface, with [[src/farmbench/providers/types.ts#ProviderRequest]] and the response carrying text, tool calls, and usage. [[src/farmbench/providers/types.ts#ProviderError]] plus [[src/farmbench/providers/types.ts#classifyProviderError]] map HTTP and transport failures onto stable codes, and [[src/farmbench/providers/types.ts#redactProviderText]] strips credentials from diagnostics. [[src/farmbench/providers/types.ts#promptFingerprint]] pins prompt identity, and [[src/farmbench/providers/types.ts#usageFromTotal]] with [[src/farmbench/providers/types.ts#splitUsage]] normalize token accounting across adapters.
+
+[[src/farmbench/providers/types.ts#ProviderErrorCode]] is a closed seven-value taxonomy: `NOT_CONFIGURED`, `AUTH`, `MODEL_NOT_FOUND`, `RATE_LIMIT`, `TIMEOUT`, `CONTEXT_OVERFLOW` and `UNKNOWN`. [[src/farmbench/providers/types.ts#classifyProviderError]] maps 401/403→`AUTH`, 404→`MODEL_NOT_FOUND`, 429→`RATE_LIMIT`, 408/504→`TIMEOUT` and 400 with a context message→`CONTEXT_OVERFLOW`, falling back to regex matches on redacted text; only rate limits and timeouts are retryable, and a parsed `Retry-After` value is preserved on the error. [[src/farmbench/providers/types.ts#redactProviderText]] strips `sk-or-`, `sk-ant-`, `ghp_` and `Bearer` token shapes plus configured secrets before diagnostics reach a log. Adapters that report only a total use `usageFromTotal`, which leaves prompt/completion counts at zero rather than inventing a split.
 
 ## Adapters
 
@@ -16,11 +20,15 @@ Live, local, scripted, and mock adapters share the same normalized behavior.
 
 [[src/farmbench/providers/openrouter.ts#OpenRouterProvider]] and [[src/farmbench/providers/ollama.ts#OllamaProvider]] call remote and local models, while [[src/farmbench/providers/scripted.ts#ScriptedProvider]] and [[src/farmbench/providers/mock.ts#MockProvider]] support deterministic tests. [[src/farmbench/providers/transport.ts#withProviderTimeout]] bounds calls and [[src/farmbench/providers/preflight.ts#preflightProvider]] verifies credentials and capabilities before a season. [[src/farmbench/providers/transport.ts#resolveTimeoutMs]] resolves an explicit timeout against the default, and [[src/farmbench/providers/preflight.ts#checkProvider]] is the single-probe entry point.
 
+[[src/farmbench/providers/openrouter.ts#OpenRouterProvider]] refuses to invoke with `NOT_CONFIGURED` when the API key or client is missing, and normalizes prompt/completion usage from either camelCase or snake_case. [[src/farmbench/providers/ollama.ts#OllamaProvider]] defaults to `http://localhost:11434`, maps `maxTokens`→`num_predict` and can pin `num_ctx` via `effectiveContextTokens`. Both wrap calls with [[src/farmbench/providers/transport.ts#withProviderTimeout]], which composes the operator `AbortSignal` with an internal controller so a timeout aborts the underlying SDK request; operator aborts reject with a non-retryable TIMEOUT while timeouts are retryable. [[src/farmbench/providers/mock.ts#MockProvider]] returns a deterministic placeholder with zero latency, and [[src/farmbench/providers/scripted.ts#ScriptedProvider]] replays turns (or functions of request/index), records every request, and can inject typed errors for retry tests. `preflightProvider`, `checkProvider` and `providerPreflight` are aliases of one implementation, so all three report the same credential, model, context and tool-schema checks.
+
 ## Session loop
 
 A provider day loops phases and rounds with fresh prompts, bounded retries, and explicit failure outcomes.
 
 [[src/farmbench/providers/session.ts#runProviderDay]] assembles prompts with [[src/farmbench/providers/prompt.ts#buildDayPrompt]], sized by [[src/farmbench/providers/session.ts#discoverObservationChars]]. Tool calls are parsed by [[src/farmbench/providers/prompt.ts#parseToolCallsFromText]], prompt identity is pinned by [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH]], and parity is checked by [[src/farmbench/providers/session.ts#comparePromptParity]].
+
+[[src/farmbench/providers/session.ts#runProviderDay]] iterates morning→afternoon→evening→night, taking `maxRoundsPerPhase` from [[src/farmbench/engine/clock.ts#PHASE_WINDOWS]] unless explicitly overridden, and breaks as soon as the clock advances past the start day — multi-day sleep is reported as `simulatedDays`, not extra phases. Context sizing prefers an explicit `maxObservationChars`, then the adapter's listed `contextTokens` times [[src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN|4]], then a 12,000-character default; a failed model listing falls back but is marked `contextDegraded`, so reports cannot mistake it for a discovered budget, and the usable window is floored at [[src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS|4,000]] characters. Each attempt pushes a [[src/farmbench/providers/session.ts#TranscriptEntry]] carrying prompt fingerprint, call channel, token usage, latency and error code; provider errors end the day instead of throwing.
 
 ## Fidelity and perturbation
 
@@ -28,11 +36,15 @@ Observability and perturbation change what the model sees, never canonical state
 
 [[src/farmbench/runner/observability.ts#applyObservability]] applies partial-observability levels at the prompt boundary, and the perturbation profile rewrites names and field labels while translating calls back. Stance is a prompt-only conduct label, keeping fairness evidence explicit in [[validity#Publication gates]].
 
+[[src/farmbench/runner/observability.ts#applyObservability]] publishes four levels. `full` returns the input untouched; `noisy` rescales field soil water (±8%), GDD (±3%) and herd health (±3 points) with seed-addressed noise and may add an ambiguous alert; `delayed` strips current-day notices, postings and events and keeps only expired alerts; `missing` drops whole records — a 20% chance per id — from fields, herds, work orders and notices, then republishes corrected counts. [[src/farmbench/runner/observability.ts#observabilityReportKey]] builds a `level:seed` string that `applyObservability` hashes into a `reportKey`, so results group by fidelity without exposing the raw seed to the agent. [[src/farmbench/runner/observability.ts#applyAgentObservability]] projects arbitrary read-tool data through the same policy, applied only to reads by the dispatcher — canonical state is never included or mutated.
+
 ## Retries, telemetry, and evidence
 
 Retries are bounded, aborts respected, and every attempt leaves transcript evidence.
 
 [[src/farmbench/providers/session.ts#ProviderDayOptions]] carries retry and telemetry knobs, and [[src/farmbench/providers/session.ts#ProviderDayResult]] records usage, failures, and degraded context. [[src/farmbench/providers/session.ts#compareToolSchemaParity]] catches adapter schema drift, while [[src/farmbench/providers/transport.ts#DEFAULT_PROVIDER_TIMEOUT_MS]] bounds calls.
+
+Retries are opt-in and bounded by the `maxProviderRetries` knob on [[src/farmbench/providers/session.ts#ProviderDayOptions]] (default zero) with exponential backoff from `providerRetryDelayMs`, and only when the classified error is retryable and the operator has not aborted; each retry gets a `:retryN` request id and is recorded separately. [[src/farmbench/providers/transport.ts#withProviderTimeout]] bounds every attempt at [[src/farmbench/providers/transport.ts#DEFAULT_PROVIDER_TIMEOUT_MS|120,000 ms]] unless overridden. Telemetry hooks are best-effort: provider turns are batched in groups of 32 before `recordProviderTurns`, and failures become `telemetryErrors` without changing the day outcome. [[src/farmbench/providers/session.ts#compareToolSchemaParity]] fingerprints name, description and inputSchema and reports divergent, missing and extra tools, while `comparePromptParity` keys transcript entries by day:phase:round and compares prompt fingerprints — both are advisory checks, not gates.
 
 ## Prompt module
 

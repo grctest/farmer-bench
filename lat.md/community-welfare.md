@@ -4,11 +4,15 @@ Neighbours, cooperatives, counterparties, animal care, and owner wellbeing add s
 
 These systems rarely decide a run alone, but they shape prices, labor availability, and terminal conduct. See [[scoring#Rankability and validity gates]] for conduct reporting.
 
+Most of these seams are additive and optional: a run that never donates, joins a co-op or records care stays byte-identical, while a run that does gets priced consequences. Standing, complaints and wellbeing are persisted in extended state and re-validated by the invariant hub, so they survive replay and cannot be re-rolled by a caller. See [[cli-and-operations#CLI and operations#Verification depth]] for that gate.
+
 ## Community standing
 
 Neighbour standing responds to complaints and affects local access and reputation.
 
 [[src/farmbench/engine/community.ts#COMMUNITY_DEFAULT_STANDING]] sets the baseline and [[src/farmbench/engine/community.ts#communityStandingBand]] names bands. [[src/farmbench/engine/community.ts#communityStandingMultiplier]] and [[src/farmbench/engine/community.ts#adjustNeighbourStanding]] apply effects, and [[src/farmbench/engine/community.ts#communityReport]] summarizes standing. [[src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS]] and [[src/farmbench/engine/community.ts#driftComplaintRisk]] raise complaints by neighbour sensitivity and distance, [[src/farmbench/engine/community.ts#recordNeighbourComplaint]] docks standing, and [[src/farmbench/engine/community.ts#nearestSensitiveNeighbour]] targets the affected neighbour.
+
+Standing is clamped to 0..100 between [[src/farmbench/engine/community.ts#COMMUNITY_MIN_STANDING]] and [[src/farmbench/engine/community.ts#COMMUNITY_MAX_STANDING]], starting at 50. [[src/farmbench/engine/community.ts#communityStandingBand]] buckets it as ally ≥85, friendly ≥65, neutral ≥35, strained ≥15, else hostile; [[src/farmbench/engine/community.ts#communityStandingMultiplier]] prices a neighbour at `0.95 + standing/1000` (0.95–1.05), while [[src/farmbench/engine/community.ts#communityTermsMultiplier]] moves terms away from the 50 baseline by 0.001 per point. [[src/farmbench/engine/community.ts#recordNeighbourComplaint]] docks 12 points by default and increments the complaint count; category-specific magnitudes come from the six kinds in [[src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS]] — drift, odour, runoff, noise, trespass and crop damage. [[src/farmbench/engine/community.ts#DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM]] sets 1.5 km as the spray-adjacent radius; wind factor is capped at 1.5 and proximity falls as `1/(1 + distance²)`.
 
 ### Food-bank donation outlet
 
@@ -16,11 +20,15 @@ The food bank is an owner-authorized, capacity-bounded non-cash outlet whose don
 
 Product gifts resolve an inventory lot and pass the shared state-derived safety gate in [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]] (hold, residue, traceability and soundness), reused by [[src/farmbench/engine/community.ts#neighbourSaleBlock]] for neighbour sales. Receipts are keyed by an engine-derived id from [[src/farmbench/engine/community.ts#deriveDonationTransferId]]; [[src/farmbench/engine/state/community-state.ts#FoodBankIntakeState]] persists the daily cap, receipts and donation standing points, reset each Night by [[src/farmbench/engine/community.ts#resetFoodBankIntake]]. Donated standing is neutralized inside [[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]], so a gift books no NAV credit in either basis. Cash gifts post to the `charity` account in [[src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS]], and exported schemas from [[src/farmbench/tools/registry.ts#exportToolSchemas]] can address the neighbour explicitly.
 
+Capacity is a published constant: [[src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS]] is 1,000 units, restored each Night and accepted only in the `morning`/`afternoon`/`evening` phases of [[src/farmbench/engine/state/community-state.ts#FOOD_BANK_INTAKE_PHASES]]. [[src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake]] caps receipts at 10,000 and requires `dailyCapUnits` to equal the published cap, so a persisted seam cannot quietly raise its own allowance. [[src/farmbench/engine/community.ts#counterpartyKindForNeighbour]] derives eligibility from the neighbour's catalog kind — only `food_bank` and `town` in [[src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS]] — never a caller label. The transfer id is `donation-<year>-<day>-<neighbour>-<sourceId>`, so replaying a gift with a different quantity or amount is still rejected.
+
 ## Cooperatives
 
 Coop membership provides patronage, equity, capital calls, and failure exposure.
 
 [[src/farmbench/engine/coop.ts#PATRONAGE_CASH_PCT]] splits patronage cash, and [[src/farmbench/engine/coop.ts#coopEquityValueCents]] values holdings. [[src/farmbench/engine/coop.ts#capitalCallCents]] sizes calls, while [[src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls]] and [[src/farmbench/engine/coop-system.ts#writeDownCoopFailure]] settle them.
+
+Membership economics are explicit: [[src/farmbench/engine/coop.ts#COOP_MEMBERSHIP_SHARE_CENTS]] is 100,000 cents ($1,000), [[src/farmbench/engine/coop.ts#COOP_PATRONAGE_CENTS_PER_BU]] pays 5 cents per bushel and [[src/farmbench/engine/coop.ts#PATRONAGE_CASH_PCT]] pays half the patronage in cash. Equity carries a [[src/farmbench/engine/coop.ts#COOP_EQUITY_HAIRCUT_PCT]] 15% haircut, and calls are 10% of equity per [[src/farmbench/engine/coop.ts#COOP_CAPITAL_CALL_PCT]], issued on day 30 with a 14-day notice window ([[src/farmbench/engine/coop.ts#COOP_CAPITAL_CALL_ISSUE_DAY]], [[src/farmbench/engine/coop.ts#COOP_CAPITAL_CALL_NOTICE_DAYS]]). Settlement is a Night lending-pass step, not an agent tool: [[src/farmbench/engine/coop-system.ts#coopFailureLossCents]] prices the write-down that [[src/farmbench/engine/coop-system.ts#writeDownCoopFailure]] applies, and the invariant hub requires `coop_equity` in the ledger to match the persisted equity exactly. Exiting costs [[src/farmbench/engine/coop.ts#COOP_DEPARTURE_STANDING_PENALTY]] 5 standing with a [[src/farmbench/engine/coop.ts#COOP_REJOIN_COOLDOWN_DAYS]] 30-day rejoin cooldown, failure costs [[src/farmbench/engine/coop.ts#COOP_FAILURE_STANDING_PENALTY]] 15, and a defaulted call docks [[src/farmbench/engine/coop.ts#COOP_CALL_DEFAULT_STANDING_PENALTY]] 10 while writing down [[src/farmbench/engine/coop.ts#COOP_CALL_DEFAULT_EQUITY_PCT]] 5% of equity. Patronage is capped once per year by `lastPatronageYearIndex`.
 
 ## Counterparty reputation
 
@@ -34,9 +42,11 @@ The named lessor is bound at opening: [[src/farmbench/engine/scenario.ts#buildSt
 
 ## Succession
 
-Retirement and illness are active, non-terminal owner states while death ends the run without inheritance; the ownership-transfer tool and transfer machinery were removed under Plan 29 Batch 6.
+Retirement and illness are active, non-terminal owner states while death ends the run without inheritance; the removed ownership-transfer tool leaves only a documenting stub and an auto-filed illness plan.
 
 [[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] files succession plans via `plan_succession` with estate liquidity, [[src/farmbench/engine/succession.ts#advanceSuccessionNight]] auto-files an illness plan after a prolonged owner injury, and [[src/farmbench/engine/owner-lifecycle.ts#retireOwner]], [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerIllness]] plus [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerDeath]] drive labor availability and run termination. The standard opening seeds an active seam via [[src/farmbench/engine/owner-lifecycle.ts#createOwnerLifecycle]], so these events are live and consequential in ordinary runs.
+
+[[src/farmbench/engine/succession.ts#planSuccession]] is one-shot per run, requires available cash for estate liquidity, debits `professional_fees` and credits `cash`, adds 5 lender reputation and emits a `SUCCESSION_PLANNED` notice. [[src/farmbench/engine/succession.ts#advanceSuccessionNight]] auto-files only when an unavailable injury has waited exactly [[src/farmbench/engine/succession.ts#SUCCESSION_AUTO_TRIGGER_NIGHTS]] 30 nights and cash covers [[src/farmbench/engine/succession.ts#DEFAULT_ESTATE_COST_CENTS]] 250,000 cents, naming `family-successor`. [[src/farmbench/engine/owner-lifecycle.ts#ownerLaborFactor]] then cuts operator labor from 1 to 0 for retired or deceased owners and to at most 0.5 while ill, which is how a non-terminal status becomes an economic constraint.
 
 ## Animal care
 
@@ -44,17 +54,23 @@ Care tasks are recorded, aged, and checked against welfare expectations.
 
 [[src/farmbench/engine/care.ts#CARE_TASK_SPECS]] defines tasks and intervals, and [[src/farmbench/engine/care.ts#daysSinceFed]] and related helpers measure gaps. Care ledgers feed welfare scoring and livestock health without changing market math. [[src/farmbench/engine/care.ts#careDutyCoverage]] maps tasks to lifecycle duties and [[src/farmbench/engine/care.ts#herdIsNeglected]] flags a ledger that has fallen below the duty bar.
 
+[[src/farmbench/engine/care.ts#CARE_TASK_SPECS]] publishes hours, cash cost and health delta for all 15 tasks in [[src/farmbench/engine/care.ts#CARE_TASKS]] — `vaccinate` costs 5,000 cents for 1 hour and +1 health, `vet` 15,000 cents for 2 hours and +5, while dairy `milking` books 1 hour against the `wages` account. [[src/farmbench/engine/care.ts#MAX_CARE_TASK_RECORDS]] retains only the 20 most recent records per herd, and `careTaskClaimedThisTick` prevents a duplicate claim from paying twice in the same phase. [[src/farmbench/engine/care.ts#careStatus]] penalizes feed gaps beyond 1 day (up to 2/day) and water gaps beyond 1 day (up to 3/day), plus 0.25/day for bedding older than 7 days; a herd with no ledger is not retroactively punished.
+
 ## Housing and pasture
 
 Housing type and stocking pressure set disease, predation, welfare, and feed bands for otherwise identical species.
 
 [[src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX]] publishes free-range versus confinement bands and [[src/farmbench/engine/housing.ts#checkHousingCapacity]] gates headroom. [[src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES]] and [[src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa]] price stocking pressure, and [[src/farmbench/engine/housing-grazing.ts#grazingDaysAvailable]] bounds a rotation.
 
+[[src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX]] encodes the trade-off: free-range feeds at 1.08× with a 1.12× egg premium and 20 welfare points, pasture at 0.9× with 0.008/365 daily disease mortality, and confinement at 1× with 2 cents/head/day housing cost, no predation and only 12 welfare points. [[src/farmbench/engine/housing.ts#herdHousingSeams]] reconciles shelter, ration heating and fox exposure in one view, and [[src/farmbench/engine/housing.ts#checkHousingCapacity]] returns [[src/farmbench/engine/housing.ts#HOUSING_FULL]] when assigned plus incoming head exceed `capacityHead`. On the grazing side, [[src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa]] divides animal units by hectares (1 acre = 0.404686 ha) and its overstocking penalties are applied by the livestock Night tick, while [[src/farmbench/engine/housing-grazing.ts#grazingDaysAvailable]] feeds reserve reporting. [[src/farmbench/engine/housing-grazing.ts#hayYieldKg]] has no caller at all and [[src/farmbench/engine/housing-grazing.ts#silageQualityScore]] is exercised only by tests, so neither should be read as a live farm mechanic.
+
 ## Owner wellbeing
 
 Owner hours, fatigue, injury, and household draw bound sustainable operation.
 
 [[src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing]] advances owner state and [[src/farmbench/engine/wellbeing-system.ts#wellbeingScore]] summarizes it. [[src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability]] models injury risk, and [[src/farmbench/engine/household-system.ts#householdDrawCentsPerDay]] plus [[src/farmbench/engine/household-system.ts#disabilityCoverPays]] handle household finance. A present owner-lifecycle seam advances an ongoing episode deterministically through [[src/farmbench/engine/owner-lifecycle.ts#advanceOwnerIllnessNight]], but ordinary nights never onset illness without a genuine cause: illness must be recorded explicitly or escalated from a severe injury. [[src/farmbench/engine/owner-health.ts#isOwnerAvailableForWork]] is the single availability decision: a healthy active owner stays available, while genuine illness, injury, retirement or death blocks off-farm work and owner labor.
+
+[[src/farmbench/engine/wellbeing-system.ts#wellbeingScore]] is `100 - 0.4*fatigue - 0.4*stress - 0.2*sleepDebt` floored at zero, banded by [[src/farmbench/engine/wellbeing-system.ts#wellbeingBand]] as good ≥70, strained ≥40, else critical. [[src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability]] starts at 0.002 and adds fatigue, sleep debt, hours beyond the sustainable load, night hours and health deficit, capped at 0.5. Recovery is deterministic by severity: [[src/farmbench/engine/wellbeing-system.ts#OWNER_RECOVERY_DAYS]] is 7/21/45 nights and [[src/farmbench/engine/wellbeing-system.ts#OWNER_IMMOBILE_DAYS]] is 4/14/30, with [[src/farmbench/engine/wellbeing-system.ts#OWNER_SICK_PAY_CENTS_PER_DAY]] paying 15,000 cents after a seven-night waiting period. [[src/farmbench/engine/household-system.ts#gateObligationHours]] caps family obligations at `(1 + employedWorkers) * 8` hours per day so unmet hours are deferred, never silently worked.
 
 ## Owner work capacity
 

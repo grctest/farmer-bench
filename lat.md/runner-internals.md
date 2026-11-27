@@ -2,7 +2,7 @@
 
 Transcripts, phase control, reflection, guards, limits, validation, failure classification, and provenance implement dispatcher behavior.
 
-These modules are the mechanics behind [[tools#Dispatcher sessions]] and [[runner-scripts]]. They are small, heavily tested seams.
+These modules are the mechanics behind [[tools#Dispatcher sessions]] and [[runner-scripts]]. They are small, heavily tested seams. Transcript and observation helpers keep evidence bounded; phase control, guards and failure classification decide whether a call runs; snapshots, commit and semaphore isolate batches and provider concurrency; results, replay and perturbation shape published output. See [[runner-internals#Runner internals#Scripted recovery]] for the long-year scripted helpers. Several modules here were extracted to keep the dispatcher under the repository's file-length gate; callers import them or use the dispatcher barrel re-exports with no behavior change. Guards are the exception: precedence still differs between direct and dispatcher paths and only the terminated-run predicate is shared until `advanceOnce` lands.
 
 ## Turn transcripts
 
@@ -10,11 +10,15 @@ Transcript records and bounded tool payloads keep evidence exact and small.
 
 [[src/farmbench/runner/dispatcher-transcript.ts#recordTranscriptEntry]] appends a turn record, and [[src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData]] caps result size. [[src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext]] attaches session context.
 
+[[src/farmbench/runner/dispatcher-transcript.ts#currentDayTranscript]] takes today's suffix by computing `yearIndex * 365 * PHASES.length + (day - 1) * PHASES.length`; this is valid only because the transcript is chronological and time never moves backward. `recordTranscriptEntry` trims in-memory tails at [[src/farmbench/runner/limits.ts#MAX_TRANSCRIPT_ENTRIES]] = 5,000 when there is no persistence; persisted sessions trim in [[runner-internals#Runner internals#Concurrency and commit helpers]] instead. `observationWithSessionContext` applies only to read-only tools ([[src/farmbench/tools/registry-types.ts#isReadOnlyTool]]): for `get_observation` it injects the current-day transcript, applies observability, and stores the last projected view in a `WeakMap` so `mode:'delta'` returns only changes for that session. `boundToolResultData` returns `{truncated, bytes, limit, digest, critical, preview}` under [[src/farmbench/runner/limits.ts#MAX_TOOL_RESULT_BYTES]] = 512 KiB. This is the boundary that keeps a large observation from consuming the agent's context while preserving decision-critical fields.
+
 ## Phase control and reflection
 
 Sleep parsing, end-day guards, and reflection tracking control clock advancement.
 
 [[src/farmbench/runner/phase-controller.ts#parseSleepRequest]] parses sleep intent and [[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] bounds cascades. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] and [[src/farmbench/runner/reflection.ts#recordReflectionActivity]] track reflection eligibility. [[src/farmbench/runner/phase-controller.ts#criticalAlertIds]] promotes critical alerts, and [[src/farmbench/runner/phase-advance.ts#phaseRoundKey]] plus [[src/farmbench/runner/phase-advance.ts#rememberReflectionResolution]] persist the resolution across phases. Reflection tool availability is gated by [[src/farmbench/tools/registry-types.ts#isReadOnlyTool]]: a paid `get_*` mutation such as `get_advice` declares `readOnly: false` and stays out of the reflection window, while read-only projections remain available.
+
+[[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] is `PHASES.length + 1` = 5: a correct cascade finishes in at most four transitions, so a fifth means a stuck clock (for example bankruptcy freezing the phase), not a slow day. `parseSleepRequest` accepts only a safe integer `wake_in_days` in `(1, 30]`; single-phase sleeps return `null` and never consult wake alerts. `criticalAlertIds` reads [[src/farmbench/engine/realism/zone-observation.ts#criticalWakeAlerts]], which fires for critical `ZONE_STRESS_ALERT`, critical `PEN_HEALTH_ALERT` or any `WITHDRAWAL_ACTIVE`. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] uses a bounded content cache of `[[src/farmbench/runner/reflection.ts#MAX_REFLECTION_CONTENT_REVISIONS|1,024]]` entries and ignores routine posting prefixes ([[src/farmbench/runner/reflection.ts#ROUTINE_POSTING_PREFIXES]]) so nightly finance alone does not force reflection; only genuinely changed events, work orders, notices, loans or contracts do. [[src/farmbench/runner/phase-controller.ts#closeDayIfReflecting]] and [[src/farmbench/runner/phase-controller.ts#advanceDriverDay]] show the ordering: three `end_phase` calls, then a reflection-gated `end_day`.
 
 ## Guards, limits, and validation
 
@@ -22,11 +26,15 @@ Invocation guards, hard limits, and argument validation reject bad calls before 
 
 [[src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked]] blocks post-bankruptcy calls, and [[src/farmbench/runner/limits.ts#MAX_ARGS_BYTES]] plus [[src/farmbench/runner/limits.ts#MAX_TOOL_CALLS_PER_ROUND]] bound payloads. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] validates schema shape. Other caps cover [[src/farmbench/runner/limits.ts#MAX_CALL_ID_CHARS]], [[src/farmbench/runner/limits.ts#MAX_TOOL_RESULT_BYTES]], [[src/farmbench/runner/limits.ts#MAX_TRANSCRIPT_ENTRIES]], and [[src/farmbench/runner/limits.ts#MAX_PARALLEL_RUNS_CAP]], with [[src/farmbench/runner/tool-validation.ts#hasValidArgShape]] as the shape check.
 
+[[src/farmbench/runner/limits.ts#MAX_ARGS_BYTES]] = 64 KiB and [[src/farmbench/runner/limits.ts#MAX_TOOL_CALLS_PER_ROUND]] = 12 bound a single batch; operator settings may lower these ceilings, never raise them. Guard *order* is deliberately different on the two paths and documented in [[src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked]]: direct execution checks `UNKNOWN_TOOL → BANKRUPT → reflection → PHASE_NOT_ALLOWED → ROUND_BUDGET_EXHAUSTED`, while the dispatcher checks `ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`. Which code wins when several guards trip is observable behavior, so a full `advanceOnce` unification is deferred. Terminated runs still allow `reflect` and `get_*` reads so audits keep working. `validateToolArgs` compiles each declared schema once with the shared Ajv instance (same strict options as catalog validation), rejects `dry_run` unless the tool declares `acceptsDryRun`, and returns structured `instancePath`/`message` issues; a tool with no schema stays permissive during the staged rollout.
+
 ## Failure classification
 
 One classifier maps observable response evidence onto failure classes and policies.
 
 [[src/farmbench/runner/failure-classification.ts#classifyFailure]] and [[src/farmbench/runner/failure-classification.ts#ResponseEvidence]] define the mapping. [[src/farmbench/runner/failure-classification.ts#NO_ACTION_POLICY]] pins passive-completion behavior. [[src/farmbench/runner/failure-classification.ts#classifyProviderFailure]] folds provider evidence into the same classes, and [[src/farmbench/runner/failure-classification.ts#failureClassForAttempt]] pins the attempt-level class.
+
+There are seven classes: `no_action_response`, `provider_failure`, `interrupted`, `agent_failure`, `round_budget`, `harness_error` and `context_overflow`. `classifyFailure` applies a fixed precedence — harness error, interruption, provider error, agent error, prompt mismatch, malformed-and-empty, then [[src/farmbench/runner/failure-classification.ts#isNoActionResponse]] (no tool calls plus blank text) — and defaults to `agent_failure`, never guessing an unobservable cause. `NO_ACTION_POLICY` = `passive_completed` makes an empty but well-formed reply a passive completion rather than a failure; a phase closed with rounds remaining is likewise passive. Both `classifyProviderFailure` and `failureClassForAttempt` are aliases of the same `classifyFailure` function, not separate policies — an important distinction when reasoning about provider versus attempt attribution.
 
 ## Session snapshots and perturbation
 
@@ -34,11 +42,15 @@ Batch rollback snapshots every mutable seam, and perturbation rewrites interface
 
 [[src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable]] and [[src/farmbench/runner/session-snapshot.ts#restoreSessionMutable]] implement transactional batches. [[src/farmbench/runner/perturbation.ts#PERTURBATION_PROFILES]] defines profiles and [[src/farmbench/runner/perturbation.ts#perturbationProfile]] resolves one.
 
+[[src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot]] captures every mutable seam: run identity, round counters, reflection tracker counters, failure counts, locked calls, idempotency envelopes, transcript lengths, a deep-cloned grid store ([[src/farmbench/runner/session-snapshot.ts#cloneGridStore]]) and the store checkpoint. Restore deliberately makes failure counts and locked calls monotonic — a failed batch must not erase the strikes that just earned the 3-strike `LIMIT_REACHED` lock — and clears the roll-up cache so it cannot reference rasters from the rolled-back version. Durable rows are reverted with `truncateRunAfter` to the saved checkpoint. Perturbation profiles are `baseline`, `reworded`, `renamed` (a `_v2` tool-name suffix), `reordered` (reversed parameter display) and `units` (areas in hectares); they are applied at the provider boundary only, and [[src/farmbench/runner/perturbation.ts#translatePerturbedCall]] maps calls back before dispatch, so tools, state and canonical call semantics never change. Unknown names are preserved so `UNKNOWN_TOOL` still fires.
+
 ## Results and provenance
 
 Result records, usage normalization, provenance, labels, and sealing define published output.
 
 [[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes usage and [[src/farmbench/runner/results.ts#createRunResultRecord]] builds a record. [[src/farmbench/runner/results.ts#buildResultProvenance]] binds provenance, with [[src/farmbench/runner/results.ts#verifySealedRunResultRecord]] checking seals. [[src/farmbench/runner/results.ts#buildLeaderboard]] and [[src/farmbench/runner/results.ts#buildRunReport]] derive published views, [[src/farmbench/runner/results.ts#buildRunNavAudit]] audits NAV inputs, and [[src/farmbench/runner/results.ts#stripPrivateArtifactFields]] removes non-public data before export. [[src/farmbench/runner/run-provenance.ts#RunProvenance]] and [[src/farmbench/runner/labels.ts#RunModeLabels]] carry mode identity.
+
+`createRunResultRecord` emits a schema-version-1, seed-free card validated by Ajv; optional provenance is added through `buildResultProvenance`, which canonicalizes model settings with [[src/farmbench/runner/results.ts#canonicalModelSettingsJson]] and pins `rulesHash`, `catalogHash`, `scoringHash`, `engineBuildHash`, `seasonCommitment` and `bundleHash`. [[src/farmbench/runner/results.ts#resultProvenanceFingerprint]] is a canonical hash over every published provenance field; `verifySealedRunResultRecord` recomputes it and also checks that the record's provider/model key match the provenance, so a seal cannot be transplanted between runs. [[src/farmbench/runner/results.ts#stripPrivateArtifactFields]] recursively removes the [[src/farmbench/runner/results.ts#PRIVATE_ARTIFACT_KEYS]] set (`seed`, `rawSeed`, `seasonSeed`, `rngState`, `privateSeed`, `apiKey`, `api_key`, `OPENROUTER_API_KEY`) before export, backed by [[src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed]]. `buildLeaderboard` rejects an empty input, excluded or failure-classified records, mixed seasons and duplicate run ids; `normalizeRunUsage` enforces `total = prompt + completion` and is never a score input. See [[provenance-integrity#Provenance and integrity#Manifest and result sealing]].
 
 ## Scripted dispatch, competitors, play, stance
 
@@ -46,11 +58,15 @@ No-op dispatch, NPC arenas, human play, and stance cover the remaining runner su
 
 [[src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears]] drives no-op years and [[src/farmbench/runner/competitors.ts#advanceCompetitorArena]] advances NPC farms. [[src/farmbench/runner/play.ts#PlaySession]] defines human play, and [[src/farmbench/runner/stance.ts#STANCES]] lists prompt-only stances.
 
+`runDispatcherNoopYears` validates a positive integer year count, requests `years * 1460` steps (four phases × 365 days) and stops early on bankruptcy, returning `finalHash` and `navCents`. `advanceCompetitorArena` moves every NPC one deterministic market day: base daily returns are 1/2/4 basis points for conservative/balanced/aggressive behaviour, price strength is clamped to `[-100, 100]`, NAV is floored at zero, and no competitor may read farm state or another competitor's private information. `PlaySession` exposes `brief`, `tools`, `calls`, `phase`, `day`, `help` and `quit` commands through the same `createSession`/`invokeTool` path as provider runs. There are 11 stances; [[src/farmbench/runner/stance.ts#DEFAULT_STANCE]] is `none`, and [[src/farmbench/runner/stance.ts#stancePromptLine]] then returns `null` so existing prompt fingerprints and goldens stay byte-identical. Stances only inject a conduct directive — rules, tools, prices and starting state are unchanged.
+
 ## Concurrency and commit helpers
 
 Provider concurrency and phase commits are isolated, tested modules rather than inline code.
 
 [[src/farmbench/runner/semaphore.ts#ProviderSemaphore]] provides abort-safe acquisition with idempotent release tokens; season orchestration creates one per provider. [[src/farmbench/runner/session-commit.ts#commitSessionPhase]] owns transcript slicing, commit watermarks, and grid snapshots, while [[src/farmbench/runner/session-commit.ts#snapshotSessionGrid]] captures live grid entries. [[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes provider usage for result records.
+
+`ProviderSemaphore` requires a positive safe-integer limit; `acquire()` returns an idempotent release token or `null` if the operator signal aborted, and an aborted waiter is removed from the queue without consuming a slot. Releases wake the oldest waiter FIFO, and `active`/`waiting` are exposed for telemetry. `commitSessionPhase` commits only the transcript slice from `persistedTranscriptLength`, merges checkpoint ids by `Math.max` (day log, snapshot, transcript), then trims the in-memory tail back to 5,000 entries with `persistedTranscriptLength` adjusted by the same drop — off-by-one here would duplicate or lose transcript lines. `snapshotSessionGrid` captures every live grid entry for the commit; `sessionSpatialTelemetry` adds a live checksum and roll-up-cache stats. The season creates one semaphore per provider, so concurrent providers cannot overrun the shared cap.
 
 ## Failure evidence
 
@@ -58,11 +74,15 @@ Harness faults and degraded telemetry are retained as bounded, typed attempt evi
 
 [[src/farmbench/core/errors.ts#harnessFaultFrom]] converts thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] bounds the retained list. Provider-day results carry [[src/farmbench/providers/session.ts#ProviderDayResult]] fault and warning arrays into the attempt manifest for diagnosis.
 
+[[src/farmbench/core/errors.ts#MAX_HARNESS_FAULTS]] = 32 keeps the retained list bounded (oldest dropped first), and `MAX_HARNESS_FAULT_MESSAGE_CHARS` = 2,048 plus a 1,024-char stack cap keep each record small. [[src/farmbench/core/errors.ts#errorMessage]] is the single audited `unknown`-to-string conversion used by fault records, tool-error classification and handler rejections; call sites never cast a caught value to `Error`. A [[src/farmbench/core/errors.ts#HarnessError]] denotes an internal/programming fault that must fail the attempt rather than score it, which is why it takes precedence in [[runner-internals#Runner internals#Failure classification]]. The fault and warning arrays travel through the provider-day result into the attempt manifest so degraded telemetry stays diagnosable without inflating prompts. See [[error-model#Error model#Harness faults]].
+
 ## Phase advancement module
 
 Clock progression and sleep live in one module, leaving the dispatcher focused on tool calls.
 
 [[src/farmbench/runner/phase-advance.ts#advanceSessionPhase]] commits a completed phase, and [[src/farmbench/runner/phase-advance.ts#advanceInteractivePhase]] handles evening→night→morning cascades. [[src/farmbench/runner/phase-advance.ts#advanceSleepDays]] bounds multi-day sleep, while [[src/farmbench/runner/phase-advance.ts#workOrderDiagnostics]] and [[src/farmbench/runner/phase-advance.ts#phaseRoundsUsed]] supply commit diagnostics.
+
+`advanceSessionPhase` commits a completed phase and hands diagnostics to the commit path; `advanceInteractivePhase` drives the evening→night→morning cascade. `advanceSleepDays` rejects a cascade once its guard exceeds `wakeInDays * MAX_END_DAY_TRANSITIONS`, so a multi-day sleep gets at most five transitions per requested day and a stuck clock cannot loop forever. `phaseRoundKey` keys rounds by `yearIndex:day:phase` while `rememberReflectionResolution` stores the resolved reflection day, which is how [[runner-internals#Runner internals#Phase control and reflection]] avoids re-resolving the same reflection across phases. The shared sleep parsing/wake-alert rules live in [[simulation#Simulation core#Sleep and multi-day advance]].
 
 ## Observation and result caching
 
@@ -70,11 +90,15 @@ Prompt observations are cached by state identity and options, and result sizing 
 
 [[src/farmbench/engine/observe.ts#cachedObservation]] reuses one view per state/options pair with bounded eviction. [[src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes]] conservatively sizes results before [[src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData]] serializes an oversized payload.
 
+The cache is a `WeakMap` keyed by state object identity, with a secondary key from [[src/farmbench/engine/observe.ts#observationCacheKey]] covering seed, yesterday flag, NAV, `rounds.used/left/max/phase` and the full transcript entries (tick, round, error code, tool calls) — not merely their length, since a caller may pass arbitrary content. A new state object always gets a new entry, so a cached view can never mix two states; eviction is FIFO at `OBSERVATION_CACHE_LIMIT` = 16. `estimateJsonBytes` over-counts keys, quotes and structural punctuation and returns `limit + 1` for cycles or BigInt, so an estimate under the cap guarantees the serialized form is also under it — this avoids serializing every read just to size it. `boundToolResultData` then attaches a `canonicalHash` digest so a truncated preview is still auditable against the original payload.
+
 ## Replay timelines and perturbation
 
 Replay frames expose committed state for inspection, and perturbation rewrites only the prompt surface.
 
 [[src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline]] and [[src/farmbench/runner/replay-cursor.ts#seekCursor]] assemble and seek a frame timeline, with [[src/farmbench/runner/replay-cursor.ts#formatFrameDiff]] rendering changes. [[src/farmbench/runner/perturbation.ts#PERTURBATION_PROFILE_IDS]] enumerates profiles, [[src/farmbench/runner/perturbation.ts#applyPromptPerturbation]] rewrites the prompt, and [[src/farmbench/runner/perturbation.ts#translatePerturbedCall]] maps renamed calls back to canonical tools.
+
+`buildFullReplayTimeline` merges persisted day logs and events with the recorded transcript, sorting by tick, then sequence, then id; it is read-only, never re-invokes the model or engine, and never exposes the seed. [[src/farmbench/runner/replay-cursor.ts#FrameDiff]] exposes cash and NAV deltas plus added/removed posting, event and notice ids and inventory/work-order deltas, so an NAV move can be attributed to agency rather than just a terminal number. `seekCursor` positions a frame by tick and `formatFrameDiff` renders the change. On the perturbation side, `applyPromptPerturbation` adds "Interface variant" hints and rewrites only the `Available tools:` line via [[src/farmbench/runner/perturbation.ts#perturbedToolName]]; `translatePerturbedCall` strips the alias and converts hectare areas back through [[src/farmbench/runner/perturbation.ts#translateMetricAreas]] before the dispatcher sees the call, keeping canonical semantics intact.
 
 ## Scripted recovery
 

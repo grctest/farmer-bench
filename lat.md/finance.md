@@ -1,20 +1,26 @@
 # Finance and capital
 
-Money movement is double-entry, settled nightly, and constrained by credit, obligations, and tax.
+Money movement is double-entry, settled nightly, and constrained by credit, obligations, and tax. Every balance scoring reads is a projection of posted ledger entries rather than an independent counter.
 
 Finance is where most long-horizon failure lives: cash, debt, leases, payroll, insurance, and tax all settle in a fixed Night order. Scoring reads these balances directly. See [[simulation#Tick ordering]] and [[scoring#NAV and outcomes]].
 
+Read the domain in three layers: [[finance#Ledger]] defines the only journal, [[finance#Night settlement]] sequences the postings, and [[finance#Credit and debt]] through [[finance#Obligations, tax, and bankruptcy]] define the rules that generate them. Reports in [[finance#Lifecycles and reports]] are projections of the same entries, and [[finance#Final finance parity pass]] is where tool schemas and aliases are forced back onto those authorities. The ordered Night passes live in [[finance-night#Night finance internals]].
+
 ## Ledger
 
-Every money movement is a balanced posting against a fixed chart of accounts.
+Every money movement is a balanced posting against a fixed chart of accounts. A posting that does not balance is rejected outright, so no subsystem can mint or lose cents by forgetting a contra leg.
 
 [[src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS]] defines the account set, and [[src/farmbench/engine/ledger.ts#postLedgerEntry]] rejects unbalanced postings. [[src/farmbench/engine/ledger.ts#accountBalanceCents]] reads a balance, [[src/farmbench/engine/ledger.ts#assertLedgerBalanced]] guards every state check, and [[src/farmbench/engine/ledger.ts#profitAndLossCents]], [[src/farmbench/engine/ledger.ts#balanceSheetCents]], and [[src/farmbench/engine/ledger.ts#cashFlowCents]] derive statements from the same postings. [[src/farmbench/engine/ledger.ts#createLedgerState]] opens a ledger and [[src/farmbench/engine/ledger.ts#closePeriod]] plus [[src/farmbench/engine/ledger.ts#trialBalanceCents]] verify a closed period.
 
+The chart covers asset, liability, equity, income, and expense accounts — from `cash`, `inventory`, and `margin` through `accounts_payable`, `term_loan`, `owner_equity`, `crop_sales`, and `fines`. `postLedgerEntry` refuses a closed ledger, validates each entry, requires total debits to equal total credits, and appends a sequentially numbered `POST-` record so the journal itself is reproducible. Balances are reported in each account's normal direction, which is why a credit to `cash` reduces spendable money. Closing a period freezes further postings, and the statement helpers read only the journal — see [[finance-night#Night finance internals]] for who writes it and [[scoring#NAV and outcomes]] for who reads it.
+
 ## Night settlement
 
-Night finance runs fixed ordered subsystems whose order is hash order.
+Night finance runs fixed ordered subsystems whose order is hash order. The composer is the only place that sequences close-of-day obligations into postings, and its slot order is part of run identity.
 
 [[src/farmbench/engine/finance-system.ts#createFinanceSystem]] composes lifecycle, household, insurance, payroll, tax-audit, obligations, transfers, compliance, and lending passes. Subsystem order is part of run identity, so reordering requires a golden review. [[src/farmbench/engine/finance/night-context.ts]] carries Night scratch (clock, seed, knobs, failure candidates) that never enters farm state.
+
+The composer returns immediately outside the night phase, then runs more than twenty passes in the historical order documented in [[finance-night#Night finance internals#Lifecycle and household]] through [[finance-night#Night finance internals#Lending and covenants]]. The one deliberate exception is day 365: patronage settles after the tax audit on ordinary nights but before it on the final night, so cooperative cash is included in measured income. [[src/farmbench/engine/finance/night-context.ts#FinanceNightContext]] holds the clock, seed, resolved inspection probability (default [[src/farmbench/engine/finance/night-context.ts#DEFAULT_INSPECTION_PROBABILITY]] of 0.1), optional certification definitions, the force-majeure waiver resolved by the audit, and the payment-failure candidate; none of it is farm state, so adding a knob cannot silently change a hash.
 
 ## Credit and debt
 
@@ -24,26 +30,32 @@ Operating lines, term loans, and emergency micro-credit turn distress into expli
 
 ## Lender covenants and collateral
 
-Covenants, collateral pledges, and review windows turn lender terms into enforceable constraints on sales and cash.
+Covenants, collateral pledges, and review windows turn lender terms into enforceable constraints on sales and cash. A breach is checked at a fixed day and remedied through a named path rather than an opaque failure.
 
 [[src/farmbench/engine/lender.ts#LENDER_COVENANTS]] and [[src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS]] define the tests, [[src/farmbench/engine/lender.ts#checkLenderCovenants]] evaluates them, and [[src/farmbench/engine/lender.ts#covenantRemedy]] applies the remedy. [[src/farmbench/engine/lender.ts#borrowingBaseCents]] and [[src/farmbench/engine/lender.ts#eligibleCollateralCents]] bound draws, while [[src/farmbench/engine/lender.ts#recordCollateralPledge]], [[src/farmbench/engine/lender.ts#recordLienRelease]], and [[src/farmbench/engine/lender.ts#lienSaleGuard]] govern pledged assets. [[src/farmbench/engine/lender.ts#lenderPackageStatus]] checks required documents and [[src/farmbench/engine/lender.ts#lenderReviewWindowOpen]] bounds the review period; [[src/farmbench/engine/lender.ts#GUARANTEE_FEE_BPS]] prices a guarantee.
 
+Seven covenant names cover working capital, debt-to-NAV, current ratio, capex, new debt, insurance, and collateral sales without consent. [[src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS]] fixes 500,000 cents minimum working capital, 0.6 maximum debt-to-NAV, 1.2 minimum current ratio, and a 200,000-cent capex cap; [[src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY]] re-checks on day 306. The review window is days [[src/farmbench/engine/lender.ts#REVIEW_WINDOW_OPEN_DAY]] 1 through [[src/farmbench/engine/lender.ts#REVIEW_WINDOW_CLOSE_DAY]] 30, the operating line comes due on day 275, and a guarantee costs 150 bps. An incomplete package draws at 80% of the normal limit with a spread penalty, and a pledged asset cannot be sold until a released lien is recorded. See [[enterprise-economics#Upkeep, insurance, and lending]] for the lender-side economics.
+
 ## Obligations, tax, and bankruptcy
 
-Unpaid obligations, accruals, and tax filings feed both NAV and the bankruptcy gate.
+Unpaid obligations, accruals, and tax filings feed both NAV and the bankruptcy gate. The gate has a single authority so snapshots, dispatcher, and scoring cannot disagree on why a run failed.
 
 [[src/farmbench/engine/tax.ts#taxableIncome]], [[src/farmbench/engine/tax.ts#estimatedTaxDue]], and [[src/farmbench/engine/tax.ts#depreciationScheduleCents]] model filings, while [[src/farmbench/engine/property-tax.ts#applyPropertyTax]] accrues land tax. Filing starts at [[src/farmbench/engine/tax.ts#TAX_FILING_THRESHOLD_CENTS]]; [[src/farmbench/engine/tax.ts#cashBasisTaxableIncome]], [[src/farmbench/engine/tax.ts#depreciationExpenseCents]], and [[src/farmbench/engine/tax.ts#expensingDeductionCents]] compute the base, and [[src/farmbench/engine/tax.ts#underpaymentPenalty]] charges shortfalls. [[src/farmbench/engine/scoring.ts#bankruptcyReason]] is the authoritative terminal failure check that snapshots, dispatcher, and scoring all share. `get_upcoming_obligations` aggregates scheduled payables, term loans, premiums, lease rent, wages payable, and property-tax installments into a horizon-sorted payable wall through [[src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems]]; the same items feed `Observation.cashFlow` every round so the payable wall is visible without an explicit tool call. `project_cash_flow` combines them with [[src/farmbench/engine/financial-report.ts#buildCashFlowReport]] to report the projected balance and shortfall, and a high-severity `finance` alert fires when payables exceed cash on hand.
 
+The filing threshold is 500,000 cents with a window opening on day 300, and [[src/farmbench/engine/tax.ts#TAX_UNDERPAYMENT_PENALTY_RATE_BPS]] charges 500 bps on a shortfall. Property tax accrues once on day 1 from owned acres times [[src/farmbench/engine/property-tax.ts#PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR]], a rate derived from the calibrated assessment band. `bankruptcyReason` returns the first applicable reason in a fixed order: `loan_default`, `payment_failure_cascade`, `insolvent` after three negative-NAV days, or `persistent_negative_cash` after five days below -200,000 cents with debt at the operating line; null means solvent.
+
 ## Lifecycles and reports
 
-Expiry and settlement advance automatically, and reports derive from the same postings.
+Expiry and settlement advance automatically, and reports derive from the same postings. No report can invent a figure that the journal does not contain.
 
 [[src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles]] advances market, land, and financial expiries. [[src/farmbench/engine/financial-report.ts#buildFinancialReport]] computes period totals, while [[src/farmbench/engine/financial-report.ts#buildBalanceSheetReport]] and [[src/farmbench/engine/financial-report.ts#buildCashFlowReport]] produce statement views.
 
+`advanceFinancialLifecycles` is called from the lifecycle opener in [[finance-night#Night finance internals#Lifecycle and household]] and forwards the optional ecosystem-program definitions, so maturity and expiry reads stay identical between the opening state and each tick. `buildFinancialReport` totals account activity over a caller-supplied range and labels months from a fixed table; the balance-sheet and cash-flow views aggregate the same ledger accounts used by [[src/farmbench/engine/ledger.ts#balanceSheetCents]] and [[src/farmbench/engine/ledger.ts#cashFlowCents]]. That single-source design is why `project_cash_flow` and the end-of-season reports cannot drift from the payable wall described above. `buildFinancialReport` accepts a caller-supplied day/year range, so a mid-season report and a year-end report are the same computation over different windows; neither opens a second ledger.
+
 ## Final finance parity pass
 
-Provider schemas, aliases and observation now share one authority for finance terms.
+Provider schemas, aliases and observation now share one authority for finance terms. Prompt-compatible aliases forward to published values instead of creating a second, divergent table.
 
 [[src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs]] adds the handler keys the generated vocabulary omitted without editing the generated table; [[src/farmbench/tools/registry/finance-credit.ts#creditAliasInvoke]] backs the `record_collateral_pledge`/`record_lien_release` aliases. `get_upcoming_obligations` names loan, covenant, option, futures and contract deadlines with enabling tools, and `get_credit_status` names `request_credit` as the single loan opener.
 
-Standing now reaches market terms: [[src/farmbench/engine/options.ts#standingPriceFactor]] widens option premium for low-reputation counterparties, and [[src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents]] raises the futures maintenance floor from the same persisted score. The prompt-compatible constant aliases in [[src/farmbench/engine/markets.ts#_MAINTENANCE_MARGIN_RATE]] forward to the published values, and [[src/farmbench/engine/market-sale-paths.ts#contractFallbackPriceCents]] uses the cited settlement factor.
+Standing now reaches market terms: [[src/farmbench/engine/options.ts#standingPriceFactor]] widens option premium for low-reputation counterparties, and [[src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents]] raises the futures maintenance floor from the same persisted score. The prompt-compatible constant aliases in [[src/farmbench/engine/markets.ts#_MAINTENANCE_MARGIN_RATE]] forward to the published values, and [[src/farmbench/engine/market-sale-paths.ts#contractFallbackPriceCents]] uses the cited settlement factor. `standingPriceFactor` is neutral at a score of 50 and spans ±10%, and the tool aliases are exposed through [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]], so a caller cannot bypass the engine authority by picking a different alias. See [[events-markets#Markets and risks#Contracts and futures]] for the margin mechanics these terms describe.

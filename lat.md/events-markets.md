@@ -1,20 +1,26 @@
 # Markets and risks
 
-Prices, contracts, events, supply shocks, and NPC competitors create the stochastic pressure a run must survive.
+Prices, contracts, events, supply shocks, and NPC competitors create the stochastic pressure a run must survive. All paths are derived from persisted market state and catalog profiles rather than caller input, so a forged quote cannot move cash.
 
 All randomness is stream-addressed, so market and event paths replay exactly. See [[simulation#Determinism]] for stream isolation and [[crops#Yield and harvest]] for what gets sold.
 
+Ordering matters here: the market system steps prices only on the evening close, while futures expiry, limit fills, contract settlement, and storage shrink are night-only work in [[src/farmbench/engine/market-system.ts#createMarketSystem]]. Hazards are rolled per phase on their own stream, and shocks and competitors advance from the same system seed so a runner preview and an engine tick see the same opening economics. The sections below separate quote derivation, hedging, event staging, input rationing, bounded magnitude, and optional report days; [[finance#Night settlement]] consumes the night-side settlements.
+
 ## Markets and prices
 
-Prices follow seeded seasonal and noise paths, and sales settle against inventory lots.
+Prices follow seeded seasonal and noise paths, and sales settle against inventory lots. Every quote is state-derived and can be re-read by settlement, observation, and tools without recomputation drift.
 
 [[src/farmbench/engine/markets.ts#createMarketState]] opens the market and [[src/farmbench/engine/markets.ts#stepMarketPrices]] advances it with [[src/farmbench/engine/markets.ts#seasonalMarketFactor]]. [[src/farmbench/engine/markets.ts#sellSpot]] and [[src/farmbench/engine/markets.ts#sellSpotLot]] price sales, while [[src/farmbench/engine/market-system.ts#createMarketSystem]] applies delivery windows and [[src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses]] penalizes misses. `sell_spot` settles the explicitly graded lot by id through `sellSpotLot`, so grade, drying, and inventory math can no longer split across two lots of the same crop.
 
+Closing happens only on the evening phase and is idempotent within a day via `lastClose`. Mean-reverting log deviations are driven by a common market shock, a per-crop shock, and a seasonal target: [[src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES]] sets pre-harvest peaks and harvest discounts (a 4% pre-harvest premium, 10% harvest discount), while [[src/farmbench/engine/markets.ts#BASE_PRICES_CENTS]] holds the no-catalog fallback, e.g. corn 500c and soybeans 1200c. Event spikes are applied to the unshocked close so they never compound into the reverting deviation, and [[src/farmbench/engine/markets.ts#spotQuoteForLot]] caps a caller price at twice the authoritative grade-adjusted quote (sample-grade lots always settle at the engine quote). Quote units are resolved once by [[src/farmbench/engine/markets.ts#marketPriceUnit]], so a per-bunch ornamental quote cannot be read as per-bushel here or in [[flowers#Markets and settlement]].
+
 ## Contracts and futures
 
-Forward contracts and futures positions let agents hedge, with margin and delivery consequences.
+Forward contracts and futures positions let agents hedge, with margin and delivery consequences. Leverage, carry, and settlement are published constants, and a losing hedge posts a balanced ledger entry instead of an exception.
 
 [[src/farmbench/engine/markets.ts#ForwardMarketingContract]] carries contracted quantity, price, and delivery slot, while [[src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE]] and the maintenance rate define leverage limits. [[src/farmbench/engine/market-system.ts#futuresSettlementEntries]] builds the balanced margin-release and P&L posting for both voluntary `close_position` and forced liquidation: cash returns `max(0, margin + P&L)`, losses debit marketing, and any loss beyond posted margin becomes an accounts-payable obligation, so an adverse hedge cannot throw an unbalanced-ledger error. Speciality and direct channels price differentiated sales through the same ledger.
+
+Initial margin is 8% of notional and [[src/farmbench/engine/markets.ts#FUTURES_MAINTENANCE_MARGIN_RATE]] is 6% — deliberately above the old 4% so an ordinary adverse move can actually reach a call. Deferred quotes accrue [[src/farmbench/engine/markets.ts#FUTURES_CARRY_BPS_PER_DAY]] of 0.6 bps per day and converge to the spot close over [[src/farmbench/engine/markets.ts#FUTURES_CONVERGENCE_DAYS]] of 120 days; [[src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents]] widens the floor for a low-standing broker so reputation cannot defer a call. A missed physical delivery window costs [[src/farmbench/engine/market-system.ts#DELIVERY_MISS_PENALTY_CENTS_PER_BU]] of 8c/bu and docks buyer standing once. Contract pricing variants include forward, deferred-pay, HTA, basis, and min-price; see [[marketing-channels#Forward contracts and collections]].
 
 ## Events
 
@@ -24,18 +30,24 @@ Events are rolled, staged, revealed, and scored for response quality.
 
 ## Supply shocks and competitors
 
-Supply shocks ration inputs and competitors occupy the same market beside the agent.
+Supply shocks ration inputs and competitors occupy the same market beside the agent. Both are pure functions of seeded state, so the runner's arena and the engine tick see identical opening economics.
 
 [[src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem]] runs shocks, with [[src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier]] and [[src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity]] shaping availability. [[src/farmbench/engine/competitor-arena.ts#createCompetitorSystem]] advances NPC farms, and [[src/farmbench/engine/competitor-arena.ts#competitorJitter]] keeps them deterministic.
 
+Active multiplications stack but are floored at 1 by [[src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier]], while [[src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct]] takes the tightest cap across active records. [[src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity]] recovers a provisional 50% of a shortfall when substitutes are listed and reports both available and shortfall quantities, so a rationing notice names a real shortfall. On the competitor side, [[src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics]] writes opening NAV with ±2% jitter, standing 50±5, and cash of 12% (aggressive) or 22% of NAV; [[src/farmbench/engine/competitor-arena.ts#competitorJitter]] derives that jitter from a canonical hash, so the same seed yields the same rival in every lane. Records expire by their own end date through [[src/farmbench/engine/supply-shocks.ts#expireSupplyShocks]], so a past shortage cannot keep taxing quotes; see [[marketing-channels#Input market quote derivation]] for the read path that surfaces the live multiplier.
+
 ## Event magnitude and breadth
 
-Event severity maps to bounded magnitude, stock-out impact, and loss estimates.
+Event severity maps to bounded magnitude, stock-out impact, and loss estimates. The catalog owns probabilities and durations; this layer only transforms them into observable, bounded effects.
 
 [[src/farmbench/engine/events-breadth.ts#eventMagnitude]] scales severity and [[src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDE_CEILING]] caps it. [[src/farmbench/engine/events-breadth.ts#stockOutImpact]] and [[src/farmbench/engine/events-breadth.ts#eventLossCents]] quantify damage, while [[src/farmbench/engine/events-breadth.ts#summarizeEventBreadth]] reports breadth.
 
+[[src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDES]] publishes per-family low/high bands (e.g. derecho 0.8–1.4, hail 0.45–1.05) and `eventMagnitude` uses their midpoint, falling back to 1/0.6/0.3 for high/medium/low severity, rounded and clamped to the 1.5 ceiling. [[src/farmbench/engine/events-breadth.ts#stockOutImpact]] ramps price multiplier to `1 + magnitude × min(1, daysOut/14)` and cuts availability by `magnitude × min(100, daysOut × 8)` percent; [[src/farmbench/engine/events-breadth.ts#eventLossCents]] caps overlapping compoundFactor at 2 and never exceeds the quoted exposure. [[src/farmbench/engine/events-breadth.ts#eventStage]] discloses on a watch→warning→onset→active→resolved ladder using 25%/10% of duration as lead time. `summarizeEventBreadth` emits one row per recorded event with stage, magnitude, affected systems, and a plain statement; it is an observation helper, not a causal model, and no other module writes these effects. Summaries stay objective: hidden causality is not asserted.
+
 ## Market report rhythm
 
-Scheduled report days add timed information risk to the existing continuous price path.
+Scheduled report days add timed information risk to the existing continuous price path. This is an opt-in seam: a run that never enables it applies no report steps and keeps the default hash.
 
 [[src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS]] publishes report days, affected products and volatility bands; [[src/farmbench/engine/market-rhythm.ts#reportStepBps]] draws a bounded step on the isolated `markets.report` stream, and [[src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight]] applies each due report once to the existing market prices. [[src/farmbench/engine/market-rhythm.ts#cashBidCents]] gives a noisy daily bid and [[src/farmbench/engine/market-rhythm.ts#weightClassAdvice]] covers live-animal weight classes. Tools are [[src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries]] (`manage_markets`).
+
+The four published reports are planting intentions (day 90, 90 bps), crop progress (day 190, 120 bps), supply/demand (day 250, 180 bps), and livestock-on-feed (day 210, 140 bps). `reportStepBps` draws a symmetric step within the band; [[src/farmbench/engine/market-rhythm.ts#enableMarketRhythm]] is the only way in, and an `appliedReports` marker keyed by `id@yearIndex` makes each report pay at most once a year. [[src/farmbench/engine/market-rhythm.ts#marketRhythmAlerts]] warns up to seven days ahead only when opted in, and [[src/farmbench/engine/market-rhythm.ts#WEIGHT_CLASSES]] sets cattle 450/620/800 kg and hog 90/120/145 kg light/target/heavy thresholds. `cashBidCents` is read-only and quotes a ±2% band around the engine close; both it and [[src/farmbench/engine/market-rhythm.ts#supplyShockReadContext]] are advisory reads, not settlement authorities.

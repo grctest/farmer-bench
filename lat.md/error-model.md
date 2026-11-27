@@ -4,11 +4,15 @@ Errors are typed by origin so callers can distinguish agent mistakes, domain rej
 
 The taxonomy prevents a bad tool argument from being scored as a model failure. See [[core-primitives#Numerics, errors, and fallbacks]] and [[tools#Dispatcher sessions]].
 
+The four origins are enforced at different seams: [[src/farmbench/core/errors.ts#ERROR_CODES]] owns the closed protocol vocabulary and [[src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES]] normalizes handler and legacy aliases; [[src/farmbench/catalog/validate.ts#validateCatalogValue]] and [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] reject wrong shapes before handlers run; [[src/farmbench/core/fallback-warnings.ts#withFallbackWarnings]] and [[src/farmbench/core/errors.ts#HarnessFault]] carry degraded-physics and programmer-fault evidence into manifests. See [[error-model#Tool result codes]] for the agent-visible statuses.
+
 ## Error taxonomy
 
 Four families cover wrong shape, out-of-domain values, domain rejection, and internal faults.
 
 [[src/farmbench/core/errors.ts#ERROR_CODES]] defines stable protocol codes and [[src/farmbench/core/errors.ts#FarmBenchError]] carries them. [[src/farmbench/core/errors.ts#FarmBenchValidationError]] marks schema failures at trust boundaries, [[src/farmbench/core/errors.ts#ToolInputError]] marks agent input, and [[src/farmbench/core/errors.ts#HarnessError]] marks programming faults that must fail the attempt.
+
+The throw-kind convention is the real contract: `TypeError` means wrong shape or type, `RangeError` means the right type but an out-of-domain value, and `FarmBenchError` is a valid call the farm refuses for domain reasons — callers branch on the `code` of [[src/farmbench/core/errors.ts#FarmBenchError]], never on message text. [[src/farmbench/core/errors.ts#ERROR_CODES]] publishes 39 stable codes and [[src/farmbench/core/errors.ts#ERROR_MESSAGES]] keeps exactly one operator-readable string per code. [[src/farmbench/core/errors.ts#ToolInputError]] extends `FarmBenchValidationError` with the fixed `VALIDATION_ERROR` code, so an agent mistake cannot be reclassified as a harness fault; [[src/farmbench/core/errors.ts#HarnessError]] carries the separate `HARNESS_ERROR` code and fails the attempt instead of scoring it.
 
 ## Tool result codes
 
@@ -24,11 +28,15 @@ Provider failures classify transport and HTTP errors separately from farm-domain
 
 [[src/farmbench/providers/types.ts#ProviderError]] carries a stable code and retry hint, and [[src/farmbench/providers/types.ts#classifyProviderError]] maps status and message shapes. Retryability and retry-after drive [[providers#Retries, telemetry, and evidence]].
 
+[[src/farmbench/providers/types.ts#ProviderErrorCode]] is a seven-value closed set: `NOT_CONFIGURED`, `AUTH`, `MODEL_NOT_FOUND`, `RATE_LIMIT`, `TIMEOUT`, `CONTEXT_OVERFLOW` and `UNKNOWN`. `classifyProviderError` maps HTTP 401/403 to `AUTH`, 404 to `MODEL_NOT_FOUND`, 429 to `RATE_LIMIT` and 408/504 to `TIMEOUT` — the retryable families — while a 400 carrying a context/token-limit message becomes `CONTEXT_OVERFLOW` and unmatched shapes fall through to non-retryable `UNKNOWN`. Its internal [[src/farmbench/providers/types.ts#readRetryAfterMs]] reads `retry-after` headers or `retryAfter`/`retry_after` fields, treating numbers above 1000 as milliseconds and smaller numbers as seconds, and also parses HTTP dates; [[src/farmbench/providers/types.ts#ProviderError]] clamps the stored delay to a non-negative rounded millisecond count. [[src/farmbench/providers/types.ts#redactProviderText]] strips configured secrets plus `sk-or-`, `sk-ant-`, `ghp_` and Bearer token shapes before a message is retained, so provider diagnostics never leak credentials.
+
 ## Validation boundaries
 
 Validation happens at the boundary: catalog loads, tool args, provider payloads, and persisted reads.
 
 [[src/farmbench/catalog/validate.ts#validateCatalogValue]] validates catalog data, [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] validates tool args, and [[src/farmbench/persistence/persisted-json.ts#parsePersistedState]] validates persisted state. Boundary failures become explicit rejections, never partial state.
+
+[[src/farmbench/catalog/validate.ts#sharedAjv]] is a single `Ajv({ allErrors: true, strict: true })` instance for the whole project with compiled guards cached by schema identity; strict mode is deliberate because loosening it would silently accept unknown schema keywords. `validateCatalogValue` narrows `unknown` to `T`, so downstream call sites need no cast, and joins instance paths and messages into the thrown `FarmBenchValidationError`. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] returns a structured `{ ok, issues }` result instead of throwing, refuses `dry_run` unless the tool advertises `acceptsDryRun`, and leaves tools without a declared schema permissive during the staged rollout. On the persistence seam, `parsePersistedState` checks only the load-bearing shape that readers depend on — clock ticks/year/day/phase, `finance.cashCents`, `ledger.postings`, land parcels, machinery and inventories — and raises `PersistedDataError` with codes `INVALID_PERSISTED_DATA`, `STATE_HASH_MISMATCH` or `ROW_HASH_MISMATCH`; [[src/farmbench/persistence/persisted-json.ts#parsePersistedScore]] reconciles `profitCents` against terminal minus opening NAV, and [[src/farmbench/persistence/persisted-json.ts#parsePersistedOutcome]] fails closed on an unknown outcome string.
 
 ## Fallback warnings
 
@@ -36,8 +44,12 @@ Recoverable degradations are recorded as warnings rather than swallowed.
 
 [[src/farmbench/core/fallback-warnings.ts#withFallbackWarnings]] scopes a warning sink to an attempt, and [[src/farmbench/core/fallback-warnings.ts#recordFallbackWarning]] records one. Warnings travel into manifests so degraded physics is visible.
 
+[[src/farmbench/core/fallback-warnings.ts#FallbackWarning]] carries `code`, `source` and `message`, and the sink is an `AsyncLocalStorage<FallbackWarning[]>` scoped by `withFallbackWarnings` to one attempt's async context. `recordFallbackWarning` is deliberately a **no-op outside a scoped run**, so a pure helper can emit a fallback without threading a warning array through every signature — but a unit caller that skips `withFallbackWarnings` silently drops the evidence. That distinction is the point: a fallback is a recoverable degradation that must be disclosed, not a rejected call, so it must never degrade into a domain error or be swallowed.
+
 ## Harness faults
 
 Harness faults are typed, bounded records rather than loose unknown values.
 
 [[src/farmbench/core/errors.ts#HarnessFault]] captures where a fault occurred and a bounded message/stack. [[src/farmbench/core/errors.ts#harnessFaultFrom]] normalizes thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] keeps the list under [[src/farmbench/core/errors.ts#MAX_HARNESS_FAULTS]]. These records flow into attempt manifests as diagnostic evidence. [[src/farmbench/core/errors.ts#errorMessage]] is the single audited `unknown`-to-`string` extraction shared by fault records, error classification, and handler rejections, so a thrown non-`Error` never becomes `undefined`.
+
+[[src/farmbench/core/errors.ts#MAX_HARNESS_FAULTS]] caps the retained list at 32 and drops the oldest first; [[src/farmbench/core/errors.ts#MAX_HARNESS_FAULT_MESSAGE_CHARS]] bounds each message to 2,048 characters and `harnessFaultFrom` truncates stacks to 1,024. [[src/farmbench/core/errors.ts#harnessFaultFrom]] stamps the fault with the `at` site, and `appendHarnessFault` enforces the cap on every append. The two caps keep a crashing attempt auditable without letting an adversarial thrown object bloat the artifact, while the `at` stamp preserves where the fault originated.

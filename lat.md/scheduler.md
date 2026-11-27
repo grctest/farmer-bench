@@ -4,6 +4,8 @@ Work orders are the capacity-bounded path for field operations; many livestock c
 
 Agents create orders through tools; the scheduler decides who works next, with equipment, certification, and daylight limits. See [[machinery-labor]] for resources and [[tools#Dispatcher sessions]] for how orders are queued.
 
+Start with [[scheduler#Work orders]] for the lifecycle, then [[scheduler#Coverage and zones]] and [[scheduler#Coverage encoding and zone commits]] for partial completion, [[scheduler#Capacity]] and [[scheduler#Scheduling loop]] for dispatch, and [[scheduler#Carry-over and resume]] for pause/overdue rules. [[scheduler#Work-order planning helpers]] groups the advisory views that annotate those orders, and [[scheduler#Scheduler verification and missing-record pricing]] prices work that was performed but never papered.
+
 ## Work orders
 
 A work order tracks operation, field or zone, progress, status, and resume conditions.
@@ -16,11 +18,15 @@ Coverage masks track which cells or zones are done, enabling partial completion.
 
 [[src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder]] and [[src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage]] build masks, bounded by [[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP]]. [[src/farmbench/engine/scheduler/work-orders.ts#commitZone]] locks completed zones, and [[src/farmbench/engine/scheduler/work-orders.ts#isOrderCoverageComplete]] decides closure.
 
+`coverageGridForOrder` synthesizes a square grid from `order.acres` at `cellM` of 1, 5, or 10 (default 10) and returns null once cells exceed `WORK_ORDER_MASK_CELL_CAP` = 100,000 or columns exceed `MAX_COVERAGE_COLS` = 100,000, forcing the permille fast path. `rasterizeOrderCoverage` recomputes the worked mask from total zone progress on every advance rather than appending, using per-zone column slices so committed cells are never double-counted; a headland remainder leaves trailing columns unworked. The cap is a risk control, not a semantic change: progress stays acres-exact on both paths and a single-zone order is equivalent to legacy. Partial completion therefore survives pause/resume without a geometry lookup in the scheduler tick. `commitZone` is idempotent, so replaying a zone completion cannot inflate progress or double-apply an effect.
+
 ## Coverage encoding and zone commits
 
 Coverage has a true cell-mask path and a bounded legacy fallback; zone commits scale effects by the fraction of a field they cover.
 
 Masks are run-length encoded up to [[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP]], beyond which legacy permille bands are used with a logged fallback. Progress is acres-exact (`progressPct = doneAcres / acres * 100`), and [[src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants]] checks that runs are sorted and non-overlapping. [[src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor]] computes `factor^(zoneAcres/orderAcres)` so committing every zone composes to the legacy whole-field multiplier, and [[src/farmbench/engine/scheduler/zone-commit.ts#applyProportionalFieldEffect]] applies it to field effects.
+
+`WORK_ORDER_MASK_RUN_CAP` is 512 merged runs; `advanceWorkOrder` emits a stable fallback note through a caller-supplied sink rather than doing global I/O, so telemetry stays a caller decision. [[src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion]] stamps the idempotent commit bit *first* — re-committing a zone is a strict no-op returning the identical state reference — and applies proportional effects only for the six operations in `ZONE_COMMITTABLE_OPS` (till, mulch, roll, weed, stone_pick, bale_straw). `stone_pick` and `bale_straw` act only on the final zone because their effects are integral, so partial commits never over-pick. D/E-gated operations (plant, fertilize, spray, harvest, irrigate) record coverage truth and emit `ZONE_COMPLETE` but apply no agronomic effect; see [[engine-support#Engine support utilities#Zone commits and spatial health]].
 
 ## Capacity
 
@@ -28,17 +34,23 @@ Crew, machines, and trucks bound how much work a phase can absorb.
 
 [[src/farmbench/engine/scheduler/capacity.ts#CapacityResources]] holds the resource counts, and [[src/farmbench/engine/scheduler/capacity.ts#phaseCapacity]] derives per-phase availability. [[src/farmbench/engine/scheduler/capacity.ts#availableCrewHours]] and [[src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots]] convert resources into schedulable slots. [[src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState]] holds back a minimum reserve from each phase, and truck slots are bounded against the `trucks` fleet — the scheduler never converts bushels into capacity.
 
+`capacityResourcesForState` derives crew as `1 + employed hands`, machines from the delivered, serviceable fleet (excluding yard-only `construct` implements when a catalog is supplied), and trucks strictly from serviceable units whose `equipmentId` starts with `grain_truck`. `DEFAULT_CAPACITY_RESOURCES` (crew 2, machines 1, trucks 1) is a floor/fallback, never a phantom slot. `phaseCapacity` multiplies window hours by crew/machine/truck counts; `fieldHours` is the phase window's overlap with daylight, and night needs `nightLights`. The reserve floor `MIN_OVERHEAD_RESERVE_HOURS_PER_DAY` is 0.5, rising with headcount, fleet, livestock, standing duties, and net automation savings; `availableCrewHours` subtracts the phase share (`reserve × windowHours / 24`). Hand-picked crops carry provisional rates in `HAND_HARVEST_LABOUR` — pumpkin 3 crew / 8 h/ac / 12000¢, cut flowers 4 / 12 / 48000¢ — so they bind cash and hours instead of settling as a free machine pass.
+
 ## Scheduling loop
 
 The scheduler assigns qualified operators, honors daylight, and supports preemption.
 
 [[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]] is the TickSystem entry point: it wraps [[src/farmbench/engine/scheduler/index.ts#runScheduler]], posts fuel and wear ledger costs, gates crop completion, and enforces qualification, truck-slot, and fatigue rules. [[src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation]] applies certification gates and [[src/farmbench/engine/scheduler/work-orders.ts#selectNextQueuedOrder]] chooses orders; [[src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority]] lets urgent work take resources.
 
+`createSchedulerSystem` returns the system named `scheduler`: at Night it first runs `runNightAutomations`, then (unless `pausedOrderCarryover.enabled === false`) cancels paused orders past the age cap and releases idle operators and stale machines, and only then dispatches queued work. Resources and `phaseCapacity` are derived once per tick so the capacity snapshot, the reserve hold, and dispatch all agree with `get_action_capacity`. `operatorQualifiedForOperation` refuses an injured or exhausted owner (fatigue ≥ 90), retired/deceased owners, and applies the CDL gate for `haul`/`transport_machine` using `FARM_CDL_EXEMPT_MILES`. Hired hands must be employed, clear the field-work skill floor, satisfy the mapped specialty (earned spray credentials count as `spray_hand`), and stay inside the 1.5× daily shift cap; foremen are barred from the delegate-work operations. Dispatch order comes from deterministic `sortWorkOrders` priority. See [[simulation#Tick ordering]].
+
 ## Carry-over and resume
 
 Paused or overdue orders carry forward with bounded auto-cancel and explicit resume rules.
 
 [[src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS]] and [[src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS]] bound retention, while [[src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions]] and [[src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet]] encode why an order can restart. Overdue orders gain a nightly priority bump up to [[src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_BUMP_CAP]] and cancel at [[src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS]] days. [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] is the re-validation state machine: a closed window cancels with a sunk-cost booking, an operator pause is never auto-resumed, and unmet gates hold the order until fresh conditions are observed.
+
+`MACHINE_HOLD_DAYS` is 5 and `AUTO_CANCEL_PAUSED_DAYS` is 21; `isPastAutoCancelThreshold` is the single comparator shared by the night stale-cancel path and `autoResumeDecision`, so a pause of exactly 21 days always cancels and the read/mutate paths cannot disagree by a day. The overdue bump cap is 7 one-per-night visibility boosts, not a runaway priority. `ResumeConditions` is a closed set — `min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max` — and unknown keys are rejected. Decision order matters: past-cap or closed window cancels, operator pauses hold, smoke/lightning/trafficability hold with an enabling tool, unmet gates or a missing operator hold, and only then does the order resume.
 
 ## Standing night automations
 
@@ -74,6 +86,8 @@ Pure planning and annotation helpers turn state into windows, gates, deadlines a
 
 [[src/farmbench/tools/work-order-planning.ts]] is a helper module rather than a registered tool group: its exports are consumed by field-work and work-order handlers to derive timing windows, nitrogen gates, spray-label context and result annotations. It mirrors engine constants instead of accepting caller authority. See [[scheduler#Work orders]] for the order lifecycle these helpers annotate and [[tool-domains#Work-order tools]] for the handler path.
 
+The module groups four advisory families: timing (`plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`, `plantingFrostStandFails`), nitrogen (`fallNitrogenOrderCheck`, `splitNStagingNotes`), spray legality (`sprayLegalContextWithBuffer`, `pricedSprayStandingMultiplier`), and result annotation (`withActivationView`, `recordFertilizerSpill`). None of them mutates a work order or charges capacity: each reads state and returns a view, a warning, or a bounded record. That separation is why they can be exercised without a provider session and why a wrong caller value can at most annotate a result — the engine's own gate stays authoritative.
+
 ### Planting windows and deadlines
 
 Planting windows are published in March-based run days and converted from the crop catalog where available.
@@ -86,11 +100,15 @@ Fall-N orders are gated by form, inhibitor and spring precipitation, and staged 
 
 [[src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck]] is a no-op (`null`) unless the product is `fertilizer-n` and at least one of `form`, `inhibitorUsed` or `springPrecipMm` is supplied; it defaults an unrecognised form to `urea`, calls [[src/farmbench/engine/nutrient-recommendations.ts#fallNitrogenAssessment]] and maps a refusal to `FALL_N_GATED` in the returned [[src/farmbench/tools/work-order-planning.ts#FallNitrogenOrderCheck]]. [[src/farmbench/tools/work-order-planning.ts#splitNStagingNotes]] scans completed `fertilize_soil` orders for recorded `growthStageAtApplication`, warning `same_stage_split:second_layer_discounted` when every stage matches, returning `genuine_split:second_layer_counts_fully` when a distinct stage is present, and warning `single_pass_upfront:leaching_before_peak_demand` when no current stage is supplied but a prior one exists.
 
+The accepted nitrogen forms are the closed set anhydrous, urea, UAN, and manure; the engine assessment owns `allowed`, `retentionFactor`, and the explanatory warnings, while the helper merely maps a refusal onto a tool-visible code. Split-N notes read only `complete` orders on the same field — `declared`, `active`, or paused orders never count as evidence of a real split. These notes are advisory: the nutrient engine still decides whether a second layer earns full credit, so a caller cannot annotate its way into extra value.
+
 ### Spray legal context and standing
 
 Spray label gates are derived from persisted field stamps, with caller values treated only as overrides.
 
 [[src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer]] builds a `ZoneSprayLegalContext`: a pending harvest order's `dueDay` supplies `harvestDay`, remaining REI ticks minus the product's `reiHours` at [[src/farmbench/tools/work-order-planning.ts#SPRAY_HOURS_PER_TICK]] supply `hoursSinceApplication`, absolute day ordinals from `plantBackAppliedYear`/`plantBackAppliedDay` supply `plantBackElapsedDays`, and [[src/farmbench/engine/community.ts#nearestSensitiveNeighbour]] or the field's `distanceToWaterM` supplies `distanceToSensitiveM`; numeric caller values take precedence over each derived value. [[src/farmbench/tools/work-order-planning.ts#pricedSprayStandingMultiplier]] reads the same neighbour through [[src/farmbench/engine/community.ts#communityStandingMultiplier]] so a priced spray and its gate share one standing value, defaulting to 1 when no neighbour exists. The blocking-label taxonomy itself is pinned in [[tool-domains#Work-order tools]].
+
+`SPRAY_HOURS_PER_TICK` is 6, matching the engine's REI tick conversion, and plant-back elapsed days are computed as `(clockYear - appliedYear) * 365 + (clockDay - appliedDay)`. The purpose is that a default `spray_field` call with no caller arguments still self-derives persisted field stamps rather than skipping PHI/REI/plant-back/buffer; caller numbers are overrides, never the authority. Buffer distance from a sensitive neighbour is converted from kilometres to metres, falling back to the field's water distance when no neighbour exists. See [[compliance-trade#Application label checks]].
 
 ### Activation view and spill records
 
@@ -98,11 +116,15 @@ Small helpers annotate mutation results and record metered mixing-pad spills wit
 
 [[src/farmbench/tools/work-order-planning.ts#withActivationView]] stamps `workOrderId`, `workOrderStatus` (or `unknown`) and an optional `enablingTool` onto a [[src/farmbench/tools/registry-types.ts#ToolInvocationResult]], which is how a proposal that cannot bind resources stays visible to the agent; see [[tool-domains#Work-order tools]]. [[src/farmbench/tools/work-order-planning.ts#recordFertilizerSpill]] appends a bounded record to `extendedSystems.waste.spills` with an `SP-000N` id, `fertilizer:<productId>` material, kilogram quantity, field id, recorded/contained clock stamps and `reportingThresholdStatus: 'unconfigured'`; a `null` spill is a no-op.
 
+Both helpers are pure annotators, not gatekeepers. `withActivationView` looks the order up by id and reports `unknown` when it cannot find one, so a proposal that never bound resources remains discoverable instead of silently vanishing; it changes no state and charges no capacity. `recordFertilizerSpill` numbers records from the existing spill count (`SP-` plus a four-digit padded index) and adds `containedAt` only when the input says contained. It computes no threshold or penalty — `reportingThresholdStatus` stays `unconfigured` — and exists solely to preserve a metered mixing-pad event for downstream waste accounting.
+
 ## Scheduler verification and missing-record pricing
 
 Missing operations-log records found by verification are counted and priced into a bounded re-filing cost.
 
 The helpers in [[src/farmbench/tools/registry/scheduler-verification.ts]] turn a [[src/farmbench/engine/verification.ts#VerificationOutcome]] into a ledger debit and an owner-hours charge, so an unpapered work pass has a real cost rather than a notice alone. The price is independent of check kind and of whether the operator is hired.
+
+`VerificationOutcome` carries a `finding` of `PASS`/`ISSUE_FOUND`, machine-readable `reasons`, and an estimated `reworkHours`. Only the canonical `missing_record:` subset of reasons is priced here; other findings (machine condition, skill, weather) keep their own consequences. `missingRecordFindings` is the single counting authority and `priceMissingRecord` the sole pricing authority, which keeps the charge identical for an owner and an employee. This is a tool-side consumer: it runs after a field check has produced an outcome and prices documentation debt rather than re-running the check, so the engine stays authoritative on whether the work itself was correct. See [[finance#Ledger]] for posting semantics and [[scheduler#Work orders]] for the passes that produce verification outcomes.
 
 ### Missing-record findings
 
@@ -110,8 +132,12 @@ Findings are counted from the canonical `missing_record:` reason prefix.
 
 [[src/farmbench/tools/registry/scheduler-verification.ts#missingRecordFindings]] returns the number of reasons in a `VerificationOutcome` that start with `missing_record:`, giving the pricing helper a single bounded count instead of parsing free-form text at each call site.
 
+The prefix match is deliberately narrow: a failed check for machine condition, operator skill, or a closed window does not become a re-filing cost. Only the canonical lines that name a missing operations-log entry are counted — the engine expects a `plant` record for `dig_check`, `spray` for `coverage_check`, and `harvest` for `loss_check`, and other check kinds have no required record and so cannot emit this reason at all. The count is bounded by the number of reasons on the outcome, so one verification cannot produce unbounded charges.
+
 ### Priced re-filing
 
 The re-filing price and rework hours come from published operations-log constants and are capped.
 
 [[src/farmbench/tools/registry/scheduler-verification.ts#priceMissingRecord]] calls [[src/farmbench/engine/operations-log.ts#missingRecordCostCents]] and reads [[src/farmbench/engine/operations-log.ts#MISSING_RECORD_REWORK_HOURS]]; when the cost is zero it returns the state unchanged with zero hours, otherwise it books a `Re-filing missing field record` entry that debits `labor` and credits `cash`, recomputes `finance.cashCents` through [[src/farmbench/engine/ledger.ts#accountBalanceCents]], and adds `min(floor(findings), 2) * MISSING_RECORD_REWORK_HOURS` to `extendedSystems.wellbeing.workedHoursToday`, capped at 24 hours. See [[finance#Ledger]] for posting semantics and [[scheduler#Work orders]] for the passes that produce verification outcomes.
+
+The published numbers live in operations-log: `MISSING_RECORD_LABOUR_CENTS_PER_HOUR` = 1500, `MISSING_RECORD_REWORK_HOURS` = 2, and `MAX_MISSING_RECORD_COST_CENTS` = 5000. So the charge is at most four rework hours and 5000 cents per outcome, however many findings fired; the two-hour constant is shared by the priced cost and the wellbeing hours charge. A zero cost returns the original state object unchanged, which keeps standard and no-op runs bit-identical rather than inserting an empty ledger entry.

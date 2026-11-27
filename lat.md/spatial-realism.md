@@ -2,28 +2,36 @@
 
 Realism runs add field zones, raster grid truth, and deterministic sharding without touching standard hashes.
 
-Zones and grids exist only behind data presence and the realism ruleset. Standard runs never allocate rasters, so their hashes stay legacy-identical. See [[architecture#Rulesets and comparability]] and [[crops]] for the agronomic meaning.
+Zones and grids exist only behind data presence and the realism ruleset. Standard runs never allocate rasters, so their hashes stay legacy-identical. See [[architecture#Rulesets and comparability]] and [[crops]] for the agronomic meaning. The gate is [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]]: it returns false for `standard` and otherwise requires a field carrying both a grid ref and zones.
 
 ## Field zones
 
-A field can split into up to six zones with their own soil, crop, and yield potential.
+A field can split into up to six zones with their own soil, crop, and yield potential. Bounds and validation are shared by the loader and the per-tick invariants, so a bad zone plan is rejected before it can reach state.
 
 [[src/farmbench/engine/field-zones.ts#FIELD_ZONES_MAX]] caps zone count and [[src/farmbench/engine/field-zones.ts#assertFieldZones]] validates acreage and shape. [[src/farmbench/engine/field-zones.ts#buildFieldZonesFromSamples]] and [[src/farmbench/engine/field-zones.ts#rollupZoneScalars]] build and aggregate zones, while [[src/farmbench/engine/crop-zones.ts#plantZone]], [[src/farmbench/engine/crop-zones.ts#advanceAllZones]], and [[src/farmbench/engine/crop-zones.ts#harvestZone]] run the zone crop lifecycle. The agronomy tick calls `advanceAllZones` for fields carrying zone stands using local weather at the same per-phase GDD cadence as field stands, so realism-zone crops develop between planting and harvest.
 
+The allowed range is 1..6 zones (`FIELD_ZONES_MIN`/`FIELD_ZONES_MAX`), yield potential is clamped to 0..200, and zone acres may exceed field acres by at most [[src/farmbench/engine/field-zones.ts#ZONE_ACRES_TOLERANCE]] = 0.01; the unworked remainder is headland via [[src/farmbench/engine/field-zones.ts#headlandAcres]]. [[src/farmbench/engine/field-zones.ts#createFieldZones]] is the single atomic writer for `zones`, `zoneSoils` and `zoneHistories`, so a rejected builder cannot leave a half-updated field. [[src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField]] maps acres to full-width row strips with largest-remainder rounding, leaving remainder rows at the tail as headland. Zone stands get valuation terms at planting (catalog reference price and provisional harvest cost) so the zonal growing book is not marked at zero. Harvest gates are per zone (`ZONE_NOT_MATURE`, `ZONE_PHI_BLOCKED`, `ZONE_FAILED`) and grade breaks at 15.5% moisture or 8% cracked grain; see [[crops#Crops and soil]].
+
 ## Grid truth
 
-Rasters hold per-cell layers advanced on a fixed grid cadence in dirty chunks.
+Rasters hold per-cell layers advanced on a fixed grid cadence in dirty chunks. Standard runs return state by reference because no field carries a grid ref.
 
 [[src/farmbench/engine/spatial/grid.ts#createGridRef]] defines geometry with [[src/farmbench/engine/spatial/grid.ts#CHUNK_CELLS]] chunks, and [[src/farmbench/engine/spatial/layers.ts#LAYER_NAMES]] plus [[src/farmbench/engine/spatial/layers.ts#QUALITY_CHANNELS]] name the tracked fields. [[src/farmbench/engine/spatial/layers.ts#allocFieldGrid]] allocates storage and [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]] advances the world, gated by [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]]. [[src/farmbench/engine/spatial/grid-tick.ts#GridWorld]] and [[src/farmbench/engine/spatial/grid-tick.ts#createGridWorld]] give each run an owned world keyed by `seed::fieldId` with its own rollup cache; [[src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta]] encodes field-level chunk deltas for replay.
 
+There are 18 SoA float layers (N/P/K, pH, OM, moisture, compaction, emergence, GDD, spray deposit, weed seedbank, damage and six q-channels), plus per-tick weights and six running-day accumulators closed to `q_day` at Night only. [[src/farmbench/engine/spatial/layers.ts#seedSoils]] draws per-cell noise on the `grid.soil` stream keyed by chunk phase and cell index, never by iteration order. [[src/farmbench/engine/spatial/grid-tick.ts#GRID_TICKS_PER_YEAR]] is `TICKS_PER_CROP_YEAR` (4 × 365 = 1,460), which also sets the per-tick nutrient demand slice. M/A/E ticks mark dirty chunks on work, rain or hail and update only those chunks; Night closes them and refreshes the archive checksum. Closed quality reaches scoring through [[src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor]], and [[src/farmbench/engine/spatial/grid-tick.ts#gridLiveChecksum]] hashes live bytes (not the cached nightly checksum) so a dropped zone write shows up immediately.
+
 ## Parallel determinism and caching
 
-Sharded Night close must be bit-identical to the single-threaded reference.
+Sharded Night close must be bit-identical to the single-threaded reference. Cache hits are memo-only and cannot change engine math or hashes.
 
 [[src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync]] is the reference path and [[src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline]] is the sharded path sharing one sorted merge. [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache]] memoizes zone means, and [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#markRollupDirty]] invalidates them without changing math.
 
+`nightCloseSync` is the `--workers=0` fallback; `nightCloseShardedInline` uses workers=1 semantics with no threads, and [[src/farmbench/engine/spatial/parallel/pool.ts#recombineNightClose]] is the shared sorted-merge recombination (grid and herd partials merged separately, then divided identically to the reference). The single choke point is `mergeScalarPartials`, keyed by zero-padded shard ids, so worker count and scheduling cannot change the result. [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean]] and [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup]] are keyed by cache scope, field, zone, layer and dirty version; a miss recomputes `zoneMean` once and stores it. [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#notifyZoneCommits]] bumps every live world-scoped cache on a real zone commit, keeping session caches from sharing stale means. See [[spatial-internals#Shards and reference close]] for the shard planner details. Caches carry a `world-N` scope and are tracked in a `WeakRef` registry; a version bump clears entries but never engine state, and the module-global cache exists only for the scheduler's one-line hookup.
+
 ## Grid snapshots
 
-Grid state is persisted beside farm state so realism replay can restore rasters exactly.
+Grid state is persisted beside farm state so realism replay can restore rasters exactly. Dirty bits ride along so a restored run resumes with the same pending-chunk discipline.
 
 [[src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid]] and [[src/farmbench/engine/spatial/grid-tick.ts#restoreFieldGrid]] round-trip a field with a checksum, and [[src/farmbench/engine/spatial/grid-tick.ts#GRID_TICKS_PER_YEAR]] fixes cadence. Snapshots are bound to phase commits in [[persistence#Run store]].
+
+The record extends the base `GridSnapshot` with per-cell thermal sums and sample counts used by the zero-GDD Night fallback; a checksum mismatch throws on restore. Records predating those arrays restore with a neutral thermal history (quality degrades to 0 on zero-GDD days for those records only). For wire storage the tick produces `grid-chunk-delta-v1` via [[src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta]] or [[src/farmbench/engine/spatial/grid-tick.ts#encodeRecordFieldDelta]], with explicit `chunkLens` so short edge chunks at 5/10 m restore correctly through [[src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta]]. The full raster-format contract is in [[spatial-internals#Grid IO]]. Restore reuses an existing entry's LOD warning flags and last-night-closed marker, so a resumed run neither warns twice nor re-closes a day; [[src/farmbench/engine/spatial/grid-tick.ts#gridLiveChecksum]] lets operators compare live state across sessions.

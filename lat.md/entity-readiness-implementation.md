@@ -2,7 +2,9 @@
 
 The individual-entity audits in `entity-readiness/` drove source changes that close the state, gating and settlement gaps they identified across crops, animals, workers, equipment and contractors.
 
-The implementation is source-verified and exercised by 102 acceptance-test files under [[tests/unit/entity-readiness]] (2,093 tests). Source-first evidence, the seven stage gates and the four evidence labels remain as defined by [[agent-readiness]]; the audits themselves are dated analyses, not runtime proof.
+The implementation is source-verified and exercised by 102 acceptance-test files under [[tests/unit/entity-readiness]] (2,143 `test(...)` declarations). Source-first evidence, the seven stage gates and the four evidence labels remain as defined by [[agent-readiness]]; the audits themselves are dated analyses, not runtime proof.
+
+The tests are black-box at the tool boundary: a typical fixture loads the real catalog bundle, resolves a tool through [[src/farmbench/tools/registry.ts#findTool]], calls `tool.invoke(state, args, { catalog, seed })` and asserts the returned code, `ignoredArgs` and resulting state. That is what makes the source claims checkable — a gate is only "closed" if a forged alias is rejected *and* echoed, and a settlement is only authoritative if the posted ledger moves with the state rather than the caller label.
 
 ## Scope of the changes
 
@@ -12,11 +14,15 @@ Processed livestock lots keep state-derived identity through [[src/farmbench/eng
 
 Consultation, lender, insurance, certification and neighbour advice now persist outcomes that downstream gates read, with standing and freshness carried in [[src/farmbench/engine/consultation.ts]] and [[src/farmbench/engine/reputation.ts]]. Crop quality, nutrient credit, storage ageing and contractor booking settlement consume persisted field and lot state rather than caller labels.
 
+Concrete bounds make those claims testable. The capability gate emits `MACHINE_OUT_OF_SERVICE` with `repair_machine`, `MACHINE_NOT_DELIVERED` for an expired lease with `buy_machine`, `MACHINE_LAID_UP` with `unlay_machine`, and a header crop-scope refusal carrying mismatch loss and dockage in its data; with no catalog it stays neutral so bare engine callers keep legacy behavior. The residue screen adds a [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FEE_CENTS]] 1,500 fee and a [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS]] 30,000 fine. Consultation is bounded to [[src/farmbench/engine/consultation.ts#MAX_CONSULTATIONS]] 24 requests, [[src/farmbench/engine/consultation.ts#MAX_CONSULTS_PER_SPECIALIST]] 6 per specialist, a [[src/farmbench/engine/consultation.ts#MIN_BRIEF_CHARS]] 12-character brief and [[src/farmbench/engine/consultation.ts#STALE_ADVICE_DAYS]] 90-day staleness; [[src/farmbench/engine/reputation.ts#DEFAULT_REPUTATION_SCORE]] is the neutral 50 every standing multiplier branches from.
+
 ## Verification
 
 `bun run types`, `bun run lint`, `bun run arch`, `bun run catalog` and `bun run api:check` pass, and all 102 entity-readiness test files pass together.
 
 The full legacy suite still contains assertions written against the earlier permissive behavior; those tests need a separate update pass. Graph validation now runs through `npx lat.md@latest check`.
+
+Those commands are the repository's declared scripts, not ad-hoc steps: `bun run types` is `tsc --noEmit`; `lint` is `biome check src tests scripts`; `arch` runs `scripts/check-architecture.ts`; `catalog` runs `farmbench catalog check`; `api:check` runs `scripts/generate-api-manifest.ts --check`. The acceptance files themselves are `bun:test` modules under `tests/unit/`, and each loads the shipped catalog through [[src/farmbench/catalog/loader.ts#loadCatalogBundle]] rather than a hand-built fixture, which is why a schema or state-seam regression fails the same command that checks the gate. `reference:check` (in [[environmental-sales-remediation#Verification boundary]]) is a separate script over the committed reference artifact.
 
 ## Automation and energy entity fixes
 
@@ -42,11 +48,15 @@ The remaining source-verified equipment Medium/Low gaps close identity and mid-o
 
 [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] issues a lease machine id from the persisted issued-id set just as `buy_machine` does, echoing a caller-supplied `machineId` in `ignoredArgs` so a forged label cannot mint or reserve an asset identity. In [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]], a unit that crosses [[src/farmbench/engine/machinery.ts#GROUNDED_CONDITION]] mid-order pauses the active order with `MACHINE_GROUNDED` instead of silently staying bindable, and a unit whose tank runs dry pauses before accruing wear or engine hours; a fuelled, serviceable unit still progresses and wears normally.
 
+The tests pin the exact strings and thresholds. [[src/farmbench/engine/machinery.ts#GROUNDED_CONDITION]] is 40 — below it `machineGrounded` is true and the work rate is zero — so the 39-condition fixture pauses with `pausedReason: 'machine grounded — service required'` and emits a `MACHINE_GROUNDED` notice. A dry tank pauses with `'machine refuel — tank dry'` **before** wear or engine hours accrue, so a starved machine cannot mint condition or service credit, while the fuelled control still wears and gains hours. On identity, the test passes `machineId: 'M-FORGED-999'` to `lease_machine`, sees it echoed in `ignoredArgs` and never persisted, and receives distinct issued ids for two leases given the same forged label. This is the same "state-derived identity, caller label ignored" rule as [[entity-readiness-implementation#Scope of the changes]].
+
 ## Cross-cutting provider and observation sweep
 
 A later Medium/Low sweep closes the remaining provider-schema and compact-observation gaps from the entity audits.
 
 [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]] now publishes action-scoped required alternatives through the `withRequiredArgs` projection: `perform_species_chore` names its chore, `manage_predation` requires a control only for `install`, and `manage_consultation` requires specialist, topic and brief only for `request`, so status calls stay valid. [[src/farmbench/engine/observe.ts#buildObservation]] discloses each advice source's published cost, lag, accuracy and bias plus pending request dates, while [[src/farmbench/engine/observe-views.ts#buildObservationTail]] adds automation condition and generator-reserve alerts, with [[src/farmbench/engine/observe-alerts.ts#noticeEnablingTool]] mapping both automation codes to their resolving tools.
+
+The enabling-tool map is concrete: `NOTICE_TOOL_BY_CODE` sends `AUTOMATION_SERVICE_DUE` to `service_automation`, `AUTOMATION_ASSET_WORN_OUT` to `buy_automation` and `BIN_DUST_FIRE_LOSS` to `get_bin_safety_status`. `noticeEnablingTool` returns a name only when [[src/farmbench/engine/enabling-tool-integrity.ts#isRegisteredToolReference]] validates it against the names installed by [[src/farmbench/engine/enabling-tool-integrity.ts#installRegisteredToolNames]]; before the registry exists it passes the reference through, which is why bare state fixtures keep comparable observation output. The tests in [[tests/unit/enabling-tool-integrity.test.ts]] cover both the embedded-action parsing and the "every collected reference resolves" invariant.
 
 ## Finance, certification and program authority fixes
 
