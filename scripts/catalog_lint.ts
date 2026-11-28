@@ -5,10 +5,15 @@ import {
 } from '../src/farmbench/catalog/economics.ts';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import type { CropDefinition } from '../src/farmbench/catalog/schemas.ts';
+import {
+  assertSourceRegister,
+  SOURCE_REGISTER,
+} from '../src/farmbench/catalog/source-register.ts';
 import { formatCents } from '../src/farmbench/core/money.ts';
 
 /** Renders the provisional catalog economics and provenance report. */
 async function main(): Promise<void> {
+  assertSourceRegister(SOURCE_REGISTER);
   const bundle = await loadCatalogBundle();
   const rows = [...bundle.crops.crops]
     .sort((left, right) => left.id.localeCompare(right.id))

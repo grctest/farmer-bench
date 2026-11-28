@@ -30,7 +30,7 @@ Static gates were broadened without weakening any existing invariant, and the ch
 
 - The architecture gate exports a shared layer table; the cycle gate detects dynamic `import()`/`require()` edges; the orphan walk covers all source layers; the floating-promise gate flags async callbacks passed to promise-ignoring APIs.
 - Generated-tool dispatch type-checks known arguments and is closed only where a complete per-tool key catalog exists; legacy snake_case keys still reach handlers through the existing alias normalizer.
-- Tool error docs, public API barrel grouping, and test-spec counts were reconciled with the implemented behavior. All 15 individual gates are green; the full suite has one pre-existing exploit-probe fixture failure unrelated to these changes.
+- Tool error docs, public API barrel grouping, and test-spec counts were reconciled with the implemented behavior. Not all gates are green: `bun run check` exits 1 at `file-size` on stale baselines before reaching `cycles`, which independently exits 1 on a 71-module engine import cycle. Refreshing baselines and repairing the cycle are deferred repairs, not relaxed assertions; see [[design-decisions#Cycle-free module graph]]. The full suite also has one pre-existing exploit-probe fixture failure unrelated to these changes.
 
 These are static checks run by `scripts/`, not runtime branches, so no tool call at evaluation time can bypass them. The generated-tool schema gate is deliberately partial: known arguments are type-checked but legacy snake_case keys still flow through the alias normalizer until a complete per-tool key catalog exists, which is why a `NOT_FOUND` from a generated tool can be a schema gap rather than a missing capability. Run-level integrity is checked at the seams in [[cli-and-operations#CLI and operations#Verification depth]] and [[runner-internals#Runner internals#Guards, limits, and validation]].
 
@@ -38,7 +38,7 @@ These are static checks run by `scripts/`, not runtime branches, so no tool call
 
 The curated engine surface is now consistent across its two entry points.
 
-- Seven livestock stress helpers and the advisory helpers are reachable from both `public-engine.ts` and the package root; the generated manifest pins 1007 runtime exports.
+- Seven livestock stress helpers and the advisory helpers are reachable from both `public-engine.ts` and the package root; the generated manifest pins 1,008 runtime exports.
 - `api:barrels` fails when the engine entry points diverge or the ops surface leaks outside the root. The manifest remains runtime-only; exported types are documented through TypeDoc.
 
 The two entry points are the package root and the curated engine facet, so a helper added to one without the other is a gate failure rather than a silent API difference. Because the generated manifest is runtime-only, exporting a type does not change the pinned count or the published contract; those are documented through TypeDoc instead. The barrel check is wired into the release path described in [[scripts-and-tooling#Scripts and tooling#Calibration and release]]. See [[public-api#Public API and runtime#API surface]] and [[api-barrels#API barrels]].

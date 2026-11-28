@@ -1,5 +1,11 @@
 // @lat: [[api-barrels#API barrels#Operations facets]]
 /** Generated operational public facet: validity. */
+
+export {
+  COMMITTED_BASELINE_GATE_INPUT,
+  evaluateRecomputedBaselineReleaseGate,
+  parseBaselineGateInput,
+} from '../validity/baselines.ts';
 export type {
   ArchiveEvidenceInput,
   AutomatedValidityEvidenceInput,

@@ -448,7 +448,10 @@ export function buildDayPrompt(
       ...(options.includeToolSignatures === true
         ? (() => {
             const core = renderCoreToolSignatures(availableTools(session));
-            return core.length === 0 ? [] : [`Core tool args: ${core}`];
+            return [
+              ...(core.length === 0 ? [] : [`Core tool args: ${core}`]),
+              'Moisture/equilibrium: check manage_storage status and observation air state before aerating; aeration dries only when ambient equilibrium moisture is below bin moisture.',
+            ];
           })()
         : []),
       ...PROMPT_TEMPLATE_LINES.slice(1),

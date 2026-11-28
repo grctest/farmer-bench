@@ -896,7 +896,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...scope.error.detail },
           };
         }
-        const gateResult = liveHeadSaleGateBlock(state, herd, scope.animalIds);
+        const gateResult = liveHeadSaleGateBlock(state, herd);
         if (gateResult.block !== null) return gateResult.block;
         state = gateResult.state;
         const ignoredTransportArgs = [
@@ -1111,9 +1111,6 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           herd,
           ordinal: state.clock.yearIndex * 365 + state.clock.day,
           currentTick: state.clock.ticks,
-          ...(scope.animalIds === undefined
-            ? {}
-            : { animalIds: scope.animalIds }),
         });
         if (!gate.allowed) {
           return {

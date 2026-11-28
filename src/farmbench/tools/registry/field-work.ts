@@ -34,6 +34,7 @@ import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import {
+  OWNER_OPERATOR_BANDS,
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
@@ -822,8 +823,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ? undefined
             : updateWorkerDay(worker, {
                 hoursWorked: workerHours,
-                overtimeAllowed: false,
-                overtimeMultiplier: 1,
+                overtimeAllowed: workerHours > worker.shiftHours,
+                overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
               });
         if (state.finance.cashCents < test.costCents) {
           return {

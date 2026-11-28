@@ -401,6 +401,7 @@ export function createRunResultRecord(
   failureClass?: FailureClass,
   provenance?: ResultProvenance,
 ): RunResultRecord {
+  const excluded = !isRankable({ score }) ? true : excludedFromRanking;
   return validateRunResultRecord({
     schemaVersion: 1,
     ...identity,
@@ -410,7 +411,7 @@ export function createRunResultRecord(
       : { conduct: validateConductProfile(conduct) }),
     ...(stewardship === undefined ? {} : { stewardship }),
     ...(usage === undefined ? {} : { usage }),
-    ...(excludedFromRanking === undefined ? {} : { excludedFromRanking }),
+    ...(excluded === undefined ? {} : { excludedFromRanking: excluded }),
     ...(failureClass === undefined ? {} : { failureClass }),
     ...(provenance === undefined
       ? {}

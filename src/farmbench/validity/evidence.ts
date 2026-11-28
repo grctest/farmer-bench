@@ -44,6 +44,7 @@ export interface ValidityEvidenceInput {
   readonly calibration?: readonly CalibrationMetricEvidence[];
   readonly security?: SecurityGateEvidence;
   readonly stanceSeparability?: StanceSeparabilityReport;
+  readonly rankedAttemptCount?: number;
 }
 
 // @lat: [[validity-evidence#Validity evidence#Automated evidence assembly]]
@@ -79,6 +80,9 @@ export function buildValidityEvidence(
     ...(input.stanceSeparability === undefined
       ? {}
       : { stanceSeparability: input.stanceSeparability }),
+    ...(input.rankedAttemptCount === undefined
+      ? {}
+      : { v10: { rankedAttemptCount: input.rankedAttemptCount } }),
   };
 }
 

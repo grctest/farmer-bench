@@ -5,11 +5,12 @@ import {
   evaluateRecomputedBaselineReleaseGate,
   parseBaselineGateInput,
 } from '../src/farmbench/validity/baselines.ts';
-import { capabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
+import type { CapabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
 import { collectEngineExploitEvidence } from '../src/farmbench/validity/engine-exploits.ts';
 import {
   collectArchiveEvidence,
   collectAutomatedValidityEvidence,
+  missingEvidenceSections,
   parseCalibrationEvidence,
 } from '../src/farmbench/validity/evidence.ts';
 import {
@@ -45,13 +46,16 @@ import {
 } from '../src/farmbench/validity/production-verifiers.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
-        bun run validity:gates -- --self-check [--baseline committed] [--pretty]
+        bun run validity:gates -- --self-check [--baseline committed]
+          [--secret <value>]... [--public-payload <json>]... [--pretty]
          bun run validity:gates -- --nightly [--master-seed <seed>]
-           [--check <artifact.json>] [--pretty]
+          [--examples <n>] [--driver-samples <n>] [--require-minimums]
+          [--check <artifact.json>] [--pretty]
         bun run validity:gates -- --collect [--base <evidence.json>]
           [--archive <runDir>]... [--calibration-evidence <v8.json>]
           [--baseline <baselines.json>|committed]
           [--season-seed <seed>] [--archive-dir <runId>=<runDir>]...
+          [--secret <value>]... [--public-payload <json>]...
           [--out <evidence.json>] [--pretty]
 
 Evaluates the deterministic V1-V9 publication gates from a JSON evidence file.
@@ -60,16 +64,21 @@ publication is blocked or the evidence file is invalid.
 
 --self-check runs the reproducible harnesses (metamorphic coverage, exploit
 bots, capability enforcement and performance budgets) without model calls and
-also reports the automatically collected gate evidence.
+also reports the automatically collected gate evidence. --secret supplies real
+credential values and --public-payload supplies published artifacts (inline JSON
+or raw text) for the V9 disclosure scan.
 
---nightly runs the full M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
-invariant examples plus driver determinism/band samples) and reports the
-hashed blocking artifact. --check compares its reportHash to a prior artifact;
-exit 1 when the report is blocked or the hash differs.
+--nightly runs the M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
+invariant examples plus driver determinism/band samples by default) and reports
+the hashed blocking artifact. --examples and --driver-samples lower the counts
+for a regression probe; --require-minimums makes below-minimum counts block in
+addition to real invariant/driver failures. --check compares reportHash to a
+prior artifact; exit 1 when the report is blocked or the hash differs.
 
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
-sections can be supplied with --base and still fail closed when absent.
+sections can be supplied with --base and still fail closed when absent. --secret
+and --public-payload feed the same measured V9 scan as --self-check.
 --baseline wires the M9-12 baseline release gate: the supplied
 operator-baseline file is evaluated and reported alongside the V1-V9 report,
 and a failing baseline gate also exits nonzero.`;
@@ -85,6 +94,7 @@ async function main(args: readonly string[]): Promise<number> {
   if (args.includes('--self-check')) {
     const selfCheck = await runSelfCheck({
       baseline: argumentValue(args, '--baseline') === 'committed',
+      args,
     });
     console.log(JSON.stringify(selfCheck, null, pretty ? 2 : 0));
     return selfCheck.pass ? 0 : 1;
@@ -156,11 +166,28 @@ async function runNightly(
   assertMetamorphicCoverage();
   assertExploitBotCoverage();
   const masterSeed = argumentValue(args, '--master-seed') ?? 'nightly';
+  let examples: number;
+  let driverSamples: number;
+  try {
+    examples = countOption(args, '--examples', NIGHTLY_EXAMPLE_COUNT);
+    driverSamples = countOption(
+      args,
+      '--driver-samples',
+      NIGHTLY_DRIVER_SAMPLES,
+    );
+  } catch (error) {
+    console.error(
+      `Invalid nightly options: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return 1;
+  }
+  const requireMinimums = args.includes('--require-minimums');
   const report = await runNightlyHarness({
     masterSeed,
-    examples: NIGHTLY_EXAMPLE_COUNT,
-    driverSamples: NIGHTLY_DRIVER_SAMPLES,
+    examples,
+    driverSamples,
     days: 1,
+    requireMinimums,
   });
   const artifact = buildNightlyArtifact(masterSeed, report);
   const checkPath = argumentValue(args, '--check');
@@ -191,8 +218,9 @@ async function runNightly(
       {
         kind: 'nightly_gate',
         masterSeed,
-        examples: NIGHTLY_EXAMPLE_COUNT,
-        driverSampleCount: NIGHTLY_DRIVER_SAMPLES,
+        examples,
+        driverSampleCount: driverSamples,
+        requireMinimums,
         blocked: report.blocked,
         reportHash: artifact.reportHash,
         ...(artifactCheck === undefined ? {} : { artifactCheck }),
@@ -212,14 +240,17 @@ async function runNightly(
 }
 
 async function runSelfCheck(
-  options: { readonly baseline?: boolean } = {},
+  options: {
+    readonly baseline?: boolean;
+    readonly args?: readonly string[];
+  } = {},
 ): Promise<{
   readonly kind: 'validity_self_check';
   readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
   readonly exploits: ReturnType<typeof runExploitBotSuite>;
   readonly frontierExploits: ReturnType<typeof runAdvancedSystemsExploitChecks>;
   readonly dominance: ReturnType<typeof collectDominanceEvidence>;
-  readonly capabilities: ReturnType<typeof capabilityEnforcementReport>;
+  readonly capabilities: CapabilityEnforcementReport;
   readonly performance: Awaited<ReturnType<typeof runPerformanceSuite>>;
   readonly performanceProfile: Awaited<
     ReturnType<typeof runPerformanceProfile>
@@ -242,13 +273,26 @@ async function runSelfCheck(
   const exploits = runExploitBotSuite();
   const frontierExploits = runAdvancedSystemsExploitChecks();
   const dominance = collectDominanceEvidence();
-  const capabilities = capabilityEnforcementReport({
-    declaredToolsOnly: true,
-  });
+  const scanInput = secretScanInputFromArgs(options.args ?? []);
   const performance = await runPerformanceSuite();
   const performanceProfile = await runPerformanceProfile();
   const performanceParity = comparePerformanceProfile(performanceProfile);
-  const evidence = collectAutomatedValidityEvidence();
+  const evidence = collectAutomatedValidityEvidence({
+    ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
+    ...(scanInput.publicPayloads.length === 0
+      ? {}
+      : { publicPayloads: scanInput.publicPayloads }),
+  });
+  const security = evidence.v9;
+  const capabilities: CapabilityEnforcementReport = {
+    declaredToolsOnly: security?.declaredToolsOnly ?? false,
+    forbiddenCapabilities: security?.forbiddenCapabilities ?? [],
+    exposedSecrets: security?.exposedSecrets ?? [],
+    pass:
+      security?.declaredToolsOnly === true &&
+      security.forbiddenCapabilities.length === 0 &&
+      security.exposedSecrets.length === 0,
+  };
   const production = await createProductionVerifiers(
     productionInputFromArgs([]),
   );
@@ -407,6 +451,37 @@ function argumentValues(args: readonly string[], name: string): string[] {
   return values;
 }
 
+/** Non-negative integer option with a default. */
+function countOption(
+  args: readonly string[],
+  name: string,
+  fallback: number,
+): number {
+  const raw = argumentValue(args, name);
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a non-negative integer`);
+  }
+  return value;
+}
+
+/** Secret scan inputs supplied by the operator on the CLI. */
+function secretScanInputFromArgs(args: readonly string[]): {
+  readonly secrets: readonly string[];
+  readonly publicPayloads: readonly unknown[];
+} {
+  const secrets = argumentValues(args, '--secret');
+  const publicPayloads = argumentValues(args, '--public-payload').map((raw) => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return raw;
+    }
+  });
+  return { secrets, publicPayloads };
+}
+
 /** Run collection. */
 async function runCollection(
   args: readonly string[],
@@ -484,11 +559,16 @@ async function runCollection(
       staticExploits.confirmedScoreBreaking +
       engineExploits.confirmedScoreBreaking,
   };
+  const scanInput = secretScanInputFromArgs(args);
   const evidence = {
     ...collectAutomatedValidityEvidence({
       ...base.input,
       ...(archives === undefined ? {} : { archives }),
       ...(calibration === undefined ? {} : { calibration }),
+      ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
+      ...(scanInput.publicPayloads.length === 0
+        ? {}
+        : { publicPayloads: scanInput.publicPayloads }),
       exploits,
     }),
     ...base.extra,
@@ -512,9 +592,7 @@ async function runCollection(
     verifierResults: production.results,
     verifiersSatisfied,
     publishable,
-    missing: report.results
-      .filter((result) => !result.pass)
-      .map((result) => result.id),
+    missing: missingEvidenceSections(evidence, production.verifiers),
     ...(baselineGate === undefined ? {} : { baselineGate }),
   };
   const outPath = argumentValue(args, '--out');

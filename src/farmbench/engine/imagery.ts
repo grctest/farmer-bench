@@ -7,6 +7,7 @@
  */
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { weatherSensorMultiplier } from './info-sensors.ts';
 import {
   compareInfoDates,
   type InfoDate,
@@ -166,7 +167,12 @@ export function orderImagery(
     moisture: Math.max(0, Math.min(1, field.soil.waterMm / 100)),
     nitrogen: Math.max(0, Math.min(1, field.soil.nitrateNitrogenKgHa / 100)),
   };
-  const noiseScale = profile.baseNoise * (1 + profile.cloudRisk);
+  const sensorMultiplier = weatherSensorMultiplier(
+    state.extendedSystems?.infoNetwork?.sensors,
+    { yearIndex: clock.yearIndex, day: clock.day },
+  );
+  const noiseScale =
+    profile.baseNoise * (1 + profile.cloudRisk) * sensorMultiplier;
   const clamp = (value: number): number =>
     Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
   const values: ImageryValues = {

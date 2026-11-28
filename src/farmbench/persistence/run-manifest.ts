@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
+import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type {
   DifficultyTier,
   FarmState,
@@ -10,7 +11,7 @@ import type {
 import type { ObservabilityLevel } from '../runner/observability.ts';
 import { runProvenanceFromState } from '../runner/run-provenance.ts';
 import { writeFileAtomic } from './atomic-write.ts';
-import { decodeJsonArtifact } from './persisted-json.ts';
+import { decodeJsonArtifact, PersistedDataError } from './persisted-json.ts';
 
 /** Structured run manifest exchanged between run manifest callers. */
 export interface RunManifest {
@@ -79,6 +80,14 @@ export async function verifyRunManifest(
   state: FarmState,
   catalogHash: string,
 ): Promise<boolean> {
+  try {
+    assertStateInvariants(state);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof PersistedDataError) {
+      return false;
+    }
+    throw error;
+  }
   try {
     const raw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
     const decoded = decodeJsonArtifact(

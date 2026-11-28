@@ -9,6 +9,11 @@
 import * as root from '../src/farmbench/index.ts';
 import * as ops from '../src/farmbench/ops-surface.ts';
 import * as engineFacet from '../src/farmbench/public/engine.ts';
+import * as opsConfig from '../src/farmbench/public/ops-config.ts';
+import * as opsRunner from '../src/farmbench/public/ops-runner.ts';
+import * as opsSeason from '../src/farmbench/public/ops-season.ts';
+import * as opsTools from '../src/farmbench/public/ops-tools.ts';
+import * as opsValidity from '../src/farmbench/public/ops-validity.ts';
 import * as engineOnly from '../src/farmbench/public-engine.ts';
 
 /** Runtime export names of a module namespace, as a set. */
@@ -29,6 +34,17 @@ const engineFacetKeys = exportNames(engineFacet);
 const engineOnlyExtra = difference(engineOnlyKeys, engineFacetKeys);
 const engineFacetExtra = difference(engineFacetKeys, engineOnlyKeys);
 const opsExtra = difference(opsKeys, rootKeys);
+const opsFacingKeys = new Set([
+  ...exportNames(opsConfig),
+  ...exportNames(opsRunner),
+  ...exportNames(opsSeason),
+  ...exportNames(opsTools),
+  ...exportNames(opsValidity),
+]);
+const opsMissing = difference(
+  new Set([...opsFacingKeys].filter((name) => rootKeys.has(name))),
+  opsKeys,
+);
 let failed = false;
 
 if (engineOnlyExtra.length > 0 || engineFacetExtra.length > 0) {
@@ -44,6 +60,14 @@ if (opsExtra.length > 0) {
   failed = true;
   console.error('ops-surface.ts exports missing from index.ts:');
   for (const name of opsExtra) console.error(`  - ${name}`);
+}
+
+if (opsMissing.length > 0) {
+  failed = true;
+  console.error(
+    'ops-facing exports present in index.ts but missing from ops-surface.ts:',
+  );
+  for (const name of opsMissing) console.error(`  - ${name}`);
 }
 
 if (failed) process.exit(1);

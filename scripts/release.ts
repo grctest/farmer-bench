@@ -5,6 +5,8 @@ import {
   ERRATA_VERSION_POLICY,
   requiresRerunForRuleChange,
 } from '../src/farmbench/validity/errata.ts';
+import { assertExploitBotCoverage } from '../src/farmbench/validity/exploits.ts';
+import { assertMetamorphicCoverage } from '../src/farmbench/validity/metamorphic.ts';
 import {
   ENGINE_VERSION,
   SCHEMA_VERSION,
@@ -128,6 +130,8 @@ export async function runReleaseWorkflow(
     readonly rerun?: ReleaseRerunEvidence;
   } = {},
 ): Promise<ReleaseWorkflowResult> {
+  assertMetamorphicCoverage();
+  assertExploitBotCoverage();
   const cwd = options.cwd ?? process.cwd();
   const write = options.write ?? ((line: string) => console.log(line));
   const execute =

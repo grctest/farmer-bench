@@ -334,10 +334,7 @@ function buildAttemptProvenance(input: {
   readonly days: number;
   readonly terminalStateHash: string;
 }): ResultProvenance {
-  const observability =
-    input.dayOptions.observability === 'missing'
-      ? undefined
-      : input.dayOptions.observability;
+  const observability = input.dayOptions.observability;
   const runConfig = input.runConfig as
     | {
         readonly rulesetId?: 'standard' | 'realism_v1';
@@ -371,7 +368,9 @@ function buildAttemptProvenance(input: {
     ...(input.options.difficulty === undefined
       ? {}
       : { difficulty: input.options.difficulty }),
-    ...(observability === undefined ? {} : { observability }),
+    ...(observability === undefined || observability === 'missing'
+      ? {}
+      : { observability }),
     ...(input.dayOptions.perturbation === undefined
       ? {}
       : { perturbation: input.dayOptions.perturbation }),

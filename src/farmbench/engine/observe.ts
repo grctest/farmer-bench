@@ -1,7 +1,11 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Season, Weekday } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
-import { activeDomains } from './active-domains.ts';
+import {
+  activeDomains,
+  type DomainCapability,
+  domainCapabilityMap,
+} from './active-domains.ts';
 import { honeyGrade } from './apiary-quality.ts';
 import {
   type ApplicationConditions,
@@ -27,6 +31,7 @@ import {
 } from './coop.ts';
 import { rootHoldingAlerts } from './crop-quality.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import { type FarmPlan, latestFarmPlan } from './farm-plan.ts';
 import {
   FORAGE_CROPS,
   FORAGE_STORAGE,
@@ -52,6 +57,10 @@ import {
   lowFuelReserveObservation,
 } from './machinery.ts';
 import type { ProfitOpportunity } from './profit-opportunities.ts';
+import {
+  GRADED_LOT_ID_SUFFIX,
+  isGradedLotId,
+} from './value-added-processing.ts';
 import { dailyWeather } from './weather.ts';
 import { WILDLIFE_CONTROLS } from './wildlife.ts';
 
@@ -704,6 +713,10 @@ export interface FieldObservation {
   readonly id: string;
   readonly acres: number;
   readonly trafficable: boolean;
+  /** Tick of the agronomy pass that last wrote `trafficable`. */
+  readonly trafficableSourceTick?: number;
+  /** Year/day/phase stamp of that same agronomy pass. */
+  readonly trafficableAsOf?: string;
   readonly soilWaterMm: number;
   readonly soilTemperatureC: number;
   readonly gddAccrued: number;
@@ -1704,6 +1717,13 @@ export interface SalesObservation {
   };
 }
 
+/** One persisted source-to-output processing link, for mint/consume checks. */
+export interface LineageObservation {
+  readonly sourceLotId: string;
+  readonly outputLotId: string;
+  readonly batchId: string;
+}
+
 // @lat: [[tools#Agent tools#Observations]]
 /** Structured observation exchanged between observe callers. */
 export interface Observation {
@@ -1719,6 +1739,12 @@ export interface Observation {
   readonly sales?: SalesObservation;
   /** Active enterprise domains derived from state presence. */
   readonly domains: readonly string[];
+  /** Capability map distinguishing absent seams from misconfigured ones. */
+  readonly capabilities?: readonly DomainCapability[];
+  /** Current-year whole-farm plan, present only once one is filed. */
+  readonly farmPlan?: FarmPlan;
+  /** Persisted processing lineage: source lots consumed into output lots. */
+  readonly lineage?: readonly LineageObservation[];
   /** Live scheduler slots and queue depth derived from the same capacity model. */
   readonly capacity: {
     readonly active: number;
@@ -2307,6 +2333,35 @@ function copperRiskAlerts(state: FarmState): AlertObservation[] {
   });
 }
 
+/** Collects value-added batch and post-harvest graded-lot source/output links. */
+function observationLineage(state: FarmState): readonly LineageObservation[] {
+  const rows: LineageObservation[] = [];
+  for (const batch of state.extendedSystems?.valueAdded?.batches ?? []) {
+    if (batch.sourceLotId === undefined) continue;
+    rows.push({
+      sourceLotId: batch.sourceLotId,
+      outputLotId: batch.outputLotId,
+      batchId: batch.id,
+    });
+  }
+  for (const lot of state.inventory) {
+    if (!isGradedLotId(lot.id)) continue;
+    const sourceLotId = lot.id.slice(0, lot.id.indexOf(GRADED_LOT_ID_SUFFIX));
+    if (sourceLotId.length === 0) continue;
+    rows.push({
+      sourceLotId,
+      outputLotId: lot.id,
+      batchId: lot.id,
+    });
+  }
+  return rows.sort((left, right) =>
+    compareCodeUnits(
+      `${left.sourceLotId}|${left.outputLotId}`,
+      `${right.sourceLotId}|${right.outputLotId}`,
+    ),
+  );
+}
+
 // @lat: [[design-decisions#Design decisions#Hash order]]
 /**
  * Builds the agent-visible observation without leaking internal state.
@@ -2327,6 +2382,8 @@ export function buildObservation(
   const context = buildObservationContext(state, options);
   const tail = buildObservationTail(state, options, context);
   const v6 = v6ObservationViews(state, options.seed);
+  const farmPlan = latestFarmPlan(state);
+  const lineage = observationLineage(state);
   const tmrMixLots = state.inventory.filter(
     (lot) => lot.productId === 'tmr-ration' && lot.tmrMix !== undefined,
   );
@@ -2481,6 +2538,9 @@ export function buildObservation(
     ...(salesView === undefined ? {} : { sales: salesView }),
     ...(infoView === undefined ? {} : { info: infoView }),
     domains: activeDomains(state),
+    capabilities: domainCapabilityMap(state),
+    ...(farmPlan === undefined ? {} : { farmPlan }),
+    ...(lineage.length === 0 ? {} : { lineage }),
     capacity,
     allowExternalLabor: externalLaborAllowed(state),
     ...(options.rounds === undefined ? {} : { rounds: options.rounds }),
@@ -2510,9 +2570,13 @@ export function buildObservation(
     },
     fields: fields.map((field) => {
       const source = fieldById.get(field.id);
-      return source === undefined
-        ? field
-        : { ...field, ...fieldDecisionProjection(source, state) };
+      if (source === undefined) return field;
+      return {
+        ...field,
+        ...fieldDecisionProjection(source, state),
+        trafficableSourceTick: clock.ticks,
+        trafficableAsOf: `${clock.yearIndex}:${clock.day}:${clock.phase}`,
+      };
     }),
     herds: herds.map((herd) => {
       const source = herdById.get(herd.id);

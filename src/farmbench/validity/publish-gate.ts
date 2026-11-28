@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   buildValidityEvidence,
   type ValidityEvidenceInput,
+  validityEvidenceComplete,
 } from './evidence.ts';
 import { type ValidityEvidence, validityReleaseReport } from './gates.ts';
 import {
@@ -18,6 +19,7 @@ export interface PublicationGateResult {
   readonly reason: string;
   readonly report: ReturnType<typeof validityReleaseReport>;
   readonly verifierResults: ProductionVerifierResults;
+  readonly evidenceComplete: boolean;
   readonly rankedAttemptCount?: number;
 }
 
@@ -46,7 +48,11 @@ export async function evaluatePublicationGate(
   );
   const report = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
-  const allowed = report.publishable && verifiersSatisfied;
+  const evidenceComplete = validityEvidenceComplete(
+    evidence,
+    production.verifiers,
+  );
+  const allowed = report.publishable && verifiersSatisfied && evidenceComplete;
   const reason = !report.publishable
     ? `gates failed: ${report.results
         .filter((result) => !result.pass)
@@ -54,12 +60,15 @@ export async function evaluatePublicationGate(
         .join(',')}`
     : !verifiersSatisfied
       ? 'verifier results were null or mismatched'
-      : 'all gates and verifiers passed';
+      : !evidenceComplete
+        ? 'validity evidence is incomplete'
+        : 'all gates and verifiers passed';
   return {
     allowed,
     reason,
     report,
     verifierResults: production.results,
+    evidenceComplete,
     ...(rankedAttemptCount === undefined ? {} : { rankedAttemptCount }),
   };
 }
