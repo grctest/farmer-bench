@@ -46,7 +46,7 @@ Walk every one of these financial instrument-specific stages and decide whether 
 
 3. **Pricing and settlement math.** Verify that the instrument is priced and settled from persisted state with integer cents, bounded inputs and the published constants, not from a caller label: `futuresSettlementEntries` pays `max(0, margin+P&L)` and books losses past margin to `accounts_payable`.
 
-4. **Nightly life and deadlines.** Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay, notice and payment days) runs in `finance-night.ts`/the relevant system, with a specific deadline and a non-destructive missed-deadline path.
+4. **Nightly life and deadlines.** Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay, notice and payment days) runs in `src/farmbench/engine/finance/`/the relevant system, with a specific deadline and a non-destructive missed-deadline path.
 
 5. **Cross-instrument gates.** Verify `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE`, covenant checks (`COVENANT_CHECK_DAY = 306`, thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢), and insurance-maintained requirements gate the instrument at every relevant sale or payment outlet.
 

@@ -50,7 +50,7 @@ Walk every stage and decide whether the described reality is actually present, r
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout` — that recovery is live and single.
-- `src/farmbench/tools/registry/finance.ts`, `src/farmbench/engine/finance-night.ts`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the terminal freeze and ledger hold.
+- `src/farmbench/tools/registry/finance.ts`, `src/farmbench/engine/finance/`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the terminal freeze and ledger hold.
 
 ## 5. Scope guardrails
 

@@ -51,7 +51,7 @@ Walk every stage and decide whether the described reality is actually present, r
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability`, `src/farmbench/engine/owner-lifecycle.ts#requiredHiredCoverageShare`, `src/farmbench/engine/owner-lifecycle.ts#isRunOverByOwnerDeath` — that risk, cover and terminal boundary are live.
-- `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/finance-night.ts`, `src/farmbench/engine/scoring.ts#computeNav` — that cover reaches payroll, cash and solvency.
+- `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/finance/`, `src/farmbench/engine/scoring.ts#computeNav` — that cover reaches payroll, cash and solvency.
 
 ## 5. Scope guardrails
 

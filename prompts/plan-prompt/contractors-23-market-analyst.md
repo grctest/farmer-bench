@@ -74,7 +74,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/engine/info-network.ts#get_advice`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that the analyst source has the stated accuracy, bias, fee, lag, owner-hours and no-conflict flag and is reachable exactly once.
+- `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that the analyst source has the stated accuracy, bias, fee, lag, owner-hours and no-conflict flag and is reachable exactly once.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/negotiation.ts#counterpartyKind` — that buyer-reputation guidance reads real standing and the no-conflict posture is represented.
 - `src/farmbench/tools/registry.ts#exportToolSchemas` — that the advice schema admits the required topics and actions with no shadow registration.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry` — that advice, the 1-day lag and the fee are observable and settle once.

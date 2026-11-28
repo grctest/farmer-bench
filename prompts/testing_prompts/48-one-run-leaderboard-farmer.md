@@ -33,7 +33,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/validity/gates.ts#evaluateValidityGates`, `src/farmbench/validity/gates.ts#validityReleaseReport` — that gates are evaluated as a set.
 - `src/farmbench/runner/rankability.ts#isSmallRankedSample`, `src/farmbench/runner/rankability.ts#isRankable` — that small samples are excluded.
 - `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport` — that null verifiers fail closed.
-- `src/farmbench/validity-evidence.md` must be cross-checked against `src/farmbench/validity/evidence.ts#validityEvidenceComplete` — that evidence completeness is enforced.
+- `lat.md/validity-evidence.md` must be cross-checked against `src/farmbench/validity/evidence.ts#validityEvidenceComplete` — that evidence completeness is enforced.
 
 ## 5. Scope guardrails
 

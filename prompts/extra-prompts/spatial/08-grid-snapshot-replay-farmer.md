@@ -38,7 +38,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid`, `#restoreFieldGrid` — find their live callers; do they run during a real session commit and replay?
 - `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta` — is the field-level delta used by the persisted record, or only asserted in tests?
 - `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots`, `#readLatestGridSnapshots` — are both reached from a real run-store commit and replay path?
-- `src/farmbench/runner/session-commit.ts#commitPhase` — does phase commit actually pass grid snapshots to storage?
+- `src/farmbench/runner/session-commit.ts#commitSessionPhase` — does phase commit actually pass grid snapshots to storage?
 - `src/farmbench/runner/dispatcher.ts#invokeTool` — is there a dispatchable replay path that restores persisted rasters?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — does the agent see the relevant state and enabling tools before it acts?

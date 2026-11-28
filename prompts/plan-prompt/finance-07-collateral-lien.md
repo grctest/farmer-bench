@@ -46,7 +46,7 @@ Walk every one of these financial instrument-specific stages and decide whether 
 
 3. **Pricing and settlement math.** Verify that the instrument is priced and settled from persisted state with integer cents, bounded inputs and the published constants, not from a caller label: `lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` at every current sale-outlet call site (enumerate them with grep; the shared guard in `src/farmbench/tools/registry/markets.ts` is one source), and the prompt-cited aliases `record_collateral_pledge`/`record_lien_release` are registered tools that forward to `pledge_collateral`/`release_lien`. Provider schemas for the finance actions must admit the aliases `loanId`/`loan_id`, `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `consent` and the deadline labels `salesClosingDay`, `acreageReportDay`, `premiumDueDay`; a missing alias is a schema-parity finding even when the handler reads it.
 
-4. **Nightly life and deadlines.** Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay, notice and payment days) runs in `finance-night.ts`/the relevant system, with a specific deadline and a non-destructive missed-deadline path.
+4. **Nightly life and deadlines.** Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay, notice and payment days) runs in `src/farmbench/engine/finance/`/the relevant system, with a specific deadline and a non-destructive missed-deadline path.
 
 5. **Cross-instrument gates.** Verify `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE`, covenant checks (`COVENANT_CHECK_DAY = 306`, thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢), and insurance-maintained requirements gate the instrument at every relevant sale or payment outlet.
 

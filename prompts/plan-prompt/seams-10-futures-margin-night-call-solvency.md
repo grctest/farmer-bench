@@ -50,7 +50,7 @@ Walk every one of these seam-specific stages and decide whether the described re
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow schemas and availability, then trace handler → engine mutation → Night mark → observation → ledger/scoring → invariants. Specifically verify:
 
 - `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents`, `src/farmbench/engine/market-system.ts#futuresSettlementEntries`, `src/farmbench/engine/market-system.ts#futuresMarginAssetCents` — that mark, floor and asset are live.
-- `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/finance-night.ts`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that settlement and NAV agree.
+- `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/finance/`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that settlement and NAV agree.
 
 ## 5. Scope guardrails
 

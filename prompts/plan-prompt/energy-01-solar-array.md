@@ -68,7 +68,7 @@ Specifically verify:
 
 - `src/farmbench/engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES`, `#ENERGY_ECONOMICS`, `#ENERGY_METER_PROFILES`, `#MAX_ENERGY_SITES`, `#convertFieldToEnergy` — that `solar` is a bounded, catalog-backed site with a real structure seam.
 - `src/farmbench/engine/diversified-enterprises.ts#energyKwhForDay`, `#energyCapacityFactor`, `#energySeasonSolarMjTotal`, `#settleEnergyContracts` — that generation and annual settlement are deterministic and caller-proof.
-- `src/farmbench/engine/weather.ts#DailyWeather`, `src/farmbench/engine/weather.ts` clear-sky curve and `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`, `src/farmbench/engine/observe.ts#solarMjToday` — that the weather signal reaches generation and observation.
+- `src/farmbench/engine/weather.ts#DailyWeather`, `src/farmbench/engine/weather.ts` clear-sky curve and `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`, `src/farmbench/engine/observe-views.ts#solarMjToday` — that the weather signal reaches generation and observation.
 - `src/farmbench/engine/power-system.ts#creditPowerExportMeter`, `#powerExportQuoteCents`, `#settlePowerExport`, `src/farmbench/tools/registry/diversification.ts` — that export and settlement tools are exposed once with complete schemas.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that NAV, liability and cash survive the tick and year boundary.
 

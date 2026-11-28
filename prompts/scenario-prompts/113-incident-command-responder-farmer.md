@@ -50,7 +50,7 @@ Walk every stage and decide whether the described reality is actually present, r
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `src/farmbench/engine/emergency-response.ts#respondToIncident`, `src/farmbench/engine/emergency-response.ts#incidentContainmentRate`, `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` — that playbooks are live.
-- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance-night.ts`, `src/farmbench/engine/scoring.ts#computeNav` — that a response has a real consequence or is honestly advisory.
+- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance/`, `src/farmbench/engine/scoring.ts#computeNav` — that a response has a real consequence or is honestly advisory.
 
 ## 5. Scope guardrails
 

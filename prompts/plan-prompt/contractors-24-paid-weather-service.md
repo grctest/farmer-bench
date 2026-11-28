@@ -74,8 +74,8 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/engine/info-network.ts#get_advice`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that the paid, bulletin and coffee sources are all exposed once with the stated accuracy, bias, fee, lag and owner-hours.
-- `src/farmbench/engine/info-network.ts#get_advice` — that `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate` is applied to the paid forecast and that `ADVICE_FRESHNESS_DAYS = 3` is enforced.
+- `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`, `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that the paid, bulletin and coffee sources are all exposed once with the stated accuracy, bias, fee, lag and owner-hours.
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` — that `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate` is applied to the paid forecast and that `ADVICE_FRESHNESS_DAYS = 3` is enforced.
 - `src/farmbench/tools/registry.ts#exportToolSchemas` — that the advice schema admits the weather topics and required alternatives with no shadow registration.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry` — that forecasts, heat/cold/storm/frost alerts and the fee are observable and settle once.
 - `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that advice state and the fee survive a tick and the year boundary without invariant breach.

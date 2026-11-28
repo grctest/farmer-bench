@@ -64,7 +64,7 @@ Specifically verify:
 
 - `src/farmbench/engine/diversified-enterprises.ts#buildDigester`, `#DIGESTER_MIN_HEAD`, `#DIGESTER_CAPITAL_CENTS`, `#DIGESTER_ANNUAL_REVENUE_CENTS`, `#BIOGAS_REVENUE_IS_FLAT`, `#settleBiogasRevenue`, `#digesterNavDeltaCents` — that the digester is a gated, once-per-year capital asset with real cash and NAV effects.
 - `src/farmbench/engine/diversified-enterprises.ts#applyDigestate`, `#DIGESTATE_PRODUCT_ID`, `#DIGESTATE_KG_PER_HEAD_PER_SEASON`, `#DIGESTATE_VALUE_CENTS_PER_KG` — that the byproduct lot is real, integer and caller-proof.
-- `src/farmbench/engine/weather.ts#DailyWeather`, `src/farmbench/engine/weather.ts` clear-sky curve and `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`, `src/farmbench/engine/observe.ts#solarMjToday` — that the weather signal reaches generation and observation.
+- `src/farmbench/engine/weather.ts#DailyWeather`, `src/farmbench/engine/weather.ts` clear-sky curve and `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`, `src/farmbench/engine/observe-views.ts#solarMjToday` — that the weather signal reaches generation and observation.
 - `src/farmbench/engine/power-system.ts#creditPowerExportMeter`, `#powerExportQuoteCents`, `#settlePowerExport`, `src/farmbench/tools/registry/diversification.ts` — that export and settlement tools are exposed once with complete schemas.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that NAV, liability and cash survive the tick and year boundary.
 
