@@ -188,6 +188,8 @@ export interface RumourItem {
   readonly sourceTag: string;
   /** Confidence the agent is told to place on the item. */
   readonly confidence: number;
+  readonly reliability: number;
+  readonly evidenceStrength: number;
   /** Day the rumour was observed. */
   readonly observedDay: number;
   /** Day the underlying claim refers to; staleness is the difference. */
@@ -224,6 +226,8 @@ export function rumourItem(
     tag,
     sourceTag,
     confidence: Math.round(reliability * draw * 100) / 100,
+    reliability,
+    evidenceStrength: draw,
     observedDay,
     claimDay,
     stale: observedDay - claimDay > 2,
@@ -278,21 +282,22 @@ export const MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15;
 /**
  * The only advice-read shape that may reach the tool layer.
  *
- * It carries the reported value and a coarse *published* error band, but never
+ * It carries the reported value and a coarse *published* error scale, but never
  * the hidden truth and never the exact realized error. Publishing an exact
  * `error` alongside `value` would let a reader recover truth as `value ± error`
- * for every read, so the band is derived solely from the source's published
+ * for every read, so the scale is derived solely from the source's published
  * accuracy/bias and the reported magnitude — never from the noise draw. An
- * optional fidelity multiplier tightens the published band when matching
+ * optional fidelity multiplier tightens the published scale when matching
  * sensors/subscriptions are held; the floor keeps a coarse bucket so a paid
- * read can never reconstruct hidden truth algebraically.
+ * read can never reconstruct hidden truth algebraically. The scale is not a
+ * guaranteed upper bound: a large noise draw can exceed it.
  */
 export interface AdviceObservation {
   readonly sourceId: string;
   readonly kind: AdviceSourceKind;
   /** The value the source reports. */
   readonly value: number;
-  /** Coarse upper bound on plausible error in the reported units. */
+  /** Coarse published error scale in the reported units; not an error bound. */
   readonly errorBand: number;
   /** Published accuracy of the source. */
   readonly accuracy: number;
@@ -306,10 +311,11 @@ export interface AdviceObservation {
  * Produces one advice read.
  *
  * The reported value is pulled toward the source's bias and perturbed by the
- * supplied noise, scaled by (1 - accuracy). The published error band is a
- * rounded bound computed from the source's published parameters and the
+ * supplied noise, scaled by (1 - accuracy). The published error scale is a
+ * rounded figure computed from the source's published parameters and the
  * reported value, so it cannot reveal the exact distance from hidden truth.
- * A bounded `fidelityMultiplier` narrows that coarse band for reads backed by
+ * It excludes the realized noise envelope and is not a bound on error.
+ * A bounded `fidelityMultiplier` narrows that coarse scale for reads backed by
  * matching sensors/subscriptions, never widening it or using the noise draw.
  */
 export function adviceObservation(
@@ -330,8 +336,8 @@ export function adviceObservation(
   const value =
     truth * (1 + source.bias) + noise * spread * Math.abs(noiseScale);
   const rounded = Math.round(value * 100) / 100;
-  // A deliberately coarse band from published parameters only. It is a rounded
-  // upper bound (0.25-unit buckets), never the realized |rounded - truth|.
+  // A deliberately coarse scale from published parameters only. It is rounded
+  // to 0.25-unit buckets, never the realized |rounded - truth|.
   const fidelity = Math.max(
     MIN_ADVICE_ERROR_BAND_MULTIPLIER,
     Math.min(1, Number.isFinite(fidelityMultiplier) ? fidelityMultiplier : 1),
@@ -527,7 +533,7 @@ export function knowledgeFlagReduction(flagId: string): number {
   return reduction;
 }
 
-/** Applies every knowledge flag the agent holds to a base risk rate. */
+/** Applies knowledge-flag reductions to a rate; its live consumer is advice fidelity only. */
 export function adjustedRiskRate(
   baseRate: number,
   heldFlags: readonly string[],

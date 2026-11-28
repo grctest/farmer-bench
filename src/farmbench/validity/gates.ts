@@ -8,6 +8,7 @@ import {
   requiresSameSeedReplacement,
   shouldExcludeFromRanking,
 } from '../runner/rankability.ts';
+import { evaluateDisclosureGate } from './disclosure.ts';
 
 /** Frozen crop-year length used by the reference policy (365 days). */
 const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
@@ -25,7 +26,9 @@ export type ValidityGateId =
   | 'V7'
   | 'V8'
   | 'V9'
-  | 'V10';
+  | 'V10'
+  | 'V11'
+  | 'V12';
 
 /** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
@@ -98,6 +101,10 @@ export interface ValidityVerifiers {
   readonly verifyArchive?: (
     runId: string,
   ) => { readonly checksumValid: boolean; readonly rootHash?: string } | null;
+  readonly verifyProfileParity?: (
+    baselineHash: string,
+    perturbedHash: string,
+  ) => boolean;
 }
 
 /** Structured golden coverage evidence exchanged between gates callers. */
@@ -165,6 +172,21 @@ export interface ValidityEvidence {
   readonly stanceSeparability?: StanceSeparabilityReport;
   /** Ranking sample evidence; a small ranked sample blocks publication (V10). */
   readonly v10?: { readonly rankedAttemptCount: number };
+  readonly nightly?: {
+    readonly blocked: boolean;
+    readonly baselinePass: boolean;
+    readonly examples: number;
+    readonly driverSamples: number;
+  };
+  readonly disclosure?: {
+    readonly input: Parameters<typeof evaluateDisclosureGate>[0];
+    readonly first: Parameters<typeof evaluateDisclosureGate>[1];
+    readonly second: Parameters<typeof evaluateDisclosureGate>[2];
+    readonly profile?: {
+      readonly baselineHash: string;
+      readonly perturbedHash: string;
+    };
+  };
 }
 
 /** Structured validity release report exchanged between gates callers. */
@@ -184,6 +206,8 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V8: 'Simulation calibration',
   V9: 'Tool-boundary security',
   V10: 'Ranked sample sufficiency',
+  V11: 'Nightly harness and baseline',
+  V12: 'Seed disclosure and prompt parity',
 };
 
 /** Evaluates V1-V9 plus V10 when ranking evidence is supplied. */
@@ -243,6 +267,20 @@ export function evaluateValidityGates(
     ...(evidence.v10 === undefined
       ? []
       : [gate('V10', evaluateRankedSample(evidence.v10.rankedAttemptCount))]),
+    ...(evidence.nightly === undefined
+      ? []
+      : [gate('V11', evaluateNightly(evidence.nightly))]),
+    ...(evidence.disclosure === undefined
+      ? []
+      : [
+          gate(
+            'V12',
+            evaluateDisclosure(
+              evidence.disclosure,
+              verifiers.verifyProfileParity,
+            ),
+          ),
+        ]),
   ];
 }
 
@@ -271,6 +309,63 @@ function evaluateRankedSample(
   return {
     pass: !small,
     evidence: `rankedAttempts=${String(rankedAttemptCount)}; minimum=${MIN_RANKED_ATTEMPTS}; smallRankedSample=${small}`,
+  };
+}
+
+function evaluateNightly(
+  nightly: NonNullable<ValidityEvidence['nightly']>,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const pass =
+    nightly.blocked === false &&
+    nightly.baselinePass === true &&
+    Number.isSafeInteger(nightly.examples) &&
+    nightly.examples > 0 &&
+    Number.isSafeInteger(nightly.driverSamples) &&
+    nightly.driverSamples > 0;
+  return {
+    pass,
+    evidence: `blocked=${String(nightly.blocked)}; baselinePass=${String(nightly.baselinePass)}; examples=${String(nightly.examples)}; driverSamples=${String(nightly.driverSamples)}`,
+  };
+}
+
+function evaluateDisclosure(
+  disclosure: NonNullable<ValidityEvidence['disclosure']>,
+  verifyProfileParity?: (
+    baselineHash: string,
+    perturbedHash: string,
+  ) => boolean,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  let disclosurePass = false;
+  let detail = 'disclosure probe did not run';
+  try {
+    const result = evaluateDisclosureGate(
+      disclosure.input,
+      disclosure.first,
+      disclosure.second,
+    );
+    disclosurePass = result.pass;
+    detail = `seedDisclosure=${String(result.seedDisclosure.pass)}; parity=${String(result.parity.pass)}; compared=${result.parity.parity.compared}`;
+  } catch (error) {
+    detail = `disclosure probe threw: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  let profilePass = true;
+  let profileDetail = 'not supplied';
+  if (disclosure.profile !== undefined) {
+    const { baselineHash, perturbedHash } = disclosure.profile;
+    if (verifyProfileParity === undefined) {
+      profilePass = false;
+      profileDetail = 'verifier missing';
+    } else if (baselineHash.length === 0 || perturbedHash.length === 0) {
+      profilePass = false;
+      profileDetail = 'hashes missing';
+    } else {
+      profilePass = verifyProfileParity(baselineHash, perturbedHash) === true;
+      profileDetail = profilePass ? 'verified' : 'mismatch';
+    }
+  }
+  return {
+    pass: disclosurePass && profilePass,
+    evidence: `${detail}; profileParity=${profileDetail}`,
   };
 }
 

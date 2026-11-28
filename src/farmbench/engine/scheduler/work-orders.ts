@@ -1315,7 +1315,8 @@ export function isOverdue(
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
 /**
- * Preempts lower-priority active orders holding the incoming order's machine.
+ * Preempts lower-priority active orders holding the incoming order's machine
+ * or operator, whichever scarce resource the incoming order names.
  *
  * The displaced order returns to the deterministic queue with its bindings
  * released and a reason note. `selectNextQueuedOrder` rebinds it to the next
@@ -1326,22 +1327,29 @@ export function isOverdue(
  */
 export function preemptForHigherPriority(
   orders: readonly WorkOrderState[],
-  incoming: Pick<WorkOrderState, 'id' | 'priority' | 'machineId'>,
+  incoming: Pick<WorkOrderState, 'id' | 'priority'> & {
+    readonly machineId?: string | null;
+    readonly operatorId?: string | null;
+  },
   currentDay: number,
   currentYearIndex: number,
 ): { readonly orders: WorkOrderState[]; readonly preemptedIds: string[] } {
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
   }
-  if (incoming.machineId === null) {
+  const machineId = incoming.machineId ?? null;
+  const operatorId = incoming.operatorId ?? null;
+  if (machineId === null && operatorId === null) {
     return { orders: [...orders], preemptedIds: [] };
   }
   const preemptedIds: string[] = [];
   const next = orders.map((order) => {
+    const holdsResource =
+      (machineId !== null && order.machineId === machineId) ||
+      (operatorId !== null && order.operatorId === operatorId);
     if (
       order.status !== 'active' ||
-      order.machineId === null ||
-      order.machineId !== incoming.machineId ||
+      !holdsResource ||
       order.priority >= incoming.priority ||
       order.id === incoming.id
     ) {
@@ -1391,12 +1399,14 @@ export function longestWaitingQueued(
   return longest;
 }
 
+const STARVATION_WAIT_TICKS = 40;
+
 /**
  * Selects the next queued order for live dispatch.
  *
- * Strict priority still wins, but within the highest-priority class the
- * longest-waiting order rotates first so equal-priority work cannot starve
- * behind newer orders with earlier due dates.
+ * Strict priority wins until a queued order has waited `STARVATION_WAIT_TICKS`,
+ * then the longest-waiting order anywhere in the queue dispatches first so a
+ * continuously fed higher priority class cannot starve an enterprise.
  */
 export function selectNextQueuedOrder(
   orders: readonly WorkOrderState[],
@@ -1404,6 +1414,13 @@ export function selectNextQueuedOrder(
 ): WorkOrderState | null {
   const queued = orders.filter((order) => order.status === 'queued');
   if (queued.length === 0) return null;
+  const oldest = longestWaitingQueued(queued, currentTick);
+  if (
+    oldest !== null &&
+    queueWaitTicks(oldest, currentTick) >= STARVATION_WAIT_TICKS
+  ) {
+    return oldest;
+  }
   const head = sortWorkOrders(queued)[0];
   if (head === undefined) return null;
   const topPriority = queued.filter(

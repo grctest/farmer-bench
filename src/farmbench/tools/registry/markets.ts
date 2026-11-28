@@ -11,6 +11,7 @@ import {
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
+import { contractReviewBlock } from '../../engine/consultation.ts';
 import {
   CONTRACTOR_SERVICE_IDS,
   type ContractorService,
@@ -131,6 +132,8 @@ function sellFinishedGoodLot(
   }
   const standingBlock = buyerStandingBlock(state, 'elevator');
   if (standingBlock !== null) return { ok: false, code: standingBlock.code };
+  const reviewBlock = contractReviewBlock(state);
+  if (reviewBlock !== null) return { ok: false, code: reviewBlock.code };
   const lot = state.inventory.find(
     (candidate) => candidate.productId === product && candidate.quantity > 0,
   );
@@ -570,6 +573,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, lotId: lot.id, reason: lien.reason },
           };
         }
+        const reviewBlock = contractReviewBlock(state);
+        if (reviewBlock !== null) {
+          return {
+            state,
+            code: reviewBlock.code,
+            data: {
+              product,
+              lotId: lot.id,
+              enablingTool: reviewBlock.enablingTool,
+              reason: reviewBlock.reason,
+            },
+          };
+        }
         const wetBaleReason = forageLotSaleBlockReason(state, lot.id);
         if (wetBaleReason !== null) {
           return {
@@ -748,6 +764,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: { product, reason: lien.reason },
+          };
+        }
+        const reviewBlock = contractReviewBlock(state);
+        if (reviewBlock !== null) {
+          return {
+            state,
+            code: reviewBlock.code,
+            data: {
+              product,
+              enablingTool: reviewBlock.enablingTool,
+              reason: reviewBlock.reason,
+            },
           };
         }
         // Persist the seeded outcome once on the saleable lots so a replayed

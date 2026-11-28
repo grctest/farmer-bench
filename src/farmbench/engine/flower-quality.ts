@@ -124,7 +124,11 @@ export interface FlowerNightInput {
   readonly days: number;
   readonly holdingTemperatureC?: number | null;
   readonly holdingRhPct?: number | null;
+  readonly holdingMode?: 'cooler' | 'no_cooler';
 }
+
+export const NO_COOLER_TEMPERATURE_C = 24;
+export const NO_COOLER_RH_PCT = 55;
 
 /**
  * Degrades flower quality and downgrades the grade monotonically. Purpose:
@@ -138,8 +142,14 @@ export function advanceFlowerQuality(
     throw new RangeError('flower decay days must be non-negative and finite');
   }
   if (input.days === 0) return input.quality;
-  const temperature = input.holdingTemperatureC ?? 12;
-  const humidity = input.holdingRhPct ?? 70;
+  const temperature =
+    input.holdingMode === 'no_cooler'
+      ? NO_COOLER_TEMPERATURE_C
+      : (input.holdingTemperatureC ?? 12);
+  const humidity =
+    input.holdingMode === 'no_cooler'
+      ? NO_COOLER_RH_PCT
+      : (input.holdingRhPct ?? 70);
   const temperaturePenalty = clamp((temperature - 4) * 0.18, 0, 3);
   const humidityPenalty =
     humidity < 80 ? clamp((80 - humidity) * 0.03, 0, 2) : 0;

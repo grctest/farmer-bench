@@ -242,6 +242,5 @@
   "src/farmbench/validity/performance.ts:measureBudget",
   "src/farmbench/validity/performance.ts:measureBudgetAsync",
   "src/farmbench/validity/performance.ts:measureProfile",
-  "src/farmbench/validity/performance.ts:runPerformanceProfile",
   "src/farmbench/validity/performance.ts:summarizeBudgetChecks"
 ]

@@ -426,6 +426,7 @@ const VALIDATION_ARG_KEYS: readonly string[] = [
     'strict',
     'strictLabelMode',
     'dry_run',
+    'enforcePayback',
     'operator',
     'use',
   ]),
@@ -644,7 +645,7 @@ const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = (() => {
 })();
 
 // Publishes the live provider-visible name set for enabling-tool validation.
-installRegisteredToolNames(providerVisibleTools());
+installRegisteredToolNames(nonPlaceholderTools());
 
 /**
  * Immutable phase index (`'*'` tools belong to every phase). Reflection is a
@@ -732,9 +733,13 @@ export function availableToolsForState(
   });
 }
 
-/** Tools visible to providers: registered tools minus gated placeholders. */
-export function providerVisibleTools(): readonly ToolDefinition[] {
+/** Registered tools minus gated placeholders; not phase or state aware. */
+export function nonPlaceholderTools(): readonly ToolDefinition[] {
   return TOOL_REGISTRY.filter((tool) => tool.placeholder !== true);
+}
+
+export function providerVisibleTools(): readonly ToolDefinition[] {
+  return nonPlaceholderTools();
 }
 
 /** One canonical provider/operator-facing tool view. */
@@ -811,7 +816,7 @@ export function exportToolSchemas(): readonly {
   readonly outputSchema: Record<string, unknown>;
 }[] {
   if (SCHEMA_CACHE !== null) return SCHEMA_CACHE;
-  SCHEMA_CACHE = providerVisibleTools().map((tool) => ({
+  SCHEMA_CACHE = nonPlaceholderTools().map((tool) => ({
     name: tool.name,
     description: tool.description,
     domain: tool.domain,

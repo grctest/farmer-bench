@@ -1,7 +1,7 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
-import { uniqueNoticeId } from '../../core/ids.ts';
+import { nextSequenceNumber, uniqueNoticeId } from '../../core/ids.ts';
 
 import { creditCareReserves, recordCareTask } from '../../engine/care.ts';
 import { recordCertificationPractice } from '../../engine/certifications.ts';
@@ -591,7 +591,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const worker: WorkerState = {
-          id: requestedWorkerId || `W-${existing.length + 1}`,
+          id:
+            requestedWorkerId || `W-${nextSequenceNumber('worker', existing)}`,
           role,
           skill,
           hourlyWageCents: wage,

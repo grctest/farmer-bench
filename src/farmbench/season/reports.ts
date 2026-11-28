@@ -1,4 +1,5 @@
 /** Builds separate leaderboard, cost, token, and failure reports for a season. */
+import { hashCatalogProvenance } from '../catalog/loader.ts';
 import { writeFileAtomic } from '../persistence/atomic-write.ts';
 import { NO_ACTION_POLICY } from '../runner/failure-classification.ts';
 import { isRankable } from '../runner/rankability.ts';
@@ -18,7 +19,10 @@ import {
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
 } from '../validity/exploits.ts';
-import type { ArchiveGateEvidence } from '../validity/gates.ts';
+import type {
+  ArchiveGateEvidence,
+  ValidityReleaseReport,
+} from '../validity/gates.ts';
 import {
   type AttemptManifest,
   buildModelCostReports,
@@ -60,12 +64,15 @@ export interface SeasonReport {
   readonly totals: SeasonReportTotals;
   /** Non-scoring NAV reconciliation evidence for every persisted attempt. */
   readonly navAudits: readonly RunNavAudit[];
+  readonly catalogProvenance: string;
+  readonly validity?: ValidityReleaseReport;
 }
 
 /** Structured season report options exchanged between reports callers. */
 export interface SeasonReportOptions {
   readonly priceCentsPerToken?: number;
   readonly generatedAt?: string;
+  readonly validity?: ValidityReleaseReport;
 }
 
 /** Converts attempt manifests into schema-valid, seed-free result records. */
@@ -177,6 +184,8 @@ export function buildSeasonReport(
     navAudits: manifestsToResultRecords(manifests).map((record) =>
       buildRunNavAudit(record),
     ),
+    catalogProvenance: hashCatalogProvenance(),
+    ...(options.validity === undefined ? {} : { validity: options.validity }),
     totals: {
       runCount: manifests.length,
       excludedFromRanking: manifests.filter(
@@ -292,8 +301,28 @@ export async function collectSeasonEvidence(
 export async function writeSeasonReport(
   path: string,
   report: SeasonReport,
+  release?: ValidityReleaseReport,
 ): Promise<string> {
-  assertPublicArtifactDisclosesNoSeed(report);
-  await writeFileAtomic(path, JSON.stringify(report, null, 2));
+  const validity = release ?? report.validity;
+  if (validity !== undefined && !validity.publishable) {
+    const failed = validity.results
+      .filter((result) => !result.pass)
+      .map((result) => result.id)
+      .join(',');
+    throw new Error(
+      `Cannot write a non-publishable season report: ${failed || 'gates failed'}`,
+    );
+  }
+  if (report.catalogProvenance !== hashCatalogProvenance()) {
+    throw new Error(
+      'Season report catalog provenance does not match the current source register',
+    );
+  }
+  const artifact = {
+    ...report,
+    ...(validity === undefined ? {} : { validity }),
+  };
+  assertPublicArtifactDisclosesNoSeed(artifact);
+  await writeFileAtomic(path, JSON.stringify(artifact, null, 2));
   return path;
 }

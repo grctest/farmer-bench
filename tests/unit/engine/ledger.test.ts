@@ -5,6 +5,7 @@ import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
+  closePeriod,
   createLedgerState,
   postLedgerEntry,
   profitAndLossCents,
@@ -51,6 +52,17 @@ describe('double-entry ledger', () => {
       'POST-000003',
     ]);
     assertLedgerBalanced(ledger);
+  });
+
+  test('rejects postings after a period is closed', () => {
+    const closed = closePeriod(createLedgerState(), clock, 'close');
+    expect(closed.closed).toBe(true);
+    expect(() =>
+      postLedgerEntry(closed, clock, 'late', [
+        { accountId: 'cash', direction: 'debit', amountCents: 100 },
+        { accountId: 'crop_sales', direction: 'credit', amountCents: 100 },
+      ]),
+    ).toThrow(/period closed/);
   });
 
   test('rejects unbalanced, unknown, repeated, and non-positive entries', () => {

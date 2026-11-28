@@ -91,6 +91,7 @@ function scoutingPressureBlock(
     data: {
       fieldId,
       enablingTool: 'scout_field',
+      enablingTools: ['scout_field', 'scout_field_visit'],
       scoutedDay,
       reason: 'most recent scouting pressure is below the action threshold',
     },
@@ -126,6 +127,7 @@ export function sprayThresholdBlock(
         fieldId,
         code: SCOUT_REQUIRED,
         enablingTool: 'scout_field',
+        enablingTools: ['scout_field', 'scout_field_visit'],
         freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS,
         reason: 'no scouting record exists for an economic spray decision',
       },
@@ -140,6 +142,7 @@ export function sprayThresholdBlock(
           fieldId,
           code: SCOUT_REQUIRED,
           enablingTool: 'scout_field',
+          enablingTools: ['scout_field', 'scout_field_visit'],
           lastScoutedDay: latest.day,
           scoutAgeDays: age,
           freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS,
@@ -154,6 +157,7 @@ export function sprayThresholdBlock(
         data: {
           fieldId,
           enablingTool: 'scout_field',
+          enablingTools: ['scout_field', 'scout_field_visit'],
           scoutedDay: latest.day,
           reason:
             'most recent scouting is below the economic treatment threshold',
@@ -207,6 +211,7 @@ export function sprayThresholdBlock(
       data: {
         fieldId,
         enablingTool: 'scout_field',
+        enablingTools: ['scout_field', 'scout_field_visit'],
         resistance: resistance.resistance,
         reason: 'same-mode resistance too high for another spray pass',
       },

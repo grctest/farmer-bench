@@ -2,11 +2,13 @@
 
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
+import { uniform } from '../../core/rng.ts';
 import { standingRating } from '../../engine/advisories.ts';
 import {
   CALIBRATED_PROGRAMS,
   FSA_CALIBRATED_RULES,
   fsaSignupOpen,
+  RMA_CROP_PROFILES,
 } from '../../engine/calibrated-finance.ts';
 import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
@@ -18,7 +20,10 @@ import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { fsaPaymentReadout } from '../../engine/fsa.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
-import { seededBriefingRumours } from '../../engine/info-network.ts';
+import {
+  BRIEFING_RUMOUR_TAGS,
+  seededBriefingRumours,
+} from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
@@ -26,6 +31,7 @@ import {
   INSURANCE_ADJUSTER_SERVICE,
   RMA_INSURANCE_DEADLINES,
 } from '../../engine/insurance-engine.ts';
+import { ppeStatus } from '../../engine/labour-compliance.ts';
 import { CHART_OF_ACCOUNTS } from '../../engine/ledger.ts';
 import { forwardOfferPriceCents } from '../../engine/marketing-contracts.ts';
 import {
@@ -304,24 +310,42 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get',
       phase: '*',
       description: 'Return the current agent-visible observation.',
-      invoke: (state, _args, context) => ({
-        state,
-        code: 'OK',
-        data: {
-          ...buildObservation(state, {
-            ...(context?.includeYesterday === undefined
-              ? {}
-              : { includeYesterday: context.includeYesterday }),
-            ...(context?.seed === undefined ? {} : { seed: context.seed }),
-          }),
-          // Seeded rumour draws with the published reliability bands.
-          rumours: seededBriefingRumours(
-            typeof context?.seed === 'string' ? context.seed : 'farmbench',
-            state.clock.yearIndex,
-            state.clock.day,
-          ),
-        },
-      }),
+      invoke: (state, _args, context) => {
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const yearIndex = state.clock.yearIndex;
+        const observedDay = state.clock.day;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...buildObservation(state, {
+              ...(context?.includeYesterday === undefined
+                ? {}
+                : { includeYesterday: context.includeYesterday }),
+              ...(context?.seed === undefined ? {} : { seed: context.seed }),
+            }),
+            rumours: BRIEFING_RUMOUR_TAGS.flatMap((tag, index) => {
+              const claimLag = Math.floor(
+                uniform(
+                  seed,
+                  'advice',
+                  observedDay,
+                  `claimlag:${yearIndex}:${tag}`,
+                  0,
+                ) * 6,
+              );
+              const item = seededBriefingRumours(
+                seed,
+                yearIndex,
+                observedDay,
+                Math.max(0, observedDay - claimLag),
+              )[index];
+              return item === undefined ? [] : [item];
+            }),
+          },
+        };
+      },
     },
   },
   {
@@ -1206,6 +1230,35 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ),
             nonCropPolicies,
             nonCropPolicyCount: nonCropPolicies.length,
+            coverageBasis: {
+              policyCount: policies.length,
+              coverageLadder: Object.keys(
+                RMA_CROP_PROFILES.corn.producerPremiumCentsPerAcre,
+              ).map(Number),
+              note: 'APH is the catalog crop profile constant; no multi-year production history is modeled.',
+              policies: policies.map((policy) => {
+                const cropId = policy.cropId ?? 'corn';
+                const calibrated = Object.hasOwn(RMA_CROP_PROFILES, cropId)
+                  ? RMA_CROP_PROFILES[cropId as keyof typeof RMA_CROP_PROFILES]
+                  : undefined;
+                return {
+                  policyId: policy.policyId,
+                  cropId,
+                  coverageLevelPct: Math.round(policy.coverageLevel * 100),
+                  guaranteeBuPerAcre: policy.aph * policy.coverageLevel,
+                  aph: policy.aph,
+                  aphSource:
+                    calibrated === undefined ? 'policy_term' : 'rma_profile',
+                  aphHistory: [],
+                  subsidyPct: policy.subsidyPct,
+                  subsidySource: 'policy_term',
+                  premiumRateSource:
+                    calibrated === undefined
+                      ? 'policy_term'
+                      : 'rma_catalog_premium',
+                };
+              }),
+            },
           },
         };
       },
@@ -1368,7 +1421,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           | { readonly incidents: number; readonly ppeStock?: number }
           | undefined;
         const ppeStock = safety?.ppeStock ?? 0;
-        const ppeFactor = ppeStock > 0 ? 0.75 : 1;
+        const ppeFactor = ppeStatus(state).factor;
         const temperatureC = dailyWeather(
           context?.seed ?? 'farmbench',
           state.clock.day,

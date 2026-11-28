@@ -247,7 +247,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_power_export',
       phase: 'M/A/E',
       description:
-        'Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.',
+        'Canonical metered-export settlement tool; settle_power_export is a registered alias of it. Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const quote = powerExportQuoteCents(state);

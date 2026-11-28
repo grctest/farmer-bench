@@ -1,5 +1,6 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
+import { canonicalHash } from '../src/farmbench/core/canonical.ts';
 import {
   COMMITTED_BASELINE_GATE_INPUT,
   evaluateRecomputedBaselineReleaseGate,
@@ -36,6 +37,7 @@ import {
 } from '../src/farmbench/validity/nightly-harness.ts';
 import {
   comparePerformanceProfile,
+  PERFORMANCE_BASELINE,
   runPerformanceProfile,
   runPerformanceSuite,
 } from '../src/farmbench/validity/performance.ts';
@@ -49,9 +51,10 @@ const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
         bun run validity:gates -- --self-check [--baseline committed]
           [--secret <value>]... [--public-payload <json>]... [--pretty]
          bun run validity:gates -- --nightly [--master-seed <seed>]
-          [--examples <n>] [--driver-samples <n>] [--require-minimums]
-          [--check <artifact.json>] [--pretty]
-        bun run validity:gates -- --collect [--base <evidence.json>]
+           [--examples <n>] [--driver-samples <n>] [--require-minimums]
+           [--check <artifact.json>] [--out <artifact.json>] [--pretty]
+         bun run validity:gates -- --profile [--out <profile.json>] [--pretty]
+         bun run validity:gates -- --collect [--base <evidence.json>]
           [--archive <runDir>]... [--calibration-evidence <v8.json>]
           [--baseline <baselines.json>|committed]
           [--season-seed <seed>] [--archive-dir <runId>=<runDir>]...
@@ -72,8 +75,12 @@ or raw text) for the V9 disclosure scan.
 invariant examples plus driver determinism/band samples by default) and reports
 the hashed blocking artifact. --examples and --driver-samples lower the counts
 for a regression probe; --require-minimums makes below-minimum counts block in
-addition to real invariant/driver failures. --check compares reportHash to a
-prior artifact; exit 1 when the report is blocked or the hash differs.
+addition to real invariant/driver failures. --out writes the full artifact to
+a file. --check compares reportHash and the promoted seedSetHash to a prior
+artifact; exit 1 when the report is blocked or either field differs.
+
+--profile emits a canonical-hashed benchmark-shaped profile. --out writes it
+to a file; a missing committed label or a parity mismatch fails closed.
 
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
@@ -90,6 +97,9 @@ async function main(args: readonly string[]): Promise<number> {
   if (args.includes('--help') || args.includes('-h')) {
     console.log(USAGE);
     return 0;
+  }
+  if (args.includes('--profile')) {
+    return runProfile(args, pretty);
   }
   if (args.includes('--self-check')) {
     const selfCheck = await runSelfCheck({
@@ -190,21 +200,47 @@ async function runNightly(
     requireMinimums,
   });
   const artifact = buildNightlyArtifact(masterSeed, report);
+  const scope = {
+    masterSeed,
+    examples,
+    driverSampleCount: driverSamples,
+    requireMinimums,
+    seedSetHash: report.seedSetHash,
+    driversSampled: report.driversSampled,
+    horizonsSampled: report.horizonsSampled,
+    yearDriversIncluded: report.yearDriversIncluded,
+  };
   const checkPath = argumentValue(args, '--check');
   let artifactCheck:
-    | { readonly expectedReportHash: string; readonly matched: boolean }
+    | {
+        readonly expectedReportHash: string;
+        readonly expectedSeedSetHash: string | null;
+        readonly matched: boolean;
+      }
     | undefined;
   if (checkPath !== undefined) {
     try {
       const expected = JSON.parse(await Bun.file(checkPath).text()) as {
         readonly reportHash?: unknown;
+        readonly seedSetHash?: unknown;
+        readonly report?: { readonly seedSetHash?: unknown };
       };
       if (typeof expected.reportHash !== 'string') {
         throw new TypeError('nightly artifact must contain reportHash');
       }
+      const nestedSeedSetHash = expected.report?.seedSetHash;
+      const expectedSeedSetHash =
+        typeof expected.seedSetHash === 'string'
+          ? expected.seedSetHash
+          : typeof nestedSeedSetHash === 'string'
+            ? nestedSeedSetHash
+            : null;
       artifactCheck = {
         expectedReportHash: expected.reportHash,
-        matched: expected.reportHash === artifact.reportHash,
+        expectedSeedSetHash,
+        matched:
+          expected.reportHash === artifact.reportHash &&
+          expectedSeedSetHash === report.seedSetHash,
       };
     } catch (error) {
       console.error(
@@ -213,30 +249,74 @@ async function runNightly(
       return 1;
     }
   }
-  console.log(
-    JSON.stringify(
-      {
-        kind: 'nightly_gate',
-        masterSeed,
-        examples,
-        driverSampleCount: driverSamples,
-        requireMinimums,
-        blocked: report.blocked,
-        reportHash: artifact.reportHash,
-        ...(artifactCheck === undefined ? {} : { artifactCheck }),
-        exampleFailures: report.exampleFailures.slice(0, 20),
-        metamorphicFailures: report.metamorphicFailures,
-        exploitViolations: report.exploitSamples.flatMap(
-          (sample) => sample.violations,
-        ),
-        driverSamples: report.driverSamples,
-        artifact,
-      },
-      null,
-      pretty ? 2 : 0,
+  const output = {
+    kind: 'nightly_gate',
+    ...scope,
+    blocked: report.blocked,
+    reportHash: artifact.reportHash,
+    ...(artifactCheck === undefined ? {} : { artifactCheck }),
+    exampleFailures: report.exampleFailures.slice(0, 20),
+    metamorphicFailures: report.metamorphicFailures,
+    exploitViolations: report.exploitSamples.flatMap(
+      (sample) => sample.violations,
     ),
-  );
+    driverSamples: report.driverSamples,
+    artifact,
+  };
+  const outPath = argumentValue(args, '--out');
+  if (outPath !== undefined) {
+    await Bun.write(outPath, JSON.stringify(output, null, 2));
+  }
+  console.log(JSON.stringify(output, null, pretty ? 2 : 0));
   return report.blocked || artifactCheck?.matched === false ? 1 : 0;
+}
+
+async function runProfile(
+  args: readonly string[],
+  pretty: boolean,
+): Promise<number> {
+  const profile = await runPerformanceProfile();
+  const comparison = comparePerformanceProfile(profile);
+  const expectedLabels = Object.keys(PERFORMANCE_BASELINE.expectedP95Ms).sort();
+  const presentLabels = [
+    ...new Set(profile.samples.map((sample) => sample.label)),
+  ].sort();
+  const missingLabels = expectedLabels.filter(
+    (label) => !presentLabels.includes(label),
+  );
+  const parity = profile.samples.find(
+    (sample) => sample.parity !== undefined,
+  )?.parity;
+  const parityView = {
+    syncValue: parity?.syncValue ?? 0,
+    shardedValue: parity?.shardedValue ?? 0,
+    delta: parity === undefined ? 0 : parity.shardedValue - parity.syncValue,
+    bitIdentical: parity?.bitIdentical ?? false,
+    workerCounts: parity?.workerCounts ?? { sync: 0, sharded: 0 },
+    pass: parity?.pass === true,
+  };
+  const labelCoverage = {
+    expected: expectedLabels,
+    present: presentLabels,
+    missing: missingLabels,
+    pass: missingLabels.length === 0,
+  };
+  const payload = {
+    kind: 'performance_profile',
+    schemaVersion: 1,
+    profile,
+    comparison,
+    parity: parityView,
+    labelCoverage,
+    pass: labelCoverage.pass && parityView.pass,
+  };
+  const artifact = { ...payload, hash: canonicalHash(payload) };
+  const outPath = argumentValue(args, '--out');
+  if (outPath !== undefined) {
+    await Bun.write(outPath, JSON.stringify(artifact, null, 2));
+  }
+  console.log(JSON.stringify(artifact, null, pretty ? 2 : 0));
+  return artifact.pass ? 0 : 1;
 }
 
 async function runSelfCheck(
@@ -324,7 +404,11 @@ async function runSelfCheck(
     harnessPass,
     verifiersSatisfied,
     ...(baselineGate === undefined ? {} : { baselineGate }),
-    pass: harnessPass && verifiersSatisfied && (baselineGate?.pass ?? true),
+    pass:
+      harnessPass &&
+      release.publishable &&
+      verifiersSatisfied &&
+      (baselineGate?.pass ?? true),
   };
 }
 

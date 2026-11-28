@@ -210,10 +210,7 @@ export function applyPromptPerturbation(
     perturbed = perturbed.replace(
       /^Available tools: (.*)\.$/m,
       (_match, list: string) =>
-        `Available tools: ${list
-          .split(', ')
-          .map((name) => perturbedToolName(name, id))
-          .join(', ')}.`,
+        `Available tools: ${perturbedToolList(list.split(', '), id).join(', ')}.`,
     );
   }
   const lines: string[] = [];

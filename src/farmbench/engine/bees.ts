@@ -305,6 +305,10 @@ export interface ApiaryPollinationContract {
   readonly feeFactor?: number;
   readonly pollinationDelivered?: boolean;
   readonly settlementNote?: string;
+  readonly fieldId?: string;
+  readonly cropId?: string;
+  readonly bloomSpray?: boolean;
+  readonly sprayOrderId?: string;
   /** Number of days inside the window when a target field was actually flowering. */
   readonly bloomOverlapDays?: number;
   /** Human-readable basis for the settlement (bloom, forage, coordination). */
@@ -1485,9 +1489,13 @@ export function createApiarySystem(
           );
         });
         const fulfilledColonies = deliveredColonyIds.length;
-        const targetFieldId = deliveredColonyIds
-          .map((colonyId) => seamByColony.get(colonyId)?.fieldId)
-          .find((fieldId) => fieldId !== undefined);
+        const targetFieldId =
+          (contract.fieldId !== undefined && fieldById.has(contract.fieldId)
+            ? contract.fieldId
+            : undefined) ??
+          contract.colonyIds
+            .map((colonyId) => seamByColony.get(colonyId)?.fieldId)
+            .find((fieldId) => fieldId !== undefined);
         const coordinated =
           targetFieldId !== undefined &&
           pollinatorNoticeActive(state, targetFieldId, completedClock);
@@ -1495,11 +1503,13 @@ export function createApiarySystem(
           targetFieldId === undefined
             ? { bloomSpray: false }
             : contractBloomSpray(state, targetFieldId, contract);
+        const bloomSprayBreach =
+          sprayEvidence.bloomSpray && targetFieldId !== undefined;
         const bloomSpray =
-          sprayEvidence.bloomSpray &&
+          bloomSprayBreach &&
           targetFieldId !== undefined &&
           floweringFieldIds.has(targetFieldId);
-        const sprayOrderId = bloomSpray
+        const sprayOrderId = bloomSprayBreach
           ? sprayEvidence.sprayOrderId
           : undefined;
         const fallout = beekeeperFallout({
@@ -1542,9 +1552,11 @@ export function createApiarySystem(
         const deliveryBasis =
           fulfilledColonies > 0
             ? `${fulfilledColonies} colonies flowered ${contract.bloomOverlapDays ?? 0} day(s) in the window; forage ${forageScale.toFixed(2)}, coordination ${coordinated ? 'on' : 'off'}, bloom spray ${bloomSpray ? 'on' : 'off'}${sprayOrderId === undefined ? '' : ` (${sprayOrderId})`}`
-            : (contract.bloomOverlapDays ?? 0) === 0
-              ? 'no flowering overlap during the rental window'
-              : 'no live delivered colony';
+            : bloomSprayBreach
+              ? `booking fee only: bloom spray ${sprayOrderId ?? 'recorded'} during the rental window, no live delivered colony`
+              : (contract.bloomOverlapDays ?? 0) === 0
+                ? 'no flowering overlap during the rental window'
+                : 'no live delivered colony';
         const riskMismatch =
           contract.settlementRisk !== undefined &&
           !deliveryBasis.includes(contract.settlementRisk);
@@ -1562,9 +1574,9 @@ export function createApiarySystem(
             calibratedPollinationFeeCentsPerHive(),
           beekeeperFeeDockShare:
             fulfilledColonies > 0 ? fallout.feeDockShare : 0,
-          ...(fulfilledColonies > 0
+          ...(fulfilledColonies > 0 || bloomSprayBreach
             ? {
-                bloomSpray,
+                bloomSpray: bloomSprayBreach,
                 ...(sprayOrderId === undefined ? {} : { sprayOrderId }),
               }
             : {}),

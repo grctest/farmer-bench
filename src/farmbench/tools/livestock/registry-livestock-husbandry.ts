@@ -8,6 +8,7 @@ import {
 } from '../../engine/dairy-operations.ts';
 import { recordHealthTaskOutcome } from '../../engine/herd-health-programme.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { callVetLivestock } from '../../engine/livestock/call-vet.ts';
 import {
   advanceGestation,
   BREEDING_WINDOWS,
@@ -22,7 +23,6 @@ import {
   parseAnimalScope,
   writeHerdCalvingGenetics,
 } from '../../engine/livestock-cohorts.ts';
-import { clearHerdDisease } from '../../engine/livestock-disease.ts';
 import {
   epdAdjustedBirthWeightKg,
   sireGrowthEpdKg,
@@ -35,7 +35,6 @@ import {
 import {
   assessTreatmentPrecision,
   TREATMENT_PRODUCT_RULES,
-  vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
@@ -51,12 +50,6 @@ import {
   SEMEN_FEES_CENTS,
 } from '../../engine/livestock-ration.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
-import {
-  adjustReputation,
-  COUNTERPARTY,
-  getReputationScore,
-  reputationServiceFeeMultiplier,
-} from '../../engine/reputation.ts';
 import {
   applyRoutineProcedure,
   isRoutineProcedure,
@@ -916,92 +909,6 @@ function assistBirthLivestock(
       ...(input['skill'] === undefined ? {} : { ignoredArgs: ['skill'] }),
       dystociaSeverity: risk.severity,
       dystociaNote: risk.note,
-    },
-  };
-}
-
-/** Calls a veterinarian for the herd. */
-function callVetLivestock(
-  state: FarmState,
-  _input: Record<string, unknown>,
-  herd: HerdState,
-  index: number,
-  _context: ToolInvocationContext | undefined,
-): ToolInvocationResult {
-  const herdId = herd.id;
-  // A vet visit is a vet-signed procedure: the persisted script must be on
-  // file before any fee or health change. `issue_vet_script` is the path.
-  if (vetScriptFor(state, herdId, 'vet_visit') === undefined) {
-    return {
-      state,
-      code: 'VET_SCRIPT_REQUIRED',
-      data: { herdId, enablingTool: 'issue_vet_script' },
-    };
-  }
-  // Farm visit: +10 health (capped at 100) for a flat $80 fee. A visit also
-  // clears an active disease/quarantine (the test-and-treat path).
-  if ((herd.healthPct ?? 100) >= 100 && herd.disease === undefined) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { herdId, reason: 'herd is already at full health' },
-    };
-  }
-  const FEE_CENTS = 8000;
-  // Standing is read from canonical state; a caller cannot supply a score.
-  const feeCents = Math.max(
-    1,
-    Math.round(
-      FEE_CENTS *
-        reputationServiceFeeMultiplier(
-          getReputationScore(state, COUNTERPARTY.vet),
-        ),
-    ),
-  );
-  if (state.finance.cashCents < feeCents) {
-    return {
-      state,
-      code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: feeCents },
-    };
-  }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
-    `Vet visit: ${herd.id}`,
-    [
-      { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
-      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
-    ],
-  );
-  const livestock = [...state.livestock];
-  livestock[index] = {
-    ...clearHerdDisease(herd),
-    healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
-  };
-  return {
-    state: adjustReputation(
-      {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-        livestock,
-      },
-      COUNTERPARTY.vet,
-      1,
-      'vet visit settled',
-      state.clock,
-    ),
-    code: 'OK',
-    data: {
-      herdId,
-      feeCents,
-      ...(herd.disease === undefined
-        ? {}
-        : { clearedDisease: herd.disease.pathogen }),
     },
   };
 }

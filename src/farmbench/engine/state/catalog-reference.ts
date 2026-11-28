@@ -33,6 +33,25 @@ export function collectObjectReferences(value: unknown): Set<object> {
 
 const EMPTY_OBJECT_SET: ReadonlySet<object> = new Set<object>();
 const CATALOG_OBJECT_SETS = new WeakMap<object, ReadonlySet<object>>();
+const CATALOG_ROW_FINGERPRINTS = new Set<string>();
+
+function rowFingerprint(value: object): string | undefined {
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length < 3 || typeof record['id'] !== 'string') return undefined;
+  const sorted = [...keys].sort();
+  const scalars = sorted.map((key) => {
+    const item = record[key];
+    return `${key}:${item !== null && typeof item === 'object' ? '@' : String(item)}`;
+  });
+  return `${sorted.join(',')}::${scalars.join(',')}`;
+}
+
+function isCatalogObject(value: object, shared: ReadonlySet<object>): boolean {
+  if (shared.has(value)) return true;
+  const fingerprint = rowFingerprint(value);
+  return fingerprint !== undefined && CATALOG_ROW_FINGERPRINTS.has(fingerprint);
+}
 
 /** Returns the cached object graph of a catalog bundle. */
 function catalogObjectSet(catalog: unknown): ReadonlySet<object> {
@@ -40,6 +59,10 @@ function catalogObjectSet(catalog: unknown): ReadonlySet<object> {
   const cached = CATALOG_OBJECT_SETS.get(catalog);
   if (cached !== undefined) return cached;
   const collected = collectObjectReferences(catalog);
+  for (const object of collected) {
+    const fingerprint = rowFingerprint(object);
+    if (fingerprint !== undefined) CATALOG_ROW_FINGERPRINTS.add(fingerprint);
+  }
   CATALOG_OBJECT_SETS.set(catalog, collected);
   return collected;
 }
@@ -51,7 +74,9 @@ export function sharedCatalogReferences(
 ): object[] {
   const catalogObjects = catalogObjectSet(catalog);
   const stateObjects = collectObjectReferences(state);
-  return [...stateObjects].filter((object) => catalogObjects.has(object));
+  return [...stateObjects].filter((object) =>
+    isCatalogObject(object, catalogObjects),
+  );
 }
 
 /** Rejects state that embeds catalog records instead of referencing their IDs. */
@@ -78,7 +103,7 @@ export function detachCatalogReferences<T>(state: T, catalog: unknown): T {
   if (shared.size === 0) return state;
   const detach = (value: unknown): unknown => {
     if (value === null || typeof value !== 'object') return value;
-    if (shared.has(value)) return structuredClone(value);
+    if (isCatalogObject(value, shared)) return structuredClone(value);
     if (Array.isArray(value)) {
       let changed = false;
       const items = value.map((item) => {

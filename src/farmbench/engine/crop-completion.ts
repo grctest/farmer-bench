@@ -113,6 +113,7 @@ import {
   flowerStandHarvestReady,
   sensitivitiesForCrop,
 } from './phenology.ts';
+import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderState,
@@ -1355,16 +1356,15 @@ function applyFlowerHarvestCompletion(
   });
   const residueKgHa = residueKgHaForHarvest(crop.id, harvestedPounds, 'lb');
   const carriedResidueKgHa = (field.residueKgHa ?? 0) * 0.2 + residueKgHa;
+  const skillFactor = workerSkillFactor(state, order.operatorId);
   const valueCentsPerUnit = Math.max(
     0,
     Math.round(
-      crop.base_price.amount_cents *
-        quality.valueFactor *
-        workerSkillFactor(state, order.operatorId),
+      crop.base_price.amount_cents * quality.valueFactor * skillFactor,
     ),
   );
   const baseLot = harvestToInventory({
-    id: `L-${order.id}`,
+    id: `FL-${order.id}`,
     cropId: crop.id,
     handlingClass: FLOWER_HANDLING_CLASS,
     basePriceCentsPerUnit: crop.base_price.amount_cents,
@@ -1417,9 +1417,52 @@ function applyFlowerHarvestCompletion(
       },
     };
   }
+  const labourRequirement = handHarvestLabourRequirementForCrop(
+    crop.id,
+    field.acres,
+  );
+  const cutLabourCents =
+    labourRequirement === null
+      ? 0
+      : Math.max(
+          1,
+          Math.round(
+            (labourRequirement.costCentsPerAcre * field.acres) /
+              Math.max(0.5, skillFactor),
+          ),
+        );
+  const ledger =
+    cutLabourCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          completedClock,
+          `Flower cut labour (${order.id})`,
+          [
+            {
+              accountId: 'labor',
+              direction: 'debit',
+              amountCents: cutLabourCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: cutLabourCents,
+            },
+          ],
+        )
+      : state.ledger;
   return {
     ...state,
     fields,
+    ledger,
+    ...(cutLabourCents > 0
+      ? {
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        }
+      : {}),
     inventory: [...state.inventory, baseLot],
     harvestLog: [
       ...(state.harvestLog ?? []),

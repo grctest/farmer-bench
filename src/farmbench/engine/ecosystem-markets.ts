@@ -498,7 +498,11 @@ export function expireEcosystemRecordsForState(
     ) {
       return record;
     }
-    const paymentCents = Math.max(0, record.settlementQuoteCents ?? 0);
+    const quote = record.settlementQuoteCents;
+    const paymentCents =
+      quote !== undefined && Number.isSafeInteger(quote) && quote >= 0
+        ? quote
+        : 0;
     if (paymentCents <= 0) return record;
     ledger = postLedgerEntry(
       ledger,

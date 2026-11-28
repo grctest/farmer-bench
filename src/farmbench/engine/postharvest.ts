@@ -5,6 +5,7 @@
  * charges labour and utilities, trims a small loss and raises the lot's grade
  * and value — the premium a real packhouse earns for handling and cooling.
  */
+import { assertSafeInteger } from '../core/money.ts';
 import {
   type BushelCrop,
   bushelsToKilograms,
@@ -435,7 +436,7 @@ export function processHarvestLot(
     0,
     profile.capacityKgPerDay - (processed[lineId] ?? 0),
   );
-  const consumedKg = Math.min(lotKg, Math.round(remaining));
+  const consumedKg = assertSafeInteger(Math.round(Math.min(lotKg, remaining)));
   if (consumedKg <= 0) return { ok: false, code: 'CAPACITY_EXCEEDED' };
   const consumedUnits = kgToLotUnit(consumedKg, lot.unit, lot.productId);
   if (consumedUnits === undefined || consumedUnits <= 0) {

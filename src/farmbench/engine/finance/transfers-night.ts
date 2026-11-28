@@ -322,7 +322,8 @@ export function crpRentalNight(
           next = applyLeaseClawback(next, activeLease.leaseId, clock);
         }
         const fine = 25000;
-        if (activeLease === undefined && next.finance.cashCents >= fine) {
+        if (activeLease === undefined) {
+          const paid = Math.min(Math.max(0, next.finance.cashCents), fine);
           next = applyEffects(
             next,
             [
@@ -335,11 +336,24 @@ export function crpRentalNight(
                     direction: 'debit',
                     amountCents: fine,
                   },
-                  {
-                    accountId: 'cash',
-                    direction: 'credit',
-                    amountCents: fine,
-                  },
+                  ...(paid > 0
+                    ? [
+                        {
+                          accountId: 'cash' as const,
+                          direction: 'credit' as const,
+                          amountCents: paid,
+                        },
+                      ]
+                    : []),
+                  ...(fine - paid > 0
+                    ? [
+                        {
+                          accountId: 'accounts_payable' as const,
+                          direction: 'credit' as const,
+                          amountCents: fine - paid,
+                        },
+                      ]
+                    : []),
                 ],
               },
             ],

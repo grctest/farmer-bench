@@ -157,8 +157,9 @@ export const SAFETY_INCIDENT_COST_CENTS = 5_000;
 
 /**
  * Records a safety incident: bumps the incident count surfaced by
- * get_safety_status, files a SAFETY_INCIDENT notice and books the published
- * incident cost, bounded by available cash. The count is the tool surfacing.
+ * get_safety_status, files a SAFETY_INCIDENT notice and books the full
+ * published incident cost, deferring any amount cash cannot cover to
+ * accounts payable. The count is the tool surfacing.
  */
 export function recordSafetyIncident(
   state: FarmState,
@@ -168,31 +169,44 @@ export function recordSafetyIncident(
     throw new RangeError('incident category must not be blank');
   }
   const incidents = (state.safety?.incidents ?? 0) + 1;
-  const costCents = Math.min(
-    SAFETY_INCIDENT_COST_CENTS,
-    Math.max(0, state.finance.cashCents),
-  );
-  const ledger =
-    costCents === 0
-      ? state.ledger
-      : postLedgerEntry(
-          state.ledger,
-          state.clock,
-          `Safety incident: ${input.category}`,
-          [
+  const costCents = SAFETY_INCIDENT_COST_CENTS;
+  const paidCents = Math.min(Math.max(0, state.finance.cashCents), costCents);
+  const unpaidCents = costCents - paidCents;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Safety incident: ${input.category}`,
+    [
+      {
+        accountId: 'professional_fees',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      ...(paidCents > 0
+        ? [
             {
-              accountId: 'professional_fees',
-              direction: 'debit',
-              amountCents: costCents,
+              accountId: 'cash' as const,
+              direction: 'credit' as const,
+              amountCents: paidCents,
             },
-            { accountId: 'cash', direction: 'credit', amountCents: costCents },
-          ],
-        );
+          ]
+        : []),
+      ...(unpaidCents > 0
+        ? [
+            {
+              accountId: 'accounts_payable' as const,
+              direction: 'credit' as const,
+              amountCents: unpaidCents,
+            },
+          ]
+        : []),
+    ],
+  );
   return {
     ...state,
     ledger,
     finance:
-      costCents === 0
+      paidCents === 0
         ? state.finance
         : {
             ...state.finance,

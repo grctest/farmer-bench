@@ -22,6 +22,7 @@ import {
 } from '../../engine/info-state.ts';
 import {
   activeSubscriptions,
+  adviceSubscriptionMultiplier,
   createActiveSubscription,
   hasActiveSubscription,
   SUBSCRIPTION_CATALOG,
@@ -507,7 +508,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_subscriptions',
       phase: '*',
       description:
-        'List active information subscriptions, covered advice sources and the current noise multiplier.',
+        'List active information subscriptions, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers.',
       invoke: (state) => {
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
@@ -523,6 +524,18 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             noiseMultiplier: subscriptionNoiseMultiplier(
               info.subscriptionRecords,
               current,
+            ),
+            noiseMultiplierNote: 'combined catalog multiplier (not per-source)',
+            sourceNoiseMultipliers: Object.fromEntries(
+              PUBLISHED_ADVICE_SOURCES.map((source) => [
+                source.id,
+                adviceSubscriptionMultiplier(
+                  info.subscriptionRecords,
+                  source.kind,
+                  current,
+                  source.id,
+                ),
+              ]),
             ),
           },
         };

@@ -225,9 +225,7 @@ export function capacityResourcesForState(
     // Crew is derived from the people actually on payroll. `base.crew` is a
     // fallback for callers with no state, never a phantom-slot floor.
     crew: 1 + employed,
-    ...(base.effectiveCrewHoursFactor === undefined
-      ? { effectiveCrewHoursFactor }
-      : {}),
+    effectiveCrewHoursFactor,
     machines:
       state.machinery.machines.length > 0 ? serviceable.length : base.machines,
     // Truck slots follow the serviceable truck fleet only. A phantom-slot

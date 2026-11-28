@@ -48,6 +48,7 @@ export function zoneFactor(legacyFactor: number, fraction: number): number {
 /** Structured zone commit result exchanged between zone commit callers. */
 export interface ZoneCommitResult {
   readonly state: FarmState;
+  readonly order: WorkOrderState;
   readonly committed: boolean;
   readonly event: {
     readonly type: 'emit';
@@ -72,7 +73,7 @@ export function applyZoneCompletion(
     throw new TypeError(`cannot commit incomplete zone ${zoneId}`);
   }
   if (order.committedZones?.includes(zoneId) === true) {
-    return { state, committed: false, event: null };
+    return { state, order, committed: false, event: null };
   }
   const zone = order.zones?.find((candidate) => candidate.id === zoneId);
   const fraction =
@@ -86,8 +87,12 @@ export function applyZoneCompletion(
     code: 'ZONE_COMPLETE' as const,
     message: `${order.id} zone ${zoneId} complete`,
   };
-  void commitZone;
-  return { state: next, committed: true, event };
+  return {
+    state: next,
+    order: commitZone(order, zoneId),
+    committed: true,
+    event,
+  };
 }
 
 /** Field-level proportional interim for C-owned tillage/residue ops. */

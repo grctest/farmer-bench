@@ -19,6 +19,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Tool entries for the opt-in vertebrate pest domain. */
 export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
@@ -30,7 +31,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'scout_wildlife',
       phase: 'M/A/E',
       description:
-        'Buy a vertebrate-pest scouting visit for one field. Charges the standard scouting fee, returns a noisy per-species pressure estimate, and appends a bounded wildlife observation. Hidden pressure is never published.',
+        'Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee, returns a noisy per-species pressure estimate, and appends a bounded wildlife observation. Hidden pressure is never published.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -106,7 +107,14 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'install_wildlife_control',
       phase: 'M/A/E',
       description:
-        'Buy and install one physical or deterrent wildlife control on a field. Returns cost and the bounded record; efficacy decays and controls expire. Pass enforcePayback=true to refuse purchases below the economic threshold.',
+        'Buy and install one physical or deterrent wildlife control on a field. The economic payback threshold is enforced by default: a below-threshold purchase is refused before cash moves. Scout with scout_wildlife first to see the pressure evidence behind the threshold; pass advisoryOnly=true for research to record the decision without enforcement. Returns cost and the bounded record; efficacy decays and controls expire.',
+      inputSchema: schemaWithExtraArgs(
+        'install_wildlife_control',
+        'field_work',
+        {
+          advisoryOnly: { type: 'boolean' },
+        },
+      ),
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -119,7 +127,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           controlId,
           state.clock,
-          { requireEconomicPayback: input['enforcePayback'] === true },
+          { requireEconomicPayback: input['advisoryOnly'] !== true },
         );
         return result.ok
           ? {
@@ -146,7 +154,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. Read-only; returns nulls when the field has never been scouted or protected.',
+        'Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -154,11 +162,12 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
-        const wildlife = field.wildlife;
+        const installed = field.wildlife?.controls ?? [];
         const pressureStatus = observedWildlifePressureStatus(
           field,
           state.clock,
         );
+        const observation = freshWildlifeObservation(field, state.clock);
         return {
           state,
           code: 'OK',
@@ -167,9 +176,28 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             observedPressure: pressureStatus.pressure,
             observationAgeDays: pressureStatus.observationAgeDays,
             staleObservation: pressureStatus.stale,
-            lastObservation:
-              freshWildlifeObservation(field, state.clock)?.values ?? null,
-            controls: (wildlife?.controls ?? []).map((control) => {
+            lastObservation: observation?.values ?? null,
+            ...(pressureStatus.pressure !== null && installed.length === 0
+              ? {
+                  recommendations: Object.entries(WILDLIFE_CONTROLS).map(
+                    ([controlId, control]) => {
+                      const decision = wildlifeTreatmentDecision(
+                        control,
+                        pressureStatus.pressure ?? 0,
+                        undefined,
+                        observation?.values,
+                      );
+                      return {
+                        controlId,
+                        treat: decision.treat,
+                        economicThreshold: decision.economicThreshold,
+                        netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+                      };
+                    },
+                  ),
+                }
+              : {}),
+            controls: installed.map((control) => {
               const profile = isWildlifeControlId(control.controlId)
                 ? WILDLIFE_CONTROLS[control.controlId]
                 : undefined;

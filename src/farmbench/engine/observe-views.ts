@@ -26,6 +26,7 @@ export const TERMINAL_WORK_ORDER_STATUSES = new Set([
 ]);
 
 import { advancedReproductionAlerts } from './advanced-reproduction.ts';
+import { seasonAncillaryRemainingCents } from './ancillary-income.ts';
 import { fishPondStatus } from './animal-enterprises.ts';
 import { splitGate } from './apiary-gates.ts';
 import {
@@ -91,6 +92,7 @@ import {
   orgChart,
 } from './delegation.ts';
 import {
+  DIGESTER_ANNUAL_REVENUE_CENTS,
   digesterNavDeltaCents,
   energyWeatherSeedForState,
 } from './diversified-enterprises.ts';
@@ -1066,7 +1068,9 @@ export function buildSalesObservationSlices(
       exportMeterKwh: exportQuote.exportableKwh,
       tariffCentsPerKwh: exportQuote.tariffCentsPerKwh,
       creditCents: exportQuote.creditCents,
-      digesterAnnualRevenueCents: digesterNavDeltaCents(),
+      digesterAnnualRevenueCents:
+        state.extendedSystems?.diversified?.digesters?.[0]
+          ?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS,
       enablingTool: 'settle_power_export',
     };
   }
@@ -1114,7 +1118,12 @@ export function buildSalesObservationSlices(
     slices.customHire = {
       offers,
       buyerStanding: customWorkBuyerStanding(state),
-      capCents: state.extendedSystems?.ancillary?.incomeCents ?? null,
+      capCents: (() => {
+        const ancillary = state.extendedSystems?.ancillary;
+        return ancillary === undefined
+          ? null
+          : seasonAncillaryRemainingCents(ancillary.incomeCents);
+      })(),
       enablingTool: 'post_custom_offer',
     };
   }
@@ -3335,6 +3344,40 @@ export function buildObservationTail(
           : 0,
     };
   });
+  const drillNext = nextWeekWithCapacityFor(drillWeeks, 0, 1, {
+    contractorScore,
+  });
+  const plantFirstWeek = Math.floor((clock.day - 1) / 7);
+  const plantWeeks = Array.from({ length: 8 }, (_unused, offset) => {
+    const weekIndex = plantFirstWeek + offset;
+    const quote = contractorWeekQuote(
+      sprayingSeed,
+      'plant',
+      weekIndex,
+      clock.yearIndex,
+    );
+    const bookedCrewDays = contractorBookings
+      .filter(
+        (booking) =>
+          booking.service === 'plant' && booking.weekIndex === weekIndex,
+      )
+      .reduce((total, booking) => total + booking.crewDays, 0);
+    const adjusted = contractorAdjustedRemainingPct(quote, {
+      bookedCrewDays,
+      contractorScore,
+    });
+    return {
+      ...quote,
+      remainingCapacityPct: adjusted,
+      quotedRateCents:
+        adjusted > 0
+          ? contractorQuotedRateCents(quote.baseRateCents, adjusted)
+          : 0,
+    };
+  });
+  const plantNext = nextWeekWithCapacityFor(plantWeeks, 0, 1, {
+    contractorScore,
+  });
   const tillFirstWeek = Math.floor((clock.day - 1) / 7);
   const tillWeeks = Array.from({ length: 8 }, (_unused, offset) => {
     const weekIndex = tillFirstWeek + offset;
@@ -3386,6 +3429,15 @@ export function buildObservationTail(
       drill: {
         firstWeek: drillFirstWeek,
         weeks: drillWeeks,
+        nextAvailableWeek:
+          drillNext === null ? null : drillFirstWeek + drillNext,
+        nextAction: 'plant_field',
+      },
+      plant: {
+        firstWeek: plantFirstWeek,
+        weeks: plantWeeks,
+        nextAvailableWeek:
+          plantNext === null ? null : plantFirstWeek + plantNext,
         nextAction: 'plant_field',
       },
       till: {

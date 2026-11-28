@@ -211,10 +211,12 @@ export function applyObservability(
   }
 
   if (level === 'delayed') {
+    const currentAbsoluteDay =
+      observation.date.yearIndex * 365 + observation.date.runDay;
     return {
       ...observation,
       notices: observation.notices.filter(
-        (notice) => notice.day < observation.date.runDay,
+        (notice) => notice.yearIndex * 365 + notice.day < currentAbsoluteDay,
       ),
       activity: {
         ...observation.activity,
@@ -353,6 +355,7 @@ export function applyAgentObservability(
     currentDay: options.currentDay,
     currentYearIndex: options.currentYearIndex,
     key: 'root',
+    omitted: { count: 0 },
   });
 }
 
@@ -362,6 +365,7 @@ interface ProjectionContext {
   readonly currentDay: number | undefined;
   readonly currentYearIndex: number | undefined;
   readonly key: string;
+  readonly omitted: { count: number };
 }
 
 function projectValue(value: unknown, context: ProjectionContext): unknown {
@@ -373,10 +377,12 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
       }),
     );
     if (context.level === 'missing' && MISSING_RECORD_KEYS.has(context.key)) {
+      const before = projected.length;
       projected = projected.filter((entry, index) => {
         const id = recordId(entry, index);
         return unitDraw(`${context.seed}:${context.key}:missing:${id}`) >= 0.2;
       });
+      context.omitted.count += before - projected.length;
     }
     return projected;
   }
@@ -414,9 +420,17 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
   }
   // Do not add metadata to atomic/domain records; add only at the top level.
   if (context.key === 'root') {
+    const notes = [
+      'Read data was projected through the run observability level.',
+    ];
+    if (context.omitted.count > 0) {
+      notes.push(
+        'Omitted records are excluded from this view; sibling totals remain as originally reported.',
+      );
+    }
     next['observability'] = {
       level: context.level,
-      notes: ['Read data was projected through the run observability level.'],
+      notes,
     };
   }
   return next;

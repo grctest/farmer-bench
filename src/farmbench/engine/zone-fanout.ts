@@ -143,7 +143,7 @@ export function planPlantFanout(
   targetIds: readonly string[],
   input: PlantFanoutInput,
 ): readonly ZoneOutcomeLine[] {
-  return targetIds.map((zoneId) => {
+  return [...new Set(targetIds)].map((zoneId) => {
     const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {
       return {
@@ -193,7 +193,7 @@ export function planHarvestFanout(
   day: number,
   yearIndex: number,
 ): readonly ZoneOutcomeLine[] {
-  return targetIds.map((zoneId) => {
+  return [...new Set(targetIds)].map((zoneId) => {
     const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {
       return {

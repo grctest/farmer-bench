@@ -270,6 +270,11 @@ export async function evaluateRecomputedBaselineReleaseGate(
         `${baseline.driverId}:${baseline.seed} evidence mismatch (supplied nav=${baseline.navCents} hash=${baseline.finalHash}; recomputed nav=${measured.navCents} hash=${measured.finalHash})`,
       );
     }
+    if (measured.outcome !== baseline.outcome) {
+      mismatches.push(
+        `${baseline.driverId}:${baseline.seed} outcome mismatch (supplied outcome=${baseline.outcome}; recomputed outcome=${measured.outcome})`,
+      );
+    }
   }
   const { verifiedNav, failures: heuristicFailures } =
     await recomputeHeuristicNavs(input, seeds, days, options);

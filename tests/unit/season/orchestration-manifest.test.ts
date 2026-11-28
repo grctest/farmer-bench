@@ -75,6 +75,26 @@ describe('season manifest auto-write', () => {
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  test('orchestration rejects a non-positive or non-integer max parallel runs', async () => {
+    for (const maxParallelRuns of [0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      await expect(
+        orchestrateSeason(plan(['model-a']), () => new ScriptedProvider([]), {
+          maxParallelRuns,
+        }),
+      ).rejects.toThrow(/max parallel runs must be a positive safe integer/);
+    }
+  });
+
+  test('orchestration rejects a non-positive or non-integer days per attempt', async () => {
+    for (const daysPerAttempt of [0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      await expect(
+        orchestrateSeason(plan(['model-a']), () => new ScriptedProvider([]), {
+          daysPerAttempt,
+        }),
+      ).rejects.toThrow(/days per attempt must be a positive safe integer/);
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

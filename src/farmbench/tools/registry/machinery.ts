@@ -57,6 +57,7 @@ import {
   type EquipmentAdviceRecommendation,
   infoNotExpired,
 } from '../../engine/info-state.ts';
+import { externalLaborAllowed } from '../../engine/labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -171,6 +172,28 @@ function loaderFuelStamp(equipment: {
       ? equipment.fuel_capacity_l
       : defaultFuelCapacityL('loader');
   return { fuelCapacityL: capacity, fuelTankL: capacity, winterDiesel: false };
+}
+
+function catalogFuelStamp(equipment: {
+  readonly kind?: string;
+  readonly fuel_capacity_l?: number | null;
+}): {
+  readonly fuelCapacityL?: number;
+  readonly fuelTankL?: number;
+  readonly winterDiesel?: boolean;
+} {
+  if (equipment.kind === 'loader') return {};
+  if (
+    typeof equipment.fuel_capacity_l !== 'number' ||
+    equipment.fuel_capacity_l <= 0
+  ) {
+    return {};
+  }
+  return {
+    fuelCapacityL: equipment.fuel_capacity_l,
+    fuelTankL: equipment.fuel_capacity_l,
+    winterDiesel: false,
+  };
 }
 
 /**
@@ -428,15 +451,15 @@ const RECORDED_ONLY_CONTRACTOR_SERVICES: ReadonlySet<string> = new Set([
 
 /** Display labels for published contractor services. */
 export const CONTRACTOR_SERVICE_LABELS: Record<ContractorService, string> = {
-  combine_harvest: 'Combine harvest',
-  spraying: 'Spraying',
-  hauling: 'Hauling',
+  combine_harvest: 'Custom combine harvest',
+  spraying: 'Custom spraying',
+  hauling: 'Custom hauling',
   tiling: 'Tile drainage installation',
-  baling: 'Baling',
-  trucking: 'Trucking',
-  till: 'Tillage',
-  plant: 'Planting',
-  drill: 'Drilling',
+  baling: 'Custom baling',
+  trucking: 'Custom trucking',
+  till: 'Custom tillage',
+  plant: 'Custom planting',
+  drill: 'Custom drilling',
 };
 
 /**
@@ -728,6 +751,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const weekIndex = view.firstWeek;
         const quotes = view.rows.map((row) => ({
           ...(row.weeks[0] as (typeof row.weeks)[number]),
+          weeks: row.weeks,
           nextAvailableWeek: row.nextAvailableWeek,
         }));
         return {
@@ -851,6 +875,20 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 )?.payload_tons ?? null,
               attachmentId: machine.attachmentId ?? null,
               headerId: machine.headerId ?? null,
+              configure: machine.configure ?? null,
+              installedOptions: machine.configure?.installedOptions ?? [],
+              parlorStalls: machine.parlorStalls ?? null,
+              parlorSessionCows: machine.parlorSessionCows ?? null,
+              linerHours: machine.linerHours ?? null,
+              vacuumKpa: machine.vacuumKpa ?? null,
+              milkCapacityL: machine.milkCapacityL ?? null,
+              milkUsedL: machine.milkUsedL ?? null,
+              bulkTankUsedL:
+                state.livestock.find(
+                  (herd) => herd.tankMachineId === machine.machineId,
+                )?.bulkTankUsedL ??
+                machine.milkUsedL ??
+                null,
               catalogResaleAnchorCents:
                 context?.catalog?.equipment.starting_fleet.find(
                   (item) => item.machine_id === machine.equipmentId,
@@ -1262,18 +1300,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           equipment.grain_tank_bu > 0
             ? { grainTankCapacityBu: equipment.grain_tank_bu, grainTankBu: 0 }
             : {}),
-          // Self-propelled irrigation kit enters the fuel/cold regime on
-          // acquisition from its catalog tank; the factory fill is part of the
-          // asset, not a caller-supplied price or a minted ledger credit.
-          ...(equipment.kind === 'irrigation' &&
-          typeof equipment.fuel_capacity_l === 'number' &&
-          equipment.fuel_capacity_l > 0
-            ? {
-                fuelCapacityL: equipment.fuel_capacity_l,
-                fuelTankL: equipment.fuel_capacity_l,
-                winterDiesel: false,
-              }
-            : {}),
+          ...catalogFuelStamp(equipment),
           ...loaderFuelStamp(equipment),
           ...(leadTimeDays > 0
             ? {
@@ -1903,6 +1930,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           fullConditionValueCents: leaseMachineCostCents(monthlyCents, 12),
           leaseExpiryYearIndex: expiryYearIndex,
           leaseExpiryDay: expiryDay,
+          ...catalogFuelStamp(equipment),
           ...loaderFuelStamp(equipment),
           ...(typeof equipment.stalls === 'number'
             ? { parlorStalls: equipment.stalls }
@@ -2019,6 +2047,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'machinery',
       action: 'hire_contractor',
       phase: 'M/A/E',
+      available: externalLaborAllowed,
       description:
         'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor order with real field effect for harvest/spray/till; an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `hauling` and `trucking` book crew-days and debit cost; with a booked `lotId` and positive `bushels` they move the lot into elevator receiving through the shared haul settlement, otherwise they are recorded only and require `schedule_delivery` before grain can be delivered. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
       invoke: (state, args, context) => {
@@ -2325,11 +2354,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 state.clock.yearIndex,
               ),
             );
-            const hintOffset = nextWeekWithCapacityFor(
-              horizonQuotes,
-              0,
-              crewDays,
-              contractorContext(state, service, currentWeek),
+            const hintOffset = horizonQuotes.findIndex(
+              (_quote, offset) =>
+                nextWeekWithCapacityFor(
+                  horizonQuotes.slice(offset, offset + 1),
+                  0,
+                  crewDays,
+                  contractorContext(state, service, currentWeek + offset),
+                ) !== null,
             );
             return {
               state: withContractorRefusalNotice(
@@ -2344,7 +2376,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 requestedWeek: startWeek,
                 horizonEndWeek: currentWeek + 8,
                 nextAvailableWeek:
-                  hintOffset === null ? null : currentWeek + hintOffset,
+                  hintOffset < 0 ? null : currentWeek + hintOffset,
                 reason: 'booking window exceeds the nine-week horizon',
               },
             };

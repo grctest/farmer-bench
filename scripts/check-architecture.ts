@@ -115,13 +115,17 @@ async function runGate(): Promise<void> {
   const engineFiles = new Bun.Glob('src/farmbench/engine/**/*.ts');
   let checkedFiles = 0;
 
-  const BACKUP_ARTIFACT_GLOB = /(?:\.new|\.bak|\.orig|\.save|\.tmp|~)$/;
+  const BACKUP_ARTIFACT_GLOB = /(?:\.new|\.bak|\.orig|\.save|\.tmp|-tmp|~)$/;
   const KNOWN_STALE_COPIES = new Set(['src/farmbench/engine/agronomy.ts.new']);
-  const backupArtifacts = new Bun.Glob('src/**/*');
-  for await (const path of backupArtifacts.scan({ cwd: '.' })) {
-    if (!BACKUP_ARTIFACT_GLOB.test(path)) continue;
-    if (KNOWN_STALE_COPIES.has(path)) continue;
-    throw new Error(`Backup or unfinished source artifact committed: ${path}`);
+  for (const tree of ['src/**/*', 'tests/**/*', 'scripts/**/*'] as const) {
+    const backupArtifacts = new Bun.Glob(tree);
+    for await (const path of backupArtifacts.scan({ cwd: '.' })) {
+      if (!BACKUP_ARTIFACT_GLOB.test(path)) continue;
+      if (KNOWN_STALE_COPIES.has(path)) continue;
+      throw new Error(
+        `Backup or unfinished source artifact committed: ${path}`,
+      );
+    }
   }
 
   for await (const path of engineFiles.scan({ cwd: '.' })) {

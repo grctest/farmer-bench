@@ -38,9 +38,9 @@ Covers [[tests/unit/season/manifest-seal.test.ts]] with 3 tests.
 
 ## season manifest auto-write
 
-Verifies season manifest auto-write: orchestration persists the manifest when a data directory is provided; orchestration leaves the manifest alone without a data directory.
+Verifies season manifest auto-write: orchestration persists the manifest when a data directory is provided; orchestration leaves the manifest alone without a data directory; invalid concurrency and day inputs are rejected.
 
-Covers [[tests/unit/season/orchestration-manifest.test.ts]] with 3 tests.
+Covers [[tests/unit/season/orchestration-manifest.test.ts]] with 5 tests.
 
 ## season orchestration and reporting
 

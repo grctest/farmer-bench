@@ -1,10 +1,14 @@
 /** Replays a saved run and checks the regenerated state against its recorded result. */
 
+import { loadCatalogBundle } from '../../catalog/loader.ts';
+import { gridLiveChecksum } from '../../engine/spatial/grid-tick.ts';
 import {
   gridSnapshotStatus,
+  readLatestGridSnapshots,
   restoreGridSnapshotsForReplay,
 } from '../../persistence/grid-snapshots.ts';
 import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
+import { createSession } from '../../runner/dispatcher.ts';
 import {
   cursorFrame,
   diffFrames,
@@ -102,6 +106,19 @@ export async function runReplay(
         const score = store.readRunScore(runId);
         const gridStatus = gridSnapshotStatus(store.db, runId);
         const gridReplay = restoreGridSnapshotsForReplay(store.db, runId);
+        const catalog = await loadCatalogBundle();
+        const resumedSession = createSession(
+          {
+            seed: run.meta.seed,
+            catalogHash: run.meta.catalogHash,
+            catalog,
+            state: run.state,
+          },
+          undefined,
+          undefined,
+          { gridSnapshots: readLatestGridSnapshots(store.db, runId) },
+        );
+        const resumedChecksum = gridLiveChecksum(resumedSession.gridWorld);
         writeOutput(
           JSON.stringify(
             {
@@ -119,6 +136,8 @@ export async function runReplay(
                 snapshotId: gridStatus.snapshotId,
                 restoredFields: gridReplay.restored,
                 checksum: gridReplay.checksum,
+                resumedChecksum,
+                resumedMatches: resumedChecksum === gridReplay.checksum,
               },
             },
             null,

@@ -28,6 +28,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
 import {
+  checkAnimalSaleAllowed,
   cullClassForHerd,
   isDeadAnimal,
   parseAnimalScope,
@@ -904,7 +905,26 @@ function collectLivestock(
   let milkingWeather: MachineWeatherContext | undefined;
   let parlorCalibrationOverdue = false;
   let boundMilker: string | null = null;
+  let milkedCowIds: readonly string[] | undefined;
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
+    const requested = input['animalIds'];
+    const explicitIds = Array.isArray(requested)
+      ? [
+          ...new Set(
+            requested.filter(
+              (value): value is string => typeof value === 'string',
+            ),
+          ),
+        ]
+      : undefined;
+    const cleanIds = (herd.individuals ?? [])
+      .filter(
+        (cow) =>
+          !isDeadAnimal(cow) &&
+          checkAnimalSaleAllowed(cow, state.clock.ticks).allowed,
+      )
+      .map((cow) => cow.id);
+    milkedCowIds = explicitIds ?? (cleanIds.length > 0 ? cleanIds : undefined);
     const parlor = state.machinery.machines.find(
       (m) =>
         m.equipmentId === 'milking_parlor' &&
@@ -937,12 +957,8 @@ function collectLivestock(
         };
       }
       milkingHours = parlorMilkingHours(herd.head, herd.milkingsPerDay ?? 2);
-      const workerIdsRaw = input['animalIds'];
-      const animalIds = Array.isArray(workerIdsRaw)
-        ? workerIdsRaw.filter((v): v is string => typeof v === 'string')
-        : undefined;
       const requestedCows =
-        animalIds === undefined ? 1 : Math.max(1, new Set(animalIds).size);
+        milkedCowIds === undefined ? 1 : Math.max(1, milkedCowIds.length);
       const stalls = parlor.parlorStalls ?? 6;
       if (requestedCows > stalls) {
         return {
@@ -1483,21 +1499,14 @@ function collectLivestock(
     productId === 'milk' &&
     herd.individuals !== undefined
   ) {
-    const requestedIds = input['animalIds'];
-    const ids = Array.isArray(requestedIds)
-      ? new Set(
-          requestedIds.filter(
-            (value): value is string => typeof value === 'string',
-          ),
-        )
-      : new Set<string>();
+    const ids = new Set(milkedCowIds ?? []);
     const perCowLb = (stockUnits * 4) / Math.max(1, ids.size);
     const current = livestock[index];
     if (current !== undefined) {
       livestock[index] = {
         ...current,
         individuals: herd.individuals.map((cow) =>
-          ids.size === 0 || ids.has(cow.id)
+          ids.has(cow.id)
             ? {
                 ...cow,
                 milkLbDay: Math.round(perCowLb * 100) / 100,

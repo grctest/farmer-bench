@@ -328,10 +328,11 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           `Period close ${yearIndex}`,
         );
+        const postableLedger = { ...ledger, closed: false };
         return {
           state: {
             ...state,
-            ledger,
+            ledger: postableLedger,
             programsState: {
               applications: [...applications, marker],
               funds: state.programsState?.funds ?? {},

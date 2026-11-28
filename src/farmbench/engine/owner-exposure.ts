@@ -7,6 +7,7 @@
  * The injury itself is still rolled by the engine from a seeded draw.
  */
 import type { SimClock } from './clock.ts';
+import { installedRegisteredToolNames } from './enabling-tool-integrity.ts';
 import type { FarmState } from './state/types.ts';
 import type { OwnerCapability } from './wellbeing-system.ts';
 
@@ -142,6 +143,20 @@ export const OWNER_CAPABILITY_TOOLS: Readonly<Record<string, OwnerCapability>> =
     manage_livestock: 'livestock_handling',
   };
 
+let capabilityToolsValidated = false;
+
+function assertCapabilityToolsRegistered(): void {
+  if (capabilityToolsValidated) return;
+  const installed = installedRegisteredToolNames();
+  if (installed === undefined) return;
+  for (const toolName of Object.keys(OWNER_CAPABILITY_TOOLS)) {
+    if (!installed.has(toolName)) {
+      throw new TypeError(`unregistered owner capability tool: ${toolName}`);
+    }
+  }
+  capabilityToolsValidated = true;
+}
+
 /**
  * Single choke for recording a hazardous tool action. Tools call this rather
  * than writing the seam directly, so exposure attribution stays in one place.
@@ -156,6 +171,7 @@ export function resolveOwnerExposure(
   },
   clock: SimClock,
 ): FarmState {
+  assertCapabilityToolsRegistered();
   return appendOwnerExposure(state, action, clock);
 }
 
@@ -163,5 +179,6 @@ export function resolveOwnerExposure(
 export function requiredOwnerCapability(
   toolName: string,
 ): OwnerCapability | undefined {
+  assertCapabilityToolsRegistered();
   return OWNER_CAPABILITY_TOOLS[toolName];
 }

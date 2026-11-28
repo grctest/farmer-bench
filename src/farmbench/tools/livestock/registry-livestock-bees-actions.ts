@@ -1330,6 +1330,8 @@ export function manageBeesExtraction(
         honeyKg: Math.round(honeyKg * 100) / 100,
         ...labour,
         note: 'advisory only: pass quantityKg to book extraction labour',
+        mintsLot: false,
+        enablingTool: 'manage_bees action=harvest',
       },
     };
   }
@@ -1381,6 +1383,8 @@ export function manageBeesExtraction(
       extractedKg: Math.round(extractedKg * 100) / 100,
       ...labour,
       labourCostCents: labour.costCents,
+      mintsLot: false,
+      enablingTool: 'manage_bees action=harvest',
     },
   };
 }

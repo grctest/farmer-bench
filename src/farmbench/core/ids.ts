@@ -186,17 +186,21 @@ export function uniqueNoticeId(
   return uniqueId(base, notices);
 }
 
-/** Allocates the lowest unused canonical `PREFIX-###` id against a record list. */
+/** Allocates a canonical `PREFIX-###` id above the highest sequence in use. */
 export function uniquePrefixedId(
   prefix: string,
   taken: readonly { readonly id: string }[],
 ): string {
-  const used = new Set(taken.map((entry) => entry.id));
-  let sequence = 1;
-  while (used.has(`${prefix}-${String(sequence).padStart(3, '0')}`)) {
-    sequence += 1;
+  const head = `${prefix}-`;
+  let highest = 0;
+  for (const entry of taken) {
+    if (!entry.id.startsWith(head)) continue;
+    const suffix = entry.id.slice(head.length);
+    if (!/^\d+$/.test(suffix)) continue;
+    const value = Number(suffix);
+    if (Number.isSafeInteger(value) && value > highest) highest = value;
   }
-  return `${prefix}-${String(sequence).padStart(3, '0')}`;
+  return `${prefix}-${String(highest + 1).padStart(3, '0')}`;
 }
 
 /** Canonical unique id for a delegation record. */

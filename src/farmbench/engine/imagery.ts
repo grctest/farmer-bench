@@ -9,6 +9,7 @@ import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { weatherSensorMultiplier } from './info-sensors.ts';
 import {
+  addInfoDays,
   compareInfoDates,
   type InfoDate,
   infoDate,
@@ -191,14 +192,18 @@ export function orderImagery(
   };
   const confidence =
     Math.round(Math.max(0.1, 1 - noiseScale * 2) * 1000) / 1000;
+  const expiry = addInfoDays(
+    infoDate(clock.yearIndex, clock.day),
+    profile.revisitDays,
+  );
   const order: ImageryOrder = {
     id: `IMG-${fieldId}-${clock.yearIndex}-${clock.day}-${orders.length + 1}`,
     fieldId,
     productId,
     orderedYearIndex: clock.yearIndex,
     orderedDay: clock.day,
-    validUntilDay: Math.min(365, clock.day + profile.revisitDays),
-    validUntilYearIndex: clock.yearIndex,
+    validUntilDay: expiry.day,
+    validUntilYearIndex: expiry.yearIndex,
     values,
     confidence,
   };
@@ -266,10 +271,7 @@ export function applyImageryPrescription(
   );
   if (order === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const current = infoDate(clock.yearIndex, clock.day);
-  if (
-    order.orderedYearIndex !== clock.yearIndex ||
-    !imageryFresh(order, current)
-  ) {
+  if (!imageryFresh(order, current)) {
     return {
       ok: false,
       code: 'PRECONDITION_FAILED',

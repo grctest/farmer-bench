@@ -2,13 +2,22 @@
 import type { Database } from 'bun:sqlite';
 import {
   gridEntryFor,
+  gridLiveChecksum,
+  gridMemoryMBForEstimate,
   gridMoistureMean,
+  lastGridTickStats,
   zoneStripsForField,
 } from '../../engine/spatial/grid-tick.ts';
-import { cachedZoneMean } from '../../engine/spatial/parallel/rollup-cache.ts';
+import {
+  cachedZoneMean,
+  rollupCacheStats,
+} from '../../engine/spatial/parallel/rollup-cache.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
-import { getGridStatus } from '../../persistence/grid-snapshots.ts';
+import {
+  getGridStatus,
+  readLatestGridSnapshots,
+} from '../../persistence/grid-snapshots.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -47,7 +56,9 @@ function liveGridSummary(
   ) {
     return null;
   }
-  const entry = gridEntryFor(context.seed, field.id, context.gridWorld);
+  const world = context.gridWorld;
+  const cache = context.rollupCache as NonNullable<typeof context.rollupCache>;
+  const entry = gridEntryFor(context.seed, field.id, world);
   if (entry === undefined) return null;
   const zones = (field.zones ?? []).map((zone) => ({
     id: zone.id,
@@ -58,7 +69,7 @@ function liveGridSummary(
     zones.map((zone) => [
       zone.id,
       cachedZoneMean(
-        context.rollupCache as NonNullable<typeof context.rollupCache>,
+        cache,
         entry.field,
         'moistureMm',
         zone.id,
@@ -66,11 +77,56 @@ function liveGridSummary(
       ),
     ]),
   );
+  const zoneStrips = Object.fromEntries(
+    zones.map((zone) => [
+      zone.id,
+      (strips[zone.id] ?? []).map((strip) => ({
+        startRow: strip.startRow,
+        startCol: strip.startCol,
+        rows: strip.rows,
+        cols: strip.cols,
+        coveredCells: strip.rows * strip.cols,
+      })),
+    ]),
+  );
+  const coveredRows = Object.values(zoneStrips)
+    .flat()
+    .reduce((sum, strip) => sum + strip.rows, 0);
+  const stats = lastGridTickStats().find((stat) => stat.fieldId === field.id);
+  const cacheStats = rollupCacheStats(cache);
   return {
     cellM: entry.cellM,
     checksum: entry.checksum,
-    moistureMm: gridMoistureMean(context.seed, field.id, context.gridWorld),
+    liveChecksum: gridLiveChecksum(world),
+    moistureMm: gridMoistureMean(context.seed, field.id, world),
     zoneMoistureMm,
+    lastNightClosed: entry.lastNightClosed,
+    lod: {
+      ladder: [1, 5, 10],
+      degraded: stats?.lodDegraded ?? entry.lodWarning !== null,
+      warning: entry.lodWarning,
+      phase: stats?.phase ?? null,
+      estMB: gridMemoryMBForEstimate(
+        entry.field.grid.rows * entry.field.grid.cols,
+        entry.field,
+      ),
+      cells: stats?.cells ?? entry.field.grid.rows * entry.field.grid.cols,
+      chunks: stats?.chunks ?? null,
+      dirtyBefore: stats?.dirtyBefore ?? null,
+      dirtyClosed: stats?.dirtyClosed ?? null,
+      fieldQDay: stats?.fieldQDay ?? null,
+      qDayByZone: stats?.qDayByZone ?? {},
+      tickChecksum: stats?.checksum ?? null,
+    },
+    cache: {
+      scope: cache.scope,
+      version: cacheStats.version,
+      bumps: cacheStats.bumps,
+    },
+    strips: {
+      zones: zoneStrips,
+      headlandRows: entry.field.grid.rows - coveredRows,
+    },
   };
 }
 
@@ -85,7 +141,7 @@ export const gridToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Grid geometry + work-order coverage per field, paginated, with the persisted snapshot id, layer and dirty-chunk ids when a run store is attached. Never dumps the full raster; cells page at 25 with dirty-zone highlights.',
+        'Grid geometry, live LOD/checksum/cache telemetry and work-order coverage per field, paginated, with the persisted snapshot id, layer, delta checksum and dirty-chunk ids when a run store is attached. Never dumps the full raster; cells page at 25 with dirty-zone highlights.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const err = pagingError(
@@ -109,10 +165,25 @@ export const gridToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_ID', data: { fieldId } };
         }
         const gridContext = context as GridToolContext | undefined;
+        const deltaChecksums = new Map<string, string>();
         const snapshot =
           gridContext?.db === undefined || gridContext.runId === undefined
             ? null
             : getGridStatus(gridContext.db, gridContext.runId);
+        if (snapshot !== null && gridContext !== undefined) {
+          const records = readLatestGridSnapshots(
+            gridContext.db as NonNullable<GridToolContext['db']>,
+            gridContext.runId as string,
+          );
+          for (const { record } of records) {
+            for (const delta of record.deltas ?? []) {
+              deltaChecksums.set(
+                `${record.fieldId}|${delta.layer}`,
+                delta.delta.checksum,
+              );
+            }
+          }
+        }
         const rows = fields.map((field) => {
           const gridRef = field.gridRef as
             | {
@@ -163,6 +234,8 @@ export const gridToolEntries: readonly OrderedToolDefinition[] = [
                 .map((entry) => ({
                   snapshotId: snapshot.snapshotId,
                   layer: entry.layer,
+                  deltaChecksum:
+                    deltaChecksums.get(`${field.id}|${entry.layer}`) ?? null,
                   dirtyChunkIds: [...entry.dirtyChunkIds],
                 })) ?? [],
           };

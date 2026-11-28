@@ -281,6 +281,8 @@ export const MAX_PROCESSING_BATCHES = 24;
 
 /** Loss applied once when a finished lot passes its shelf life. */
 export const SHELF_LIFE_SPOILAGE_SHARE = 0.6;
+const PACKAGING_COST_CENTS_PER_KG = 3;
+const PACKAGED_SHELF_LIFE_BONUS_DAYS = 7;
 
 /**
  * Value-added labour rate in cents per minute. Purpose: one published band for
@@ -386,6 +388,10 @@ export interface ProcessingBatchState {
   readonly shelfLifeDays: number;
   readonly spoiled: boolean;
   readonly processedKg?: number;
+  readonly packagingState?: {
+    readonly packaged: boolean;
+    readonly costCents: number;
+  };
 }
 
 /**
@@ -482,6 +488,7 @@ export type ValueAddedResult =
         readonly id: string;
         readonly costCents?: number;
         readonly processedKg?: number;
+        readonly packagingCostCents?: number;
         readonly sourceLotId?: string;
         readonly sourceValueCents?: number;
         readonly outputValueCents?: number;
@@ -580,6 +587,7 @@ export function processValueAddedBatch(
   lineId: string,
   lotId: string,
   clock: SimClock,
+  packaged = false,
 ): ValueAddedResult {
   const valueAdded = state.extendedSystems?.valueAdded;
   const line = valueAdded?.lines.find((entry) => entry.id === lineId);
@@ -663,7 +671,10 @@ export function processValueAddedBatch(
       60,
   );
   const energyCostCents = Math.round(batchKg * profile.energyCentsPerKg);
-  const totalCostCents = labourCostCents + energyCostCents;
+  const packagingCostCents = packaged
+    ? Math.round(batchKg * PACKAGING_COST_CENTS_PER_KG)
+    : 0;
+  const totalCostCents = labourCostCents + energyCostCents + packagingCostCents;
   if (state.finance.cashCents < totalCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -712,9 +723,13 @@ export function processValueAddedBatch(
     kind: line.kind,
     producedYearIndex: clock.yearIndex,
     producedDay: clock.day,
-    shelfLifeDays: profile.shelfLifeDays,
+    shelfLifeDays:
+      profile.shelfLifeDays + (packaged ? PACKAGED_SHELF_LIFE_BONUS_DAYS : 0),
     spoiled: false,
     processedKg: processedKgThisBatch,
+    ...(packaged
+      ? { packagingState: { packaged: true, costCents: packagingCostCents } }
+      : {}),
   };
   // Both lots live in the same `inventory` asset account, so the raw-to-made
   // transfer is implicit in the lot rows. The only value that crosses the
@@ -725,7 +740,7 @@ export function processValueAddedBatch(
       ? postLedgerEntry(
           state.ledger,
           clock,
-          `Value-added processing: ${profile.label} (labour ${labourCostCents}c, energy ${energyCostCents}c)`,
+          `Value-added processing: ${profile.label} (labour ${labourCostCents}c, energy ${energyCostCents}c${packaged ? `, packaging ${packagingCostCents}c` : ''})`,
           [
             {
               accountId: 'inventory',
@@ -800,6 +815,7 @@ export function processValueAddedBatch(
       id: batch.id,
       costCents: totalCostCents,
       processedKg: processedKgThisBatch,
+      ...(packaged ? { packagingCostCents } : {}),
       sourceLotId: source.id,
       sourceValueCents: consumedValueCents,
       outputValueCents,

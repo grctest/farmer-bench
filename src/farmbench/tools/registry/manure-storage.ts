@@ -10,6 +10,7 @@ import {
   manureAlerts,
   manureReconciliation,
   manureStorageFor,
+  mmpCadenceView,
   registerManureFacility,
   turnCompost,
 } from '../../engine/manure-storage.ts';
@@ -68,6 +69,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                 };
           }
           case 'status': {
+            const alerts = manureAlerts(state);
             return {
               state,
               code: 'OK' as const,
@@ -85,6 +87,14 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                     kind: facility.kind,
                     capacityKg: facility.capacityKg,
                     levelKg: facility.levelKg,
+                    fillFraction:
+                      facility.capacityKg > 0
+                        ? facility.levelKg / facility.capacityKg
+                        : 0,
+                    freeboardKg: Math.max(
+                      0,
+                      facility.capacityKg - facility.levelKg,
+                    ),
                     daysToFull: daysToFull(state, facility.id),
                   }),
                 ),
@@ -98,7 +108,11 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                   }),
                 ),
                 hauls: manureStorageFor(state)?.hauls.length ?? 0,
-                alerts: manureAlerts(state).map((alert) => alert.id),
+                mmpCadence: mmpCadenceView(state, state.clock),
+                turnDue: alerts
+                  .filter((alert) => alert.id.startsWith('manure:turn_due:'))
+                  .map((alert) => alert.id.slice('manure:turn_due:'.length)),
+                alerts: alerts.map((alert) => alert.id),
               },
             };
           }

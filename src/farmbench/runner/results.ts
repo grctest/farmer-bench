@@ -34,6 +34,8 @@ import {
   resultsDirectoryPath,
   runResultFilePath,
 } from '../persistence/run-directory.ts';
+import { redactProviderText } from '../providers/types.ts';
+import { readSeasonManifest } from '../season/manifests.ts';
 import {
   type ConductProfile,
   ConductProfileSchema,
@@ -435,6 +437,7 @@ export function createRunResultRecord(
 export function asRunResultRecordView(
   record: SealedRunResultRecord,
 ): RunResultRecord {
+  verifySealedRunResultRecord(record);
   return record as unknown as RunResultRecord;
 }
 
@@ -649,6 +652,9 @@ const PRIVATE_ARTIFACT_KEYS = new Set([
 export function stripPrivateArtifactFields(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((entry) => stripPrivateArtifactFields(entry));
+  }
+  if (typeof value === 'string') {
+    return redactProviderText(value);
   }
   if (value === null || typeof value !== 'object') {
     return value;
@@ -968,6 +974,7 @@ export function buildLeaderboard(
   options: {
     readonly allowExcluded?: boolean;
     readonly basis?: LeaderboardBasis;
+    readonly publication?: boolean;
   } = {},
 ): Leaderboard {
   if (records.length === 0) {
@@ -1008,6 +1015,14 @@ export function buildLeaderboard(
   const groups = [...models.values()];
   if (groups.length === 0) {
     throw new Error('Validated run results unexpectedly contain no models');
+  }
+  if (
+    options.publication === true &&
+    groups.some((group) => isSmallRankedSample(group.length))
+  ) {
+    throw new RangeError(
+      `Cannot publish a leaderboard with fewer than ${MIN_RANKED_ATTEMPTS} ranked attempts per model`,
+    );
   }
 
   const basis = options.basis ?? 'terminal';
@@ -1237,6 +1252,42 @@ export function seasonLeaderboardPath(
   );
 }
 
+function isMissingSeasonManifest(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  if ('code' in error && error.code === 'ENOENT') return true;
+  if ('cause' in error) return isMissingSeasonManifest(error.cause);
+  return false;
+}
+
+async function committedPublicationSeeds(
+  dataDir: string,
+  seasonId: string | undefined,
+  leaderboard: Leaderboard,
+): Promise<readonly string[]> {
+  const seeds = new Set<string>();
+  const add = (seed: unknown): void => {
+    if (typeof seed === 'string' && seed.length > 0) seeds.add(seed);
+  };
+  for (const entry of leaderboard.entries) {
+    add(entry.medianRun.baseSeed);
+  }
+  if (seasonId !== undefined) {
+    try {
+      const manifest = await readSeasonManifest(dataDir, seasonId, {
+        allowUnsealed: true,
+        verifyArchives: false,
+      });
+      for (const attempt of manifest.attempts) {
+        add(attempt.seed);
+        add(attempt.baseSeed);
+      }
+    } catch (error) {
+      if (!isMissingSeasonManifest(error)) throw error;
+    }
+  }
+  return [...seeds];
+}
+
 /** Writes a schema-validated leaderboard JSON file, replacing the derived prior export. */
 export async function writeLeaderboard(
   dataDir: string,
@@ -1244,7 +1295,8 @@ export async function writeLeaderboard(
   seasonId?: string,
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
-  assertPublicArtifactDisclosesNoSeed(leaderboard);
+  const seeds = await committedPublicationSeeds(dataDir, seasonId, leaderboard);
+  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
   const path =

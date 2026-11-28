@@ -237,14 +237,15 @@ export function sccPriceAdjustmentCentsPerCwt(input: {
   return { adjustmentCentsPerCwt: 0, rejected: false };
 }
 
+export const DAIRY_DRY_OFF_LACTATION_DAY =
+  CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays;
+
 /** True once the 60-day dry-off must start (day 245 of a 305-day lactation). */
 export function dairyDryOffDue(dayInMilk: number): boolean {
   if (!Number.isSafeInteger(dayInMilk) || dayInMilk < 0) {
     throw new RangeError('day in milk must be a non-negative safe integer');
   }
-  return (
-    dayInMilk >= CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays
-  );
+  return dayInMilk >= DAIRY_DRY_OFF_LACTATION_DAY;
 }
 
 /** Calibrated peak daily yield in kg (band midpoint, lb converted to kg). */

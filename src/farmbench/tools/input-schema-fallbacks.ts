@@ -94,6 +94,7 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   ],
   scout_wildlife: ['noiseMultiplier', 'noise_multiplier'],
   record_wildlife_observation: ['noiseMultiplier', 'noise_multiplier'],
+  install_wildlife_control: ['enforcePayback'],
 };
 
 /**
@@ -941,6 +942,7 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'farmPlanFiled',
   'newStorage',
   'promotionalRateOffered',
+  'enforcePayback',
 ]);
 
 /** Documented string arguments that previously validated as untyped. */

@@ -130,10 +130,13 @@ declare module './state/advanced-systems-state.ts' {
 // @lat: [[weather#Weather and climate#Forecasts]]
 /** Structured forecast interval exchanged between weather callers. */
 export interface ForecastInterval {
+  readonly variable?: ForecastVariable;
   readonly p10: number;
   readonly p50: number;
   readonly p90: number;
 }
+
+export type ForecastVariable = keyof WeatherForecast['confidence'];
 
 /** Structured weather forecast exchanged between weather callers. */
 export interface WeatherForecast {
@@ -585,16 +588,27 @@ export function forecastWeatherWithConfidence(
     horizonDays,
     point,
     confidence: {
-      tMinC: forecastInterval(point.tMinC, temperatureSd),
-      tMaxC: forecastInterval(point.tMaxC, temperatureSd),
-      precipMm: forecastInterval(point.precipMm, precipitationSd, 0),
-      et0Mm: forecastInterval(point.et0Mm, temperatureSd * 0.2, 0.1),
-      solarMj: forecastInterval(point.solarMj, temperatureSd * 0.3, 1),
-      windMs: forecastInterval(point.windMs, temperatureSd * 0.1, 0),
+      tMinC: forecastInterval(point.tMinC, temperatureSd, undefined, 'tMinC'),
+      tMaxC: forecastInterval(point.tMaxC, temperatureSd, undefined, 'tMaxC'),
+      precipMm: forecastInterval(
+        point.precipMm,
+        precipitationSd,
+        0,
+        'precipMm',
+      ),
+      et0Mm: forecastInterval(point.et0Mm, temperatureSd * 0.2, 0.1, 'et0Mm'),
+      solarMj: forecastInterval(
+        point.solarMj,
+        temperatureSd * 0.3,
+        1,
+        'solarMj',
+      ),
+      windMs: forecastInterval(point.windMs, temperatureSd * 0.1, 0, 'windMs'),
       relativeHumidityPct: forecastInterval(
         point.relativeHumidityPct,
         humiditySd,
         0,
+        'relativeHumidityPct',
       ),
     },
   };
@@ -1401,6 +1415,7 @@ function forecastInterval(
   median: number,
   standardDeviation: number,
   minimum = Number.NEGATIVE_INFINITY,
+  variable?: ForecastVariable,
 ): ForecastInterval {
   const halfWidth = CENTRAL_80_Z * standardDeviation;
   const round = (value: number) => Math.round(value * 10) / 10;
@@ -1408,7 +1423,12 @@ function forecastInterval(
   const p90 = Math.max(minimum, round(median + halfWidth));
   // A physical lower bound can pull both tails up; never publish an inverted
   // interval where p10 > p90 (or a sub-zero tMinC whose p10 reads zero).
-  return { p10, p50: median, p90: Math.max(p10, p90) };
+  return {
+    ...(variable === undefined ? {} : { variable }),
+    p10,
+    p50: median,
+    p90: Math.max(p10, p90),
+  };
 }
 
 /**
@@ -1428,7 +1448,12 @@ export function tightenForecastInterval(
   const round = (value: number) => Math.round(value * 10) / 10;
   const p10 = Math.max(minimum, round(interval.p50 - half));
   const p90 = Math.max(minimum, round(interval.p50 + half));
-  return { p10, p50: interval.p50, p90: Math.max(p10, p90) };
+  return {
+    ...(interval.variable === undefined ? {} : { variable: interval.variable }),
+    p10,
+    p50: interval.p50,
+    p90: Math.max(p10, p90),
+  };
 }
 
 /** Scored 80% interval coverage of past submissions against the weather record. */

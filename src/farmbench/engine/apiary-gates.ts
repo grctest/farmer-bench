@@ -1,5 +1,6 @@
 /** Shared apiary gates: colony id allocation, split readiness and spray evidence. */
 
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import type { ApiaryState } from './bees.ts';
 import { clockAtTick } from './clock.ts';
 import type { FarmState } from './state/types.ts';
@@ -8,6 +9,12 @@ declare module './state/types.ts' {
   interface ExtendedSystemsState {
     /** Monotonic high-water mark for apiary colony ids after losses. */
     readonly apiaryColonyHighWater?: number;
+  }
+}
+
+declare module './bees.ts' {
+  interface ApiaryState {
+    readonly lastSplitTick?: number;
   }
 }
 
@@ -103,6 +110,9 @@ export function splitGate(
   if ((entry.syrupReserveKg ?? 0) < 5) {
     blockers.push('syrup reserve is below 5 kg');
   }
+  if (entry.lastSplitTick !== undefined && entry.lastSplitTick > ticks) {
+    blockers.push('colony is inside split recovery');
+  }
   const { day } = clockAtTick(ticks);
   const recoveryDays = rules?.requeening_recovery_days ?? SPLIT_RECOVERY_DAYS;
   if (day > 365 - recoveryDays) {
@@ -111,6 +121,13 @@ export function splitGate(
     );
   }
   return { ready: blockers.length === 0, blockers };
+}
+
+export function splitRecoveryUntilTick(
+  ticks: number,
+  recoveryDays: number = SPLIT_RECOVERY_DAYS,
+): number {
+  return ticks + recoveryDays * PHASES_PER_DAY;
 }
 
 /** Evidence that a bloom spray occurred on a contracted field in its rental window. */

@@ -87,6 +87,8 @@ export const COVENANT_THRESHOLDS = {
 /** Day covenants are re-checked after the review windows. */
 export const COVENANT_CHECK_DAY = 306;
 
+export const CURE_WINDOW_DAYS = 7;
+
 /** Reported completeness of a filed lender package. */
 export interface LenderPackageStatus {
   readonly complete: boolean;
@@ -414,7 +416,7 @@ export function covenantRemedy(breachCount: number): CovenantRemedy {
     breached: true,
     waiverFeeCents: WAIVER_REQUEST_FEE_CENTS * breachCount,
     rateStepUpPts: BREACH_RATE_STEP_UP_PTS,
-    cureByDay: COVENANT_CHECK_DAY,
+    cureByDay: COVENANT_CHECK_DAY + CURE_WINDOW_DAYS,
   };
 }
 
@@ -786,10 +788,11 @@ export function covenantInputsFromState(
 
 /**
  * Covenant Night check from COVENANT_CHECK_DAY onward: evaluates
- * covenantResults, posts the waiver-request fee on first breach (bumping the
- * line spread per BREACH step-up), cures by COVENANT_CHECK_DAY (306), and
- * defaults an uncured breach past the deadline. An unfiled package is a
- * deliberately incomplete one, so skipping filing can never skip the check;
+ * covenantResults, posts the waiver-request fee on each newly priced breach
+ * (bumping the line spread per BREACH step-up), cures by COVENANT_CHECK_DAY plus
+ * CURE_WINDOW_DAYS, and defaults an uncured breach past that deadline. An
+ * unfiled package is a deliberately incomplete one, so skipping filing can
+ * never skip the check;
  * prior-year breach markers are dropped and a verified cure clears the step-up.
  */
 export function checkLenderCovenants(
@@ -820,11 +823,22 @@ export function checkLenderCovenants(
       },
     };
   }
-  const waiverKey = `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`;
+  const yearWaiverKey = `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`;
+  const hasYearWaiver = applications.includes(yearWaiverKey);
+  const unpriced = breaches.filter(
+    (result) =>
+      !applications.includes(
+        `${COVENANT_BREACH_PREFIX}${clock.yearIndex}:${result.covenant}`,
+      ) &&
+      !applications.includes(
+        `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}:${result.covenant}`,
+      ),
+  );
+  const chargeBreaches = hasYearWaiver ? unpriced : breaches;
   let next =
     kept.length === applications.length ? state : withApplications(state, kept);
-  if (!(next.programsState?.applications ?? []).includes(waiverKey)) {
-    const remedy = covenantRemedy(breaches.length);
+  if (chargeBreaches.length > 0) {
+    const remedy = covenantRemedy(chargeBreaches.length);
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -852,7 +866,11 @@ export function checkLenderCovenants(
       programsState: {
         applications: [
           ...(next.programsState?.applications ?? []),
-          waiverKey,
+          ...(hasYearWaiver ? [] : [yearWaiverKey]),
+          ...chargeBreaches.map(
+            (result) =>
+              `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}:${result.covenant}`,
+          ),
           `${LENDER_CURE_BY_PREFIX}${clock.yearIndex}:${remedy.cureByDay}`,
           ...yearBreaches,
         ],
@@ -866,7 +884,7 @@ export function checkLenderCovenants(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-COVENANT-WAIVER-${clock.yearIndex}`,
+          id: `NOTICE-COVENANT-WAIVER-${clock.yearIndex}-${chargeBreaches[0]?.covenant ?? 'none'}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
@@ -878,8 +896,15 @@ export function checkLenderCovenants(
     return next;
   }
   const defaultKey = `${COVENANT_DEFAULT_PREFIX}${clock.yearIndex}`;
+  const curePrefix = `${LENDER_CURE_BY_PREFIX}${clock.yearIndex}:`;
+  const cureByDay = applications
+    .filter((entry) => entry.startsWith(curePrefix))
+    .reduce((latest, entry) => {
+      const marked = Number(entry.slice(curePrefix.length));
+      return Number.isSafeInteger(marked) ? Math.max(latest, marked) : latest;
+    }, COVENANT_CHECK_DAY + CURE_WINDOW_DAYS);
   if (
-    clock.day > COVENANT_CHECK_DAY &&
+    clock.day > cureByDay &&
     !(next.programsState?.applications ?? []).includes(defaultKey)
   ) {
     const defaultedLoan = (next.finance.termLoans ?? [])[0];
@@ -907,7 +932,7 @@ export function checkLenderCovenants(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COVENANT_DEFAULT',
-          message: `Uncured covenant breach past day ${COVENANT_CHECK_DAY}; line in default`,
+          message: `Uncured covenant breach past day ${cureByDay}; line in default`,
         },
       ],
     };

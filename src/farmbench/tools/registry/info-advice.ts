@@ -117,10 +117,9 @@ function weatherAdviceGround(
     };
   }
   if (topic === 'heat') {
-    const hot = dailyWeather(seed, day).tMaxC;
     return {
-      truth: hot,
-      topicData: { heatRisk: hot >= ADVICE_HEAT_TRIGGER_C },
+      truth: dailyWeather(seed, day).tMaxC,
+      topicData: {},
     };
   }
   const targetDay = Math.min(365, day + 1);
@@ -589,18 +588,18 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             publishedCostCents: source.costCents,
             subscriptionWaiver: visitCostCents === 0,
             ownerHours: source.ownerHours,
-            lagDays,
-            publishedLagDays: source.lagDays,
             observedAt,
             // The returned observation is grounded in current-day truth, so it
             // is explicitly provisional and never a decision input. Only the
             // signal delivered on its due day can move a sale.
             decisionUsable: false,
-            decisionUsableAt: pending?.dueAt ?? current,
-            provisionalLabelDay,
             ...(pending === null
               ? {}
               : {
+                  lagDays,
+                  publishedLagDays: source.lagDays,
+                  decisionUsableAt: pending.dueAt,
+                  provisionalLabelDay,
                   dueAt: pending.dueAt,
                   signalRef: pending.signalRef,
                   provisional: true,
@@ -622,6 +621,9 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : { standingBand: grounded.standingBand }),
             ...(weather === null ? {} : weather.topicData),
+            ...(topic === 'heat'
+              ? { heatRisk: observation.value >= ADVICE_HEAT_TRIGGER_C }
+              : {}),
             ...(published === null ? {} : { forecast: published }),
             observation,
           },

@@ -8,6 +8,7 @@
 
 import { growingCropValueCents } from './crop-valuation.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import { isFlowerLot } from './flower-contract.ts';
 import type { CropStand } from './phenology.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -475,12 +476,18 @@ export interface ZoneAlert {
     | 'ZONE_COMPLETE'
     | 'ZONE_STRESS_ALERT'
     | 'PEN_HEALTH_ALERT'
-    | 'WITHDRAWAL_ACTIVE';
+    | 'WITHDRAWAL_ACTIVE'
+    | 'FLOWER_CUT_STATUS';
   readonly severity: 'info' | 'warn' | 'critical';
   readonly message: string;
   readonly causeChain: readonly string[];
   readonly requires: string;
   readonly enablingTool?: string;
+  readonly zoneId?: string;
+  readonly fieldId?: string;
+  readonly cutCount?: number;
+  readonly flowerGrade?: string | null;
+  readonly vaseLifeDaysRemaining?: number | null;
 }
 
 const ZONE_ALERT_GUIDANCE: Readonly<
@@ -506,6 +513,10 @@ const ZONE_ALERT_GUIDANCE: Readonly<
     requires: 'wait out withdrawal ticks or sell only clean head',
     enablingTool: 'get_herd_status',
   },
+  FLOWER_CUT_STATUS: {
+    requires: 'none; cut count and quality are read from zoned lots',
+    enablingTool: 'get_zone_detail',
+  },
 };
 
 /** Validated next-step fields so a renamed tool cannot become a dead end. */
@@ -519,6 +530,14 @@ function zoneAlertGuidance(type: ZoneAlert['type']): {
     requires: guidance.requires,
     ...(enabling.ok ? { enablingTool: enabling.tool } : {}),
   };
+}
+
+function lotZoneIdFromId(lotId: string, fieldId: string): string | null {
+  const prefix = `L-${fieldId}-`;
+  if (!lotId.startsWith(prefix)) return null;
+  const remainder = lotId.slice(prefix.length);
+  const separator = remainder.lastIndexOf('-');
+  return separator > 0 ? remainder.slice(0, separator) : null;
 }
 
 /** Briefing deltas with cause chains (05 transparency rule). Read-only. */
@@ -584,6 +603,43 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
           ...zoneAlertGuidance('ZONE_STRESS_ALERT'),
         });
       }
+    }
+  }
+  for (const field of state.fields) {
+    const zones = (field.zones ?? []) as readonly { readonly id: string }[];
+    for (const zone of zones) {
+      const lots = state.inventory.filter((lot) => {
+        if (!isFlowerLot(lot)) return false;
+        const rec = lot as typeof lot & { readonly zoneId?: string };
+        const lotZoneId = rec.zoneId ?? lotZoneIdFromId(lot.id, field.id);
+        return lotZoneId === zone.id;
+      });
+      if (lots.length === 0) continue;
+      const latest = lots.at(-1);
+      const quality = latest?.storageQuality?.flowerQuality;
+      const grade = quality?.grade ?? latest?.grade ?? null;
+      const vaseLife = quality?.remainingVaseLifeDays ?? null;
+      alerts.push({
+        id: `FLOWER_CUT_STATUS:${field.id}:${zone.id}`,
+        type: 'FLOWER_CUT_STATUS',
+        severity: 'info',
+        message: `Zone ${zone.id} on ${field.id} has ${lots.length} flower cut(s); grade ${grade ?? 'unknown'}, vase life ${vaseLife ?? 'unknown'} days.`,
+        causeChain: [
+          `${lots.length} state-derived flower lot(s) carry zone ${zone.id}`,
+          grade === null
+            ? 'no flower grade on the latest lot'
+            : `latest lot grade ${grade}`,
+          vaseLife === null
+            ? 'no vase-life snapshot on the latest lot'
+            : `vase life ${vaseLife} day(s) remaining`,
+        ],
+        ...zoneAlertGuidance('FLOWER_CUT_STATUS'),
+        zoneId: zone.id,
+        fieldId: field.id,
+        cutCount: lots.length,
+        flowerGrade: grade,
+        vaseLifeDaysRemaining: vaseLife,
+      });
     }
   }
   for (const herd of state.livestock) {

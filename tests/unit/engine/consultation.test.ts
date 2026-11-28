@@ -40,7 +40,7 @@ function requested(state: FarmState, specialist = 'vet'): FarmState {
 }
 
 // @lat: [[information-programs#Professional consultations]]
-// @lat: [[unit-engine#Professional consultations]]
+// @lat: [[unit-engine#Engine unit tests#Professional consultations]]
 describe('professional consultations', () => {
   test('specialist vocabulary is closed', () => {
     expect(isSpecialistId('vet')).toBe(true);

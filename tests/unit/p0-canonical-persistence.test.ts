@@ -40,11 +40,12 @@ const balancedEntry = [
 
 // @lat: [[unit-core#Core unit tests#canonical state invariants]]
 describe('canonical state invariants', () => {
-  test('state hash follows in-place session mutation', async () => {
+  test('state hash follows the immutable session copy', async () => {
     const run = await createRun({ seed: 'p0-hash-freshness' });
     const before = stateHash(run.state);
-    createSession(run);
-    expect(stateHash(run.state)).not.toBe(before);
+    const session = createSession(run);
+    expect(stateHash(run.state)).toBe(before);
+    expect(stateHash(session.run.state)).not.toBe(before);
   });
 
   test('provenance labels stay out of hashed farm state', async () => {

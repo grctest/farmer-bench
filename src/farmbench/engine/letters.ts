@@ -395,6 +395,13 @@ export function routeLetter(
         data: { letterId, code: outcome.code ?? 'DISPATCH_FAILED' },
       };
     }
+    if (outcome.state === state) {
+      return {
+        ok: false,
+        code: 'DISPATCH_FAILED',
+        data: { letterId, code: 'UNSUPPORTED_LETTER_ACTION' },
+      };
+    }
     base = outcome.state;
     dispatched = true;
   }

@@ -379,6 +379,15 @@ export function manureReconciliation(state: FarmState): {
   };
 }
 
+function facilityCapacityShare(
+  facility: ManureFacilityRecord,
+  facilities: readonly ManureFacilityRecord[],
+): number {
+  const total = facilities.reduce((sum, item) => sum + item.capacityKg, 0);
+  if (total <= 0) return 1 / facilities.length;
+  return facility.capacityKg / total;
+}
+
 /** Draws an applied amount from the same storage pool the sell path reads. */
 export function drawManureFromStorage(
   state: FarmState,
@@ -386,12 +395,15 @@ export function drawManureFromStorage(
 ): FarmState {
   const current = manureStorageFor(state);
   if (current === undefined || current.facilities.length === 0) return state;
-  const share = manureKg / current.facilities.length;
   return withStorage(state, {
     ...current,
     facilities: current.facilities.map((facility) => ({
       ...facility,
-      levelKg: Math.max(0, facility.levelKg - share),
+      levelKg: Math.max(
+        0,
+        facility.levelKg -
+          manureKg * facilityCapacityShare(facility, current.facilities),
+      ),
     })),
   });
 }
@@ -457,13 +469,13 @@ export function advanceManureStorageNight(
   // Fill from the delta of the one herd-authoritative pool rather than a
   // second per-head estimate, so field application and storage cannot diverge.
   const herdKg = herdManureKg(state);
-  const generation =
-    manureReconciliation(state).fillKg / current.facilities.length;
-  const drawdown = appliedTodayKg(state, clock) / current.facilities.length;
+  const generation = manureReconciliation(state).fillKg;
+  const drawdown = appliedTodayKg(state, clock);
   let next = state;
   const facilities = current.facilities.map((facility) => {
+    const share = facilityCapacityShare(facility, current.facilities);
     const before = facility.levelKg;
-    const after = Math.max(0, before + generation - drawdown);
+    const after = Math.max(0, before + generation * share - drawdown * share);
     const overflow = after > facility.capacityKg;
     if (overflow) {
       next = pay(
@@ -852,7 +864,10 @@ export function applyFinishedCompost(
   }
   const profileId = manureProfileIdForSpecies(windrow.feedstockSpeciesId);
   const varianceActive = manureVarianceActive(state, clock.yearIndex);
-  const winterWeather = dailyWeather('farmbench', clock.day);
+  const winterWeather = dailyWeather(
+    state.runConfig?.weatherSeed ?? 'farmbench',
+    clock.day,
+  );
   const winterAssessment = manureWinterSpreadAssessment({
     cropYearDay: clock.day,
     nutrientBasis:

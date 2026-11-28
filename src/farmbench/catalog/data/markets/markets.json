@@ -105,6 +105,22 @@
       }
     },
     {
+      "id": "flower_cull",
+      "name": "Flower cull buyer",
+      "channel_type": "direct",
+      "crop_ids": ["cut_flowers", "sunflower_flowers"],
+      "delivery_slots": ["afternoon"],
+      "price_premium_pct": -60,
+      "daily_capacity_units": 900,
+      "capacity_unit": "bunch",
+      "accepted_grades": ["cull"],
+      "buyer_contact_id": "elevator-staff",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "oil_crush",
       "name": "Sunflower oil manufacturer",
       "channel_type": "direct",

@@ -29,6 +29,15 @@ import { isFlowerCropId } from '../flower-contract.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
+  isMemorySection,
+  MEMORY_ARCHIVE_ENTRY_LIMIT,
+  MEMORY_ENTRY_CHARACTER_LIMIT,
+  MEMORY_SCRATCHPAD_CHARACTER_LIMIT,
+  MEMORY_SECTION_CHARACTER_LIMIT,
+  MEMORY_SECTION_ENTRY_LIMIT,
+  type MemoryState,
+} from '../memory.ts';
+import {
   assertCoverageInvariants,
   boundAttachmentIds,
   boundMachineIds,
@@ -111,6 +120,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertUniqueIds(state);
   assertMachineInstallSeam(state);
   assertNonNegative(state);
+  assertMemoryState(state.memory);
   assertFinance(state);
   assertInsuranceState(state);
   assertLand(state);
@@ -237,6 +247,86 @@ function assertCoopState(state: FarmState): void {
     if (settlements.length > 1) {
       throw new TypeError('coop patronage settled more than once in a year');
     }
+  }
+}
+
+/** Checks that agent memory stays inside its published structural bounds. */
+function assertMemoryState(memory: MemoryState | undefined): void {
+  if (memory === undefined) return;
+  for (const value of Object.values(memory.sections ?? {})) {
+    if (
+      typeof value !== 'string' ||
+      value.length > MEMORY_SECTION_CHARACTER_LIMIT
+    ) {
+      throw new TypeError('memory section value is invalid');
+    }
+  }
+  for (const entries of Object.values(memory.entries ?? {})) {
+    if (Object.keys(entries).length > MEMORY_SECTION_ENTRY_LIMIT) {
+      throw new TypeError('memory section entry count is invalid');
+    }
+    for (const entry of Object.values(entries)) {
+      let characters = 0;
+      let shapeValid = typeof entry === 'object' && entry !== null;
+      if (shapeValid) {
+        for (const field of Object.values(entry)) {
+          if (typeof field === 'string' || typeof field === 'number') {
+            characters += String(field).length;
+          } else if (
+            Array.isArray(field) &&
+            field.every((item) => typeof item === 'string')
+          ) {
+            for (const item of field) characters += item.length;
+          } else {
+            shapeValid = false;
+          }
+        }
+      }
+      if (!shapeValid || characters > MEMORY_ENTRY_CHARACTER_LIMIT) {
+        throw new TypeError('memory entry is invalid');
+      }
+    }
+  }
+  if (
+    typeof memory.scratchpad !== 'string' ||
+    memory.scratchpad.length > MEMORY_SCRATCHPAD_CHARACTER_LIMIT
+  ) {
+    throw new TypeError('memory scratchpad is invalid');
+  }
+  const archive = memory.archive;
+  if (archive !== undefined) {
+    if (
+      !Array.isArray(archive) ||
+      archive.length > MEMORY_ARCHIVE_ENTRY_LIMIT
+    ) {
+      throw new TypeError('memory archive is invalid');
+    }
+    for (const entry of archive) {
+      const value = entry.value;
+      if (
+        !isMemorySection(entry.section) ||
+        (entry.entryId !== undefined && entry.entryId.length === 0) ||
+        (typeof value !== 'string' &&
+          (typeof value !== 'object' ||
+            value === null ||
+            Array.isArray(value))) ||
+        !Number.isSafeInteger(entry.archivedAt?.yearIndex) ||
+        entry.archivedAt.yearIndex < 0 ||
+        !Number.isSafeInteger(entry.archivedAt?.day) ||
+        entry.archivedAt.day < 1 ||
+        entry.archivedAt.day > 365 ||
+        (entry.reason !== 'overwritten' && entry.reason !== 'deleted')
+      ) {
+        throw new TypeError('memory archive entry is invalid');
+      }
+    }
+  }
+  if (
+    memory.archiveOverflowCount !== undefined &&
+    (!Number.isSafeInteger(memory.archiveOverflowCount) ||
+      memory.archiveOverflowCount < 0)
+  ) {
+    throw new TypeError('memory archive overflow count is invalid');
   }
 }
 

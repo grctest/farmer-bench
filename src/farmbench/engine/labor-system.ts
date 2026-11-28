@@ -83,7 +83,7 @@ import {
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 import {
   advanceOwnerWellbeing,
   createOwnerInjurySeam,
@@ -932,7 +932,12 @@ export function createLaborSystem(
             ? cycle.cappedHours
             : accruedHours;
         const nightWeather = isNight
-          ? dailyWeather(seed, clock.day)
+          ? weatherForRunDay({
+              seed,
+              climate: state.climate,
+              yearIndex: clock.yearIndex,
+              day: clock.day,
+            })
           : undefined;
         const heatFactor =
           nightWeather === undefined ? 1 : heatInjuryFactor(nightWeather.tMaxC);

@@ -1,9 +1,16 @@
 /** Defines the descriptive value-of-information portfolio tool. */
 
-import { activeSensors } from '../../engine/info-sensors.ts';
+import { activeSensors, SENSOR_CATALOG } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
-import { activeSubscriptions } from '../../engine/info-subscriptions.ts';
+import {
+  activeSubscriptions,
+  SUBSCRIPTION_CATALOG,
+} from '../../engine/info-subscriptions.ts';
 import { forecastCalibrationReport } from '../../engine/marketing-plan.ts';
+import {
+  scoutingCostCents,
+  scoutingOwnerHours,
+} from '../../engine/scouting.ts';
 import { stripTrialEstimate } from '../../engine/strip-trials.ts';
 import { forecastIntervalCoverage } from '../../engine/weather.ts';
 import {
@@ -70,7 +77,7 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_value_of_information',
       phase: '*',
       description:
-        'Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.',
+        'Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration, plus published costs and enabling tools per row. This is descriptive only.',
       invoke: (state, args, context) => {
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
@@ -116,6 +123,39 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 state.clock,
                 seed,
               ),
+            },
+            pricing: {
+              sensors: SENSOR_CATALOG.map((sensor) => ({
+                id: sensor.id,
+                costCents: sensor.costCents,
+                ownerHours: sensor.installOwnerHours,
+                enablingTool: 'buy_sensor',
+              })),
+              subscriptions: SUBSCRIPTION_CATALOG.map((offer) => ({
+                id: offer.id,
+                costCents: offer.costCents,
+                ownerHours: offer.setupOwnerHours,
+                durationDays: offer.durationDays,
+                enablingTool: 'subscribe',
+              })),
+              scouting: histories.map((entry) => {
+                const acres =
+                  state.fields.find((field) => field.id === entry.fieldId)
+                    ?.acres ?? 0;
+                return {
+                  fieldId: entry.fieldId,
+                  costCentsPerVisit: scoutingCostCents(acres),
+                  ownerHoursPerVisit: scoutingOwnerHours(acres),
+                  enablingTool: 'scout_field_visit',
+                };
+              }),
+              trials: (info.stripTrials ?? []).map((trial) => ({
+                trialId: trial.id,
+                costCents: trial.costCents,
+                ownerHours: trial.ownerHours,
+                enablingTool: 'run_strip_trial',
+              })),
+              forecast: { enablingTool: 'submit_forecast' },
             },
           },
         };

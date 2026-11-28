@@ -1332,7 +1332,7 @@ export function cancelConsultation(
         ],
       )
     : state.ledger;
-  const cancelled: FarmState = {
+  let cancelled: FarmState = {
     ...withConsultations(
       state,
       requests.filter((request) => request.id !== id),
@@ -1347,6 +1347,41 @@ export function cancelConsultation(
         }
       : {}),
   };
+  const reversalReason = 'consultation cancelled';
+  if (target.specialistId === 'vet') {
+    cancelled = adjustReputation(
+      cancelled,
+      COUNTERPARTY.vet,
+      -1,
+      reversalReason,
+      state.clock,
+    );
+  }
+  if (target.specialistId === 'agronomist') {
+    cancelled = adjustReputation(
+      cancelled,
+      COUNTERPARTY.agronomist,
+      -1,
+      reversalReason,
+      state.clock,
+    );
+    cancelled = adjustReputation(
+      cancelled,
+      COUNTERPARTY.cropConsultant,
+      -1,
+      reversalReason,
+      state.clock,
+    );
+  }
+  if (target.specialistId === 'nutritionist') {
+    cancelled = adjustReputation(
+      cancelled,
+      COUNTERPARTY.nutritionist,
+      -1,
+      reversalReason,
+      state.clock,
+    );
+  }
   return {
     ok: true,
     state: cancelled,

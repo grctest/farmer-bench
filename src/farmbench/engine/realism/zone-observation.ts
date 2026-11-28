@@ -102,9 +102,13 @@ export function quietDayHint(state: FarmState): string | null {
   );
   if (unfinished) return null;
   const nearDeadline =
-    state.obligations.some(
-      (obligation) => obligation.dueDay - state.clock.day <= 3,
-    ) ||
+    state.obligations.some((obligation) => {
+      const daysUntil =
+        obligation.dueDay >= state.clock.day
+          ? obligation.dueDay - state.clock.day
+          : 365 - state.clock.day + obligation.dueDay;
+      return daysUntil <= 3;
+    }) ||
     state.scheduled.some((item) => {
       const dueYear = item.dueYearIndex ?? state.clock.yearIndex;
       const daysUntil =

@@ -90,6 +90,46 @@
       "disease_resistance_pct": 55,
       "seed_cost_premium_pct": 4,
       "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "cut_flowers_mixed_early",
+      "name": "Early mixed annual cut flowers",
+      "crop_id": "cut_flowers",
+      "maturity_offset_days": -6,
+      "yield_potential_pct": 94,
+      "disease_resistance_pct": 60,
+      "seed_cost_premium_pct": -3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "cut_flowers_mixed_full",
+      "name": "Full-season mixed annual cut flowers",
+      "crop_id": "cut_flowers",
+      "maturity_offset_days": 0,
+      "yield_potential_pct": 104,
+      "disease_resistance_pct": 50,
+      "seed_cost_premium_pct": 4,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "sunflower_flowers_ornamental_early",
+      "name": "Early ornamental cut-stem sunflowers",
+      "crop_id": "sunflower_flowers",
+      "maturity_offset_days": -8,
+      "yield_potential_pct": 93,
+      "disease_resistance_pct": 65,
+      "seed_cost_premium_pct": -2,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "sunflower_flowers_ornamental_tall",
+      "name": "Tall ornamental cut-stem sunflowers",
+      "crop_id": "sunflower_flowers",
+      "maturity_offset_days": 3,
+      "yield_potential_pct": 106,
+      "disease_resistance_pct": 55,
+      "seed_cost_premium_pct": 5,
+      "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]
 }

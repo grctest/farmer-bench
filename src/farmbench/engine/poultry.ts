@@ -40,13 +40,19 @@ export type PoultryResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly batchesPlanned?: number;
+        readonly expectedPlacementDays?: readonly number[];
+      };
       readonly enablingTool?: string;
     }
   | {
       readonly ok: false;
       readonly state: FarmState;
       readonly code: string;
+      readonly data?: Readonly<Record<string, number>>;
       readonly enablingTool?: string;
     };
 
@@ -160,38 +166,61 @@ export function setIncubatorEggs(
   if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') {
     return { ok: false, state, code: 'WRONG_SPECIES' };
   }
-  if (
-    !Number.isFinite(eggs) ||
-    eggs < 1 ||
-    Math.floor(eggs) > cycle.incubatorCapacityEggs
+  if (!Number.isFinite(eggs) || eggs < 1) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const totalEggs = Math.floor(eggs);
+  const capacity = cycle.incubatorCapacityEggs;
+  const maxEggs = capacity * MAX_POULTRY_BATCHES;
+  if (totalEggs > maxEggs || cycle.batches.length >= MAX_POULTRY_BATCHES) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        capacityEggs: capacity,
+        maxBatches: MAX_POULTRY_BATCHES,
+        maxEggs,
+      },
+    };
+  }
+  const plannedEggs: number[] = [];
+  let remainingEggs = totalEggs;
+  while (
+    remainingEggs > 0 &&
+    cycle.batches.length + plannedEggs.length < MAX_POULTRY_BATCHES
   ) {
-    return { ok: false, state, code: 'CAPACITY_EXCEEDED' };
+    const batchEggs = Math.min(capacity, remainingEggs);
+    plannedEggs.push(batchEggs);
+    remainingEggs -= batchEggs;
   }
-  if (cycle.batches.length >= MAX_POULTRY_BATCHES) {
-    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
-  }
-  const costCents = Math.floor(eggs) * HATCHING_EGG_COST_CENTS;
+  const costCents = totalEggs * HATCHING_EGG_COST_CENTS;
   if (state.finance.cashCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
-  const batch: PoultryBatchState = {
-    id: `BATCH-${herdId}-${clock.yearIndex}-${clock.day}-${cycle.batches.length}`,
+  const batches: PoultryBatchState[] = plannedEggs.map((batchEggs, index) => ({
+    id: `BATCH-${herdId}-${clock.yearIndex}-${clock.day}-${cycle.batches.length + index}`,
     kind: herd.speciesId === 'broiler' ? 'broilers' : 'layers',
     phase: 'incubating',
-    eggsSet: Math.floor(eggs),
+    eggsSet: batchEggs,
     hatched: 0,
     birdCount: 0,
     setYearIndex: clock.yearIndex,
     setDay: clock.day,
-  };
+  }));
   const paid = pay(state, clock, costCents, `Hatching eggs set: ${herdId}`);
   return {
     ok: true,
     state: withCycle(paid, herdId, {
       ...cycle,
-      batches: [...cycle.batches, batch],
+      batches: [...cycle.batches, ...batches],
     }),
-    data: { id: batch.id, costCents },
+    data: {
+      id: batches[0]?.id ?? '',
+      costCents,
+      batchesPlanned: batches.length,
+      expectedPlacementDays: batches.map(() => clock.day + INCUBATION_DAYS),
+    },
   };
 }
 
@@ -589,8 +618,8 @@ export function poultryAlerts(state: FarmState): readonly {
       });
     }
     // Planning hint: one incubator batch is capped well below a full broiler
-    // grow-out, so the agent must schedule repeated egg sets to fill a 2,500
-    // bird house. Derived from the published cap and fertility, not a new constant.
+    // grow-out, so a full house needs several batches from one egg set.
+    // Derived from the published cap and fertility, not a new constant.
     if (herd.speciesId === 'broiler' && herd.poultryCycle !== undefined) {
       const broilerCap = HERD_HOUSING_CAPS['broiler'] ?? 0;
       const batchesNeeded = Math.ceil(
@@ -599,7 +628,7 @@ export function poultryAlerts(state: FarmState): readonly {
       alerts.push({
         id: `poultry:eggs_per_batch:${herd.id}`,
         kind: 'event',
-        message: `${herd.id}: a 2,500-bird broiler grow-out needs at least ${batchesNeeded} incubator batches of ${DEFAULT_INCUBATOR_CAPACITY_EGGS} eggs; call manage_poultry action:set_eggs per batch`,
+        message: `${herd.id}: a 2,500-bird broiler grow-out needs ${batchesNeeded} incubator batches; one manage_poultry action:set_eggs call with the full egg count plans them all`,
         severity: 'low',
         enablingTool: 'manage_poultry',
       });

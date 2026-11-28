@@ -21,6 +21,7 @@ import {
   buildStripField,
   plantZone,
 } from '../../../src/farmbench/engine/crop-zones.ts';
+import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
   cropNutrientYieldScale,
@@ -46,6 +47,7 @@ import {
   ensureFieldGrid,
   GRID_LOD_NOTICE_CODE,
   gridEntryFor,
+  gridLiveChecksum,
   gridMoistureMean,
   gridTickEnabled,
   lastGridTickStats,
@@ -65,6 +67,12 @@ import {
   dailyWeather,
   fieldWeather,
 } from '../../../src/farmbench/engine/weather.ts';
+import { readLatestGridSnapshots } from '../../../src/farmbench/persistence/grid-snapshots.ts';
+import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
 const SEED = 'grid-tick-wiring-1';
@@ -747,6 +755,62 @@ describe('§B slot order: after scheduler, before livestock', () => {
   });
 });
 
+describe('mid-season persisted replay equals uninterrupted season', () => {
+  test('finalHash and liveChecksum survive a committed snapshot round-trip', async () => {
+    const seed = 'grid-tick-replay-season';
+    const store = openRunStore(':memory:');
+    try {
+      const run = await createRun({ seed, rulesetId: 'realism_v1' });
+      store.createRun(
+        {
+          runId: seed,
+          seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const uninterrupted = createSession(run, undefined, {
+        runId: seed,
+        store,
+      });
+      for (let phaseIndex = 0; phaseIndex < 8; phaseIndex += 1) {
+        await invokeTool(uninterrupted, 'end_phase');
+      }
+      const midHash = stateHash(uninterrupted.run.state);
+      const midChecksum = gridLiveChecksum(uninterrupted.gridWorld);
+      const persisted = store.readRun(seed);
+      if (persisted === null) throw new Error('no committed snapshot');
+      const resumed = createSession(
+        {
+          seed,
+          catalogHash: run.catalogHash,
+          catalog: run.catalog,
+          state: persisted.state,
+        },
+        undefined,
+        undefined,
+        { gridSnapshots: readLatestGridSnapshots(store.db, seed) },
+      );
+      expect(stateHash(resumed.run.state)).toBe(midHash);
+      expect(gridLiveChecksum(resumed.gridWorld)).toBe(midChecksum);
+      for (let phaseIndex = 0; phaseIndex < 8; phaseIndex += 1) {
+        await invokeTool(uninterrupted, 'end_phase');
+        await invokeTool(resumed, 'end_phase');
+      }
+      expect(stateHash(resumed.run.state)).toBe(
+        stateHash(uninterrupted.run.state),
+      );
+      expect(gridLiveChecksum(resumed.gridWorld)).toBe(
+        gridLiveChecksum(uninterrupted.gridWorld),
+      );
+    } finally {
+      store.close();
+    }
+  }, 60_000);
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(DEFAULT_CAPACITY_RESOURCES).not.toBeAny();
 expectTypeOf(GRID_LOD_NOTICE_CODE).not.toBeAny();
@@ -763,13 +827,19 @@ expectTypeOf(createSchedulerSystem).not.toBeAny();
 expectTypeOf(createSoil).not.toBeAny();
 expectTypeOf(cropNutrientYieldScale).not.toBeAny();
 expectTypeOf(cropPotentialNutrientUptakeKgHa).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
 expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(readLatestGridSnapshots).not.toBeAny();
 expectTypeOf(decodeFieldDelta).not.toBeAny();
 expectTypeOf(encodeFieldDelta).not.toBeAny();
 expectTypeOf(ensureFieldGrid).not.toBeAny();
 expectTypeOf(fieldMean).not.toBeAny();
 expectTypeOf(fieldWeather).not.toBeAny();
 expectTypeOf(gridEntryFor).not.toBeAny();
+expectTypeOf(gridLiveChecksum).not.toBeAny();
 expectTypeOf(gridMoistureMean).not.toBeAny();
 expectTypeOf(gridTickEnabled).not.toBeAny();
 expectTypeOf(hailSwathForDay).not.toBeAny();
@@ -781,5 +851,6 @@ expectTypeOf(restoreFieldGrid).not.toBeAny();
 expectTypeOf(runTick).not.toBeAny();
 expectTypeOf(shardChunks).not.toBeAny();
 expectTypeOf(snapshotFieldGrid).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
 expectTypeOf(updateSoil).not.toBeAny();
 expectTypeOf(zoneStripsForField).not.toBeAny();

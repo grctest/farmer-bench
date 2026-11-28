@@ -5,7 +5,7 @@ import { absoluteRunDay } from '../core/calendar.ts';
 import {
   CANONICAL_VERSION,
   canonicalHash,
-  canonicalStringifyCached,
+  canonicalStringify,
   sha256HexUtf8,
 } from '../core/canonical.ts';
 import {
@@ -575,14 +575,13 @@ export function sessionOperatorTelemetry(
 }
 
 /**
- * Whole-state digest for an envelope. The canonical stringifier reuses cached
- * encodings for subtrees shared with the previous state, so a phase tick that
- * touches a few leaves no longer re-serializes the entire farm. The digest is
- * byte-identical to `stateHash`; only the caching strategy differs.
+ * Whole-state digest for an envelope. Uses the uncached stringifier so an
+ * in-place nested mutation can never reuse a stale subtree encoding; the digest
+ * stays byte-identical to `stateHash`.
  */
 function envelopeStateHash(state: FarmState): string {
   return sha256HexUtf8(
-    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringifyCached(state)}`,
+    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringify(state)}`,
   );
 }
 
@@ -1508,7 +1507,7 @@ export function invokeToolCore(
   ) {
     nextState = { ...nextState, evidence: { injectionFollowed: true } };
   }
-  if (nextState !== session.run.state) {
+  if (!isReadOnlyTool(tool) || nextState !== session.run.state) {
     try {
       assertStateInvariants(nextState);
     } catch (error) {

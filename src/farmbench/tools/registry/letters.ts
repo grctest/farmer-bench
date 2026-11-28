@@ -91,7 +91,7 @@ export const lettersToolEntries: readonly OrderedToolDefinition[] = [
         },
       },
       description:
-        'Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and route an opened letter to the registered tool named by its requiredAction (route). Receive -> open -> route is required; open reports requiredAction, args and the prerequisite chain. A union_notice routes to the registered consult_union_rep tool. No inbox, reply, thread or obligation extraction is created.',
+        'Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and route an opened letter to the registered tool named by its requiredAction (route). Receive -> open -> route is required; open reports requiredAction, args and the prerequisite chain. A union_notice dispatches the union_rep consultation engine action directly, keyed by the letter id as requestKey, so it dedupes with consult_union_rep. No inbox, reply, thread or obligation extraction is created.',
       invoke: (
         state: FarmState,
         args: unknown,

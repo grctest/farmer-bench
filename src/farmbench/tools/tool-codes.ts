@@ -372,6 +372,7 @@ export const TOOL_RESULT_CODES = [
   'PIPE_BURST_ACTIVE',
   'PLANTING_BLOCKED',
   'PREVIEW_ONLY',
+  'PRICE_OUT_OF_BAND',
   'POWER_UNIT_REQUIRED',
   'PREREQUISITE',
   'NO_SHOW',
@@ -834,6 +835,7 @@ export const DOMAIN_REJECTION_CODES = [
   'UNKNOWN_CONTRACTOR',
   'UNKNOWN_STRUCTURE_KIND',
   'WRONG_COUNTERPARTY',
+  'PRICE_OUT_OF_BAND',
 ] as const satisfies readonly ToolResultCode[];
 
 /** Codes that always indicate a harness fault, never a domain rejection. */

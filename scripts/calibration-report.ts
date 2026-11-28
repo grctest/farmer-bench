@@ -1186,6 +1186,7 @@ export function runCalibrationReport(
             documented: release.evidence.documented,
             accepted: release.evidence.accepted,
             rejected: release.evidence.rejected,
+            acceptanceGate: release.acceptanceGate,
           },
         },
         null,

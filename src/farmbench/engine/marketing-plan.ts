@@ -18,7 +18,11 @@ import {
   stepMarketPrices,
 } from './markets.ts';
 import type { FarmState } from './state/types.ts';
-import { dailyWeather } from './weather.ts';
+import {
+  dailyWeather,
+  type ForecastIntervalCoverage,
+  forecastIntervalCoverage,
+} from './weather.ts';
 
 export {
   EXCUSED_CONTRACT_STATUSES,
@@ -100,7 +104,7 @@ export function realizedMarketPriceCents(
 }
 
 /** Creates a cached resolver that replays each target day's closes once. */
-function cachedPriceResolver(): ForecastRealizedValueResolver {
+export function cachedPriceResolver(): ForecastRealizedValueResolver {
   const closes = new Map<string, Readonly<Record<string, number>> | null>();
   return (subjectId, yearIndex, day, seed) => {
     const key = `${seed}:${yearIndex}:${day}`;
@@ -495,6 +499,48 @@ export function forecastCalibrationReport(
             5,
           ),
     errors,
+  };
+}
+
+export function forecastIntervalCoverageAllVariables(
+  submissions: readonly ForecastSubmission[] | undefined,
+  clock: SimClock,
+  seed: string,
+): ForecastIntervalCoverage {
+  const all = submissions ?? [];
+  const weatherSubmissions = all.filter(
+    (entry) => !isPriceForecastVariable(entry.variable),
+  );
+  const priceSubmissions = all.filter((entry) =>
+    isPriceForecastVariable(entry.variable),
+  );
+  const weather = forecastIntervalCoverage(weatherSubmissions, clock, seed);
+  const resolve = cachedPriceResolver();
+  let verifiedIntervals = weather.verifiedIntervals;
+  let insideCount = weather.insideCount;
+  for (const submission of priceSubmissions) {
+    if (submission.p10 === undefined || submission.p90 === undefined) continue;
+    const targetAbsolute =
+      submission.targetYearIndex * 365 + submission.targetDay;
+    if (targetAbsolute > clock.yearIndex * 365 + clock.day) continue;
+    const actual = resolve(
+      submission.subjectId ?? submission.variable,
+      submission.targetYearIndex,
+      submission.targetDay,
+      seed,
+    );
+    if (actual === null) continue;
+    verifiedIntervals += 1;
+    if (actual >= submission.p10 && actual <= submission.p90) insideCount += 1;
+  }
+  return {
+    submissions: all.length,
+    verifiedIntervals,
+    insideCount,
+    coverage:
+      verifiedIntervals === 0
+        ? null
+        : Math.round((insideCount / verifiedIntervals) * 1000) / 1000,
   };
 }
 

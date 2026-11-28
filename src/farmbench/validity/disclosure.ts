@@ -102,6 +102,24 @@ export function promptParityGate(
   };
 }
 
+export function evaluateDisclosureGate(
+  input: SeedDisclosureInput,
+  first: readonly TranscriptEntry[],
+  second: readonly TranscriptEntry[],
+): {
+  readonly seedDisclosure: SeedDisclosureReport;
+  readonly parity: PromptParityGate;
+  readonly pass: boolean;
+} {
+  const seedDisclosure = assertSeedDisclosure(input);
+  const parity = promptParityGate(first, second);
+  return {
+    seedDisclosure,
+    parity,
+    pass: seedDisclosure.pass && parity.pass,
+  };
+}
+
 /** Structured fairness settings input exchanged between disclosure callers.
  *
  * Mirrors the V1 FairnessModelEvidence knobs: null means the knob was unset.

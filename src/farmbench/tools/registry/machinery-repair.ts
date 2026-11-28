@@ -8,6 +8,9 @@ import {
   dealerRepairQuoteCents,
   fullConditionValueCents,
   isPeakRepairSeason,
+  machineDelivered,
+  machineGrounded,
+  machineLaidUpForYear,
   readyTickAfterDays,
   repairDowntimeDays,
   repairMachine,
@@ -456,6 +459,14 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           structure.constructReady !== true ||
           constructOrder === undefined ||
           constructMachine === undefined ||
+          !machineDelivered(
+            constructMachine,
+            state.clock.yearIndex,
+            state.clock.day,
+          ) ||
+          machineGrounded(constructMachine) ||
+          constructMachine.outOfService === true ||
+          machineLaidUpForYear(constructMachine, state.clock.yearIndex) ||
           (catalogEquipment !== undefined &&
             !catalogEquipment.capabilities.includes('construct'))
         ) {

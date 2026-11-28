@@ -13,6 +13,13 @@ import {
   VERSION,
 } from '../src/farmbench/version.ts';
 
+const CALIBRATION_EVIDENCE_ARTIFACT = 'dist/calibration-evidence.json';
+const VALIDITY_EVIDENCE_INPUT = 'dist/validity-evidence-input.json';
+const VALIDITY_COLLECTION_ARTIFACT = 'dist/validity-evidence-collection.json';
+const VALIDITY_EVIDENCE_ARTIFACT = 'dist/validity-evidence.json';
+const NIGHTLY_REPORT_ARTIFACT = 'dist/nightly-report.json';
+const VALIDITY_EVIDENCE_STEP = 'validity-gates';
+
 export interface ReleaseCommand {
   readonly name: string;
   readonly command: readonly string[];
@@ -99,17 +106,60 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
   { name: 'architecture', command: ['bun', 'run', 'arch'] },
   { name: 'catalog', command: ['bun', 'run', 'catalog'] },
   {
-    name: 'validity-gates',
+    name: 'calibration-report',
+    command: [
+      'bun',
+      'run',
+      'calibration:report',
+      '--',
+      '--evidence-out',
+      CALIBRATION_EVIDENCE_ARTIFACT,
+    ],
+  },
+  {
+    name: VALIDITY_EVIDENCE_STEP,
     command: [
       'bun',
       'run',
       'validity:gates',
       '--',
-      '--self-check',
+      '--collect',
+      '--base',
+      VALIDITY_EVIDENCE_INPUT,
+      '--calibration-evidence',
+      CALIBRATION_EVIDENCE_ARTIFACT,
       '--baseline',
       'committed',
+      '--out',
+      VALIDITY_COLLECTION_ARTIFACT,
     ],
   },
+  {
+    name: 'validity-publish',
+    command: [
+      'bun',
+      'run',
+      'farmbench',
+      '--',
+      'publish',
+      '--evidence',
+      VALIDITY_EVIDENCE_ARTIFACT,
+    ],
+  },
+  {
+    name: 'nightly-gate',
+    command: [
+      'bun',
+      'run',
+      'validity:gates',
+      '--',
+      '--nightly',
+      '--require-minimums',
+      '--out',
+      NIGHTLY_REPORT_ARTIFACT,
+    ],
+  },
+  { name: 'reference-check', command: ['bun', 'run', 'reference:check'] },
   { name: 'golden', command: ['bun', 'test', 'tests/golden'] },
   { name: 'cli-help', command: ['bun', 'run', 'farmbench', '--', '--help'] },
   {
@@ -181,6 +231,9 @@ export async function runReleaseWorkflow(
         blockedBy = step.name;
         break;
       }
+      if (step.name === VALIDITY_EVIDENCE_STEP) {
+        await flattenValidityEvidence(cwd);
+      }
     }
   }
   const revision = await readRevision(cwd);
@@ -195,6 +248,40 @@ export async function runReleaseWorkflow(
   };
   await writeReleaseJson(cwd, result);
   return result;
+}
+
+async function flattenValidityEvidence(cwd: string): Promise<void> {
+  const collection = await readJsonObject(
+    join(cwd, VALIDITY_COLLECTION_ARTIFACT),
+  );
+  const evidence = collection?.['evidence'];
+  if (
+    evidence === null ||
+    typeof evidence !== 'object' ||
+    Array.isArray(evidence)
+  ) {
+    return;
+  }
+  await mkdir(join(cwd, 'dist'), { recursive: true });
+  await Bun.write(
+    join(cwd, VALIDITY_EVIDENCE_ARTIFACT),
+    JSON.stringify(evidence, null, 2),
+  );
+}
+
+async function readJsonObject(
+  path: string,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(await Bun.file(path).text());
+    return parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Read revision. */
@@ -225,6 +312,10 @@ async function writeReleaseJson(
         .digest('hex'),
     )
     .catch(() => 'unknown');
+  const collection = await readJsonObject(
+    join(cwd, VALIDITY_COLLECTION_ARTIFACT),
+  );
+  const nightly = await readJsonObject(join(cwd, NIGHTLY_REPORT_ARTIFACT));
   const payload = {
     schemaVersion: SCHEMA_VERSION,
     engineVersion: ENGINE_VERSION,
@@ -239,6 +330,27 @@ async function writeReleaseJson(
     })),
     ...(result.blockedBy === undefined ? {} : { blockedBy: result.blockedBy }),
     ...(result.rerun === undefined ? {} : { ruleChangeRerun: result.rerun }),
+    ...(collection === undefined
+      ? {}
+      : {
+          validity: {
+            publishable: collection['publishable'] ?? false,
+            verifiersSatisfied: collection['verifiersSatisfied'] ?? false,
+            missing: collection['missing'] ?? [],
+            report: collection['report'] ?? {},
+          },
+          ...(collection['baselineGate'] === undefined
+            ? {}
+            : { baselineGate: collection['baselineGate'] }),
+        }),
+    ...(nightly === undefined
+      ? {}
+      : {
+          nightly: {
+            blocked: nightly['blocked'] ?? true,
+            reportHash: nightly['reportHash'] ?? '',
+          },
+        }),
   };
   await mkdir(join(cwd, 'dist'), { recursive: true });
   await Bun.write(

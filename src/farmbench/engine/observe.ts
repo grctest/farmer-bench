@@ -1,5 +1,7 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
+
 import type { Season, Weekday } from '../core/calendar.ts';
+import { absoluteRunDay, DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   activeDomains,
@@ -49,6 +51,14 @@ import {
 import type { WorkerInjuryState } from './labor.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
 import { landEnterpriseStatusView } from './land-enterprises.ts';
+import {
+  COLLATERAL_PLEDGE_PREFIX,
+  COVENANT_CHECK_DAY,
+  hasLienPayoff,
+  hasLienRelease,
+  isCollateralPledged,
+  openCovenantBreaches,
+} from './lender.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
@@ -56,6 +66,11 @@ import {
   dieselQuoteCentsPerL,
   lowFuelReserveObservation,
 } from './machinery.ts';
+import {
+  daysToFull,
+  manureStorageFor,
+  mmpCadenceView,
+} from './manure-storage.ts';
 import type { ProfitOpportunity } from './profit-opportunities.ts';
 import {
   GRADED_LOT_ID_SUFFIX,
@@ -657,6 +672,9 @@ function observationCacheKey(options: ObservationOptions): string {
   return [
     options.seed === undefined ? 'seed:none' : `seed:${options.seed}`,
     options.includeYesterday === false ? 'yesterday:off' : 'yesterday:on',
+    options.systemNames === undefined
+      ? 'systems:auto'
+      : `systems:${options.systemNames.join(',')}`,
     options.navCents === undefined ? 'nav:auto' : `nav:${options.navCents}`,
     rounds === undefined
       ? 'rounds:none'
@@ -694,6 +712,15 @@ export function cachedObservation(
 
 import { orgChart } from './delegation.ts';
 import { ownerHoursForState } from './scheduler/capacity.ts';
+import {
+  AUTO_CANCEL_PAUSED_DAYS,
+  isPaused,
+  MACHINE_HOLD_DAYS,
+  OVERDUE_BUMP_CAP,
+  overdueDays,
+  pausedDays,
+  resumeWindowOpen,
+} from './scheduler/carry-over.ts';
 import type {
   WorkOrderOperation,
   WorkOrderState,
@@ -702,6 +729,9 @@ import { isBankrupt } from './scoring.ts';
 import type { TaskKind } from './state/foundation-seams.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type { EventState, FarmState, HerdState } from './state/types.ts';
+import type { StandardSystemOptions } from './systems.ts';
+import { standardSystemNames } from './systems.ts';
+import type { TickSystemName } from './tick.ts';
 import {
   ownerRecoveryGuidance,
   ownerStatusPayload,
@@ -724,6 +754,14 @@ export interface FieldObservation {
     readonly id: string;
     readonly stage: string;
   };
+  readonly zones?: readonly {
+    readonly id: string;
+    readonly acres: number;
+    readonly standStage?: string;
+    readonly gddAccrued?: number;
+    readonly gddTarget?: number;
+    readonly status?: string;
+  }[];
   readonly standAgeYears?: number;
   readonly standAgeFactor?: number;
   readonly expectedCutsPerYear?: number | null;
@@ -1182,6 +1220,8 @@ export interface HerdCareObservation {
   readonly housingHeadroom: number | null;
   /** Days since bedding was last replaced; null when never recorded. */
   readonly beddingAgeDays?: number | null;
+  readonly dueDay?: number;
+  readonly dueYearIndex?: number;
 }
 
 /** Named work order observation variant used across observe. */
@@ -1741,6 +1781,10 @@ export interface Observation {
   readonly domains: readonly string[];
   /** Capability map distinguishing absent seams from misconfigured ones. */
   readonly capabilities?: readonly DomainCapability[];
+  readonly systems: readonly TickSystemName[];
+  readonly carryover?: CarryoverObservation;
+  readonly manureReadiness?: ManureReadinessObservation;
+  readonly lender?: LenderObservation;
   /** Current-year whole-farm plan, present only once one is filed. */
   readonly farmPlan?: FarmPlan;
   /** Persisted processing lineage: source lots consumed into output lots. */
@@ -2238,6 +2282,7 @@ export interface ObservationOptions {
   };
   /** Run seed, when available, enabling derived weather-index observations. */
   readonly seed?: string;
+  readonly systemNames?: readonly TickSystemName[];
 }
 
 /** Structured record changes exchanged between observe callers. */
@@ -2362,6 +2407,270 @@ function observationLineage(state: FarmState): readonly LineageObservation[] {
   );
 }
 
+export interface CarryoverObservation {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly orders: readonly {
+    readonly id: string;
+    readonly status: string;
+    readonly pausedDays: number;
+    readonly machineHoldRemainingDays: number;
+    readonly overdueDays: number;
+    readonly overdueBumps: number;
+    readonly bumpCap: number;
+    readonly autoCancelDays: number;
+    readonly windowOpen: boolean;
+  }[];
+  readonly lifecycleAges?: readonly {
+    readonly kind: string;
+    readonly status: string;
+    readonly sinceYearIndex: number;
+    readonly sinceDay: number;
+    readonly ageDays: number;
+  }[];
+}
+
+export interface ManureReadinessObservation {
+  readonly mmp: {
+    readonly planFiled: boolean;
+    readonly annualUpdateDue: boolean;
+    readonly annualUpdateOverdue: boolean;
+    readonly overduePenaltyCents: number;
+    readonly recordCount: number;
+    readonly enablingTool?: string;
+  };
+  readonly storage: readonly {
+    readonly id: string;
+    readonly fillPct: number;
+    readonly daysToFull: number;
+    readonly enablingTool?: string;
+  }[];
+  readonly applications: readonly {
+    readonly id: string;
+    readonly fieldId: string;
+    readonly yearIndex: number;
+    readonly day: number;
+  }[];
+}
+
+export interface LenderObservation {
+  readonly pledgedCollateralIds: readonly string[];
+  readonly payoffReadyIds: readonly string[];
+  readonly releasedLienIds: readonly string[];
+  readonly enforcementActive: boolean;
+  readonly nextCovenantCheckDay: number;
+  readonly enablingTool?: string;
+}
+
+function observedSystemNames(state: FarmState): readonly TickSystemName[] {
+  const options = {
+    events: {},
+    ...(state.livestock.length > 0 ? { animals: {} } : {}),
+    ...(state.apiary.length > 0 ? { apiary: {} } : {}),
+    ...(state.supplyShocks === undefined ? {} : { supplyShocks: {} }),
+  } as StandardSystemOptions;
+  return standardSystemNames(options);
+}
+
+function carryoverObservation(
+  state: FarmState,
+): CarryoverObservation | undefined {
+  const { yearIndex, day } = state.clock;
+  const orders = state.workOrders
+    .filter(
+      (order) =>
+        isPaused(order) ||
+        overdueDays(order, day, yearIndex) > 0 ||
+        (order.dueYearIndex ?? yearIndex) < yearIndex,
+    )
+    .map((order) => {
+      const age = pausedDays(order, day, yearIndex);
+      return {
+        id: order.id,
+        status: order.status,
+        pausedDays: age,
+        machineHoldRemainingDays:
+          isPaused(order) && order.machineId !== null
+            ? Math.max(0, MACHINE_HOLD_DAYS - age)
+            : 0,
+        overdueDays: overdueDays(order, day, yearIndex),
+        overdueBumps: order.overdueBumps ?? 0,
+        bumpCap: OVERDUE_BUMP_CAP,
+        autoCancelDays: AUTO_CANCEL_PAUSED_DAYS,
+        windowOpen: resumeWindowOpen(order, day, yearIndex),
+      };
+    })
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
+  const lifecycle = state.extendedSystems?.ownerLifecycle;
+  if (orders.length === 0 && lifecycle === undefined) return undefined;
+  const now = absoluteRunDay(yearIndex, day);
+  return {
+    yearIndex,
+    day,
+    orders,
+    ...(lifecycle === undefined
+      ? {}
+      : (() => {
+          const sinceYearIndex = lifecycle.deathYearIndex ?? yearIndex;
+          const sinceDay =
+            lifecycle.deathDay ?? lifecycle.retiredSinceDay ?? day;
+          return {
+            lifecycleAges: [
+              {
+                kind: 'owner',
+                status: lifecycle.status,
+                sinceYearIndex,
+                sinceDay,
+                ageDays: Math.max(
+                  0,
+                  now - absoluteRunDay(sinceYearIndex, sinceDay),
+                ),
+              },
+            ],
+          };
+        })()),
+  };
+}
+
+const CARE_DUE_INTERVAL_DAYS: Readonly<Record<string, number>> = {
+  feed: 1,
+  water: 1,
+  bedding: 7,
+  vet: 7,
+  inspection: 14,
+};
+
+function herdCareWithDueDay(
+  state: FarmState,
+  rows: readonly HerdCareObservation[],
+): readonly HerdCareObservation[] {
+  if (rows.length === 0) return rows;
+  const now = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  return rows.map((row) => {
+    const care = state.livestock.find((item) => item.id === row.herdId)?.care;
+    let due = Number.POSITIVE_INFINITY;
+    const consider = (
+      yearIndex: number | undefined,
+      day: number | undefined,
+      interval: number,
+    ): void => {
+      if (yearIndex === undefined || day === undefined) return;
+      due = Math.min(due, absoluteRunDay(yearIndex, day) + interval);
+    };
+    for (const reason of row.due) {
+      const interval = CARE_DUE_INTERVAL_DAYS[reason];
+      if (interval === undefined) {
+        due = Math.min(due, now);
+        continue;
+      }
+      if (reason === 'feed') {
+        consider(care?.lastFedYearIndex, care?.lastFedDay, interval);
+      } else if (reason === 'water') {
+        consider(
+          care?.lastWaterCheckYearIndex,
+          care?.lastWaterCheckDay,
+          interval,
+        );
+      } else if (reason === 'bedding') {
+        consider(care?.lastBeddingYearIndex, care?.lastBeddingDay, interval);
+      } else if (reason === 'vet') {
+        consider(care?.lastVetYearIndex, care?.lastVetDay, interval);
+      } else if (reason === 'inspection') {
+        consider(
+          care?.lastInspectionYearIndex,
+          care?.lastInspectionDay,
+          interval,
+        );
+      }
+    }
+    if (!Number.isFinite(due)) return row;
+    const dueYearIndex = Math.floor(due / DAYS_PER_CROP_YEAR);
+    return {
+      ...row,
+      dueYearIndex,
+      dueDay: due - dueYearIndex * DAYS_PER_CROP_YEAR,
+    };
+  });
+}
+
+function manureReadinessObservation(
+  state: FarmState,
+): ManureReadinessObservation | undefined {
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  const storage = manureStorageFor(state);
+  const records =
+    state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
+  if (plan === undefined && storage === undefined && records.length === 0) {
+    return undefined;
+  }
+  const cadence = mmpCadenceView(state);
+  const mmpTool = validateRegisteredToolReference('get_mmp_status');
+  const storageTool = validateRegisteredToolReference('manage_manure');
+  const applicationTool = validateRegisteredToolReference(
+    'get_manure_applications',
+  );
+  return {
+    mmp: {
+      planFiled: cadence.planFiled,
+      annualUpdateDue: cadence.annualUpdateDue,
+      annualUpdateOverdue: cadence.annualUpdateOverdue,
+      overduePenaltyCents: cadence.overduePenaltyCents,
+      recordCount: records.length,
+      ...(mmpTool.ok ? { enablingTool: mmpTool.tool } : {}),
+    },
+    storage: (storage?.facilities ?? []).map((facility) => ({
+      id: facility.id,
+      fillPct: Math.round(
+        (facility.levelKg / Math.max(1, facility.capacityKg)) * 100,
+      ),
+      daysToFull: daysToFull(state, facility.id),
+      ...(storageTool.ok ? { enablingTool: storageTool.tool } : {}),
+    })),
+    applications: records.map((record) => ({
+      id: record.id,
+      fieldId: record.fieldId,
+      yearIndex: record.appliedAt.yearIndex,
+      day: record.appliedAt.day,
+      ...(applicationTool.ok ? { enablingTool: applicationTool.tool } : {}),
+    })),
+  };
+}
+
+function lenderObservation(state: FarmState): LenderObservation | undefined {
+  const applications = state.programsState?.applications ?? [];
+  const breaches = openCovenantBreaches(applications, state.clock.yearIndex);
+  const collateralIds = [
+    ...new Set(
+      applications
+        .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+        .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length)),
+    ),
+  ].sort(compareCodeUnits);
+  if (
+    collateralIds.length === 0 &&
+    breaches.length === 0 &&
+    state.finance.defaultedLoanId == null
+  ) {
+    return undefined;
+  }
+  const tool = validateRegisteredToolReference('get_lender_status');
+  return {
+    pledgedCollateralIds: collateralIds.filter((id) =>
+      isCollateralPledged(applications, id),
+    ),
+    payoffReadyIds: collateralIds.filter((id) =>
+      hasLienPayoff(applications, id),
+    ),
+    releasedLienIds: collateralIds.filter((id) =>
+      hasLienRelease(applications, id),
+    ),
+    enforcementActive:
+      breaches.length > 0 || state.finance.defaultedLoanId != null,
+    nextCovenantCheckDay: COVENANT_CHECK_DAY,
+    ...(tool.ok ? { enablingTool: tool.tool } : {}),
+  };
+}
+
 // @lat: [[design-decisions#Design decisions#Hash order]]
 /**
  * Builds the agent-visible observation without leaking internal state.
@@ -2384,6 +2693,9 @@ export function buildObservation(
   const v6 = v6ObservationViews(state, options.seed);
   const farmPlan = latestFarmPlan(state);
   const lineage = observationLineage(state);
+  const carryover = carryoverObservation(state);
+  const manure = manureReadinessObservation(state);
+  const lender = lenderObservation(state);
   const tmrMixLots = state.inventory.filter(
     (lot) => lot.productId === 'tmr-ration' && lot.tmrMix !== undefined,
   );
@@ -2539,6 +2851,10 @@ export function buildObservation(
     ...(infoView === undefined ? {} : { info: infoView }),
     domains: activeDomains(state),
     capabilities: domainCapabilityMap(state),
+    systems: options.systemNames ?? observedSystemNames(state),
+    ...(carryover === undefined ? {} : { carryover }),
+    ...(manure === undefined ? {} : { manureReadiness: manure }),
+    ...(lender === undefined ? {} : { lender }),
     ...(farmPlan === undefined ? {} : { farmPlan }),
     ...(lineage.length === 0 ? {} : { lineage }),
     capacity,
@@ -2574,6 +2890,24 @@ export function buildObservation(
       return {
         ...field,
         ...fieldDecisionProjection(source, state),
+        ...(source.zones === undefined || source.zones.length === 0
+          ? {}
+          : {
+              zones: source.zones.map((zone) => ({
+                id: zone.id,
+                acres: zone.acres,
+                ...(zone.cropStand === undefined
+                  ? {}
+                  : {
+                      standStage: zone.cropStand.stage,
+                      gddAccrued: zone.cropStand.gddAccrued,
+                      gddTarget: zone.cropStand.gddTarget,
+                    }),
+                ...(zone.standStatus === undefined
+                  ? {}
+                  : { status: zone.standStatus }),
+              })),
+            }),
         trafficableSourceTick: clock.ticks,
         trafficableAsOf: `${clock.yearIndex}:${clock.day}:${clock.phase}`,
       };
@@ -2698,7 +3032,7 @@ export function buildObservation(
           ? worker
           : { ...worker, ...crewPayRampProjection(source, state) };
       }),
-      herdCare,
+      herdCare: herdCareWithDueDay(state, herdCare),
     },
     foremanAllowlist,
     foremanBlockedOperations,

@@ -196,7 +196,12 @@ export function postLedgerEntry(
     entries: entries.map((entry) => ({ ...entry })),
   };
 
-  return { accounts, postings: [...ledger.postings, posting] };
+  const next: LedgerState = {
+    accounts,
+    postings: [...ledger.postings, posting],
+  };
+  assertLedgerBalanced(next);
+  return next;
 }
 
 /** Returns the signed balance in the account's normal direction. */

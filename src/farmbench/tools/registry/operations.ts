@@ -20,6 +20,10 @@ import {
   recordBinEntry,
   resolveBinEntrySafety,
 } from '../../engine/bin-entry.ts';
+import {
+  ENERGY_GRID_EXPORT_SHARE,
+  ENERGY_SETTLEMENT_DAYS,
+} from '../../engine/diversified-enterprises.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
 import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
@@ -33,6 +37,7 @@ import {
   GENERATOR_LOW_RESERVE_NIGHTS,
   lowGeneratorReserveAlert,
   powerAvailable,
+  powerExportQuoteCents,
   reportGridOutage,
   standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
@@ -998,7 +1003,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_power_status',
       phase: '*',
       description:
-        'Report grid availability, generator capacity and fuel, automatic-transfer switch condition, the low-reserve alert, whether automation currently has power, and the metered standalone surplus for a hypothetical generated-kWh figure.',
+        'Report grid availability, generator capacity and fuel, automatic-transfer switch condition, the low-reserve alert, whether automation currently has power, the metered standalone surplus for a hypothetical generated-kWh figure, and the published export tariff, grid share and settlement day.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const generatedKwh = input['generatedKwh'];
@@ -1032,6 +1037,11 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             installedSwitchConditionPct: switchCondition,
             lowReserveNights: GENERATOR_LOW_RESERVE_NIGHTS,
             lowReserveAlert: lowGeneratorReserveAlert(state),
+            exportQuote: powerExportQuoteCents(state),
+            gridExportShare: ENERGY_GRID_EXPORT_SHARE,
+            settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+            lastExportDay: power?.lastExportDay ?? null,
+            enablingTool: 'settle_power_export',
             standaloneSurplus:
               typeof generatedKwh === 'number'
                 ? {

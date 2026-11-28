@@ -1,6 +1,8 @@
 /** §H/H1 roll-up cache correctness + H5 LOD enforcement. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { createRun, stateHash } from '../../src/farmbench/engine/facade.ts';
+import { gridLiveChecksum } from '../../src/farmbench/engine/spatial/grid-tick.ts';
 import {
   allocFieldGrid,
   fieldRollup,
@@ -20,6 +22,10 @@ import {
   rollupCacheStats,
   rollupCacheVersion,
 } from '../../src/farmbench/engine/spatial/parallel/rollup-cache.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
 
 /** Builds a 4x4-cell field with a nitrogen gradient. */
 function fixture() {
@@ -112,6 +118,53 @@ describe('roll-up cache (dirty-version)', () => {
   });
 });
 
+describe('two-session world isolation', () => {
+  test('interleaved end_phase calls keep seeds, rasters and caches independent', async () => {
+    const first = createSession(
+      await createRun({
+        seed: 'rollup-isolation-a',
+        rulesetId: 'realism_v1',
+        spatial: { zonesEnabled: true, gridEnabled: true },
+      }),
+    );
+    const second = createSession(
+      await createRun({
+        seed: 'rollup-isolation-b',
+        rulesetId: 'realism_v1',
+        spatial: { zonesEnabled: true, gridEnabled: true },
+      }),
+    );
+    for (let phaseIndex = 0; phaseIndex < 4; phaseIndex += 1) {
+      await invokeTool(first, 'end_phase');
+      await invokeTool(second, 'end_phase');
+    }
+    const hashFirst = stateHash(first.run.state);
+    const hashSecond = stateHash(second.run.state);
+    expect(hashFirst).not.toBe(hashSecond);
+    const checksumFirst = gridLiveChecksum(first.gridWorld);
+    const checksumSecond = gridLiveChecksum(second.gridWorld);
+    expect(checksumFirst).not.toBe(checksumSecond);
+    const bumpsFirst = rollupCacheStats(first.gridWorld.rollupCache).bumps;
+    const bumpsSecond = rollupCacheStats(second.gridWorld.rollupCache).bumps;
+    markRollupDirty(first.gridWorld.rollupCache, 'seed-a-only');
+    expect(rollupCacheStats(first.gridWorld.rollupCache).bumps).toBe(
+      bumpsFirst + 1,
+    );
+    expect(rollupCacheStats(second.gridWorld.rollupCache).bumps).toBe(
+      bumpsSecond,
+    );
+    const entry = [...first.gridWorld.store.values()][0];
+    if (entry !== undefined) {
+      entry.field.layers.moistureMm[0] =
+        (entry.field.layers.moistureMm[0] ?? 0) + 1;
+      expect(gridLiveChecksum(first.gridWorld)).not.toBe(checksumFirst);
+    }
+    expect(gridLiveChecksum(second.gridWorld)).toBe(checksumSecond);
+    expect(stateHash(first.run.state)).toBe(hashFirst);
+    expect(stateHash(second.run.state)).toBe(hashSecond);
+  }, 60_000);
+});
+
 // @lat: [[unit#Unit test suite#LOD enforcement (briefing warning live)]]
 describe('LOD enforcement (briefing warning live)', () => {
   test('degraded decision always carries a briefing warning', () => {
@@ -144,6 +197,11 @@ describe('LOD enforcement (briefing warning live)', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(allocFieldGrid).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(gridLiveChecksum).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
 expectTypeOf(cachedFieldRollup).not.toBeAny();
 expectTypeOf(cachedZoneMean).not.toBeAny();
 expectTypeOf(createRollupCache).not.toBeAny();

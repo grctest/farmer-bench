@@ -22,6 +22,7 @@ export const MAX_ADVISED_IRRIGATION_MM = 50;
 /** One sensor-informed irrigation recommendation. */
 export interface IrrigationAdvice {
   readonly advisedMm: number;
+  readonly uncappedDeficitMm: number;
   readonly observedMoistureMm: number;
   readonly noiseMultiplier: number;
   readonly confidencePct: number;
@@ -79,15 +80,14 @@ export function sensorIrrigationAdvice(
   const errorMm = (draw * 2 - 1) * BASE_MOISTURE_ERROR_MM * noise;
   const observedMoistureMm = Math.max(0, field.soil.waterMm + errorMm);
   const targetMm = field.soil.fieldCapacityMm * IRRIGATION_TARGET_FRACTION;
+  const uncappedDeficitMm = Math.round(targetMm - observedMoistureMm);
   const advisedMm = Math.max(
     0,
-    Math.min(
-      MAX_ADVISED_IRRIGATION_MM,
-      Math.round(targetMm - observedMoistureMm),
-    ),
+    Math.min(MAX_ADVISED_IRRIGATION_MM, uncappedDeficitMm),
   );
   return {
     advisedMm,
+    uncappedDeficitMm,
     observedMoistureMm: Math.round(observedMoistureMm * 10) / 10,
     noiseMultiplier: noise,
     confidencePct: Math.round((1 - noise) * 100),

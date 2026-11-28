@@ -560,23 +560,46 @@ const getLotProvenance: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Pre-sale lot lineage readout: stable id, product, source origin, traceability completeness, storage temperature and chain-of-custody status.',
+      'Pre-sale lot lineage readout: stable id, product, source origin, traceability completeness, storage temperature, chain-of-custody status and finished-good flower lineage.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const lots =
-        lotFor(state, input) === undefined
-          ? state.inventory
-          : [lotFor(state, input)!];
-      const rows = lots.map((lot) => ({
-        id: lot.id,
-        productId: lot.productId,
-        quantity: lot.quantity,
-        grade: lot.grade ?? null,
-        traceable: traceabilityComplete(lot),
-        provenanceLotId: traceabilityLotId(lot),
-        binTemperatureC: lotBinTemperatureC(lot),
-        sourceLotId: lot.seedLotId ?? null,
-      }));
+      const selectedLot = lotFor(state, input);
+      const lots = selectedLot === undefined ? state.inventory : [selectedLot];
+      const rows = lots.map((lot) => {
+        const rawBunchLot =
+          lot.productId.startsWith('processed_') &&
+          lot.processedFromLotId !== undefined
+            ? state.inventory.find(
+                (candidate) => candidate.id === lot.processedFromLotId,
+              )
+            : undefined;
+        const flower = rawBunchLot?.storageQuality?.flowerQuality;
+        return {
+          id: lot.id,
+          productId: lot.productId,
+          quantity: lot.quantity,
+          grade: lot.grade ?? null,
+          traceable: traceabilityComplete(lot),
+          provenanceLotId: traceabilityLotId(lot),
+          binTemperatureC: lotBinTemperatureC(lot),
+          sourceLotId: rawBunchLot?.id ?? lot.seedLotId ?? null,
+          ...(rawBunchLot === undefined
+            ? {}
+            : {
+                rawBunchLotId: rawBunchLot.id,
+                rawBunch: {
+                  id: rawBunchLot.id,
+                  productId: rawBunchLot.productId,
+                  quantity: rawBunchLot.quantity,
+                  grade: rawBunchLot.grade ?? null,
+                  traceabilityLotId: traceabilityLotId(rawBunchLot),
+                  ...(flower === undefined
+                    ? {}
+                    : { flowerQuality: { ...flower } }),
+                },
+              }),
+        };
+      });
       return {
         state,
         code: 'OK',

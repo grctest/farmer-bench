@@ -1,7 +1,3 @@
-import type {
-  ToolInvocationContext,
-  ToolInvocationResult,
-} from '../../tools/registry-types.ts';
 import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
 import { clearHerdDisease } from '../livestock-disease.ts';
 import { vetScriptFor } from '../livestock-husbandry.ts';
@@ -13,6 +9,14 @@ import {
 } from '../reputation.ts';
 import type { FarmState, HerdState } from '../state/types.ts';
 
+type CallVetContext = Readonly<{ seed?: string }>;
+
+type CallVetResult = {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+};
+
 const FEE_CENTS = 8000;
 
 export function callVetLivestock(
@@ -20,8 +24,8 @@ export function callVetLivestock(
   _input: Record<string, unknown>,
   herd: HerdState,
   index: number,
-  _context: ToolInvocationContext | undefined,
-): ToolInvocationResult {
+  _context: CallVetContext | undefined,
+): CallVetResult {
   const herdId = herd.id;
   if (vetScriptFor(state, herdId, 'vet_visit') === undefined) {
     return {

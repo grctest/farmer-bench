@@ -3,6 +3,7 @@
 import type { VarietyCatalog } from '../catalog/schemas.ts';
 import { rankCatalogVarieties } from '../catalog/varieties.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { compareCodeUnits } from '../core/canonical.ts';
 import { forecastWeather } from './weather.ts';
 
 export interface Variety {
@@ -321,7 +322,7 @@ export function rankVarietiesCanonical(input: {
   return [...engine, ...catalog].sort(
     (left, right) =>
       right.expectedYieldFactor - left.expectedYieldFactor ||
-      left.id.localeCompare(right.id),
+      compareCodeUnits(left.id, right.id),
   );
 }
 

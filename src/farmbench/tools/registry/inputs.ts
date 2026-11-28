@@ -1049,8 +1049,9 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ? {
                 ...worn,
                 fuelTankL: fuelDraw.tankAfterL,
-                fuelCapacityL:
-                  machine.fuelCapacityL ?? TMR_DEFAULT_TANK_CAPACITY_L,
+                ...(machine.fuelCapacityL === undefined
+                  ? {}
+                  : { fuelCapacityL: machine.fuelCapacityL }),
               }
             : machine,
         );

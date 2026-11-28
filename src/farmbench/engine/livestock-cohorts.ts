@@ -22,7 +22,6 @@ import {
   deriveMilkComponents,
   mastitisSccUplift,
   milkAndBlock,
-  missedMilkingFactor,
 } from './dairy-operations.ts';
 import {
   type ExpectedProgenyDifferences,
@@ -1016,8 +1015,6 @@ export function dairyPerCow(
         daysInMilk: cow.lactationDay ?? 0,
         scc: cow.scc ?? 100,
       });
-      void missedMilkingFactor(Math.min(3, missedSessions));
-      void mastitisSccUplift(cow.scc ?? 100, 0);
       return {
         cowId: cow.id,
         milkLbDay,
