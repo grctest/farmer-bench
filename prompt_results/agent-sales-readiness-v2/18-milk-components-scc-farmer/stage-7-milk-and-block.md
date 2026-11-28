@@ -1,19 +1,7 @@
 # Stage 7 — Milk and block
 
-Check: Check `milkAndBlock`; are both products real saleable outputs with settled value?
+Design intent: milk and block products must be real saleable outputs with settled value.
 
-## What works
+Current source: `milkAndBlock` (`engine/dairy-operations.ts:461`) is a single gate owning block reasons; live callers are `livestock-cohorts.ts:995`, `tools/livestock/registry-livestock.ts:1285` and `registry-livestock-sales.ts:763`. The sale path settles `milk_extracted` and block products through `sell_product` (`markets.ts:654`) with component/SCC pricing (`registry-livestock-sales.ts:947-990`).
 
-`milkAndBlock` (`src/farmbench/engine/dairy-operations.ts:461-...`) is live in the nightly herd driver (`src/farmbench/engine/livestock-cohorts.ts:995-1005`) and in the milking gate (`registry-livestock.ts:1285`), so it controls whether a milking session occurs and produces a block reason, not just a notice. Milk lots then settle through `sell_product`. [[lat.md/livestock#Dairy and processing]]
-
-## What is broken or missing for an AI agent
-
-"Block" is an availability gate rather than a second product with a price; an agent expecting two saleable SKUs (milk and block) should read `livestock-cohorts.ts:995-1005`.
-
-## How to fix
-
-Rename the doc wording to "milk output plus block reasons" to avoid implying a second saleable product.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works** — both products are gated and settled, not cosmetic labels. [source-verified]

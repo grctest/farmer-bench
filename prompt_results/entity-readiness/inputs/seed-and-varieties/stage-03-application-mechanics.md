@@ -1,33 +1,37 @@
-# Stage 3 — Application mechanics — `seed-* / variety ids`
+# Stage — Application mechanics (seed-* / variety ids)
 
-Population and variety helpers are live, but the population does not reach the persisted `createCropStand`; only canola uses it for a crusting target.
+Population now has a **live order-time caller** (`seedRateSeedsPerAcre` at registry-work-order-planting.ts:796) producing an out-of-band warning, and a public read tool exposes the per-crop population — a partial fix of the stale 'population is only a catalog claim' finding. The persisted stand still stores only a normalized `populationFactor` plus a canola-only target.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| seedRateSeedsPerAcre / seedPopulationForCrop | source-verified | PASS | seed-populations.ts:203-260 |
-| Live caller only for canola target | source-verified | FINDING | crop-completion.ts:943 |
-| createCropStand has no population argument | source-verified | FINDING | phenology.ts:352-390 |
-| rankVarietiesCanonical merges engine + catalog | source-verified | PASS | varieties.ts:278-326; registry-work-order-planting.ts:59,1297 |
+| Order-time population | registry-work-order-planting.ts:796-806 out-of-band warning | source-verified | present (new) |
+| Public population read | registry/w3-read-tools.ts:380-392 band/planted/final stand | source-verified | present (new) |
+| Persisted stand | crop-completion.ts:1025 populationFactor; :1026-1028 canola-only targetPlantsPerAcre | source-verified | partial |
+| Variety effect | crop-completion.ts:971-993 variety sensitivity reweighting | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
-- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
-- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `plant_field` work order; `get_seed_population` read tool.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** registry-work-order-planting.ts computes effective seeds/ac and population warning before booking.
+- **Engine mutation:** `applyCropWorkOrderCompletion` (crop-completion.ts) → `createCropStand` (phenology.ts:352).
+- **Scheduler/Night:** Plant work order binds/queues then completes; `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** Stand carries `populationFactor`, not a generic persisted seeds/ac row.
+- **Observation:** Warning and read tool disclose band.
+- **Ledger/NAV:** Seed expense consumed from inventory lot once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
+- F-02 (population not fully persisted into stand).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Partially functional** — variety choice reaches ranking; population is a catalog claim, not stand state (F-02).
+**Partially fixed:** stale F-02's observability half is resolved — a live out-of-band plant-order warning and a public per-crop population read tool now exist. The persistence half remains open.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

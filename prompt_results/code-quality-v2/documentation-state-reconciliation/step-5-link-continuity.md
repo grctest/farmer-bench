@@ -1,23 +1,9 @@
 # Step 5 — Link continuity
 
-All wiki links currently resolve: `./node_modules/.bin/lat check` passed. The proposed prose edits must keep that true.
+`lat check` resolves every existing wiki link and source-symbol link; the two resolved claims added no new links that could dangle, and the narrow `[[src/farmbench/cli/commands/run.ts#persistScoredRun]]` link in `remediation-state.md:19` resolves today. [runtime-probed / source-verified]
 
-## Links added by the proposed rewrites
+## Proposed edits and their link impact
 
-| Proposed link | Target existence check |
-|---|---|
-| `[[src/farmbench/cli/commands/run.ts#persistScoredRun]]` | Function exists at `cli/commands/run.ts:76` (module-private but linkable by symbol). |
-| `[[src/farmbench/validity/gates.ts#evaluateValidityGates]]` | Exists at `validity/gates.ts:188`; already used in `design-decisions.md`. |
-| `[[src/farmbench/engine/events.ts#scoreEventResponse]]` | Already present at `lat.md/testing-readiness.md:23`; keep unchanged. |
-
-## Links removed
-
-D-04 deletes references to generated audit folders (`testing-readiness/README.md`, `testing_prompts/README.md`, `prompts/testing_prompts/README.md`, `prompt_results/testing-readiness/<test>/`). These are repository paths, not `lat.md/` section IDs; removing them cannot break `lat check`. If `lat.md/lat.md:64` keeps the `testing-readiness` topic, its index link stays valid because the section itself remains.
-
-## Navigation impact
-
-No subsystem is renamed or moved by the proposed edits, so `lat.md/navigation.md` needs no update for this pass. `run.ts#persistScoredRun` is a new first-hop symbol for "how does a scripted run become an archive?" — proposed addition to `navigation.md#Tools and agent behavior` or a short note in `navigation.md#Persistence and providers` (text only, not applied). Do not add a new navigation family.
-
-## Guardrail
-
-No `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`, generated instruction file or audit output folder was edited. The D-04 proposal is text for a later pass, not an applied deletion.
+- D-03 rewrite of `lat.md/testing-readiness.md` removes only plain-code-path references (`testing-readiness/README.md`, etc.), not wiki links. The remaining wiki links — `[[agent-readiness]]`, `[[simulation]]`, `[[tools]]`, `[[scheduler]]`, `[[architecture]]`, `[[events-markets]]`, `[[spatial-realism]]`, and the narrow `engine/events.ts` symbol links — stay unchanged. [source-verified]
+- `lat.md/navigation.md` needs no update: no subsystem was renamed or moved by the landed fixes. [source-verified]
+- Gate findings D-05/D-06 are code/config changes owned by other refactors; this audit proposes no doc link changes for them.

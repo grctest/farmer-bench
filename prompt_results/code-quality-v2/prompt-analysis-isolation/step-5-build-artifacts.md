@@ -1,22 +1,10 @@
 # Step 5 — Build artifacts
 
-**Source-verified**: `src/farmbench/api-manifest.json` was grepped for `prompts/`, `readiness`, `scenario`, `environmental-prompts`, `sales-prompts`, `testing_prompts`. The only matches are export names `scenarioFamily` and `scenarioSeedSet` (lines 866-867), which come from the scenario-library domain surface (`src/farmbench/public/ops-runner.ts`), not from audit folders. No generated manifest path embeds an audit folder.
+Evidence: **[SRC]** + **[RT]** + **[ART]**.
 
-`docs/` was grepped for the same patterns: no matches.
+- `src/farmbench/api-manifest.json` — scanned for `prompts/`, `agent-*`, `testing-readiness`, `sales-prompts` strings: **0 matches**. [RT] No audit path is embedded in the generated manifest.
+- `scripts/generate-api-manifest.ts` — builds from `index.ts` only; no audit path is introduced. [SRC]
+- `docs/**`, `README.md`, `CONTRIBUTING.md` — zero audit-folder references. [RT]
+- `scripts/check-file-length.ts:24` excludes `prompt_results/`; current `file-size` violations are four *source* files (`finance.ts` 2391>2378, `machinery.ts` 3164>3119, `observability.ts` 2618>2589, `validity/calibration.ts` 1599>1590) and zero audit artifacts. [RT] + [ART] (`scripts/file-size-baseline.json`)
 
-## Gate-coverage finding (runtime-probed)
-
-`bun run check` failed at the `file-size` step with:
-
-```
-prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.json has 1558 lines; maximum is 1500 (new oversized file)
-prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.raw.txt has 1560 lines; maximum is 1500 (new oversized file)
-src/farmbench/engine/observe-alerts.ts grew to 2375 lines; baseline is 2374
-src/farmbench/engine/observe-views.ts grew to 3466+1 lines; baseline is 3466
-```
-
-The first two lines are a direct consequence of `AUDIT_OUTPUT_PREFIXES` omitting the `prompt_results/` root: the gate walks all tracked files via `git ls-files`, and those audit artifacts are not excluded. This is evidence for the step-3 fix. The two `observe-*.ts` one-line increases are outside this audit's scope (parallel work in the shared tree).
-
-## Conclusion
-
-Generated artifacts are clean of audit paths. The artifact *gate* is not: it is coupled to audit folder names and currently misclassifies audit output as source.
+Conclusion: the original build-artifact leak (F1) no longer reproduces. No generated file needs a regeneration as part of this audit.

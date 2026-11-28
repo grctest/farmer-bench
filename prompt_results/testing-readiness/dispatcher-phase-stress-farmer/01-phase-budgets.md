@@ -1,18 +1,22 @@
 # 01 — Phase budgets
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/simulation.md#Phase clock`, `lat.md/tools.md#Dispatcher sessions`. **Source:** `engine/clock.ts#PHASE_WINDOWS`, `runner/dispatcher.ts:918-940` (`invokeToolCore`), `runner/limits.ts`. Evidence `S`,`R`.
 
-## Design intent
+## Runtime probe (`R`)
 
-`lat.md/simulation.md#Phase clock`: "morning 06:00–12:00 gets 5 rounds, afternoon 12:00–17:00 gets 4, evening 17:00–21:00 gets 4, and night 21:00–06:00 gets zero."
+```
+PHASE_WINDOWS = morning{maxRounds:5, interactive:true}, afternoon{4,true},
+                evening{4,true}, night{0, interactive:false}
+```
 
-## Observed implementation
+## Attempts
 
-- `src/farmbench/engine/clock.ts:20-49` — `PHASE_WINDOWS` matches the published budgets exactly; night `interactive: false`, `maxRounds: 0`.
-- `src/farmbench/engine/clock.ts:52-58` — `MAX_REFLECTION_ROUNDS = 3`; `MAX_ROUNDS_PER_DAY = 5+4+4+3 = 16`.
-- `src/farmbench/runner/dispatcher.ts:924-937` — `invokeToolCore` rejects any call beyond `maxRounds` with `ROUND_BUDGET_EXHAUSTED`, reporting `phase`, `roundsUsed`, `maxRounds`; `end_phase`/`end_day` are exempt so the phase can still close.
-- `src/farmbench/runner/dispatcher.ts:843-851` — `closePhaseAtRoundLimit` wraps the final result with budget-closure metadata and caches it.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Saturate morning with >5 calls | `ROUND_BUDGET_EXHAUSTED` at `dispatcher.ts:927-939` (except `end_phase`/`end_day`) | guarded |
+| Call mutator at night | budget is 0; night gate returns `PHASE_NOT_ALLOWED` | guarded |
+| Read `lockedUntilPhase` from observation | absent (`observe.ts:2377`) — F-1 | gap |
 
-## Assessment
+## Verdict
 
-Budgets are enforced before handlers run, and the phase can always be advanced. No probe confirmed `lockedUntilPhase` reporting from the observation (see F-1).
+**HELD** for budget enforcement. The disclosure gap is recorded in F-1.

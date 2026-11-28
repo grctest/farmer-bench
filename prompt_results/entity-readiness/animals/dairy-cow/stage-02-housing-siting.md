@@ -1,30 +1,29 @@
-# Stage 2 — Housing, siting and bulk tank
+# Stage 2 — Housing and siting (freestall/parlor/bulk tank)
 
-**Verdict: Mostly functional.** Freestall/parlor capacity and tank temperature are persisted and advanced; full-dump is a real loss. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding DC-05 (no pre-purchase brief).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `HERD_HOUSING_CAPS.dairy_cow = 40` | `src/farmbench/engine/livestock-constants.ts:50-59` | source-verified |
-| Tank target 3°C, safe max 4°C, full dump 9°C, failure rise +3°C/tick | `src/farmbench/engine/dairy-operations.ts:93-107` | source-verified |
-| `tankCoolingOk`, `tankDumpShare`, `nextTankTempC` | `dairy-operations.ts:85`, `:317`, `:115` | source-verified |
-| Night tank advance in tick | `src/farmbench/engine/livestock-tick.ts:1181-1188` | source-verified |
-| Welfare reads housing/density/SCC/care | `src/farmbench/engine/livestock-welfare.ts:88-219` | source-verified |
-| Full-dump loss booked through ledger | `dairy-operations.ts:691-718` (`dumpedMilkLossCents`) | source-verified |
+| 40-head cap and facility capacity enforced at purchase/tick | `livestock-constants.ts:57`, `registry-livestock-sales.ts:1458-1504` | source-verified |
+| Tank temperature / full dump at 9°C persisted and advanced | `engine/dairy-operations.ts:264-298` (`honeyStorageTempC` pattern), `engine/observe-alerts.ts:1248` | source-verified |
+| `herdWelfare` reads persisted housing/stall state | `engine/livestock-welfare.ts:88-133` | source-verified |
+| Full dump is a real loss event | `engine/dairy-operations.ts`, `engine/livestock-tick.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `housing`/`housingId` on buy; `manage_dairy action=cool_tank` and tank-check care task.
-- **Handler / engine mutation.** Tank state persists `tankTempC`; `nextTankTempC` blends passive leak/failure rise/cooler capacity; `tankDumpShare` determines dumped fraction.
-- **Night caller.** `advanceHerdForTick` advances tank and posts dump loss.
-- **State + invariants.** `herd.tankTempC`, `bulkTankUsedL`, `scc`, housing; invariants bound temperature/tank fields.
-- **Observation / alert.** `observe-alerts.ts:1248-1320` warns when tank >3°C and names `manage_dairy action=cool_tank`.
-- **Ledger / NAV.** `dumpedMilkLossCents` posts a real foregone-sale loss, not a cosmetic notice.
-- **Exact source symbols.** `tankCoolingOk` `dairy-operations.ts:85`; `TANK_TEMP_FULL_DUMP_C` `:97`; `nextTankTempC` `:115`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_livestock` facility arg; `manage_livestock`/`husbandry_task` cooling/tank levers.
+- **Registration/availability:** capacity checked live; no caller-forged facility.
+- **Handler:** `buyLivestock` housing-type/structure headroom checks; tank state advanced in tick.
+- **Engine mutation:** stall cleanliness, tank temperature, cooling state → health/milk quality; warm tank posts dump loss.
+- **Scheduler/Night:** tank/milking state advanced nightly (`runTick`).
+- **Persisted state/invariants:** facility, tank temp, cleanliness; `state/invariants.ts:104`.
+- **Observation/alert:** tank temp/cleanliness after purchase (`observe-alerts.ts:1248`); no pre-purchase brief (DC-05).
+- **Ledger/NAV:** facility cost at purchase; dump loss in ledger; herd value in NAV.
+- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:57`; `herdWelfare` `livestock-welfare.ts:88`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Pre-purchase tank/stall disclosure is via herd status/observation, not a dedicated pre-buy brief — DC-05 (Medium).
-- Overcrowding beyond 40 is refused at purchase (`registry-livestock-sales.ts:1472-1485`). Pass.
+Caps enforced at purchase/tick (pass). Tank temp/cleanliness persisted and consequential (pass). Agent cannot see tank/stall risk before buying (DC-05).

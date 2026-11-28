@@ -1,29 +1,28 @@
-# Verification — Root-crop storage specialist (potatoes and sugar beets)
+# Verification — Root-crop storage specialist
 
-## Documents read
+Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `crop-operations.md`, `crops.md`, `marketing-channels.md`, `events-markets.md`, `enterprise-economics.md`, `compliance-trade.md`, `environmental-systems.md`, `weather.md`, `finance.md`, `finance-night.md`, `scoring.md`, `state-seams.md`, `invariants.md`, `scheduler.md`. Root `README.md` and `CHANGELOG.md`.
+## Method and labels
 
-## Source modules traced
+- **source-verified**: direct reads of `lat.md/` docs and named registry/engine symbols with live-caller searches.
+- **committed-artifact**: reference baseline marks seeds 1–3 unprofitable; not proof of runtime.
+- **historical**: prior leads retained only where reconfirmed.
+- **runtime-probed**: none (no dispatcher probe, test chain, or model provider).
 
-`tools/registry/storage.ts`, `tools/registry/operations.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry/markets.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `engine/crop-quality.ts`, `engine/market-system.ts`, `engine/storage-logistics.ts`, `engine/crop-operations.ts`, `engine/harvest.ts`, `engine/application-constraints.ts`, `engine/drying.ts`, `engine/markets.ts`, `engine/market-sale-paths.ts`, `engine/scoring.ts`, `engine/observe.ts`, `engine/state/invariants.ts`, `catalog/data/grain-handling.json`.
+## Per-finding re-verification
 
-All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| F24-01 | Open (High) | `storage.ts#store_root_crop` still derives `clampCondition` from caller input, defaulting to `protected` when omitted, and persists it with no protection-specific gate; multiplier table unchanged. | **Still open (refined: default `protected`)** |
+| V24-01 | Fixed | `rootHoldingWindowStatus` and `ROOT_HOLDING_WINDOW_EXCEEDED` have observation callers. | **Remains fixed** |
+| Single shrink writer | Wired | `advanceStoredCropQuality` is the only root-shrink path; grain drying/bin prep not applied to root lots. | **Confirmed** |
+| Root structure gate | Wired | `findOrCreateRootStructure` enforces capacity and unit compatibility for storage. | **Confirmed** (not protection-specific) |
 
-## Evidence classes used
+## Claims deliberately not made
 
-- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
-- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
-- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
+- No claim that a plant/harvest/store/sell dispatcher sequence executed successfully.
+- No claim of persona profitability; economics unverified and reference unprofitable.
 
-No claim in this audit is **runtime-probed**.
+## Sources read
 
-## Not run
-
-No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
-
-## Caveats and unresolved checks
-
-- Prior finding V24-01 is remediated: `rootHoldingWindowStatus`/`rootHoldingAlerts` publish `ROOT_HOLDING_WINDOW_EXCEEDED` through observation.
-- The second root-shrink path is closed: `market-system.ts` skips root weight units and credits agronomy Night as single writer.
-- F24-01 is a code-trace conclusion; no runtime storage decay was probed.
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`; and source files `tools/registry/storage.ts`, `tools/registry/operations.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry-types.ts`, `engine/crop-quality.ts`, `engine/market-system.ts`, `engine/markets.ts`, `engine/market-sale-paths.ts`, `engine/crop-operations.ts`, `engine/harvest.ts`, `engine/application-constraints.ts`, `engine/drying.ts`, `engine/storage-logistics.ts`, `engine/scoring.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/state/invariants.ts`, `runner/dispatcher.ts`.

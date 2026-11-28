@@ -1,19 +1,24 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (value-added + direct marketing)
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. The agent can see raw/finished lots, line ids, capacity, shelf-life status, obligations and profit levers.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_value_added_status`, `get_postharvest_status` (`crop-animal-expansion.ts`), `get_observation` (`observe.ts`), `get_profit_levers` (`profit-levers.ts`), `get_upcoming_obligations` (`finance.ts`) — one entry each (source-verified) |
-| Reachable | Pass | Read-only tools (source-verified) |
-| Executed | Pass | `get_value_added_status` projects lines, batches, finished lots and engine prices (source-verified) |
-| Effective | Pass | Engine-controlled `finishedGoodPriceCentsPerKg` per finished product; `valueAddedAlerts` reports spoilage (source-verified) |
-| Observable/recoverable | Pass | `get_value_added_status` includes lot value and expected revenue (source-verified) |
-| Settled/durable | n/a | Read-only stage |
-| Repeatable/economical | Pass | Reads derive from current state (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Value-added status | `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries:91` (`get_value_added_status`) | source-verified | pass |
+| Postharvest status | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`get_postharvest_status`) | source-verified | pass |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation:2377` | source-verified | pass |
+| Profit levers | `src/farmbench/tools/registry/profit-levers.ts#profitLeverToolEntries:20` | source-verified | pass |
+| Obligations | `src/farmbench/tools/registry/observability.ts` (`get_upcoming_obligations`) | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`get_value_added_status` (`tools/registry/value-added-processing.ts:110`) publishes owned lines, batches, `PROCESSING_LINES` profiles and finished lots with `salePriceCentsPerKg` and `expectedRevenueCents` from `finishedGoodPriceCentsPerKg`. `valueAddedAlerts` (`engine/observe-alerts.ts:1413`) is aggregated by `observe-views.ts:2900` into `buildObservation`. No runtime probe was run.
+- **Exposed:** one registry entry per read; provider-visible; no shadow duplicate found.
+- **Reachable:** read tools require no enabling capital; open across relevant phases.
+- **Executed:** handlers project persisted seam `extendedSystems.valueAdded`/`postharvest` and inventory.
+- **Effective:** `valueAddedObservation` in `observe-alerts.ts` reports line/batch/spoilage counts from persisted state, not caller labels; engine-controlled finished-good prices come from `finishedGoodPriceCentsPerKg:195`.
+- **Observable/recoverable:** capacity alerts (`postharvestAlerts`) name `enablingTool:'process_harvest_lot'`; rejections are non-destructive.
+- **Settled/durable:** read-only.
+- **Repeatable/economical:** idempotent reads through the horizon.
+- No open finding in this stage.

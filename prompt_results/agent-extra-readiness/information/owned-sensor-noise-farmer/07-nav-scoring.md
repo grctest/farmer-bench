@@ -1,9 +1,10 @@
 # Stage 7 — NAV scoring
 
-**Question:** does `sensorCapitalCents` bucket the capital at settlement rather than losing it?
+Sensor capital is bucketed into NAV at settlement, not lost. **Works.** [source-verified]
 
-**Source-verified — yes.** `src/farmbench/engine/scoring.ts#sensorCapitalCents` (lines 233-239) sums `sensorResidualCents(sensor.kind)` for every active `state.sensors` record. `#sensorResidualCents` (`info-sensors.ts:224-235`) maps each `SensorState.kind` back to its catalog id and returns the catalog `costCents` — explicitly at or below purchase cost so buying cannot mint NAV. `computeDetailedNav` calls it at line 589 and includes it as the `sensors` bucket in the returned breakdown (line ~621), which feeds both holding and forced-liquidation bases through `scoreFarmRun`.
+- `sensorCapitalCents(state)` sums `sensorResidualCents(sensor.kind)` for `state.sensors` with `active === true` (`src/farmbench/engine/scoring.ts:233-239`), called in the NAV roll-up at `:589`.
+- `sensorResidualCents` prices each public sensor kind at or below its catalog purchase cost (`src/farmbench/engine/info-sensors.ts:219-235`), so purchase cannot mint net NAV.
+- Note: the function is module-private (not exported), but it is live via the NAV call. [source-verified]
+- Design intent: `lat.md/scoring.md#NAV and outcomes`. [committed-artifact]
 
-The purchase debit (`payCash`) removes cash at buy time; the NAV bucket adds the residual value back, so a sensor is capital rather than a pure expense. Expired/inactive sensors contribute zero through the `active` check, so capital decays only when a device genuinely stops reporting.
-
-**Verdict:** functional. No finding. **Optional polish:** publish the `sensors` NAV line in `get_nav_breakdown` alongside the other buckets so the agent can verify the purchase was scored (the breakdown already carries the field; this is an exposure check, not a state bug).
+Verdict: capital survives to settlement; see F1 for the expiry caveat.

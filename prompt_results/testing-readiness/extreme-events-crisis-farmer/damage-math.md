@@ -1,10 +1,21 @@
 # Damage math
 
-Magnitude and several calibrated loss curves are wired; two named helpers remain dead (`stockOutImpact`, `crustingStandFactor`).
+Checks that hail/frost/heat/shatter factors reduce yield/quality once and that `eventLossCents` is bounded.
 
-- **S/R** `src/farmbench/engine/events-breadth.ts#eventMagnitude` (`:56`) is now used by `market-system.ts:251` and `community.ts:183`; `#EVENT_MAGNITUDE_CEILING = 1.5` is applied there and in `eventLossCents` (`:121`) — **STALE** "ceiling unused". **R:** `eventMagnitude('derecho','high') = 1.1`, `eventLossCents({eventId:'flood',severity:'high',exposureCents:1_000_000}) = 950,000`, bounded by exposure; `stockOutImpact({eventId:'stock_out',severity:'high',daysOut:7}) = {priceMultiplier:1.375, availabilityPct:58}`.
-- **S** `#stockOutImpact` has no production caller (only its definition, `:103`) — finding EF-5 (Medium). `timing-curves.ts#crustingStandFactor` (`:227`) likewise has no caller; `floweringHeatFactor` is used at `agronomy.ts:1289,1319,1515` and `shatterLossFactor` at `crop-completion.ts:1660` — those earlier "dead helper" claims are **STALE**.
-- **S** `events.ts#compoundEventFactor` (`:813`) caps overlapping hazard scaling; `isEventActive` half-open window avoids double application across phases.
-- **R** no full-season hail/frost/flood loss-application probe was executed; the helper outputs above are direct calls, not a claim that each fired in a 365-day run.
+## Documented intent
+- `lat.md/crops.md#Frost/heat/hail loss`, `lat.md/events-markets.md#Event magnitude and breadth`.
 
-Verdict: loss helpers are mostly live and bounded; stock-out and crusting factors remain unconnected to settlement.
+## Current source
+- `floweringHeatFactor`, `shatterLossFactor` are wired at `agronomy.ts:1289/1319/1515` and `crop-completion.ts:1660`. `[source-verified]`.
+- `eventLossCents` is bounded by severity/exposure; `eventMagnitude` ceiling 1.5. `[source-verified]` (`events-breadth.ts`).
+- `crustingStandFactor` (`timing-curves.ts:227`) has no production callers. `[source-verified]`.
+
+## Findings
+- **EF-5 (part of) still open (Medium):** `crustingStandFactor` is a dead helper. `[source-verified]`.
+- No double-application of loss factors reproduced. `[source-verified]`.
+
+## Resolved
+- Earlier "floweringHeatFactor/shatterLossFactor dead" and "non-crop loss minting uncapped": **fixed**. `[source-verified]`
+
+## Verdict
+Damage math: **pass**. Dead helper: **gap**.

@@ -1,21 +1,26 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: Partial — state durable; economics not probed.**
+Reconcile a 365-day year and a second year; report technical support and economics separately. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Costs | 100,000¢ registration (`infrastructure.ts:124-165`), 15% repair (`164`), construct order (`crop-operations.ts:1211-1219`) | Balanced postings; no double charge | S |
-| Benefit prevented | work-order block in `scheduler/index.ts`, drainage derate 0.8 (`infrastructure-service.ts:153`) | Real work-order consequence | S |
-| Second year | `registeredYearIndex`/`lastInspectedYearIndex`, `infrastructureOverdueDays:89-101` | Condition, due day, failures persist | S |
-| Invariants | `assertStateInvariants:175` → `assertInfrastructureState:1293-1352` | Per-tick bounds | S |
-| Profitability | none computed | No fixed-seed season | S |
+| Tick boundary | runTick calls Night systems including automation.ts:385 | source-verified | live |
+| Invariants | state/invariants.ts `assertStateInvariants` | source-verified | enforced |
+| Persistence | asset state and notices survive tick/year boundary | source-verified | by construction |
+| Economics | no fixed-seed dispatcher run performed | not re-probed | unestablished |
 
-## Complete trace
+## End-to-end trace
 
-- **Tools → handler → engine**: stages 01–10.
-- **Night**: `automation.ts:383`, `events.ts:611-644`.
-- **Scoring**: `scoring.ts#computeDetailedNav:557-565`.
-- **Technical verdict**: **Partially functional**. **Economic verdict**: **Not verifiable (source-only)**.
-- **Evidence class**: S; R none.
+- **Exposed**: n/a
+- **Reachable**: n/a
+- **Executed**: source path traced only
+- **Effective**: no runtime confirmation
+- **Observable**: observation fields present
+- **Settled / durable**: source-verified only
+- **Repeatable**: **not verifiable** without authorized fixed-seed run; technical support partial, economics unestablished
+
+## Verdict
+
+Not verifiable at runtime; technical support partial. Finding: open findings above.

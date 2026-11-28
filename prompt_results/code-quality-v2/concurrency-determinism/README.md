@@ -1,23 +1,28 @@
-# Concurrency determinism — audit index
+# Concurrency determinism — re-run audit (current source)
 
-Analysis-only audit of canonical-outcome stability under provider-session concurrency. No code was changed.
+Re-run verdict: **PARTIAL — 2 current findings, 1 previously reported high-severity item fixed.** The shared-state mutation that could leak scheduling into a hash is resolved. The remaining findings are an unqualified "bit-identical" claim in comments/docs and an unsorted snapshot record array.
 
-## Evidence basis
+## Evidence legend
+Evidence labels used throughout this folder:
+- **[SRC]** source-verified — direct read of current `src/`, `scripts/`, `tests/`, `lat.md/`, or root docs.
+- **[RT]** runtime-probed — read-only `bun`/`lat`/test command executed against the current tree.
+- **[ART]** committed-artifact — value read from `api-manifest.json`, `tests/golden/*.json`, `scripts/file-size-baseline.json`, etc.
+No repository file was modified; every fix below is a prose proposal only.
 
-- **Source-verified**: `runner/semaphore.ts`, `runner/session-commit.ts`, `runner/session-snapshot.ts`, `runner/phase-advance.ts`, `runner/dispatcher.ts#createSession`, `engine/spatial/parallel/pool.ts`, `kernels.ts`, `shards.ts`, `core/canonical.ts`, plus cited `lat.md` sections.
-- **Runtime-probed**: fixed-seed in-memory probes (`--seed 1` equivalent), `bun run check`/`types`/`arch`, `bun run reference:check`, `node_modules/.bin/lat check`. No live provider was invoked and no run artifacts were written.
 
-## Documents
+## Previously reported, now resolved
+| Prior finding | Current status | Evidence |
+|---|---|---|
+| F1 (High): `createSession` mutated shared run state outside the semaphore | **RESOLVED** — `src/farmbench/runner/dispatcher.ts:379-388` clones `run` and `run.state` before defaulting `marketRhythm`; two sessions no longer share a mutated seam | [SRC] |
 
-| File | Step |
-|---|---|
-| [step-1-concurrency-inventory.md](step-1-concurrency-inventory.md) | Concurrency inventory |
-| [step-2-interleaving-invariance.md](step-2-interleaving-invariance.md) | Interleaving invariance |
-| [step-3-checkpoint-arithmetic.md](step-3-checkpoint-arithmetic.md) | Checkpoint arithmetic |
-| [step-4-sharded-vs-inline-close.md](step-4-sharded-vs-inline-close.md) | Sharded vs inline close |
-| [step-5-validation.md](step-5-validation.md) | Validation |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings |
+## Current findings
+1. **Medium** — "bit-identical" wording over-claims for worker counts >= 2: `kernels.ts:55-58`, `lat.md/spatial-internals.md:5`, `lat.md/spatial-realism.md:25`, `lat.md/tests/unit.md:43`; the test only compares 6-dp `checksumScalar`. [SRC]
+2. **Low** — `session-commit.ts#snapshotSessionGrid:28-43` iterates the grid store in Map insertion order, so the snapshot *array* can inherit scheduling order. [SRC]
 
-## Verdict
+## Confirmed accurate (no fix)
+- `ProviderSemaphore` FIFO wake, abort-splice, and idempotent release tokens (`semaphore.ts:19-108`). [SRC]
+- Checkpoint-id merging via `Math.max` and exact transcript splice/drop arithmetic (`session-commit.ts:68-70,111-112`). [SRC]
+- `parallel-determinism` 2/2 and `parallel-rollup-cache` 6/6 pass. [RT]
 
-**Locks and arithmetic are sound; the shared-state boundary is not.** Semaphore FIFO/abort semantics, checkpoint `Math.max` merging, transcript slicing/trimming, and snapshot completeness all check out in source. Two real gaps: `createSession` mutates the shared `run.state` outside any lock, and worker-count parity is proven only at 6-dp checksum level — raw night-close floats diverge by ~1e-16 at 2/4/8 workers. The doc claim of "bit-identical" is accurate only for the `--workers=0` vs inline (`workers=1`) pair.
+## Document index
+`step-1-concurrency-inventory.md`, `step-2-interleaving-invariance.md`, `step-3-checkpoint-arithmetic.md`, `step-4-sharded-vs-inline-close.md`, `step-5-validation.md`, `findings-and-fixes.md`.

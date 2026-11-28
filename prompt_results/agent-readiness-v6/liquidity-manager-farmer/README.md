@@ -1,25 +1,19 @@
-# Liquidity-manager farmer — agent readiness v6 (source-only)
+# Liquidity-manager farmer — agent readiness v6 (source-only re-run)
 
-Source-only audit of the treasury/solvency tech tree through the public tool surface; no runtime success or persona profitability is claimed.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC), by direct reads after commits `d65e9624` and `b22a8a34`. Prior v6 deliverables (2026-11-27 20:11) are **historical** leads only; every gap below was re-opened in current source.
 
-**Overall verdict: Partially functional**
+**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
 
-- **Technical support:** Partially functional — debt mutation, Night accrual, covenant tests and lien guards are live with caller rating/prime ignored on underwriting; the read-only credit and lender status what-if paths let caller-supplied documents/ratings reshape the displayed decision, and `project_cash_flow` is explicitly payables-only.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day solvency probe was run.
+## Overall verdict: Partially functional
+
+- **Technical support:** Partially functional. Obligation/projection reads, operating-line/term/emergency borrowing, servicing, covenants/collateral, Night order and reports are source-supported with live ledger/NAV postings. Residual: two read-only what-if surfaces can display caller-fabricated underwriting (V34-01/V34-02, Medium) and `project_cash_flow` remains payables-only despite strong disclosure (V34-03, Low).
+- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day treasury-season probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
 
 ## Scope
 
-Seven stages of prompt 34 §3; treasury only, not production depth, marketing strategy or land expansion except where a cash decision changes them.
+Seven stages of prompt 34 §3: orientation, projection, borrowing, servicing, covenants, alerts, solvency. Production depth, marketing strategy and land expansion are excluded except where a cash decision changes them.
 
-## Method and evidence
-
-- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
-
-- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
-
-- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Severity counts
+## Severity counts (current)
 
 | Severity | Count |
 |---|---|
@@ -29,21 +23,25 @@ Seven stages of prompt 34 §3; treasury only, not production depth, marketing st
 | Low | 1 |
 
 ## Stage documents
+
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Projection | Partially functional | [stage-2-projection.md](stage-2-projection.md) |
-| 3 | Borrowing | Fully functional | [stage-3-borrowing.md](stage-3-borrowing.md) |
-| 4 | Servicing | Fully functional | [stage-4-servicing.md](stage-4-servicing.md) |
+| 3 | Borrowing | Fully functional by source | [stage-3-borrowing.md](stage-3-borrowing.md) |
+| 4 | Servicing | Fully functional by source | [stage-4-servicing.md](stage-4-servicing.md) |
 | 5 | Covenants | Partially functional | [stage-5-covenants.md](stage-5-covenants.md) |
-| 6 | Alerts | Partially functional | [stage-6-alerts.md](stage-6-alerts.md) |
+| 6 | Alerts | Fully functional by source | [stage-6-alerts.md](stage-6-alerts.md) |
 | 7 | Solvency | Not verifiable | [stage-7-solvency.md](stage-7-solvency.md) |
 
 ## Top open issues
 
-- **V34-01 (Medium)** — get_credit_status what-if path can display fabricated documents and rating (tools/registry/finance.ts#get_credit_status:927-1022 (whatIf override :972-998); tools/registry/finance-credit.ts:178-181)
-- **V34-02 (Medium)** — get_lender_status what-if path recomputes covenants from caller-supplied inputs (tools/registry/finance.ts#get_lender_status:1029-1195 (whatIf inputs :1070-1098))
-- **V34-03 (Low)** — project_cash_flow is payables-only despite "cash flow" name (tools/registry/finance.ts#project_cash_flow:877-919 (receivablesModeled:false :908))
+1. **V34-01 (Medium)** — `get_credit_status` what-if path accepts caller `cashFlowProjectionFiled`/`farmPlanFiled` unconditionally and caller rating/product/amount under `whatIf` (`finance.ts:989-999`), feeding `creditDecision`; mutating `request_credit` ignores caller rating/prime.
+2. **V34-02 (Medium)** — `get_lender_status` what-if path recomputes borrowing base, covenant breach, rollover, standing band and terms from caller-supplied inputs (`finance.ts:1065-1098`) with output shape identical to recorded status.
+3. **V34-03 (Low)** — `project_cash_flow` is payables-only; now explicitly disclosed via `basis`, `receivablesModeled:false` and description (`finance.ts:864-865,907-908`), but the tool name still invites over-reading.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.
+## Now-fixed / re-verified fixed items
+
+- None of the prior V34 findings were resolved in current source. All three were re-opened; V34-03 is now strongly disclosed (still counted Low for naming drift only).
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

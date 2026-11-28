@@ -1,55 +1,39 @@
 # Findings and fixes — The minimum-input flower farmer (low-cost cut-stem min/max)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no operator authorization) — runtime **not runtime-probed**. Economic viability is separate and **not verifiable** from source alone. Labels: **source-verified**, **committed-artifact**, **historical**. No fix was applied during this audit.
 
-Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
+## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-## AUD-01 — High
+- **AUD-03 — FIXED.** `sell_direct` calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`); a blacklisted buyer is rejected. Do not re-report.
+- **HI-04 — FIXED.** Both flower ids are in `TRANSPLANT_CROPS` (`engine/transplants.ts`), so plugs are a live establishment route (relevant to the margin comparison).
+- Prompt premise (no flower crop/unit/channel) is false in current source — see AUD-01.
 
-Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
+## AUD-01 — High — stale premise, not a source defect
 
-**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+**source-verified.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`) contains `cut_flowers` and `sunflower_flowers`; `flower-contract.ts` fixes the `bunch` unit and grade ladder; `markets.json` defines `florist_direct`. `CHANGELOG.md:7` records the enterprise (**committed-artifact**). Prior reports are **historical** leads only.
 
-**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here); keep `lat.md/flowers.md` as the map. **Positive:** source scan resolves every cited flower symbol. **Negative:** pre-flower commit resolves none.
 
-**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+## AUD-02 — Medium — flowering heat rule has no flower branch
 
-## AUD-02 — Medium
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) has no flower branch; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) has no flower key. Withheld-input/heat stress reaches grade only through generic quality weights.
 
-`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** hot bloom lowers grade/price vs cool control at same seed. **Negative:** no change.
 
-**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+## MI-04 — Medium — no per-cut hand-labour charge
 
-**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+**source-verified.** `applyFlowerHarvestCompletion` (`engine/crop-completion.ts:1250-1435`) stamps lot value with `workerSkillFactor(state, order.operatorId)` (`:1363`) but posts no labour ledger line and charges no per-stem/per-bunch rate. Crew skill/fatigue changes lot *value*; saved input spend and hand-cut *cost* are not reconciled at the cut boundary. Payroll is a separate `pay_payroll` seam.
 
-**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+**Fix (exact symbol):** add a cut-labour cost basis in `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, derived from owner hours / `workerSkillFactor`, posted once per cut. **Positive:** two equal cuts with different owner-hour inputs differ in posted cash. **Negative:** identical cash, proving the charge is absent.
 
-## AUD-03 — Medium
+## MI-05 — Medium — no explicit no-cooler holding mode
 
-`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+**source-verified.** `hold_flowers` (`tools/registry/storage.ts:1034`) is optional; `advanceFlowerQuality` (`engine/flower-quality.ts:134-179`) decays from a default 12°C/70% RH when no holding profile exists. There is no `holdingMode`/`no_cooler` variant or grade-degradation rule keyed to skipped inputs beyond the generic overlay — so the shoestring "no cooler" path is implicit, not a first-class choice.
 
-**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+**Fix (exact symbol):** add a `holdingMode` field with a `no_cooler` branch in `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` and expose it in `tools/registry/storage.ts#holdFlowers`. **Positive:** unheld lot decays faster than held control at same seed. **Negative:** identical decay, proving the mode is unwired.
 
-**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+## MI-06 — High — no cull outlet for low-grade bunches
 
-**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+**source-verified.** `FLOWER_GRADES` includes `cull`, but no channel in `markets.json` accepts `cull` (`isCullChannel` false everywhere). A minimum-input strategy that accepts lower grade cannot liquidate cull bunches; `lat.md/flowers.md:43,47` advertises a `flower_cull` channel that does not exist.
 
-## MI-04 — Medium
-
-`applyFlowerHarvestCompletion` (`src/farmbench/engine/crop-completion.ts:1250-1435`) uses `workerSkillFactor(state, order.operatorId)` when stamping lot value (`crop-completion.ts:1359`) but posts no labour ledger line for a cut and charges no per-stem or per-bunch rate. `workerSkillFactor` (`src/farmbench/engine/workforce.ts:1114-1130`) does fold performance, skill and fatigue into the lot value, so crew state is economically visible at settlement;  payroll itself is a separate `pay_payroll` seam. There is no flower cutting work-order action or per-cut wage basis. A minimum-input persona relies on owner hand labour; because the cut itself posts no labour charge, saved input spend and hand-cut cost are not reconciled at the same boundary.
-
-**Fix (exact symbol):** Add a cut-labour cost basis in `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, derived from `workerSkillFactor`/owner hours and posted once per cut.
-
-**Positive regression:** Two equal flower cuts with different owner-hour inputs differ in posted cash by the cut-labour charge.
-
-**Negative regression:** Two equal flower cuts with different owner-hour inputs post identical cash, proving the cost is absent.
-
-## MI-05 — Medium
-
-No lean/no-cooler flower holding state exists. `hold_flowers` is optional and `advanceFlowerQuality` (`engine/flower-quality.ts:134-179`) decays from a default 12C/70% RH whenever no holding profile is persisted; there is no explicit "no cooler" variant or grade-degradation rule keyed to skipped inputs beyond the generic quality overlay.
-
-**Fix (exact symbol):** Add a `holdingMode` field with a `no_cooler` branch in `engine/flower-quality.ts#advanceFlowerQuality` and expose it through `tools/registry/storage.ts#holdFlowers`.
-
-**Positive regression:** An unheld flower lot decays faster than a held control at the same seed.
-
-**Negative regression:** An unheld flower lot decays identically to a held lot, proving the mode is unwired.
+**Fix (exact symbol):** add a `flower_cull` channel (`accepted_grades:['cull']`, `capacity_unit:'bunch'`, negative premium) in `catalog/data/markets/markets.json`. **Positive:** a cull bunch sells once. **Negative:** cull bunch is rejected (current behavior).

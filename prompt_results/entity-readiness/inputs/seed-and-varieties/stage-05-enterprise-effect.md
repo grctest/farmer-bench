@@ -1,32 +1,32 @@
-# Stage 5 — Interaction with the enterprise — `seed-* / variety ids`
+# Stage — Interaction with the enterprise (seed-* / variety ids)
 
-Planting consumes persisted lots, binds crop identity and posts expense once; dependent reads use lot truth.
+Variety traits reach persisted stand sensitivities and GDD target; population reaches yield potential; dependent reads use persisted stand.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| seed-<crop> identity gate | source-verified | PASS | registry-work-order-planting.ts:335,905-916; input-market.ts:1255-1288 |
-| Consumption deduped by workOrderId | source-verified | PASS | input-market.ts:1355-1419 |
-| Crop stand creation from persisted field/crop | source-verified | PASS | crop-completion.ts:1012; crop-zones.ts:497 |
+| Variety sensitivities | crop-completion.ts:971-993 | source-verified | present |
+| GDD target | clampVarietyGddTarget → createCropStand (crop-completion.ts:1016) | source-verified | present |
+| Dependent reads | agronomy/observe read stored stand | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
-- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
-- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** none direct.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Plant completion mutates stand.
+- **Engine mutation:** Persisted CropStand.
+- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Observation:** `get_field_status` discloses stand.
+- **Ledger/NAV:** Yield settled at harvest via `postLedgerEntry` (ledger.ts:141) + `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Fully functional** — enterprise effect consumes persisted truth.
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

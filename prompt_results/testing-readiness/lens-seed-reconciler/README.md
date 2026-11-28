@@ -1,28 +1,29 @@
-# Lens-seed reconciler — analysis only
+# Lens-seed reconciler — analysis only (re-run against current source)
 
-Documentation-versus-artifact audit of the counterfactual lens harness: does the published artifact agree with the prose about which seed is profitable and which lenses are graded? **No source, tests, config, golden/reference artifacts, or `lat.md/` files were modified.** Every proposed fix is prose only.
+Re-run of `testing_prompts/51-lens-seed-reconciler.md` sections 1–6 against the **current** tree. Question: do the published docs and the authoritative artifact agree on lens seeds, flags, deltas and hashes? **No source, tests, config, golden/reference artifacts, prompts, or `lat.md/` files were modified.** Fixes are proposals only.
 
 ## Scope and method
 
-- **Prompt:** `testing_prompts/51-lens-seed-reconciler.md`, sections 1–6, executed in full.
-- **Seed:** uses the seeds recorded in the artifact (`1`, `2`, `3`; all 120 lens rows are on `3`). No live model provider was called.
-- **Grounding:** all non-test `lat.md/*.md` files (excluding `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`) plus root `README.md`; focus docs are `validity-evidence#Counterfactual lens harness`, `environmental-sales-remediation#NAV and counterfactual evidence`, `agent-readiness#V4 scenario sweep`, `scoring#NAV and outcomes`, `validity#Publication gates`.
-- **Reality check:** `docs/reference/scripted-year-baseline.json` was **parsed with Python `json.load`** (an artifact read, not a replay); `src/farmbench/runner/scenario-library.ts`, `validity/exploits.ts`-adjacent gates/evidence and `engine/scoring.ts` were opened directly.
-- **Runtime evidence:** **not run.** A 120-lens replay needs the Bun driver stack (`scripts/check-reference-year.ts` → `runAllLensCounterfactuals`); no Bun binary is on `PATH`, and Node 26 TS imports hit intermittent `EIO` errors. All code findings are **source-verified**; all artifact numbers below are **artifact-parsed**, not runtime-probed.
+- **Seeds:** those recorded in the artifact (`1`, `2`, `3`; all 120 lens rows use `3`). No live model provider was called.
+- **Grounding:** all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`) plus root `README.md`; focus docs `validity-evidence#Counterfactual lens harness`, `environmental-sales-remediation#NAV and counterfactual evidence`, `agent-readiness#V4 scenario sweep`, `scoring#NAV and outcomes`, `validity#Publication gates`.
+- **Evidence labels:** **source-verified** = direct read; **committed-artifact** = `docs/reference/scripted-year-baseline.json` parsed with `json.load`; **runtime-probed** = full 120-lens replay (not possible here — see below).
+- **Guardrails:** home life / succession out of scope; no guard weakened, no golden/artifact edited.
 
 ## Verdict table
 
-| Reconciliation | Verdict | Artifact / source fact | Key evidence |
+| Reconciliation | Verdict | Current fact | Evidence |
 |---|---|---|---|
-| Profitable flags (1) | **CONTRADICTION** | All three attempts `profitable: false` | artifact `attempts:1-45`; flags agree with negative profit |
-| Seed selection (2) | **CONTRADICTION** | `selectLensCounterfactualSeed` grades on fallback seed 3, not a profitable seed | `scenario-library.ts:718-764`; artifact all lenses on `3` |
-| Delta sign (3) | **GUARDED** | All 120 `deltaCents > 0`, min 4,946 | artifact `lensCounterfactuals`; `scenario-library.ts:824` sets `pass: metric.delta > 0` |
-| Terminal hashes (4) | **GUARDED** (pairwise) / **OBSERVATION** (cross-lens) | 120 pairs all distinct within a row; only 62 unique careful/control pairs across rows | artifact hash fields |
-| Doc reconciliation (5) | **CONTRADICTION CONFIRMED** | `validity-evidence#Counterfactual lens harness` is wrong; `environmental-sales-remediation` is right | full text in [doc-reconciliation.md](doc-reconciliation.md) |
+| Profitable flags (1) | **RECONCILED** | All 3 attempts `profitable: false`; flags match recomputed profit | artifact; `scoring.ts:997-1003` |
+| Seed selection (2) | **RECONCILED (premise obsolete)** | `selectLensCounterfactualSeed` falls back to seed 3 because none is profitable; code and docs now agree | `scenario-library.ts:717-764`; `validity-evidence.md:15-17` |
+| Delta sign (3) | **GUARDED** | All 120 `deltaCents > 0`, min 4,946 | artifact; `scenario-library.ts:824` |
+| Terminal hashes (4) | **GUARDED / OBSERVATION** | 120 pairwise-distinct rows, but only 62 distinct pairs | artifact; `publishLensCounterfactual` proxy flag |
+| Doc reconciliation (5) | **RESOLVED** | Previously-wrong docs now corrected; stale source comments remain (F-1) | `lat.md` reads |
 
-## Summary
+## Summary — the docs were fixed since the prior audit
 
-- **The artifact wins:** every published attempt is unprofitable; every lens is graded on seed 3 *because no seed is profitable*, via `LENS_COUNTERFACTUAL_FALLBACK_SEED`. The prose claim that "losing seeds 1–2 are never selected while seed 3 is profitable" is false.
-- **Held:** per-lens delta signs and hash distinctness within each pair, and the profitability floor check itself (`PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1`) which forces the flags to be false.
-- **Observation:** 58 of 120 lens rows share a terminal hash pair with another lens, consistent with the documented proxy policy but meaning the "120 lenses" count overstates the number of distinct terminal states.
-- No runtime replay, no artifact edits. `lat check` was run as the post-task step; see the final response.
+- **committed-artifact:** attempt profits −20,105,289 (seed 1), −26,548,381 (seed 2), −13,077,812 (seed 3), all `profitable: false`; 120 lens rows, all on seed 3, all positive deltas (min 4,946), all pairwise hashes distinct.
+- **Now-fixed doc claims:** `validity-evidence.md#Counterfactual lens harness` now states the seed-3 fallback and that no seed is profitable; `agent-readiness.md` changed 113 → 120 lenses and replaced the false "+1,315,119 cents seed 3" with −13,077,812; `v6-remediation.md`, `remediation-state.md` and root `README.md` were corrected likewise. The artifact was **not** regenerated.
+- **Still open:** four stale source comments in `scenario-library.ts` still call the seeds "profitable"; and 120 lens rows collapse to 62 distinct hash pairs (proxy policy now disclosed via `proxy` flags on 7 rows).
+- Full replay was not executed: `scripts/check-reference-year.ts` and the lens driver pull in transitive `bun:` imports that Node 26 cannot load, and no Bun binary is on `PATH`. All numbers here are **committed-artifact**, not runtime-probed.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list and exact fixes.

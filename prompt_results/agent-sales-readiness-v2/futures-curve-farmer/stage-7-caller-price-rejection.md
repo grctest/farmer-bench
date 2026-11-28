@@ -1,24 +1,17 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection — futures-curve farmer
 
-WORKS: caller may choose expiry but not price..
+**Status: WORKS — the engine curve quote wins.**
 
 ## What works
+- `buy_futures` derives entry from `futuresQuoteCents` and never reads a caller price; `close_position` derives exit from `futuresMarkPriceCents`. `IGNORED_SALE_PRICE_ARGS` includes `priceCents`, `markCents` and related aliases (`engine/markets.ts:118-130`). (**source-verified**)
+- `get_futures_curve` is read-only and derives every quote from the live market close. (**source-verified**)
 
-- Entry from `futuresQuoteCents`, exit from `futuresMarkPriceCents` (`tools/registry/markets.ts:870-877,1003-1008`); both derive from market state.
-- `_CARRY_BPS_PER_DAY`/`_CONVERGENCE_DAYS` aliases forward to the canonical constants (`markets.ts:103-111`).
+## Broken / missing
+- No functional gap. `buy_futures` does not echo ignored caller price args in its response (minor observability nit, as in the margin pack). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- No caller curve price is accepted, so there is nothing to reject on this lens; the schema does not advertise a curve price for `buy_futures` (checked `input-schema-fallbacks.json` keys).
-
-## How to fix
-
-- Keep the state-derived rule; add a unit test that a caller `entryPriceCents`/`curveCents` is ignored.
+## Fix
+- Optionally add `ignoredArgs` to the futures tool responses for consistency with `sell_spot`.
 
 ## Evidence
-
-- Source-verified: `tools/registry/markets.ts:870-877,1003-1008`; raw schema key inspection; `markets.ts:103-111`.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `tools/registry/markets.ts#buy_futures`, `#close_position`; `engine/markets.ts#futuresQuoteCents`, `#futuresMarkPriceCents`, `#IGNORED_SALE_PRICE_ARGS`.
+- Design anchor: `lat.md/validity.md` (probe-backed expiry-dependent price, not a spot stand-in).

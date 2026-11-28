@@ -1,24 +1,27 @@
-# Stage 3: Wool price
+# Stage — Wool price
 
-**Auditor question.** Is WOOL_CENTS_PER_LB actually applied to a settled payment?
+Audit lens: Lot grades and dressing yields set animal-product value; check which products and grading paths actually exist.
 
-## Design claim
+## What this stage checks
 
-The published 113c/lb wool rate should change cash, not only book value.
+Is `WOOL_CENTS_PER_LB` applied to a settled payment?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/animal-enterprises.ts#WOOL_CENTS_PER_LB` (`:24`) is read at `:250-252` where `shearWool` writes `valueCents = qtyLb * 113 * gradeMultiplier(grade)`; the grade comes from `woolGradeForHerd` (`:34-42`: health ≥85 → A, ≥70 → B, else C). At sale, `tools/livestock/registry-livestock-sales.ts#lotQualityMultiplier` (`:514-535`) applies `gradeMultiplier(lot.grade)` to the catalog price inside `baseRevenueCents` (`:975-980`), and `postLedgerEntry` debits `cash`/`receivables` and credits `livestock_sales` (`:1155-1190`).
+`src/farmbench/engine/animal-enterprises.ts#WOOL_CENTS_PER_LB:24`, `#shearWool:252`; `catalog/data/products/livestock.json`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`.
 
-Pure-helper probe: `WOOL_CENTS_PER_LB=113`; `gradeMultiplier(A)=1`, `(B)=0.9`, `(C)=0.72`. Catalog wool `base_price.amount_cents=113` — constant and catalog agree today.
+## Verified result
 
-## Verdict
+WORKS — line 252 multiplies `quantityLb * WOOL_CENTS_PER_LB * gradeMultiplier(grade)` on a real receivable/cash path; book value and cash happen to agree at 113c but come from two sources.
 
-**WORKS — the rate is on a real payment path via lot value and catalog quote. Residual risk is double-sourcing, not an inert constant.**
+## Findings
 
-## Fix
+Linked findings: [F-05](findings-and-fixes.md#f-05)
 
-Have `shearWool` read the catalog product price (or delete the constant) so a catalog reprice cannot create a phantom book gain/loss.
+## Fix pointer
 
+Derive `WOOL_CENTS_PER_LB` from the catalog product price to remove the duplicated authority.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

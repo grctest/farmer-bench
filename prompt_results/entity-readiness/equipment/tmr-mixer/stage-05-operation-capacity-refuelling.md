@@ -1,27 +1,34 @@
 # Stage 5 — Operation, capacity, buffers and refuelling (TMR mixer wagon)
 
-Buffers, refuelling and integer pricing are shared machinery seams; entity-specific capacity and burn are cited below.
+At least one applicable gate is incomplete; see the findings below.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Refuel authority | source-verified | `tools/registry/machinery-logistics.ts:484-700` validates integer litres, source and grade, quotes one shared diesel price (`:516-527`), draws the 2,000 L yard tank with a 5 L reserve and schedules next-morning delivery for shortfalls. |
-| Price authority | source-verified | `engine/fuel-pricing.ts` publishes 120¢/L + 15¢/L delivery, 2% at 500 L and 5% at 1,000 L; `engine/machinery.ts:1099-1110` `deliveredFuelPriceCentsPerL` is the single effective-price authority. |
-| Reserve | source-verified | `engine/machinery.ts:1121,1198-1241` `FUEL_TANK_RESERVE_L=5`; `fuelBurnAgainstReserve` stalls the order with a `FUEL_RESERVE_LOW` alert rather than going negative. |
-| Mixer tank | source-verified | `tools/registry/inputs.ts:945-958,1030-1044` uses `TMR_DEFAULT_TANK_CAPACITY_L` rather than the catalog. See tmr-tank. |
+| Fuel | source-verified | `machineFuelBurnL` (`:947-952`) at 5 L/h plus terrain uplift; `dieselQuoteCentsPerL` prices the posting (`:953-964`). |
+| Defect | source-verified | `tmr-tank`: `TMR_DEFAULT_TANK_CAPACITY_L=100` is used as `tankBeforeL` and stamped as `fuelCapacityL` although the catalog has no tank. |
 
 ## Complete trace
 
-- **Exposed** — single `refuel` registry entry (`machinery-logistics.ts:484`).
-- **Reachable** — M/A/E phase; `POWER_UNIT_REQUIRED` for null-capacity implements.
-- **Executed** — yard draw, pump premium and delivery booking mutate insurance/finance state.
-- **Effective** — tank litres, cash and ledger move together; no caller can set price.
-- **Observable** — status exposes `fuelTankL`, `usableFuelL`, `lowFuelReserve` (`machinery.ts:775-791`).
-- **Recoverable** — fuel-outage rejections name `refuel`.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Partially functional**
+## Stage-specific symbols
 
-Applicable findings: tmr-tank.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **tmr-tank** (Medium) — TMR mixing invents a default tank instead of reading the catalog. Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Partially functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

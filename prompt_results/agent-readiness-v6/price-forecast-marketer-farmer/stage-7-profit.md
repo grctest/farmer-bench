@@ -1,25 +1,22 @@
-# Stage 7 — Profit (price-forecast marketer farmer)
+# Stage 7 — Profit — price-forecast marketer farmer
 
-**Stage verdict: Not verifiable.** Technical support for the sale and timing mechanics is source-verified. Persona-specific economics are not: no fixed-seed run was executed, and the committed lens is an explicit price proxy.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed example `1`, ruleset `standard`, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does forecast accuracy change cash or NAV? | `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport`; consumers in `info-value.ts`/`info-economy.ts` only | source-verified | No; advisory only |
-| Does a report day move prices? | `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`, live at `finance-system.ts:148` | source-verified | Yes, once per report/year when opted in |
-| Does a price signal move a sale? | `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier`, live at `markets-tool-sell-spot.ts:570` | source-verified | Yes, capped at `ADVICE_SALE_PRICE_CAP_BPS`=100 (1%) |
-| Does the persona have a persona-specific counterfactual? | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1069` `marketLens('price-forecast-farmer', ... 530, 315, ...)`; `docs/reference/scripted-year-baseline.json` | committed-artifact | Only a proxy that sets corn price and reads cash; accuracy is not exercised |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Reference seed 1 unprofitable; seeds 2–3 profitable; not persona-specific |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `scoreFarmRun` / `computeNav` | read-only scoring | scoring.ts:968 / :757 | NAV from cash, receivables, inventory and assets | year-boundary snapshots | nav breakdown tool available | source-verified |
+| `V6_PERSONA_LENSES` / reference baseline | harness artifact | lifecycle-drivers-environmental.ts:1589 | counterfactual lane definitions | committed baseline | no price-forecast persona entry | committed-artifact |
 
 ## Complete trace
 
-`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) computes holding and forced-liquidation NAV at opening and terminal from ledger, inventory, herds, machinery and state seams. It does not read forecast submissions, calibration reports or marketing-plan coherence. Cash and receivables from `sell_spot`, elevator settlement and forward contracts post through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) once per settlement marker; NAV therefore reflects realized sales but not the accuracy of the prediction preceding them.
-
-No accurate-vs-inaccurate-vs-no-information control was run, so the economic separation requested in stage 7 cannot be reported. The honest conclusion is: timing support is technically live, forecast-driven persona profitability is **not established**.
+Information spend, plan records and realized sale prices can be reconciled in principle, but no fixed-seed lane varies forecast accuracy: the committed `price-forecast-farmer` lens is a `marketLens` that sets `market.corn price` directly (`lifecycle-drivers-environmental.ts:1069`) and `V6_PERSONA_LENSES` has no entry for this persona. Technical timing support does not establish this persona's economics. PFM-08 is raised here.
 
 ## Findings raised in this stage
 
-- **PFM-08 (High, design):** missing persona-specific counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).
+- **PFM-08 (High, design) — no persona counterfactual demonstrates profitability.**

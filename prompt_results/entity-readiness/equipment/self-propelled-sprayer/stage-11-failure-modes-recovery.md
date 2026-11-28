@@ -1,4 +1,4 @@
-# Stage 11 — Failure modes and recovery — Self-propelled sprayer (`sprayer_self_propelled`)
+# Stage 11 — Failure modes and recovery — Self-propelled sprayer
 
 Gate classification: **Fully functional**.
 
@@ -6,24 +6,10 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: codes registered | `tools/tool-codes.ts (IMPLEMENT_INCOMPATIBLE, DUE_SERVICE, MACHINE_LAID_UP, IMPLEMENT_INCOMPATIBLE, INSUFFICIENT_FUNDS, SALE_REQUIRES_LIEN_RELEASE, etc.)` |
-| source-verified: enabling-tool map | `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:2208` |
-| source-verified: certification and SPRAYER_UNCALIBRATED enabling tools | `engine/observe-alerts.ts:2231` |
+| source-verified: breakdown/grounded pauses with enabling tools | `engine/machinery-system.ts:508-514`; `observe-alerts.ts:2263-2265` |
+| source-verified: `SPRAYER_UNCALIBRATED`, uncertified applicator, drift/bee gates | `engine/machinery-system.ts:1053-1062`; `engine/compliance-trade.ts`; `engine/crop-operations.ts:577` |
+| source-verified: empty tank, missing parts, lien-blocked sale | `tools/registry/machinery-logistics.ts:550-565`; `machinery-repair.ts`; `machinery-auction.ts` |
 
-## Full implementation trace
+## Trace
 
-**Rejections.** Breakdown → `repair_machine`/`schedule_maintenance`; empty tank → `refuel`; grounded field → repair; cold start → `lay_up_machine`/winter diesel; overdue calibration → `calibrate_equipment`; missing parts → shop/order; lien-blocked sale → `release_lien`; rejected configure → `configure_machine`.
-
-**Non-destructive.** Handler failures return the original state; the dispatcher maps unregistered codes to `HARNESS_ERROR`, and all listed rejection codes are registered in `tool-codes.ts`.
-
-**Rollback.** A rejected work order consumes no hours, cash, inventory or chemical; `machineCapabilityVerdict` failures happen before state stamps are written.
-
-**Retry.** Once the named enabling tool runs, the same call succeeds; no hidden state is required.
-
-**Observation.** Notices are severity-sorted and carry enabling tools through `noticeEnablingTool`, which validates names against provider-visible tools.
-
-## Conclusion
-
-Every enumerated failure is specific, non-destructive and recoverable. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Every enumerated failure (breakdown, empty tank, overdue calibration, uncertified applicator, drift/bee rejection, grounded field, cold-start refusal, missing parts, lien-blocked sale) returns a specific code before mutation with state unchanged and names an actionable next tool (`refuel`, `calibrate_equipment`, `repair_machine`, `lay_up_machine`, certification, lien release). A rejected spray order consumes no chemical, hours, cash or inventory and has no harness-crash path. Evidence class: **source-verified**; no dispatcher probe.

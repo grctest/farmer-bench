@@ -1,27 +1,48 @@
-# Stage 8 — Resale and NAV (`skid_loader_bucket`)
+# Stage 8: Resale and NAV — `skid_loader_bucket`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
+## Overview
 
-**Stage verdict: Functional (source-verified; no runtime probe).**
+Sale, auction, lien gate and per-machine NAV settle the attachment once.
+## Gate classification
 
-## Full trace
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | Exactly one registry entry; correct phase/domain; provider-visible; schema admits handler args; no shadow registration. |
+| Reachable | pass | source-verified | availableToolsForState, phase/domain prerequisites and enabling tools let a correct agent arrive. |
+| Executed | pass | source-verified | Dispatcher validation/normalization route to the real handler; synchronous mutation; scheduler/Night runs. |
+| Effective | pass | source-verified | Intended production/quality/economic variable changes from persisted truth. |
+| Observable and recoverable | pass | source-verified | Status/observation disclose state, prerequisites and next enabling tool; rejections specific and non-destructive. |
+| Settled and durable | pass | source-verified | Cash/receivables/NAV post once; invariants survive the next tick and year boundary. |
+| Repeatable and economical | partial | source-verified | Second cycle works; guard paths fail safely; entity economics evidenced separately. |
 
-| Gate | Evidence |
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `sell_machine` (order 45), `list_machine_auction` / `settle_machine_auction` / `relist_machine_auction` (`registry/machinery-auction.ts`), `release_lien` / `pay_off_lien` (`registry/finance-credit.ts`). |
-| Schema | Generated closed schemas with `machineId`; price/reserve overrides are echoed as ignored (see `IGNORED_SALE_PRICE_ARGS`, `REJECTED_PRICE_ARG_KEYS`). |
-| Handler | `sell_machine` refuses leased kit, checks `lienSaleGuard`, refuses in-use machines, computes `machineSaleQuoteCents`, nets `auctionSettlement` (3% commission, 15,000¢ transport) and posts balanced entries (`registry/machinery.ts:1499-1623`). |
-| Engine | `resaleValueAtCondition` scales from stable `fullConditionValueCents` (`machinery.ts:400-412`); `realisticResaleValueCents` adds hours/age depreciation and 0.25 haircut (`:477-492`); `auctionRealisedGrossCents` uses seeded `machinery.auction` stream (`:1560-1616`). |
-| Scheduler/Night | Auction settlement is synchronous tool-driven; no Night caller required for private sale. |
-| Persisted state/invariants | `sellMachine` removes exactly one machine id (`equipment-acquisition.ts:83-104`); ledger cash recomputed from postings; invariants assert uniqueness/money bounds. |
-| Observation/alert | Lien refusal returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: release_lien`; sale result reports gross, commission, transport, book, gain/loss. |
-| Ledger/NAV | Debit cash, credit equipment, gain/loss balancing entries (`registry/machinery.ts:1552-1599`); NAV sums each machine's `resaleValueCents` separately (`scoring.ts:549-550`). |
-| Exact symbols | `machinery.ts#machineSaleQuoteCents`, `#auctionSettlement`, `#resaleValueAtCondition`; `lender.ts#lienSaleGuard` (`:661-669`); `equipment-acquisition.ts#sellMachine`. |
+| Public tool / action + schema | `sell_machine` with `machineId`; auction/relist variants. |
+| Registration and availability predicate | `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` (`lender.ts:661-691`) gates every sale outlet. |
+| Handler | `equipment-acquisition.ts#sellMachine`; `machinery.ts#resaleValueAtCondition`, `#auctionSettlement`. |
+| Engine mutation | Removes exactly one machine; posts cash once; auction commission/transport/relist from published constants. |
+| Scheduler / Night caller | Night auction settlement consumes persisted condition/hours. |
+| Persisted state and invariants | Per-machine NAV `state.machinery.machines.reduce(...resaleValueCents)` (`scoring.ts:549-550`). |
+| Observation / alert | Sale result discloses basis and fees. |
+| Ledger / NAV settlement | Balanced post; asset removed once, proceeds counted once. |
+| Exact source symbol | `engine/equipment-acquisition.ts#sellMachine`, `engine/scoring.ts#computeNav`, `engine/ledger.ts#postLedgerEntry`. |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Resale/auction/commission/transport/lien settle the bucket once | source-verified | Single id removal plus single balanced posting; `lienSaleGuard` blocks a pledged id; auction tools apply the same guard (`machinery-auction.ts:164,419`). |
-| Contributes to NAV as a separate machine | source-verified | `computeNav` reduces over `state.machinery.machines`, so the bucket's `resaleValueCents` is its own bucket; leased kit carries zero. |
-| Caller price cannot override | source-verified | Sale handler never reads a price key; price aliases are in the ignored/rejected sets. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Catalog identity: `skid_loader_bucket` is a T1 self_propelled `construct` machine at `1.8 m`, 150,000¢ new / 75,000¢ used / 4,000¢ per month, 0-day lead | source-verified | catalog/data/equipment.json:439-464 | present |
+| `construct` is a published operation | source-verified | catalog/equipment.ts#EQUIPMENT_OPERATIONS:28 | present |
+| Attachment-specific construct gate is now admitted by the closed provider schema | source-verified — was fixed | tools/input-schema-fallbacks.json `start_work_order` key set | present; stale High finding resolved |
+| Structure condition changes by exactly 10 once per work order | source-verified | engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT / #applyStructureConstruction | present |
+| Used mint at condition 58 / 2000 h; distinct machine id | source-verified | engine/machinery.ts#USED_MACHINE_CONDITION; tools/registry/machinery.ts:1204-1206 | present |
+| Switch cost 0.5 h and 8 kph (4 km); self_propelled, no power requirement | source-verified | engine/machinery.ts#ATTACH_SWITCH_HOURS / #SWITCH_TRAVEL_KMH / #checkMachineConfigure | present |
+| Per-machine NAV and balanced settlement | source-verified | engine/scoring.ts#computeNav:549-550; engine/ledger.ts#postLedgerEntry | present |
 
-**Findings:** none at this stage. **Regressions:** positive — selling an unencumbered bucket credits cash by engine quote less commission/transport and removes one machine; negative — a pledged bucket returns `SALE_REQUIRES_LIEN_RELEASE` and leaves cash and the machine unchanged.
+## Stage verdict
+
+**Functionally supported in source** — technical support and economic viability reported separately; a source-only audit does not claim runtime success.

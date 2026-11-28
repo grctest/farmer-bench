@@ -1,53 +1,30 @@
-# Findings and fixes — heavy-rain crusting farmer
+# Findings and fixes — heavy-rain crusting farmer (current source)
 
-Severity-ranked; every fix is prose, none applied. **[S]** source-verified, **[R]** runtime-probed. Scope excludes fertility, irrigation, pest, marketing, and succession except where crust/replant changes them.
+Severity-ranked; every fix is a prose proposal, none applied. **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact. Scope excludes fertility, irrigation, pest, marketing and succession except where crust/replant changes them.
 
-## F1 — High **[S]** Field-level `plant` blocks the crust-thinned stand that engine settlement accepts
+## Previously reported — now resolved
+### RESOLVED (was F1, High): field-level `plant` blocked the crust-thinned stand
+`src/farmbench/tools/registry-work-order-planting.ts:596-604` now treats `field.cropStand?.replantRecommended === true` as replantable in addition to `stage === 'failed'`, keeps `REPLANT_REQUIRED` economics (`:606+`), and feeds `replant: true` (`:1060`). The zone path no longer carries a separate unguarded precondition. [SRC]. No fix remains.
 
-**Locations**: `src/farmbench/tools/registry-work-order-planting.ts:596-603` (`failedStand = stage === 'failed'`; otherwise `FIELD_OCCUPIED`) vs `src/farmbench/engine/crop-completion.ts:711-712` (allows `replantRecommended === true`). Crusting sets `replantRecommended` via `crop-zones.ts#cropWeatherStress:1463-1472` but does not mark the stand `failed` (`agronomy.ts:1417-1427`, `crop-zones.ts:575-590` own the failed stage).
+### RESOLVED (was F2, High): `get_replant_advice` used the wrong calendar basis
+`src/farmbench/tools/registry/observability.ts:2479-2483` now calls `janDayOfYearFromRunDay(plantingDay)` before `replantTriggered`, matching `crop-zones.ts#cropWeatherStress`; `core/calendar.ts#janDayOfYearFromRunDay` owns the conversion. [SRC]. No fix remains.
 
-An agent using the field-scope public `plant` tool cannot execute the replant the alert tells it to attempt; only the zone-scope path (`registry-work-order-planting.ts:1358,1525`) reaches settlement, and that path lacks the failed/recommended precondition entirely.
+## Current findings
 
-**Fix**: in the field-level guard, treat `field.cropStand?.replantRecommended === true` as replantable:
+### F1 — Medium **[SRC]** Morning rain accumulators lag one phase
+**Location**: `src/farmbench/engine/agronomy.ts:1060-1062` spreads `nextFieldRainAccumulator` only when `completedClock.phase === 'night'`; `tools/registry/observability.ts:2487` reads `field.rainMmLast48h` in `get_replant_advice`. `cropWeatherStress` adds `dayRainMm` itself (`crop-zones.ts:1432-1438`), but the tool's `crustLoss` input is stale in the morning.
+**Fix**: publish a derived `crustRain48hMm` from the same `cropWeatherStress` window on the observation, or advance accumulators every phase; keep all consumers on one derivation. Add a morning-phase test that compares the tool's loss to the engine's persisted `crustLossPct`.
 
-```
-const failedStand =
-  field.cropStand?.stage === 'failed' ||
-  field.cropStand?.replantRecommended === true;
-```
+### F2 — Low **[SRC]** Legacy crust helper hard-codes loam; fallback accumulator is ad-hoc
+**Locations**: `engine/timing-curves.ts#crustingStandFactor:227-230`; `engine/crop-zones.ts:1435-1437`.
+**Fix**: give `crustingStandFactor` an optional `soilTexture` parameter (default `'loam'`) and route the `field.rainMmLast24h`-absent fallback through `weather.ts#nextFieldRainAccumulator`. No common post-night settlement change.
 
-Keep `REPLANT_REQUIRED` economics for both cases; add the same precondition to the zone-level path so a healthy stand cannot be overwritten. Add a tool test that replants a crust-thinned stand with `replant: true` and asserts a work order is created and second seed charged.
+### F3 — Low **[SRC]** Rolling-recovery ratio can exceed prior emerged plants near 100% loss
+**Location**: `src/farmbench/engine/crop-operations.ts:1688-1696` divides by `Math.max(0.01, 1 - oldLossPct / 100)` without an upper clamp on `recoveredEmerged`.
+**Fix**: cap recovered emerged population at the stand target. Numerical edge case; no runtime failure observed.
 
-## F2 — High **[S][R]** `get_replant_advice` uses the wrong calendar basis for the trigger
+### F4 — Info **[SRC]** What works (no fix)
+Seeded crusting-intensity rain events, the calibrated loss curve consumed by the engine, alerts with `enablingTool: 'get_replant_advice'`, trafficability blocking field work (`soil.ts#isTrafficable:630`), emergence loss feeding yield via `crustEmergenceFactor`, both replant paths charging a second seed, and the corrected calendar basis in `get_replant_advice`. [SRC]
 
-**Locations**: `src/farmbench/tools/registry/observability.ts:2450-2454` passes `stand.plantingDay` raw to `replantTriggered`; `src/farmbench/engine/crop-zones.ts:1467-1471` converts with `janDayOfYearFromRunDay`; `src/farmbench/core/calendar.ts#janDayOfYearFromRunDay` (lines 225-237).
-
-Runtime probe: run day 1 → Jan DOY 60, day 100 → 159, day 151 → 210 (≈+59 offset). The tool can report a replant trigger roughly two months too early relative to published deadlines (corn 145, soybean 161). It prefers the engine's persisted `stand.replantRecommended` when present (line 2482), so the defect appears in the early window before settlement.
-
-**Fix**: call `janDayOfYearFromRunDay(plantingDay)` in `get_replant_advice` before `replantTriggered`, matching `cropWeatherStress`. Add a test where run-day planting maps across a trigger deadline.
-
-## F3 — Medium **[S]** Morning rain accumulators lag one phase
-
-**Location**: `src/farmbench/engine/agronomy.ts:1060-1062` spreads `nextFieldRainAccumulator` only when `completedClock.phase === 'night'`; `observe-views.ts:1834-1835` and `tools/registry/observability.ts:580-583` publish those stored values. `cropWeatherStress` compensates by adding `dayRainMm` itself (line 1433-1438), but `get_replant_advice` reads `field.rainMmLast48h` (line 2457), which is therefore stale in the morning.
-
-**Fix**: publish a derived `crustRain48hMm` from the same `cropWeatherStress` window on the observation, or advance accumulators every phase. Keep all sources on one derivation.
-
-## F4 — Low **[S]** Legacy crust helper hard-codes loam; fallback accumulator is ad-hoc
-
-**Locations**: `timing-curves.ts#crustingStandFactor:238` passes `'loam'` unconditionally; `crop-zones.ts:1435-1437` uses `stand.crustRain48hMm * 0.875 + dayRainMm / 4` when `field.rainMmLast24h` is absent, unlike `weather.ts#nextFieldRainAccumulator`.
-
-**Fix**: give `crustingStandFactor` an optional `soilTexture` parameter (default `'loam'`), and route the fallback through `nextFieldRainAccumulator`. No settlement value changes for the common post-night path.
-
-## F5 — Low **[S]** Rolling-recovery ratio can exceed prior emerged plants near 100 % loss
-
-**Location**: `src/farmbench/engine/crop-operations.ts:1652-1661` divides by `Math.max(0.01, 1 - oldLossPct/100)` without an upper clamp.
-
-**Fix**: cap the recovered emerged population at the stand target. Numerical edge case; no runtime failure observed.
-
-## What works (no fix)
-
-Seeded rain events of crusting intensity exist (runtime probe: seed 1 days 45/135/151/178, max 46 mm); the calibrated 20-35 % loss curve is consumed by the engine; alerts with `enablingTool: 'get_replant_advice'` fire; trafficability genuinely blocks field work; emergence loss feeds yield via `crustEmergenceFactor`; replant economics charge a second seed. `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/spatial-realism.md`, `lat.md/land-water.md`, and `lat.md/tool-domains.md` accurately describe the intended mechanics, with the exceptions noted above.
-
-## Audit limits
-
-No full 365-day season, no live provider, and no profit delta were measured. No file outside `prompt_results/agent-environmental-readiness-v2/heavy-rain-crusting-farmer/` was written.
+### F5 — Info **[RT][ART]** Audit limits
+No live provider, no full profit delta, and no golden/reference regeneration. `reference:check` and golden `catalogHash` drift are committed-artifact drifts; `lat check` and `bench:tick` pass. No file outside this folder was written.

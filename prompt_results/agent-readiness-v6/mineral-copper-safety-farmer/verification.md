@@ -1,24 +1,24 @@
 # Verification — mineral-and-copper-safety farmer
 
-## Evidence classes
+## Evidence classes used
 
-- **source-verified**: all stage claims, read from current files/symbols.
-- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; dated evidence only.
-- **historical**: prior audit findings used as leads only.
-- **runtime-probed**: none. No `--seed 1` dispatcher probe, `bun test`, check chain, CLI, season run or provider. Runtime behavior **not re-probed**.
+- **source-verified**: read directly from current `src/` symbol on 2026-11-28; all stage claims use this class.
+- **committed-artifact**: `README.md:3`; published baseline lens set (no mineral lens); dated evidence.
+- **historical**: prior caller-forged-flag and uncalled-hazard concerns used as leads and explicitly refuted; MN-01 partially resolved.
+- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
 
-## Run parameters for any future authorized probe
+## Run parameters (for any future authorized probe)
 
-Seed `--seed 1`; `standard` herd detail and `realism_v1` cohort/individual detail tested separately (copper attribution differs); default opening with a mineral lot and at least one sheep/dairy herd; horizon 365 days. No probe executed.
+Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail and changes copper attribution); opening: default benchmark livestock opening; horizon 365 days. No probe executed.
 
 ## Symbols directly confirmed present
 
-`mineralBalancingDose`/`applyMineralTick`/`supplementMinerals`/`setMineralDeficiencies`/`mineralStatus`/`mineralBalanceReport`/`deriveMineralDeficiencies`/`assessCopperPoisoning`/`assessCopperRisk`/`applyCopperPoisoning`/`copperWithdrawalUntilDay` (`engine/livestock-nutrition.ts:260,109,184,216,161,292,503,615,681`), `COPPER_TOXICITY_WITHDRAWAL_DAYS`/`COPPER_DOSING_PER_HEAD_CAP`/`MAX_COPPER_DOSE_STAMPS`/vet constants (`livestock-nutrition.ts:75-88`), `bodyConditionScore`/`bcsTrend`/`feedHazardTrigger` (`engine/livestock-depth.ts`), `feedHazardHealthFactor` (`engine/livestock-health.ts:149`), `conditionDrift`/`dailyMortality` (`engine/livestock-reserves.ts`), `assessFeedHazard` (`engine/livestock-ration.ts:313`), `advanceHerdForTick` (`engine/livestock-tick.ts:294,1097`), `manageLivestockFollowups` (`tools/livestock/registry-livestock-followups.ts:610-830,1381`), `manageLivestock` (`tools/livestock/registry-livestock.ts`), `w3ReadToolEntries` (`tools/registry/w3-read-tools.ts:492,543`), `animalCareToolEntries`/`track_condition` (`tools/registry/animal-care.ts:799`), `livestockSaleGate` (`engine/livestock-sale-gate.ts`).
+`mineralBalancingDose`, `applyMineralTick`, `supplementMinerals`, `setMineralDeficiencies`, `mineralStatus`, `mineralBalanceReport`, `assessCopperPoisoning:503`, `assessCopperRisk:615`, `applyCopperPoisoning:681`, `COPPER_TOXICITY_WITHDRAWAL_DAYS:75`, `COPPER_DOSING_PER_HEAD_CAP:86`, `purchaseLactationDay` (`engine/livestock-nutrition.ts`); `bodyConditionScore`, `bcsTrend`, `feedHazardTrigger:91` (caller :129) (`livestock-depth.ts`); `feedHazardHealthFactor` (`livestock-health.ts`); `conditionDrift`, `dailyMortality` (`livestock-reserves.ts`); `assessFeedHazard` (`livestock-ration.ts`); `advanceHerdForTick` (`livestock-tick.ts`); `manageLivestockFollowups` (`tools/livestock/registry-livestock-followups.ts`, aliases :1377-1383, copper :672-679, read :1159); `manageLivestock` (`registry-livestock.ts`); `w3ReadToolEntries` (`tools/registry/w3-read-tools.ts`); `animalCareToolEntries`; `livestockSaleGate` (`engine/livestock-sale-gate.ts`); `buildObservation`/`observe-views.ts`/`observe-alerts.ts`; `postLedgerEntry`, `scoreFarmRun`, `livestockNavValueCents`, `assertStateInvariants`.
 
-## Searches performed
+## Repo-wide caller searches performed
 
-`assessFeedHazard|feedHazardTrigger|feedHazardHealthFactor` → live callers in `livestock-tick.ts:1097` and `registry-livestock.ts:524` (refutes dead-helper concern). `deficiencyFlags|clearDeficiencies` in followups → caller flags reported as ignored; state-derived flags used (refutes forged-label concern). `assess_copper_risk|assess_mineral_status|track_condition` → read tools installed. `recordTreatment` id includes `startedTick` (no cross-day id collision).
+`feedHazardTrigger` → `livestock-depth.ts:129` (refutes prior uncalled-helper claim). `capped` → `livestock-nutrition.ts:723,786` (partially resolves MN-01). `assessCopperRisk` vs `assessCopperPoisoning` → separate calls at `followups.ts:1159` and `:672` (grounds MN-02). `setMineralDeficiencies` → validates flags (refutes forged-flag claim).
 
 ## Limits
 
-Intermittent filesystem I/O errors occurred during parallel-audit activity; every recorded claim rests on a read or grep that succeeded. No claims are made about unread regions. No runtime success is claimed.
+No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.

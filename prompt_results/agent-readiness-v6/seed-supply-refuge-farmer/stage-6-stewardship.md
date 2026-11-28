@@ -1,44 +1,39 @@
-# Stage 6: Stewardship — seed-supply-refuge-farmer
+# Stage 6: Stewardship — seed-supply and refuge farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified); refuge-dependent governance unreachable (M-64-2).
 
 ## Scope
 
 `savedSeed`, `traitLicensed`, `germTested`, named seed lots, `relicense_seed`, planting refusal/fine and stewardship audit settlement.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Identity gates | `specialtyIdentityGates` checks approved SKU, isolation, cleanout, off-type, refuge and audit | source-verified |
-| Trait licensing | Saved/unlicensed trait seed is refused at sale/planting gates with specific codes | source-verified |
-| Relicensing | `relicense_seed` is a registered tool that posts a fee and stamps the lot/herd identity | source-verified |
-| Audit settlement | `stewardshipAudit` and `postStewardshipFine` settle seeded failures; fees derive from state | source-verified |
-| Named lots | Inventory lots carry ids and optional `specialtyIdentity` | source-verified |
-| Refuge seam | `refuge_record` is recognised by identity gates, but no programme publishes the document (**M-64-2**) | source-verified |
-| Invariants | `assertAdvancedSystemsState` bounds advanced-system records | source-verified |
-| Ledger / NAV | Fines/fees post once and appear in obligations/cash | source-verified |
+| Exposed | `relicense_seed` and stewardship reads are registrations | source-verified |
+| Reachable | Trait-licensed seed seam and audit schedule | source-verified |
+| Executed | `stewardshipAudit`/`postStewardshipFine` are live | source-verified |
+| Effective | Refusal/fine mechanisms work when a programme attaches; refuge-specific governance cannot attach | source-verified |
+| Observable | Audit notices and lot status published | source-verified |
+| Settled | Fine/ledger posts | source-verified |
+| Repeatable | Unique lot ids; repeat audit cycles | source-verified |
 
 ## Positive path
 
-A licensed, named seed lot with a clean audit passes identity gates; an unlicensed saved seed lot is refused with a clear enabling tool.
+An unlicensed saved-seed lot is refused at planting and a stewardship fine posts.
 
 ## Negative / guard path
 
-The refuge portion of stewardship cannot be exercised in standard play because the requirement source is empty.
+Ordinary non-licensed seed is unconstrained. **M-64-2:** no refuge programme document exists, so refuge stewardship is inert.
 
 ## Exact source citations
 
-- src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates#stewardshipAudit#postStewardshipFine#REFUGE_REQUIRED_PCT
-- src/farmbench/tools/registry/documents.ts#relicense_seed
-- src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState
+- src/farmbench/engine/specialty-contracts.ts#stewardshipAudit#postStewardshipFine#REFUGE_REQUIRED_PCT
+- src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre
+- src/farmbench/tools/registry/inputs.ts#inputsToolEntries (relicense_seed)
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-64-2 (Medium):** the refuge branch of stewardship is inert.
+**source-verified** throughout; no **runtime-probed** claim.

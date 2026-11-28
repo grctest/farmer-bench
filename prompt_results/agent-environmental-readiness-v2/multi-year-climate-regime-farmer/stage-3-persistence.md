@@ -1,18 +1,30 @@
-# Stage 3 — Persistence
+# Stage 3 — Persistence: wet/dry persistence and whiplash suppression across years
 
-**Question:** does climate state advance across years with wet/dry persistence and whiplash suppression?
+Purpose: confirm multi-year runs are coherent rather than an independent label per year. **Verdict: suppression works for dry/wet only; heat/cool swings escape it.**
 
-## Source-verified mechanics
+## Design intent
 
-- `advanceClimateState(climate, clock, seed, catalog?)` (`src/farmbench/engine/weather.ts:1011-1055`) keeps the active regime while `endsYearIndex/endsDay` has not passed; on expiry it appends the old record to a history capped at 12 (`slice(-12)`), rolls a new candidate, and applies suppression.
-- Suppression uses the last two history labels mapped through `climateToWeatherRegime` (`drought→dry`, `wet→wet`, everything else `normal`) plus the candidate: `isWhiplashSequence([...recentLabels, candidateLabel])` (`weather.ts:1030-1045`). A whiplash candidate is replaced by a neutral record with multiplier 1, delta 0, shift 0.
-- `isWhiplashSequence` and `coherentRegimeSequence` are real (`src/farmbench/engine/calibrated-weather.ts:95-128`): they detect `dry→wet→dry` and `wet→dry→wet` triples and insert `normal` to break them.
-- `WET_DRY_MARKOV` supplies seasonal wet-after-wet/wet-after-daily probabilities used by the daily generator (`calibrated-weather.ts:139-177`), giving wet-day persistence within a season.
-- `createClimateSystem` runs before the scheduler and uses the post-tick clock (`weather.ts:1057-1066`), so an expiring regime cannot leak into the scheduler on the boundary tick.
+`lat.md/weather.md#Climate regimes`:37-41 frames regimes as multi-year baselines; `lat.md/information-programs.md#Information dating`:47 covers the bounded history an agent reads.
 
-## Gaps / broken
+## Source verification
 
-- **Dead helper:** `climateRegimeSequence` (`weather.ts:880-900`) has **no caller** anywhere in `src/farmbench` (grep finds only its definition). Its whiplash logic is duplicated inline in `advanceClimateState`; the named, testable sequence API is not the live authority.
-- **Suppression excludes heat/cool:** `climateToWeatherRegime` collapses heat and cool to `normal` (`weather.ts:864-870`), so a `drought→heat→wet` or `heat→cool→heat` sequence is never flagged as whiplash even though the baseline swings materially (`temperature_delta_c` +2.5 vs -2).
+- `calibrated-weather.ts:86-109` defines `WeatherRegime = wet|normal|dry` and `isWhiplashSequence` for dry/wet/dry and wet/dry/wet triples; `coherentRegimeSequence` at `:110-123` substitutes `normal` on detection `[source-verified]`.
+- `weather.ts:1032-1045` `advanceClimateState` calls `isWhiplashSequence` on mapped labels and picks a neutral successor when detected, rolling expired regimes into `history` `[source-verified]`.
+- `weather.ts:864-870` maps heat and cool to `normal`, so a drought→heat→wet run has labels dry→normal→wet and is not flagged (M3) `[source-verified]`.
 
-**Verdict:** live persistence and narrow whiplash suppression work; sequence helper is dead code and heat/cool swings are invisible to suppression. **Runtime-probed: none.**
+## What works
+
+Wet/dry persistence and classic drought-flood whiplash are deterministically suppressed, and the resulting regime runs into bounded history.
+
+## What is broken or missing for an AI agent
+
+- **M3:** heat/cool regimes carry large `temperatureDeltaC` values (+2.5/−2) but are invisible to the coherence check `[source-verified]`.
+- **H2:** the named sequence API is not the one used, so a test of `climateRegimeSequence` cannot certify live behavior `[source-verified]`.
+
+## How to fix
+
+Include heat/cool intensity in the mapping or add an amplitude-based suppression on consecutive deltas, and unify the caller. See `findings-and-fixes.md` M3, H2.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

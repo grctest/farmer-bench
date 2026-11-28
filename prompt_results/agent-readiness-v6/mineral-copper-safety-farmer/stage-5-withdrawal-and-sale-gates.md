@@ -1,27 +1,24 @@
-# Stage 5 — Withdrawal and sale gates (partially functional)
+# Stage 5 — Withdrawal and sale gates (Partially functional)
 
-Copper withdrawal persists in ticks and blocks outlets through the authoritative gate; the exact code differs by detail tier.
+Copper withdrawal persists and blocks every outlet via the authoritative gate, but scope differs by detail level.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `livestockSaleGate` (`livestock-sale-gate.ts`), sale tools |
-| Reachable | Pass | source-verified | all live-animal and product outlets |
-| Executed | Pass | source-verified | `saleGateForHerd(herd, herd.treatments ?? [], currentTick, animalIds)` |
-| Effective | Pass | source-verified | group treatment -> `WITHDRAWAL_BLOCKED`; >100 stamped with clean remainder -> `COHORT_MIXED_WITHDRAWAL` |
-| Observable | Pass | source-verified | `withdrawalTicksRemaining`, `blockingTreatmentId`, `blockedIds`, `enablingTool` |
-| Settled | Pass | source-verified | rejection before cash/inventory change |
-| Repeatable | Pass | source-verified | tick arithmetic |
+| Executed | Pass | source-verified | `recordTreatment` with `withdrawalTicks=COPPER_TOXICITY_WITHDRAWAL_DAYS*4` (`livestock-nutrition.ts:565-566`) |
+| Effective | Pass | source-verified | `livestockSaleGate` withdrawal branch blocks all live-animal and product outlets; `withdrawalTicksRemaining` observable |
+| Parity | Fail | source-verified | standard group treatment blocks whole herd; realism stamps ≤100 individuals → `COHORT_MIXED_WITHDRAWAL` for clean ones (MN-01) |
 
 ## Trace
 
-`COPPER_TOXICITY_WITHDRAWAL_DAYS=28` (`livestock-nutrition.ts:75`) -> 112 ticks via `assessment.withdrawalTicks`. `copperWithdrawalUntilDay` converts to an absolute day ordinal for per-head stamps. In `standard` (no individuals) `applyCopperPoisoning` writes a single group treatment with id `TRT-<herd>-<tick>-copper-<qty>kg`, blocking the whole herd. In realism detail, at most `COPPER_DOSING_PER_HEAD_CAP=100` sorted individuals are stamped (dead animals left unstamped), leaving clean animals and a mixed-withdrawal code.
+`applyCopperPoisoning` branches on `herd.individuals`: empty → one group `recordTreatment` (`:705-718`); present → stamp up to `COPPER_DOSING_PER_HEAD_CAP` (`:731`) with `capped` reported (`:723,786`). `livestockSaleGate` reports blocked ids but no `attributionCapped` field. Release path: withdrawal ticks elapse, observable via `get_herd_status`.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Detail-tier code divergence | source-verified | `livestock-nutrition.ts#applyCopperPoisoning` :681-760 comments and branches; `livestock-sale-gate.ts` withdrawal branch |
+| Withdrawal blocks all outlets | source-verified | `livestock-sale-gate.ts#livestockSaleGate` |
+| Detail-level scope divergence | source-verified | `livestock-nutrition.ts#applyCopperPoisoning:681-760` |
 
-Finding: MN-01. No runtime probe.
+Finding MN-01 (medium). No runtime probe.

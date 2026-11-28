@@ -1,31 +1,18 @@
-# Step 4 — Consolidation proposal (not applied)
+# Step 4 — Consolidation proposal (prose only)
 
-All items below are proposals. No rejection is loosened and no published code changes.
+Evidence: **[SRC]**. No source changed.
 
-## C1 — Make one key-set authority for generated tools
+## C-1: persisted-state envelope schema (finding 2, Medium)
+**Location**: `src/farmbench/persistence/persisted-json.ts#parsePersistedState:82-139` — the top-level key list is duplicated from the state model and the function returns `value as FarmState` at `:139`.
+**Fix**: introduce a TypeBox state-envelope schema compiled with `sharedAjv` in `catalog/validate.ts`, require the same top-level keys and phase enum as today, replace the manual sequence, and keep `assertStateInvariants` after parsing. Do not loosen any currently required key; verify with `bun test tests/unit/p0-canonical-persistence.test.ts` and `bun run catalog`.
 
-**Files**: `src/farmbench/tools/registry.ts#validationSchemaFor`, `#VALIDATION_ARG_KEYS`, `#fallbackInputSchema`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/tools/registry/schema-extras.ts:40`.
+## C-2: single compile helper (finding 3, Low)
+**Locations**: `catalog/validate.ts#compiled:20` and `runner/tool-validation.ts#TOOL_ARG_VALIDATORS:16` are separate identity-keyed maps over the same `sharedAjv`.
+**Fix**: expose `compileWithSharedAjv(schema)` from `catalog/validate.ts` and use it at both call sites. Memoization-only; no behavior change.
 
-Proposal: derive `VALIDATION_ARG_KEYS` and `validationSchemaFor` from `fallbackArgKeysFor(name)` (per tool, not just per domain) plus the declared required/alias sets, and pass `closed = true` for every generated tool so dispatch matches the provider-visible closed schema. Keep `TOOL_ARG_KEYS_BY_NAME`, `REQUIRED_TOOL_ARGS`, `CONDITIONAL_REQUIRED_TOOL_ARGS` as inputs, not parallel authorities.
+## C-3: result-code registration (finding 1, Medium)
+**Location**: `tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` vs the literal `WINDOW_OVERLAP` that fails `crossfixes-codes-schema.test.ts:64`.
+**Fix**: add the code to the registered seam (or normalize the emitter), then require the suite to pass. No published code value changes for consistent inputs.
 
-**Behavior caution**: passing `closed = true` will newly reject unknown keys that dispatch currently accepts. Treat that as a deliberate behavior change requiring argument-schema tests; do not bundle into a "hygiene" pass without operator authorization.
-
-## C2 — Collapse duplicate validator caches
-
-**Files**: `catalog/validate.ts#compiled`, `runner/tool-validation.ts#TOOL_ARG_VALIDATORS`.
-
-Proposal: expose a single compile-through-`sharedAjv` helper from `catalog/validate.ts` and use it in both places, keyed by schema identity. Memoization-only; no validation result changes. Benefit: one cache instead of two compilations of the same schema.
-
-## C3 — Bring persisted-state parsing under the same contract
-
-**File**: `persistence/persisted-json.ts#parsePersistedState`.
-
-Proposal: define a TypeBox `FarmStateEnvelopeSchema` covering the top-level required keys and phase enum, compile it with `sharedAjv`, and replace the hand-written `requireRecord`/`requireArray`/`requireFiniteNumber` sequence plus `return value as FarmState`. Keep `assertStateInvariants` on the returned state as the semantic owner. **Caution**: schema validation must be at least as strict as today — any key currently required must remain required.
-
-## C4 — Keep codes as-is
-
-`tool-codes.ts` lists are multiple but are normalized at runtime by `requireToolResultCode` / `isKnownToolCode` and verified by `tests/unit/crossfixes-codes-schema.test.ts` (4 pass). No consolidation needed; changing code literals would alter published values.
-
-## What was NOT changed
-
-No schema, test, config, or generated file was edited. C1-C3 need a separate implementation request with the relevant tests in the same change.
+## Guardrails
+No rejection is loosened, no published code is changed, and no persisted field is made optional by these proposals.

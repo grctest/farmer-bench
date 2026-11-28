@@ -1,47 +1,40 @@
-# Stage 2: Scouting — IPM scout farmer
+# Stage 2 — Scouting
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Free `scout_field` versus paid `scout_field_visit focus=pest|weed`; fees, owner hours, noise, record identity, freshness, zone scope and which advice the spray gate consumes.
+`scout_field` versus paid `scout_field_visit focus=pest|weed`; fees, owner hours, noise, record identity, freshness, zone scope, treatment advice written for the spray gate.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `scout_field` (`tools/registry/field-work.ts:356`, phase `'*'`); `scout_field_visit` (`tools/registry/info-economy.ts:535`) | source-verified |
-| Provider schema / fallback | `fieldId`, `zoneId`, `focus`, `sensorId`, `subscriptionId` registered | source-verified |
-| Dispatcher validation | Unknown field → `UNKNOWN_FIELD`; unknown zone → `ZONE_NOT_FOUND`; bare ground → `NO_CROP` | source-verified |
-| Handler | Free path builds `pestPressureComponents`, `fieldPestQuality`, `pestEpidemiologyAdvice`; paid path calls `createScoutingRecord` | source-verified |
-| Engine mutation | Both paths append `field.scoutingHistory`; paid path pays `SCOUTING_BASE_FEE_CENTS=1_500` + per-acre and adds owner hours | source-verified |
-| Scheduler / Night caller | Night infection pass writes `infectionPressure` read by advice | source-verified |
-| Persisted state / invariants | Record id `SCOUT-<field>-<year>-<day>-<n>`; history bounded at 12 | source-verified |
-| Observation / alert | `get_scouting_history` exposes noise/precision basis | source-verified |
-| Ledger / NAV / scoring | Paid visit posts cash/owner hours; free read posts nothing | source-verified |
+| Exposed | both scouting actions registered once. | source-verified |
+| Reachable | paid visit requires cash/hours. | source-verified |
+| Executed | `createScoutingRecord`/`appendScoutingRecord` write records. | source-verified |
+| Effective | advice persisted for threshold gate. | source-verified |
+| Observable/recoverable | history readback; unique ids. | source-verified |
+| Settled/durable | bounded history; fee posted once. | source-verified |
+| Repeatable/economical | fresh records supersede stale. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `scout_field`, `scout_field_visit focus=pest|weed`.
+- **Handler:** `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/info-economy.ts#infoEconomyToolEntries`.
+- **Engine mutation:** `scouting.ts#createScoutingRecord` / `#appendScoutingRecord`.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** unique scouting ids; bounded history.
+- **Observation/alert:** `get_scouting_history`.
+- **Ledger/NAV:** paid visit fee posted once.
+- Exact symbols: src/farmbench/engine/scouting.ts#createScoutingRecord / #appendScoutingRecord; src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107.
 
 ## Positive path
-
-A paid pest visit records a noisy observation with sensor/subscription precision, and the spray gate reads the persisted treatment advice.
+Run a paid pest visit; assert a fresh record with treatment advice.
 
 ## Negative / guard path
+Visit with insufficient cash; assert rejection with no record or fee.
 
-A stale scout (`SPRAY_SCOUT_FRESHNESS_DAYS`) or a `treatment.treat=false` record produces `ENABLING_TOOL_REQUIRED` / `BELOW_ACTION_THRESHOLD` at booking, forcing a re-scout.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/field-work.ts#scout_field` (356-560)
-- `src/farmbench/tools/registry/info-economy.ts#scout_field_visit` (535-640)
-- `src/farmbench/engine/scouting.ts#createScoutingRecord`, `#appendScoutingRecord`
-- `src/farmbench/tools/registry/info-records.ts#appendFieldScoutingObservation`
-- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; both writer paths reach the gate's read seam.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

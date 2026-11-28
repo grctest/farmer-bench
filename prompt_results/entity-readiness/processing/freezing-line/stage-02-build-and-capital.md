@@ -1,39 +1,27 @@
-# Stage 2: Build and capital — freezing
+# Stage 02 — Build and capital — freezing line
 
-**Verdict: Fully functional.**
+**Stage verdict:** Fully functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+`buildProcessingLine` charges 5,600,000¢ from state, appends a NAV-bearing structure and refuses a repeat before posting; a failed build posts nothing.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Build charges capital from state and posts one ledger entry | `src/farmbench/engine/value-added-processing.ts#buildProcessingLine:518-574` | source-verified | CF1 |
-| Per-kind idempotence guard precedes the ledger post | `src/farmbench/engine/value-added-processing.ts:512-514 (`ALREADY_INSTALLED`)` | source-verified | CF1 |
-| Failed build posts nothing | `All guards return before `postLedgerEntry` (508-520)` | source-verified | CF1 |
-| Line is NAV-bearing | `Structure with `resaleValueCents=capitalCents` (539-546); `computeNav` structures bucket (scoring.ts:559-565)` | source-verified | — |
+| Capital charge from state | `engine/value-added-processing.ts#buildProcessingLine:518-555` | source-verified | PASS — `INSUFFICIENT_FUNDS` before `postLedgerEntry`; cash recomputed via `accountBalanceCents`. |
+| NAV-bearing structure | `engine/value-added-processing.ts#buildProcessingLine:539-546` | source-verified | PASS — `resaleValueCents: capitalCents`, capacity `kg/day`, included in `scoring.ts#computeNav` `structures`. |
+| Idempotence | `engine/value-added-processing.ts#buildProcessingLine:512-514` | source-verified | PASS — `ALREADY_INSTALLED` precedes the ledger post. |
+| Six-line cap | `engine/value-added-processing.ts#buildProcessingLine:515-517` | source-verified | PASS — `RECORD_CAP_EXCEEDED`. |
 
 ## Complete trace
 
-- **Public tool:** `build_processing_line` (reg-value-added-processing.ts:22-39); `kind` alias `lineKind`.
-- **Handler:** Validates kind -> `buildProcessingLine(state, kind, state.clock)`.
-- **Engine mutation:** Appends `StructureState` + `ProcessingLineState`; debits equipment, credits cash.
-- **Scheduler / Night:** Build is synchronous; no scheduler dependency.
-- **Persisted state / invariants:** `extendedSystems.valueAdded.lines`, `structures`, `ledger`, `finance.cashCents`; <=6 cap enforced.
-- **Ledger / NAV:** Capital debited once; structure priced once by `computeNav`.
+1. Public tool/action: `build_processing_line` (`domain: field_work`, `action: build_processing_line`, `phase: 'M/A/E'`); alias keys `kind`/`lineKind` via `stringArgAny`; required `kind`.
+2. Registration: `valueAddedToolEntries` order 144.2; schema generated; registered name asserted unique in `TOOL_REGISTRY` (`registry.ts:637-642`).
+3. Handler: `isProcessingLineId(kind)` gate → `buildProcessingLine(state, kind, state.clock)`; failures return the original state unchanged.
+4. Engine mutation: ledger debit `equipment` / credit `cash`, append `StructureState`, append `ProcessingLineState`, recompute `finance.cashCents`.
+5. Scheduler/Night: none — build is synchronous. Persisted state/invariants: cash non-negative (`INSUFFICIENT_FUNDS`), one line per kind, six-line cap; `assertStateInvariants` sees one structure per line.
+6. Observation/alert: `get_value_added_status` lists the new line; ledger/NAV settlement posts once; repeat is rejected without a second id.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF1
-
-## Regression proposals
-
-- **Positive:** One build posts one capital entry and one NAV-bearing structure; a repeat is refused without a post.
-- **Negative:** With cash below capital, `INSUFFICIENT_FUNDS` returns unchanged state and no structure/ledger row.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

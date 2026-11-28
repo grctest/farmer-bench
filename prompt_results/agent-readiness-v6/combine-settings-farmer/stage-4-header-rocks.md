@@ -1,40 +1,27 @@
-# Stage 4: Header and rocks
+# Stage 4 — Header and rocks (combine-settings farmer)
 
-Verify catalog crop scope, power, switch time, mismatch refusal versus priced mismatch, rock-trap state, damage ledger and downtime.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`configure_machine` (machinery-configure.ts M/A/E), `harvest_field headerId`; `headerMismatchOutcome` (harvest.ts:347 → machine-capability.ts:710), `rockIngestionOutcome` (harvest.ts:410 → crop-completion.ts:1897).
+`configure_machine`/`headerId` enforce catalog crop scope, power/capability and switch time; mismatches are priced only when explicitly acknowledged; rock traps, stone load, damage ledger and downtime are source-supported (V32-03 fixed).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | machinery-configure.ts#configureMachineToolEntry; field-work.ts harvest | source-verified | Pass |
-| Executed | machine-capability.ts:700-725 | source-verified | Pass — mismatch rejected unless acknowledged |
-| Effective | crop-completion.ts:1897-1912 rock downtime | source-verified | Pass |
-| Caller override | registry-work-order-harvest.ts:219-252 mismatchOverride | source-verified | Pass — priced |
-| Observable | mismatchLossPct in rejection | source-verified | Pass |
-| Settled/durable | machine downtime/ledger | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `configure_machine` (M/A/E) / harvest `headerId` | `machinery-configure.ts:31`; `registry-work-order-harvest.ts:219-252` | source-verified |
+| Mismatch outcome | `harvest.ts#headerMismatchOutcome:347`; `machine-capability.ts:710` | source-verified |
+| Rock ingestion | `harvest.ts#rockIngestionOutcome:410` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `configure_machine` (M/A/E), `harvest_field` with `headerId` (`*`)
-- **Registration and availability predicate:** Catalog machines and active machinery domain.
-- **Handler / dispatcher validation & normalization:** Incompatible header is refused unless `mismatchOverride:true`, then `headerMismatch:true` is stored (registry-work-order-harvest.ts:239-252).
-- **Engine mutation:** Rock trap reduces downtime; stone load drives `rockIngestionOutcome`.
-- **Scheduler / Night caller:** `applyHarvestDowntime` updates machine state; Night fleet pass applies wear.
-- **Persisted state and invariants:** IDs and machine conditions validated.
-- **Observation / alert / recovery:** `IMPLEMENT_INCOMPATIBLE` with mismatch detail and enabling tool.
-- **Ledger / NAV settlement:** Mismatch loss and rock downtime reach cash/bushels.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `configure_machine` M/A/E; harvest order accepts `headerId` and `mismatchOverride`.
+- **Registration & availability:** `machinery-configure.ts`/`field-work.ts`; gated by header ownership/crop scope.
+- **Handler:** incompatible header rejected with `IMPLEMENT_INCOMPATIBLE` unless explicit override; rejection data no longer displays a projected-loss field (V32-03 fixed).
+- **Engine mutation:** acknowledged mismatch posts priced loss/dockage; rock ingestion posts stone load, damage and downtime.
+- **Scheduler/Night caller:** `machine-capability.ts` revalidates at activation.
+- **Persisted state/invariants:** machine damage/downtime persist; unique work-order IDs.
+- **Observation/alert:** mismatch detail and enabling tool `configure_machine`.
+- **Ledger/NAV settlement:** damage/repair costs reach cash; sale dockage applied once.
+- **Exact source symbols:** `harvest.ts#headerMismatchOutcome/#rockIngestionOutcome`, `machinery-configure.ts#configureMachineToolEntry`, `machine-capability.ts`.
 
-## Findings raised here
-
-- V32-03 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Prior misleading-field gap is fixed; mismatch is an explicit priced decision.

@@ -1,19 +1,7 @@
 # Stage 5 — Spoilage
 
-Check: Trace `milkSpoilageShare` from a cold-chain break into lost saleable volume and money.
+Design intent: a cold-chain break must reduce saleable volume and money.
 
-## What works
+Current source: `tankDumpShare` (`engine/dairy-operations.ts:317`) is called at `registry-livestock-sales.ts:995`; `dumpShare >= 1` rejects the sale with `COOLER_FAILURE` (`:996-1002`), otherwise revenue is scaled by `(1 - dumpShare)` (`:1003-1004`). `milkSpoilageShare` (`:397`) is called at `:1021-1024` and scales revenue again (`:1025`). Nightly full dumps post a real ledger loss through `dumpedMilkLossCents` (`:691-718`; `livestock-tick.ts:569`, `labor.ts:1737`).
 
-`milkSpoilageShare` (`src/farmbench/engine/dairy-operations.ts:397-413`) is live at `registry-livestock-sales.ts:1021-1025`: warm-tank hours reduce `revenueCents` by the share. `tankDumpShare` is applied earlier at `:995-1004`, and a full cooler failure returns `COOLER_FAILURE` (`:996-1001`). [[lat.md/environmental-systems#Environmental readiness integration]]
-
-## What is broken or missing for an AI agent
-
-The two deductions are separate and neither changes inventory quantity at sale; a nightly full dump can independently book a loss via `dumpedMilkLossCents` (`dairy-operations.ts:691-718`). An agent comparing tank litres to cash must account for three paths.
-
-## How to fix
-
-Name each deduction in the receipt (`dumpShare`, `milkSpoilageShare`, nightly dump) so cash reconciliation is mechanical.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Spoilage is a real cash deduction. Residual F18-04 (Low): three paths (`tankDumpShare`, `milkSpoilageShare`, `dumpedMilkLossCents`) should emit named receipt lines. [source-verified]

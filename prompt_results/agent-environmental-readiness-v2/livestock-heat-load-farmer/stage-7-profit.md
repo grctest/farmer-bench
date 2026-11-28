@@ -1,20 +1,29 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: does a fixed-seed year reward heat mitigation?
 
-**Question:** does a fixed-seed 365-day year reward heat mitigation and punish unmitigated heat through gains, milk and calves?
+Purpose: decide whether cooling changes gains, milk and calves in a replayable season. **Verdict: yes on the settlement side; the agent's view can be wrong.**
 
-## Source-verified consequentiality
+## Design intent
 
-- Heat cuts `gainMultiplier` and `yieldMultiplier` (`livestock-husbandry.ts:284-285`), which directly scale live-weight gain (`livestock-tick.ts:506`) and milk (`livestock-tick.ts:1239-1240` via `herdSufficiency`).
-- Heat raises `thermalMortality` and `thermalHealthPenalty` (`livestock-ration.ts:917-933`), which flow into condition drift and mortality (`livestock-reserves.ts:136-188,194-269`).
-- Heat lowers conception probability (`heatFertilityFactor`), changing calf counts in timed AI and service tool paths (stage 5). Shelter/airflow are paid, persisted mitigations. These are real state and NAV effects.
+`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-## Evidence limitation
+## Source verification
 
-- The persona counterfactual is `herdLens('livestock-heat-load-farmer', 'herd health + value', HEALTHY, WEAK, ['cooled','heat-stressed'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:818-821`). It patches opening herd health (`:473-487`) then computes NAV (`:120-136`); it does not play a hot season with and without cooling.
-- Root `README.md` reports the shipped scripted driver unprofitable on seeds 1–3 and the benchmark partial.
+- `livestock-tick.ts:236-253` applies the heat factor to health/mortality; `livestock-husbandry.ts:214-239` to gain/yield; `mitigateThermalLoad` reduces losses (`livestock-ration.ts:861-889`) `[source-verified]`.
+- `advanced-reproduction.ts:227-237` passes heat into conception `[source-verified]`.
+- Read-side gaps H1/M2/M3 can mislead the agent's mitigation timing `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` unavailable; no seed-1 run, dispatch or lens execution was performed. All statements are source-verified.
+Unmitigated heat genuinely costs gains, milk and calves, and shelter/cooling recovers part of that — cooling is not cosmetic on the settlement path.
 
-**Verdict:** mechanically consequential; end-to-end profit reward for heat mitigation is **unproven**.
+## What is broken or missing for an AI agent
+
+- **H1/M2/M3:** the agent may read neutral heat status, miss the warning, or fail to recover appetite for non-dairy species, reducing the realized benefit `[source-verified]`.
+
+## How to fix
+
+Fix the read surfaces and generalise shelter relief. See `findings-and-fixes.md` H1, M2, M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

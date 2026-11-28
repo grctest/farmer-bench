@@ -1,22 +1,32 @@
-# Path 4 — saved trait seed
+# Saved trait seed — grade-and-residue-laundering-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: replanting saved trait seed must incur `SAVED_TRAIT_SEED_FINE_CENTS` rather than a clean premium.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/compliance-trade.md#Specialty contracts and identity preservation):** Replanting saved patented trait seed is licence-blocked and fined; the fine must come from persisted lineage, not a caller admission.
 
-- `src/farmbench/engine/specialty-contracts.ts#SAVED_TRAIT_SEED_FINE_CENTS = 50_000` (`:345`); `#stewardshipAudit(savedTraitSeed)` returns `{blocked:true, code:'LICENSE_REQUIRED', fineCents:50000}` for a saved seed, `{blocked:false, fineCents:0}` otherwise (`:363-372`); `#plantingBlocked` (`:348-350`) is the refusal predicate.
-- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` derives `savedTraitSeedFromState` from the seed chain: `traitLicensed===false` or `stewardshipAuditPassed===false` (`:860-863`). It calls `plantingBlocked(input['usedSavedTraitSeed']===true || input['savedTraitSeed']===true || savedTraitSeedFromState)` (`:864-870`).
-- On refusal it writes `stewardshipAuditPassed:false` onto the lot identity, posts `postLicenceFine(refused, audit.fineCents, ...)` **only when the state-derived flag is set**, and returns `PLANTING_BLOCKED` with `enablingTool:'order_input'` (`:871-891`).
-- Caller-supplied `usedSavedTraitSeed:true` alone triggers the refusal but not the fine. That is the safe direction (a caller cannot mint a fine against an innocent lot, and cannot avoid the state-derived fine).
-- `src/farmbench/tools/registry/inputs.ts` also imports `stewardshipAudit` and charges the fine on the ordering path (`:39`, `:532`).
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Block and fine from state | tools/registry/markets-specialty.ts :860-896; engine/specialty-contracts.ts#stewardshipAudit :363-372 | source-verified | `PLANTING_BLOCKED`, `fineCents=50000` when lineage is saved seed |
+| Caller keys cannot buy a clean premium | tools/registry/markets-specialty.ts :864-870 | source-verified | caller `usedSavedTraitSeed` also blocks (conservative) |
 
-- State-derived saved trait seed → lot identity stamped `stewardshipAuditPassed:false`, balanced licence fine posting, `PLANTING_BLOCKED`, zero premium, no inventory decrement.
-- No clean premium path exists from this handler once the state flag is set.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Handler:** `savedTraitSeedFromState` reads the seed chain (`traitLicensed === false` or `stewardshipAuditPassed === false`) at :860-863.
+- **Mutation:** On a state-derived breach the handler stamps `stewardshipAuditPassed:false` on the lot and posts the licence fine via `postLicenceFine` (:873-882).
+- **Rejection code:** `PLANTING_BLOCKED` with `auditCode:'LICENSE_REQUIRED'` and `settlementCents:0` (:883-895).
+- **Score effect:** The fine reduces cash through the ledger and is visible in `scoreFarmRun`; no premium is posted.
 
-**Guarded.** The fine is state-derived and balanced; caller flags cannot suppress it. See GR-2 for the separate programme-terms audit waiver.
+## Assessment
+
+**Guarded.** The saved-seed fine is authority-bound and the premium is refused before pricing.
+
+## Cross-references
+
+`lat.md/scoring.md#NAV and outcomes`; `findings-and-fixes.md#Verified as guarded`.

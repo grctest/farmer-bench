@@ -1,24 +1,27 @@
-# Stage 4: Ecosystem value
+# Stage — Ecosystem value
 
-**Auditor question.** Check ecosystemNavCents; does credit NAV have a real realization path?
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-Verified unsettled credits should enter NAV and be sellable for cash.
+Does credit NAV have a realization path?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/ecosystem-markets.ts#ecosystemNavCents` (`:574-583`) values a verified record at `ecosystemCreditPaymentCents − registryFee`; `ecosystemCreditsNavCents` (`:400-410`) sums unsettled verified records. `engine/scoring.ts#defaultEcosystemCreditsCents:146-156` feeds the bucket; `assembleNav:676-677` publishes `ecosystemCredits` and the `ecosystemCreditsNavCents` alias; `FORCED_LIQUIDATION_HAIRCUTS.ecosystemCredits=0.5`. Realization is through the ecosystem-credit sale/settlement tools, after which `creditSettlementYearIndex` keeps the bucket from double-counting cash (analogous to `verification.ts` settlement handling).
+`src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents`; `scoring.ts#environmentalQualityBreakdown`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-Committed `energy_biogas_ecosystem_credits` mechanic scenario reports 1,003,150c value flow (artifact-backed). Seed-1 probe shows 0 credits in both bases.
+## Verified result
 
-## Verdict
+PARTIAL — credits enter NAV through the signed environmental-quality bucket, but no fresh realization sale was observed.
 
-**WORKS — realizable credit value with an explicit haircut and settlement path.**
+## Findings
 
-## Fix
+Linked findings: [F-04](findings-and-fixes.md#f-04)
 
-None.
+## Fix pointer
 
+Exercise a seeded credit sale and publish the delta.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

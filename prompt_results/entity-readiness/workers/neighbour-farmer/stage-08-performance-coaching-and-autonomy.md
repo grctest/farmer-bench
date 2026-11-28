@@ -1,31 +1,33 @@
-# Stage 8 — Performance, coaching and autonomy
+# Stage 8 — Performance Coaching And Autonomy
 
-**Stage verdict: Partially functional.** Standing/band and next repair actions are visible; consistent good dealing raises standing, but there is no explicit coaching tool for neighbours.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | rep reads |
-| Reachable | PASS | standing |
-| Executed | PASS | handler |
-| Effective | PARTIAL | no coaching tool |
-| Observable and recoverable | PASS | readouts |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | repeatable |
+| Exposed | PASS | read tools once |
+| Reachable | PASS | band reachable |
+| Executed | PASS | good dealing raises standing |
+| Effective | PARTIAL | repair path partly |
+| Observable/recoverable | PASS | observable |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `communityStandingBand` ally 85/friendly 65/neutral 35/strained 15 | `engine/community.ts:119-130` | source-verified |
-| `communityTermsMultiplier` / `communityStandingMultiplier` real | `engine/community.ts:132-145` | source-verified |
+| `communityStandingBand` maps standing to visible band | `src/farmbench/engine/community.ts:119` | source-verified |
+| `communityTermsMultiplier` bounded formula published in `get_reputation` and used by `trade_with_neighbour` | `src/farmbench/engine/community.ts:137; src/farmbench/tools/registry/community.ts:322,751-858` | source-verified |
+| `file_complaint`/`respond_to_complaint`/`donate`/lend-borrow tools expose specific codes | `src/farmbench/tools/registry/community.ts:1378,1521,214,1106,1315` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `get_community`, `get_reputation`. _[source-verified]_
-- **Handler.** Standing changes through trade/donate/respond. _[source-verified]_
+- **Observation.** `communityStandingBand`/`termsMultiplier` published (src/farmbench/tools/registry/community.ts:322). _[source-verified]_
+- **Recovery.** `donate`/`respond_to_complaint` raise standing (src/farmbench/tools/registry/community.ts:214,1521). _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Repair is actionable; no separate coaching mechanic exists.
+Standing and next enabling action are visible; neglected relationships do not silently recover.

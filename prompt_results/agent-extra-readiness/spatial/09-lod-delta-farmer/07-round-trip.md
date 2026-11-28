@@ -1,10 +1,16 @@
-# 7 — Round-trip
+# Stage 7 — Round-trip
 
-Decoded deltas restore bit-identically to the pre-delay grid, including the coarsened/edge-chunk cases the codec was designed for.
+A forced coarsened field now round-trips through SQLite with matching checksums — the stale Low finding is resolved. `[RUNTIME]`
 
-- `[PROBE]` `decodeDelta(prev, encodeDelta(curr, [0,6], 64))` equaled `curr` element-wise under `Object.is`; base `prev` unchanged; checksum mismatch rejection is enforced in `decodeDelta:109-110`.
-- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta:1248-1279` verifies lengths, `chunkLens` alignment, and per-chunk geometry (`range.rows * range.cols === expected`, `:1271-1273`) before writing into a copy. `persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay:163-187` uses `restoreFieldGrid` for base rasters then `decodeFieldDelta` for each dirty layer; the prompt-08 probe confirmed `persistedChecksumEqualsLive:true`.
-- `[SOURCE]` Coarsening does not change the codec: `ensureFieldGrid:409-415` allocates at `decision.cellM`; `gridGeometryFor` derives chunk geometry from that cell size, and `encodeChunkSlices`/`decodeFieldDelta` both use the same `GridRef`, so a 5 m or 10 m grid restores through identical logic (deduced from source; no 5 m persisted replay was run in this audit).
-- `[SOURCE]` `restoreFieldGrid:1098-1125` restores thermal accumulators and reuses LOD warning flags/`lastNightClosed`, so a resumed coarsened grid doesn't re-warn or re-close a day.
+## Forced-coarsening probe [RUNTIME]
 
-**Works:** deterministic, checksum-verified round-trip with explicit edge geometry. **Broken for an agent:** no tool emits a "coarsened replay equal" verdict; the evidence is in unit tests and CLI replay checksum only. **Fix:** add a `verify_grid_replay` tool comparing `gridLiveChecksum` before snapshot and after restore, with `cellM` and delta checksums, and expose it in `farmbench replay` output.
+`createRun({seed:'1', rulesetId:'realism_v1', spatial:{cellM:1}})`; `ensureFieldGrid({..., maxGridMB:0.01, world})` produced:
+
+- `cellM: 10`, `cells: 1,620`, warning `"LOD guard: estimated 16.7MB exceeds maxGridMB 0.01MB; cellM 1m → 10m (1,618 cells, 0.2MB). Fidelity reduced — see realism/08."`
+- `moistureMm[0] = 77` mutation, then `snapshotFieldGrid` → `checksum 95b3b00d`.
+- `commitPhase` into `openRunStore(':memory:')` with a modified clock (to avoid content-addressed reuse).
+- `restoreGridSnapshotsForReplay` → `restoredChecksum 95b3b00d` (equal), `replayWorldChecksum === gridLiveChecksum(world) === 08697f4d`, `restoredMoisture0: 77`, strip `Z-01: [{startRow:0, rows:81}]`.
+
+## Verdict
+
+PASS — the delayed/coarsened grid replays bit-identically to the pre-delay state, including the LOD warning marker and a single consistent zone strip.

@@ -1,17 +1,29 @@
-# Stage 3 — Bedding and dry zones
+# Stage 3 — Bedding and dry zones: does bedding upkeep mutate risk state?
 
-**Question:** does `herdDiscipline` enforce the bedding protections the assessments imply, and do they mutate risk state?
+Purpose: verify discipline enforces bedding and that reads agree. **Verdict: enforcement real, read wrong.**
 
-## Source-verified mechanics
+## Design intent
 
-- `herdDiscipline` computes `beddingDry` from `herd.care.lastBeddingYearIndex/lastBeddingDay` with `BEDDING_DRY_DAYS = 7` (`src/farmbench/engine/livestock-husbandry.ts:521-531,661`), feeds it to `assessColdWetNewborn`, and applies `healthPenalty`, `gainMultiplier`, `yieldMultiplier` and `headLost` when the code is `COLD_WET_RISK` (`:539-551`).
-- A separate `winterBeddingShortfall` check charges `WINTER_BEDDING_SHORTFALL_HEALTH` and `_OUTPUT` using bedding age (`:554-564`).
-- `perform_animal_care action=bedding` (`src/farmbench/tools/registry/animal-care.ts:308`) stamps `care.lastBeddingDay` and charges a published cost — a real mutation of the risk input.
-- `get_winter_ration` publishes `beddingKgPerHeadDay` with `WINTER_BEDDING_MULTIPLIER = 1.5` (`grazing.ts:106,491-492`), so the agent can price the requirement.
+`lat.md/environmental-systems.md` (bedding/newborn environment); `lat.md/livestock.md#Herds`:11.
 
-## Gaps / broken
+## Source verification
 
-- `get_herd_status`'s 2-day dry window (`foundation.ts:444-447`) contradicts the engine's 7-day window; an agent can see `beddingDry: true` for a 3–7 day old bed while `herdDiscipline` already applies the cold-wet penalty.
-- Bedding is a boolean stamp, not a moisture quantity; repeated rain within the 7-day window does not reduce `beddingDry`, even though `assessColdWetNewborn` separately uses `precipMm` as an independent factor.
+- `livestock-husbandry.ts:531` uses `BEDDING_DRY_DAYS` (7) to decide stale bedding; cold-wet loss follows at `:535-548` `[source-verified]`.
+- `foundation.ts:484,496` uses `<= 2` (H1) `[source-verified]`.
+- `observe-views.ts:2154-2157` uses the engine's 7-day value `[source-verified]`.
 
-**Verdict:** partially enforced — engine truth is real, tool read is wrong. **Runtime-probed: none.**
+## What works
+
+`herdDiscipline` genuinely enforces dry bedding and charges losses when bedding is stale, so hydration/bedding upkeep changes outcomes.
+
+## What is broken or missing for an AI agent
+
+- **H1:** an agent following `get_herd_status` can skip bedding changes for up to five days too long `[source-verified]`.
+
+## How to fix
+
+Share the `BEDDING_DRY_DAYS` constant. See `findings-and-fixes.md` H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

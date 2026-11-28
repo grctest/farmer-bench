@@ -1,29 +1,50 @@
-# Stage 9 — Failure modes and recovery (solar)
+# Stage 9 — Failure modes and recovery
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify each rejection is specific, non-destructive and recoverable.
 
-Field with crop, cap, cash, duplicate, caller kWh, storm and missing tool.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export` |
+| Registration + availability predicate | tool registry orders 131/132/132.4 |
+| Handler | diversified-enterprises.ts:571-602,765-773; diversification.ts:254-270 |
+| Engine mutation | Failed calls return unchanged state |
+| Scheduler / Night caller | Tool invocations |
+| Persisted state + invariants | No cash minted on rejection |
+| Observation / alert | Codes + enablingTool in result data |
+| Ledger / NAV settlement | No ledger postings on rejection |
+| Exact source symbols | diversified-enterprises.ts:571-602,765-773; diversification.ts:259-270 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Rejection codes | source-verified | diversified-enterprises.ts:571-601 (FIELD_HAS_CROP, ALREADY_CONVERTED, RECORD_CAP_EXCEEDED, INSUFFICIENT_FUNDS); :765-773 (ALREADY_SETTLED) | tool invoke | unchanged state on failure | non-destructive |
-| Storm damage | source-verified | scoring.ts#structureNavBasisCents condition write-down; tools get_enterprise_status condition | observe / NAV | priced not minted |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | FIELD_HAS_CROP with enabling tool | diversified-enterprises.ts:571-577 | source-verified | PASS |
+| 2 | RECORD_CAP_EXCEEDED / INSUFFICIENT_FUNDS | diversified-enterprises.ts:582-602 | source-verified | PASS |
+| 3 | ALREADY_SETTLED pays nothing | diversified-enterprises.ts:765-773 | source-verified | PASS |
+| 4 | Caller kWh ignored | diversification.ts:211-227 | source-verified | PASS |
+| 5 | Storm damage discharge/repair path | structure condition + storm helpers | source-verified | PARTIAL — damage observable, no decommission discharge (SO-01) |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | SO-01 |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Caller-supplied kWh is structurally ignored by the settlement invoke (no kWh arg), not probed at runtime.
+- **SO-01 (Medium, open)** — Decommission liability has no discharge or execution seam
+
+## Stage verdict
+
+Stage 9 verdict: failure modes are fail-closed; liability discharge remains missing.

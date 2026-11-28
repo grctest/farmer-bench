@@ -1,24 +1,24 @@
 # Verification — processing-and-auction market farmer
 
-## Evidence classes
+## Evidence classes used
 
-- **source-verified**: all stage claims, read from current files/symbols.
-- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; dated evidence only.
-- **historical**: prior audit findings used as leads only.
-- **runtime-probed**: none. No `--seed 1` dispatcher probe, `bun test`, check chain, CLI, season run or provider. Runtime behavior **not re-probed**.
+- **source-verified**: read directly from current `src/` symbol on 2026-11-28; all stage claims use this class.
+- **committed-artifact**: `README.md:3`; baseline lens 43; dated evidence.
+- **historical**: prompt capacity/settlement suspicions used as leads and explicitly refuted.
+- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
 
-## Run parameters for any future authorized probe
+## Run parameters (for any future authorized probe)
 
-Seed `--seed 1`; `standard` ruleset (no livestock detail split needed for these outlets); default opening with sale-ready herds and processor access; horizon 365 days. No probe executed.
+Seed `--seed 1`; ruleset default `standard`; opening: default benchmark livestock opening with sale-ready herds; horizon 365 days. No probe executed.
 
 ## Symbols directly confirmed present
 
-`auctionFeeSchedule`/`auctionSale`/`cullSettlementCents`/`processorDeliverySlots`/`DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`/`AUCTION_BID_SPREAD_FRACTION`/`processorTransportSettlement` (`engine/livestock-processing.ts:335,472,384,601,45,36,834`), `livestockSaleGate`/`LIVESTOCK_SALE_GATE_CODES`/`livestockSaleEnablingTool`/`postEvasionFine` (`engine/livestock-sale-gate.ts`), `saleGateForHerd` (`engine/livestock-cohorts.ts`), `checkLivestockSaleAllowed`/`withdrawalTicksRemaining` (`engine/livestock-health.ts`), `arrivalStandstill` (`engine/livestock-husbandry.ts`), `certificateForHerd` (`engine/livestock-movements.ts:383`), `orderStandstill` (`engine/livestock-reportable.ts`), `marketsToolEntries`/`send_to_processing` (`tools/registry/markets.ts:1057`), `manageLivestockDepth` (`tools/livestock/registry-livestock-depth.ts:452,345`), `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts`), `createMarketSystem`/`settleDueProcessing` (`engine/market-system.ts:198,862`, Night caller :324), `weightClassAdvice`/`advanceMarketRhythmNight` (`engine/market-rhythm.ts:155,83`), `qualityAdjustedPriceCents` (`engine/market-sale-paths.ts`), `marketRhythmToolEntries` (`tools/registry/market-rhythm.ts`).
+`marketsToolEntries` (`tools/registry/markets.ts`), `manageLivestockDepth` (`tools/livestock/registry-livestock-depth.ts`), `sellLivestockProduct` (`registry-livestock-sales.ts`), `animalCareToolEntries`; `TOOL_REGISTRY`/`availableToolsForState:714`/`exportToolSchemas:802`; `fallbackArgKeysFor:881`; `validateToolArgs` (`runner/tool-validation.ts:39`); `invokeTool:835`; `auctionFeeSchedule`/`processorDeliverySlots`/`DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`/`AUCTION_BID_SPREAD_FRACTION`/`auctionSale`/`cullSettlementCents`/`processorTransportSettlement` (`engine/livestock-processing.ts`); `livestockSaleGate`/`LIVESTOCK_SALE_GATE_CODES` (`engine/livestock-sale-gate.ts`), `saleGateForHerd` (`livestock-cohorts.ts`), `checkLivestockSaleAllowed`/`withdrawalTicksRemaining` (`livestock-health.ts`), `arrivalStandstill` (`livestock-husbandry.ts`), `certificateForHerd` (`livestock-movements.ts`), `orderStandstill` (`livestock-reportable.ts`); `createMarketSystem:198`/`settleDueProcessing:862` (caller :324); `weightClassAdvice:155`/`advanceMarketRhythmNight` (`market-rhythm.ts`), `qualityAdjustedPriceCents` (`market-sale-paths.ts`), `marketRhythmToolEntries`; `buildObservation`/`observe-views.ts`; `postLedgerEntry`, `scoreFarmRun`, `livestockNavValueCents` (`zone-observability.ts`).
 
-## Searches performed
+## Repo-wide caller searches performed
 
-`send_to_processing` argument reads → only `species`, `headCount`, `pickupDay` (grounds PA-01). `weightClassAdvice` → only its defining module and tool registry (grounds PA-02). `processor_delivery` capacity path → both handlers call `processorCapacityForState`/`processorDeliverySlots` (refutes the no-shared-capacity concern).
+`send_to_processing` → only `species`/`headCount`/`pickupDay` read, first-match herd at `markets.ts:1101` (grounds PA-01). `weightClassAdvice` → only `market-rhythm.ts:155` and tool :93 (grounds PA-02). `settleDueProcessing` → live caller `market-system.ts:324` (refutes prior concern). `processorCapacityForState` → both processor paths (refutes capacity concern).
 
 ## Limits
 
-Intermittent filesystem I/O errors occurred during parallel-audit activity; every recorded claim rests on a read or grep that succeeded. No claims are made about unread regions. No runtime success is claimed.
+No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.

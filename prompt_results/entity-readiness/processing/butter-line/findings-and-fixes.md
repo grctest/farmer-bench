@@ -1,91 +1,69 @@
-# Findings and fixes — butter (processing-02-butter-line.md)
+# Findings and fixes — Butter processing line (processing-02-butter-line.md)
 
-**Verdict:** Partially functional. Technical support: Source-present and reachable end to end; the previously reported missing idempotence, duplicate-batch, lien-by-lot and spoil-ledger defects are fixed in current source. Economic result: Not demonstrated (no runtime probe); 9,500¢/kg register price and the 0.045 yield are source facts, not proven 365-day profitability.
+**Verdict:** Partially functional. Technical support: source-present and reachable end to end; all five predecessor defects (CF1–CF5) are fixed. Economic result: Not demonstrated (no runtime probe); 9,500¢/kg is a provisional register price and payback is unproven by source alone.
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live model provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; no result below is `runtime-probed`.
 
-## Ranked findings
+Evidence labels: **source-verified** (read directly from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated doc/test, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit material; may preserve finding IDs but cannot establish current status). A source-only audit can establish a defect or an impossibility; it cannot claim dispatcher success.
 
-### CF6 — Medium — Status expected revenue is raw register price, not the settled direct-channel price
+Every finding below is **source-verified** against current `src/farmbench` unless labelled otherwise. Each has an exact file/symbol fix and a positive/negative regression pair. Severity: Critical (core-loop blocker/money mint), High (advertised capability dead or economically exploitable), Medium (partial mechanic/hidden friction), Low (localized schema/doc/helper drift).
 
-**Evidence (src/farmbench/tools/registry/value-added-processing.ts:108-116; src/farmbench/tools/registry/market-channels.ts:928-947 (`directSalePriceCents`, `settledLotPriceCents`)):** `expectedRevenueCents = salePriceCentsPerKg * lot.quantity` ignores the channel premium, standing, certification premium and `settledLotPriceCents` applied on the real `sell_direct` path, so the number an agent plans against can differ from what settles.
+### VF1 — Medium — Status expected revenue is raw register price, not the settled direct-channel price
+
+**Evidence (source-verified):** `get_value_added_status` computes `expectedRevenueCents = finishedGoodPriceCentsPerKg(lot.productId) * lot.quantity` (`tools/registry/value-added-processing.ts:108-116`), while `sell_direct` settles through `directSalePriceCents`/`settledLotPriceCents` with channel/standing/premium effects (`tools/registry/market-channels.ts`). An agent planning against the status figure can misprice the sale.
 
 **Fix:** Compute the status figure through the same direct-channel pricing helper, or rename it `grossRegisterRevenueCents` and disclose that realised revenue is channel-derived.
 
-**Positive regression:** status revenue equals settled revenue on a direct channel with no premium or standing effects.
+**Positive regression:** A status read on a no-premium direct channel equals the settled revenue.
 
-**Negative regression:** with a premium channel, assert the two differ and the label warns of it.
+**Negative regression:** With a premium channel or standing discount, assert the two differ and the label warns of it.
 
-### CF1 — Low — STALE: prior pack claimed no build idempotence guard
+### VF2 — Low — Spoilage alert and compact observation omit age / days-to-expiry
 
-**Evidence (src/farmbench/engine/value-added-processing.ts#buildProcessingLine:512-514 (`ALREADY_INSTALLED` before ledger post)):** The prior audit's F1 ('repeat build mints a second NAV-bearing structure') is false against current source. The per-kind guard precedes `postLedgerEntry`, so a failed repeat posts nothing.
+**Evidence (source-verified):** `valueAddedAlerts` publishes only a spoiled-batch count and `valueAddedObservation` publishes `{hasLines, lineCount, batchCount, batchesInFlight, spoiledBatches}` (`observe-alerts.ts:1419-1445`, wired at `observe.ts:2755`). Shelf life is derivable only from raw `producedYearIndex/producedDay/shelfLifeDays`, material friction for a shelf-life decision.
 
-**Fix:** Update the stale prior audit README/findings to cite `ALREADY_INSTALLED`; no source change needed.
+**Fix:** Add `ageDays` and `daysToExpiry` to `valueAddedObservation` and the spoilage alert data, derived from the persisted produced date and the current clock.
 
-**Positive regression:** two `build_processing_line` calls for this line produce one structure and one `ALREADY_INSTALLED` rejection.
+**Positive regression:** An observation shows `daysToExpiry <= 7` for a near-expiry batch and names `sell_direct`.
 
-**Negative regression:** assert the second call returns no ledger entry and no second id.
+**Negative regression:** A batch inside its window never produces a spoilage alert.
 
-### CF2 — Low — STALE: prior pack claimed `sell_direct` lien keyed on product
+### VF3 — Low — `sell_product` finished-good outlet is livestock-domain gated
 
-**Evidence (src/farmbench/tools/registry/market-channels.ts:590-609 (`lienSaleGuard(state.programsState?.applications ?? [], lot.id)`)):** The prior audit's F2 is false: the resolved lot id is the guard key, so a pledged finished lot cannot slip through by renaming the descriptive product argument.
+**Evidence (source-verified):** `sell_product` is in `LIVESTOCK_ONLY_TOOLS` (`tools/registry.ts:701-732`), so it is reachable only when the livestock domain is present. For this butter line the raw milk already requires that domain, so both outlets are in fact reachable; the constraint is documented design, not a dead outlet.
 
-**Fix:** Update the stale prior audit README/findings to cite the lot-id guard; no source change needed.
+**Fix:** Either add a produce-safe finished-good alias on a non-livestock-gated outlet, or keep the design and state explicitly that produce lines have one reachable outlet.
 
-**Positive regression:** a pledged `VAL-LOT-*` lot is rejected with `SALE_REQUIRES_LIEN_RELEASE` and `enablingTool:'release_lien'`.
+**Positive regression:** A produce-only farm sells a `processed_butter` lot via `sell_direct` at the register price.
 
-**Negative regression:** a lot-id mismatch cannot clear the guard.
+**Negative regression:** `availableToolsForState` omits `sell_product` when the livestock domain is absent.
 
-### CF3 — Low — STALE: prior pack claimed no duplicate-batch guard
+### VF5 — Low — lat.md duplicate-batch wording is stale (source is stricter; now-fixed guard)
 
-**Evidence (src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:595-603 (`DUPLICATE_BATCH`)):** The prior audit's F3 is false: a second batch on a still-live source lot is refused before any cost post or lot mint.
+**Evidence (source-verified (plus historical doc comparison)):** `lat.md/crop-operations.md:76` says `processValueAddedBatch` "refuses a repeat on a still-live source lot with `DUPLICATE_BATCH`". Current source refuses **every** repeat on the source lineage regardless of whether the first output was sold (`engine/value-added-processing.ts:594-597`); the old carve-out was removed by commit `d65e9624` on 2026-11-28. Documentation drift only.
 
-**Fix:** Update the stale prior audit README/findings; no source change needed.
+**Fix:** Update `lat.md/crop-operations.md` wording to "refuses any second batch on the source lineage"; no source change needed.
 
-**Positive regression:** two batch calls on one milk/meat/produce lot yield one output lot plus `DUPLICATE_BATCH`.
+**Positive regression:** A second batch on the same raw lot id returns `DUPLICATE_BATCH` even after the first output is fully sold.
 
-**Negative regression:** after the first output is fully sold the raw remainder can be processed again (documented carve-out).
+**Negative regression:** No ledger post or lot mint occurs on the rejected second call.
 
-### CF4 — Low — STALE: prior pack claimed status omitted the line profile
 
-**Evidence (src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries:104 (`profiles: PROCESSING_LINES`)):** The prior audit's F4 is false: `get_value_added_status` publishes the full profile table together with lines, batches and priced finished lots.
 
-**Fix:** Update the stale prior audit README/findings; no source change needed.
+## Now-fixed / resolved items (verified against current source)
 
-**Positive regression:** status output includes `profiles.cheese` (or the audited line) with its published capital/capacity/yield/shelf life/price.
+The checked-in predecessor pack (dated 2026-11-27 18:45) reported CF1–CF5 as open defects. All five are **resolved in current source** and are retained here only as `historical` context; they are not counted as current findings:
 
-**Negative regression:** assert no profile key is missing from the status payload.
+| Old ID | Old claim | Current source verdict |
+|---|---|---|
+| CF1 | repeat build mints a second NAV structure | **Fixed** — `buildProcessingLine` checks `ALREADY_INSTALLED` before `postLedgerEntry` (`value-added-processing.ts:512-514`). |
+| CF2 | `sell_direct` lien keyed on descriptive product | **Fixed** — `lienSaleGuard(state.programsState?.applications ?? [], lot.id)` keys the resolved lot id (`market-channels.ts`/`market-system.ts:1129`). |
+| CF3 | no duplicate-batch guard | **Fixed and tightened** — `processValueAddedBatch` refuses any batch on a source lineage (`value-added-processing.ts:594-597`). The old carve-out (reprocess after the first output was fully sold) was removed by commit `d65e9624` on 2026-11-28, after the stale pack was written; it no longer applies. |
+| CF4 | status omits the line profile | **Fixed** — `get_value_added_status` publishes `profiles: PROCESSING_LINES` (`registry/value-added-processing.ts:104`). |
+| CF5 | spoilage changes NAV with no ledger write-down | **Fixed** — `advanceProcessingNight` posts one cash-neutral `losses`/`inventory` entry guarded by `batch.spoiled` (`value-added-processing.ts:825-863`). |
 
-### CF5 — Low — STALE: prior pack claimed spoilage changes NAV with no ledger write-down
-
-**Evidence (src/farmbench/engine/value-added-processing.ts#advanceProcessingNight:842-869 (cash-neutral `losses`/`inventory` entry)):** The prior audit's F5 is false: expired lots are haircut once (guarded by `batch.spoiled`) and the matching write-down is posted so NAV reconciles with the ledger.
-
-**Fix:** Update the stale prior audit README/findings; no source change needed.
-
-**Positive regression:** crossing the shelf-life boundary posts one `losses`/`inventory` entry and reduces lot value by 60%.
-
-**Negative regression:** a second night on the same spoiled batch posts no further write-down.
-
-### CF7 — Low — Spoilage observation lacks explicit age / days-to-expiry
-
-**Evidence (src/farmbench/engine/observe-alerts.ts#valueAddedAlerts:1413-1426, #valueAddedObservation:1429-1440, #salesAlertEnablingTool:2327):** The alert discloses a count and the enabling tool is mapped to `get_value_added_status`, but neither the alert nor the compact observation publishes `ageDays` or `daysToExpiry`; those are only derivable from raw batch fields, which is material agent friction for shelf-life decisions.
-
-**Fix:** Add `ageDays` and `daysToExpiry` to `valueAddedObservation` and the spoilage alert data, derived from `producedYearIndex/producedDay/shelfLifeDays` and the current clock.
-
-**Positive regression:** an observation shows `daysToExpiry <= 7` for a near-expiry batch and names `sell_direct`.
-
-**Negative regression:** a batch inside its window never produces a spoilage alert.
-
-### CF8 — Low — `sell_product` finished-good outlet is livestock-domain gated
-
-**Evidence (src/farmbench/tools/registry.ts#availableToolsForState:701-732 (`LIVESTOCK_ONLY_TOOLS` contains `sell_product` at 709); src/farmbench/tools/registry/markets.ts:654-699):** Finished goods from produce-only farms are settled through `sell_direct`, not `sell_product`. This is documented in the batch tool description, but the price-authority claim 'every outlet' has one reachable outlet on those farms rather than two.
-
-**Fix:** Either add a produce-safe finished-good alias on a non-livestock-gated outlet, or keep the current design and state explicitly in the audit that only one outlet is reachable for produce lines.
-
-**Positive regression:** a produce-only farm can sell a `processed_canning` lot via `sell_direct` at the register price.
-
-**Negative regression:** `availableToolsForState` omits `sell_product` because the livestock domain is absent.
+Source-of-truth note: `lat.md/crop-operations.md:76` still says the duplicate guard applies to a "still-live source lot"; current source is stricter (every repeat on the lineage is refused). That is documentation drift, not a runtime defect (VF5).
 
 ## Historical / stale-reference note
 
-Prior checked-in audit packs under `prompt_results/` are dated `historical` evidence. Where they disagree with current `src/farmbench`, the source is authoritative; stale claims are registered above with an exact fix and regression pair. No source, test, catalog, config, `lat.md/` or golden artifact was modified by this audit.
+Prior checked-in packs under `prompt_results/` are `historical` evidence. Where they disagree with current `src/farmbench`, the source is authoritative. This re-run re-derived findings from current source first, then checked the predecessor pack: CF1–CF5 are resolved (table above), the CF3 carve-out is gone as of 2026-11-28, and the remaining VF findings listed above are current source-verified gaps. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.

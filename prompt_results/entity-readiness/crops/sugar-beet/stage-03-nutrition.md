@@ -1,30 +1,49 @@
-# Stage 3 — Nutrition: good and bad (sugar_beet)
+# Stage 3 — Nutrition: good and bad
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify fertilizer application, beta uptake, crop uptake and harvest debit actually move nutrients and nitrogenStressFactor responds.
 
-150 lb N/ac reference, uptake curve, denitrification and mass balance.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `apply_fertilizer`, `get_field_status` |
+| Registration + availability predicate | field-work registry, phase M/A/E |
+| Handler | crop-nutrients.ts#applyCropNutrientUptake:187 |
+| Engine mutation | Stand soilNutrientUptakeKgHa and field soil pool mutate |
+| Scheduler / Night caller | Fertilizer work orders bind spreader/operator |
+| Persisted state + invariants | Field soil N/P/K; nutrientMassBalance and denitrification helpers |
+| Observation / alert | get_field_status publishes nitrogen stress |
+| Ledger / NAV settlement | Fertilizer purchase posts to ledger |
+| Exact source symbols | engine/crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336; nutrient-demand.ts#cumulativeBetaUptake:617; yield.ts#nitrogenStressFactor |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Uptake and settlement move N/P/K | source-verified | engine/crop-nutrients.ts#applyCropNutrientUptake:187; #settleCropNutrientsAtHarvest:336 | agronomy.ts:931, crop-completion.ts:1349/1667 | nutrients move on persisted soil |
-| Beta uptake curve | source-verified | engine/nutrient-demand.ts#cumulativeBetaUptake:617 / #betaUptakePeak:683 | recommendation and uptake rows | peak is state-derived |
-| Excess late N lowers sucrose | source-verified | engine/crop-quality.ts#sugarBeetQuality:307-325 | harvestQualityOverlay | sugarContentPct penalised above 150 kg N/ha |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Uptake and harvest debit are live | crop-nutrients.ts:187,336; crop-completion.ts:1349,1667 | source-verified | PASS |
+| 2 | N above 150 suppresses sucrose percentage | crop-quality.ts#sugarBeetQuality:318-325 | source-verified | PASS — Math.max(0, nitrogen-150)*0.008 |
+| 3 | Denitrification/leaching helpers exist and are called in wet-ground paths | nutrientMassBalance / dailyDenitrificationLossKgHa | source-verified | PASS at helper level |
+| 4 | Manure setbacks/stewardship survive audit | verification/food-safety seams | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | PARTIAL | no second-season run. |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No crop-specific hard gate blocks a heavy late-N plan; the penalty reaches sucrose and grade, which is the advertised consequence.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 3 verdict: nutrition mechanics are live and sugar-specific quality response is source-verified.

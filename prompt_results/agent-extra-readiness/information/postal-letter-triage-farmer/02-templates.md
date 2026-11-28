@@ -1,18 +1,16 @@
 # Stage 2 — Templates
 
-Are `LETTER_TEMPLATES` required actions grounded in real state rather than decorative text?
+**Question:** do `LETTER_TEMPLATES` define required actions grounded in real state rather than decorative text?
 
 ## What works
 
-- `LETTER_TEMPLATES` (`src/farmbench/engine/letters.ts:22-63`) publishes five closed templates with `requiredAction`, `reliability` and `dueDays`. Four name real registered engine capabilities: `test_forage`, `consult_union_rep`, `file_log_entry`, `schedule_delivery`; `supplier_flyer` deliberately uses `none`. **[source-verified]**
-- Live caller chain for the table: `LETTER_TEMPLATES` → `receiveLetters` (`letters.ts:229-249`, chooses `templateId` on `mail.arrival`), → `lettersToolEntries` (`src/farmbench/tools/registry/letters.ts:139`, `open` response), → `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:140`). **[source-verified]**
-- `lab_report` arrival carries a state-derived `lotId` (first forage lot or a deterministic fallback) and a seeded `testedValueRfv` in `140..200` (`letters.ts:249-268`); `union_notice` carries `LETTER_REQUIRED_ACTION_ARGS` `{specialistId:'union_rep', topic:'labour'}` (`letters.ts:74-78`). **[source-verified]**
+- `src/farmbench/engine/letters.ts#LETTER_TEMPLATES:22-63` is a closed five-template map. Each entry publishes `label`, `subject`, `body`, `requiredAction`, `reliability` and `dueDays` — not free text. Live caller chain: `LETTER_TEMPLATES` → `receiveLetters` (`letters.ts:229`) → `manage_mail.receive` (`registry/letters.ts:105-122`) → `TOOL_REGISTRY` (`registry.ts`), so templates are rehearsed on a fixed-seed run. **[source-verified]**
+- Three templates name executable engine actions: `lab_report → test_forage`, `union_notice → consult_union_rep`, plus `supplier_flyer → none` which is honestly advisory. `records_request → file_log_entry` and `delivery_confirmation → schedule_delivery` are grounded in real workflows but have no dispatcher branch (see Stage 4). **[source-verified]**
 
 ## What is broken / missing
 
-- `file_log_entry` and `schedule_delivery` are published as `requiredAction` with reliability `high`/`medium`, but neither has a dispatcher branch (see 04-routing.md). The template therefore promises a dispatch that does not happen. **[source-verified]**
-- `test_forage` due window equals `FORAGE_TEST_TURNAROUND_DAYS` (3 days, `src/farmbench/engine/forage-constants.ts:4`), but the letter's `testedValueRfv` is generated at arrival, not from any test — see 05-lab-report.md. **[source-verified]**
+- Two templates advertise a required action that no dispatcher implements. `LETTER_TEMPLATES.records_request.requiredAction = 'file_log_entry'` (`letters.ts:51`) and `delivery_confirmation.requiredAction = 'schedule_delivery'` (`letters.ts:59`) fall through the default branch of `letterDispatcher`. The required action is decorative for those letters. Finding F1 (HIGH). **[source-verified]**
 
-## Fix
+## How to fix
 
-Either add dispatcher branches for `file_log_entry` and `schedule_delivery` (map to the records/log and logistics tools) or change those templates' `requiredAction` to `none` so they are honestly advisory.
+- Either add real branches to `src/farmbench/tools/registry/letters.ts#letterDispatcher` mapping `file_log_entry` → `recordsToolEntries` and `schedule_delivery` → `logisticsToolEntries`, or fail closed in the default branch and change those templates' `requiredAction` to `none` so no letter claims a dispatch it cannot perform.

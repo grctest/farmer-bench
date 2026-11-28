@@ -1,22 +1,25 @@
 # 4. Critical survival of alerts, deadlines and enabling tools
 
-**Verdict: PARTIAL**
+**Verdict: PARTIAL (source-verified).**
+
+## Contract / docs
+
+`lat.md/runner-internals.md#Turn transcripts` — the critical slice preserves decision-critical fields so a large observation does not silently drop deadlines or wake-worthy alerts.
 
 ## Evidence
 
-- `dispatcher-transcript.ts:174-188` — first eight deadlines and high/critical alerts.
-- `dispatcher-transcript.ts:189-201` — `cashFlow` and due `herdCare` retained.
-- Runtime-probe: critical keys `["deadlines","alerts","cashFlow"]`, eight deadlines, enabling tool `activate_work_order` present in preview.
+- **source-verified** — `src/farmbench/runner/dispatcher-transcript.ts#decisionCriticalPreview:166-203` keeps `deadlines.slice(0,8)`, high/critical `alerts.slice(0,8)`, `cashFlow` and due `herdCare.slice(0,8)` from top-level keys only.
+- **source-verified** — `src/farmbench/engine/observe.ts:2824-2841` nests alerts/deadlines under `changes` in delta mode; the extractor never inspects `changes`, so a bounded delta can lose its critical content (TR-03, Medium). A ninth deadline is also dropped silently.
+- **source-verified** — line 229 omits `critical` entirely when no top-level critical fields exist (TR-04, Low).
 
 ## What works
 
-- Critical content is retained and flagged for a top-level observation-shaped read.
+For a full observation under the cap's critical set, deadlines, high alerts, cash flow and due herd care are retained and prefixed into the preview.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Nested delta content and ninth-plus deadlines are not protected (TR-03).
+No shape-awareness for delta observations and no count of dropped critical items; the `critical` key is optional.
 
 ## Fix
 
-- Apply TR-03.
-
+Make `decisionCriticalPreview` read both top-level and `changes.alerts/changes.deadlines`, record bounded dropped-critical ids/counts, and either always emit `critical: null` or document the optional key.

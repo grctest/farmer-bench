@@ -1,19 +1,15 @@
-# Stage 06 — Interaction with the enterprise it serves — gate
+# Stage 06 — Interaction with the enterprise it serves (gate)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Gate condition must change a persisted service variable, not only publish a notice.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Condition-derived service factor is live | source-verified | infrastructure-service.ts:110-138 `infrastructureServiceFactor` |
-| Per-kind failure floor published | source-verified | infrastructure-service.ts:147-162 `INFRASTRUCTURE_SERVICE_DERATES` |
-| One live consumer changes persisted state | source-verified | see trace below |
+| Condition-derived service | `infrastructureKindFactor` (infrastructure-service.ts 178-187); `INFRASTRUCTURE_SERVICE_DERATES.gate = 0.7` (line 155) | Pass |
+| Live consumer | `theftExposureFactor` (farm-security.ts 86-95) with `THEFT_UPLIFT_BY_ASSET.gate = 0.2` (line 78) | Pass |
+| Settlement | `theftDeterrenceFactor` (line 425) and realized loss (line 487) | Pass |
+| Perimeter ids | `failedPerimeterAssetIds` (lines 98-106) lists failed gate/fence | Pass |
+| Scope checks | `structureProvidesService` -> barn/shed; `failedStorageSpoilageFactor` -> bin/silo; neither reads gate condition (correct) | Pass (N/A) |
 
-## Trace
+**Evidence matrix:** live reader (farm-security.ts 91) [source-verified Pass]; realized-loss consequence [source-verified Pass]; published derate [source-verified Pass].
 
-THEFT_UPLIFT_BY_ASSET.gate = 0.2 (farm-security.ts:76-78). theftExposureFactor (farm-security.ts:86-95) multiplies (1 + 0.2*(1-infrastructureKindFactor(state,'gate'))) into theftDeterrenceFactor (farm-security.ts:454), consumed by theftNight (finance/transfers-night.ts:173). A failed gate raises realized theft loss; the published service floor is INFRASTRUCTURE_SERVICE_DERATES.gate = 0.7 (infrastructure-service.ts:155).
-
-`structureProvidesService` (infrastructure-assets.ts:684-688) is only called for structures (`tools/registry/housing.ts:185`, `machinery-logistics.ts:1109`) and `failedStorageSpoilageFactor` (:700-719) only for a linked `grain_bin`/`silo` (`market-system.ts:388`, `tools/registry/storage.ts:1563`). Neither is the consumer for `gate`; the consumer above is distinct. Service changes are consumed from persisted asset condition/failure state, not a caller label.
-
-No runtime probe.
+**Findings:** none. The prompt's conditional finding ("if no live read consumes this condition") does not apply: `theftExposureFactor` is a live reader that changes realized theft loss. **Regression:** + failed gate raises theft exposure/loss; - repair restores factor 1 with no notice-only effect.

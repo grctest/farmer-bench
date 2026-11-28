@@ -1,23 +1,16 @@
-# Stage 2: Send tool
+# Stage 2 — Send tool
 
-Is `send_to_processing` exposed, reachable and mutating herd and delivery state?
+**Works (source-verified).** `send_to_processing` (`src/farmbench/tools/registry/markets.ts:1057`) is registered and in the seed-1 dispatcher tool list. Its handler:
 
-## Design intent
+- resolves slot capacity via `processorDeliverySlots` (`:1172`) and rejects out-of-slot deliveries with a code citing the enabling tool;
+- computes weight bounds (`processorWeightBounds`, `:1289-1293`) and welfare (`herdWelfare`, `:1288`), then calls `processorDeliveryAcceptance` (`:1294-1303`), rejecting with `DELIVERY_REJECTED` and the reasons (`:1304-1318`);
+- derives payout from live weight × dressing share × catalog price × welfare/grade multiplier (`:1235-1272`);
+- books a scheduled `kind:'processing'` item with the payout as an amount so the Night sweep can collect it (`engine/market-system.ts:864-868`), and adjusts herd/movement state.
 
-lat.md/livestock#Dairy and processing: sending an animal to processing consumes the herd.
+So `send_to_processing` mutates real state and creates a receivable rather than emitting a notice.
 
-## Source-verified evidence
+**Broken / missing.** No send-tool defect. The "used to remove head and leave a dead-letter schedule entry" defect documented at `market-system.ts:858-860` is **resolved**: the payout is recognized at send and swept at Night.
 
-- `send_to_processing` (`markets.ts:1057`) removes head/value via `removeHeadAndValue` (`:1357-1363`), schedules a `kind: 'processing'` receivable (`:1364-1375`) and posts a `receivables` debit / `livestock_sales` credit (`:1376-1392`).
-- It records `processorDeliveryUsage[year-day]` (`:1399-1405`) and returns payout, slot and standing data (`:1408-1445`).
-- Provider keys for `send_to_processing` in `src/farmbench/tools/input-schema-fallbacks.json` include `headCount`, `species`, `pickupDay`, `herdId`.
+**Fix.** None in the send path.
 
-## Verdict
-
-WORKS — real herd mutation and receivable creation via the dispatcher.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/livestock.md`, `lat.md/finance.md`.

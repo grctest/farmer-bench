@@ -1,29 +1,37 @@
-# Agent-memory-archival-recall farmer — readiness audit index
+# Agent-memory-archival-recall farmer — audit deliverables
 
-Audited the narrow information lens: **can an agent recover overwritten entries from the bounded archive, and are overflow and scratchpad clearing honest and observable?** Persona: an agent repeatedly overwriting its own notes at `--seed 1`, paging the archive, and persisting/restoring the session. No live model provider. No gate or golden file was weakened.
+**Lens:** an agent must recover overwritten memory entries from the bounded archive, and overflow/scratchpad clearing must be honest and observable.
 
-## Method and evidence labels
+**Overall verdict:** **PASS WITH RESIDUAL GAPS** — bounded archival recall, patch disjointness, overflow counting and pagination are live and probed; persistence read-model and hub validation remain incomplete.
 
-- **Source-verified** = live-caller chain traced in current `src/`.
-- **Runtime-probed** = I executed `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-info bun /tmp/opencode/fb-probes/probe-info.ts` (seed-1 dispatcher `createRun` → `createSession` → `invokeTool`), output `/tmp/opencode/fb-probes/out-info.json`.
+This folder is a current-source re-audit. Every claim below was re-verified against `src/` and `lat.md`; gaps resolved by recent source changes are listed as **now-fixed** rather than reported as open findings.
 
-## Stage documents
+## Stage index
 
-1. [Archival recall](01-archival-recall.md)
-2. [Patch discipline](02-patch-discipline.md)
-3. [Observable overflow](03-observable-overflow.md)
-4. [Scratchpad lifecycle](04-scratchpad-lifecycle.md)
-5. [Persistence](05-persistence.md)
+| Stage | Document |
+|---|---|
+| 1 | [Archival recall](01-archival-recall.md) |
+| 2 | [Patch discipline](02-patch-discipline.md) |
+| 3 | [Observable overflow](03-observable-overflow.md) |
+| 4 | [Scratchpad lifecycle](04-scratchpad-lifecycle.md) |
+| 5 | [Persistence](05-persistence.md) |
+| — | [README.md](README.md) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Verdict
+## Findings at a glance
 
-**MOSTLY WORKS with two honest-reporting gaps.** The archive is bounded, pageable, filterable, and its overflow count is surfaced; identical rewrites create no churn and structured/legacy patches are disjoint. The normalized `memory_snapshot` table is write-only (restoration reads `state_json`), and memory state is not validated by the fail-fast hub. See [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Sev | One-line |
+|---|---|---|
+| M1 | Medium | `memory_snapshot` is INSERT-only; restore reads `state_json` |
+| M2 | Medium | No memory validator in the invariant hub |
+| M3 | Low | Scratchpad archive stamps use clear day, not authoring day |
 
-Top three findings:
-1. **Medium** — `persistTasksAndMemory` INSERTs `memory_json` but no code SELECTs it; archive survives only via `state_json`.
-2. **Medium** — no memory validator in `state/invariants*`; a corrupted archive/overflow count passes `assertStateInvariants` on persisted read.
-3. **Low** — scratchpad archive stamps use the day it is cleared, not the day the note was written.
+## Now-fixed (were open in the prior audit)
 
-## Documentation grounding
+- **Pass (previously unverified) — bounded archive:** `MEMORY_ARCHIVE_ENTRY_LIMIT=1000` with `archiveOverflowCount`; runtime-probed 1005 overwrites → archive length 1000, overflow 4, filtered pagination 3 items.
+- **Pass — patch discipline:** structured/legacy forms disjoint (`parseMemoryPatch:381-414`); runtime probe conflict → `ok:false`; identical rewrite archives nothing (`:554,600-603`).
+- **Pass — scratchpad gating:** `clearScratchpad` archives only non-empty scratchpad and is invoked at the phase boundary (`runner/phase-advance.ts:39-52`).
 
-All non-test `lat.md/*.md` plus root `README.md` read. Anchors: `lat.md/agent-memory.md#Archival:27-33`, `#Updates and patches:15-20`, `#Scratchpad lifecycle:21-26`, `lat.md/engine-support.md#Memory and physics`.
+## Evidence convention
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.

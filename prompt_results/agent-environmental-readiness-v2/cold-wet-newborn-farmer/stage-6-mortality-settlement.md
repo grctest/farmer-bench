@@ -1,17 +1,30 @@
-# Stage 6 — Mortality settlement
+# Stage 6 — Mortality settlement: do losses match protection in place?
 
-**Question:** do neonatal losses settle versus the protection actually in place?
+Purpose: verify neonatal losses settle against actual protection. **Verdict: settlement is real but cohort fallback and notice truncation distort it.**
 
-## Source-verified mechanics
+## Design intent
 
-- `herdDiscipline` returns `headLost` and `healthPenalty`; the Night tick subtracts `discipline.headLost` from `headAfterFox` (`src/farmbench/engine/livestock-tick.ts:745-747`) and applies `dHealth` (`:743`) — real state loss, not a notice.
-- Cold-wet loss is `min(cohort, max(1, ceil(cohort * newbornLossShare)))` (`livestock-husbandry.ts:543-548`); brooder loss is `ceil(head * mortalityRate)` (`:461`); creep loss is `min(pigletHead, pigletLossHead)` (`:469`).
-- `healthPenalty` from these sources feeds `bodyConditionScore`-derived condition via the health offset path in `src/farmbench/engine/livestock-tick-helpers.ts:282-304` — so protected and unprotected cohorts diverge in condition as well as head count.
-- `dailyMortality` (`livestock-reserves.ts:194-269`) independently adds a colostrum-missed term when `newbornShare > 0` and `neonatalCover < 1`; the cold-wet head loss is separate and additive.
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/livestock.md#Herds`:11.
 
-## Gaps / broken
+## Source verification
 
-- `herdDiscipline.notices` is truncated to three entries (`livestock-husbandry.ts:577`), so the cold-wet/brooder/creep note can be dropped on a day with ration, parasite and fly notices — the loss lands without a published reason.
-- There is no per-cohort ledger: `newbornHead` is a single seam, so an agent cannot see which protected cohort survived versus which was lost.
+- `livestock-husbandry.ts:535-548` charges `ceil(cohort * newbornLossShare)` using `newbornHeadFor` (`:132-138`), which falls back to the whole herd (M4) `[source-verified]`.
+- `livestock-tick.ts:722-747` wires head loss and health `[source-verified]`.
+- `livestock-husbandry.ts:577` truncates notices to 3 (M5) `[source-verified]`.
 
-**Verdict:** works — real settlement and condition divergence; warning attribution is weak. **Runtime-probed: none.**
+## What works
+
+Cold-wet, brooder and creep losses genuinely reduce head count and condition in the nightly pass, with protection reducing or removing them.
+
+## What is broken or missing for an AI agent
+
+- **M4:** an untracked newborn cohort can charge losses against adult head `[source-verified]`.
+- **M5:** the warning that precedes the loss can be dropped by the notice cap `[source-verified]`.
+
+## How to fix
+
+Bound the cohort from `daysSinceBirth` and prioritise mortality notices. See `findings-and-fixes.md` M4, M5.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

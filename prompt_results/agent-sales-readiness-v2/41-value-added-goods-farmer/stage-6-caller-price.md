@@ -1,22 +1,9 @@
-# Stage 6: Caller price
+# Stage 6 — Caller price
 
-Is a caller-supplied price rejected in favour of the engine-published price?
+**Works (source-verified).** `sell_product` / `sellFinishedGoodLot` take price from `finishedGoodPriceCentsPerKg(product)` (`markets.ts:125`). Caller-supplied price keys are collected into `ignoredArgs` at `markets.ts:691-699` together with `FINISHED_GOOD_PRICE_ARGS` and `IGNORED_SALE_PRICE_ARGS`; the sale posts the catalog price through `sellSpotLot` (`:181-189`). `EXPIRED_PRODUCT` is a registered tool code (`src/farmbench/tools/tool-codes.ts:236`) so the rejection is machine-readable.
 
-## Design intent
+**Broken / missing.** No caller-price defect. The spoilage posting is cash-neutral by design: a blocked sale returns the original state with a code, so no ledger entry mints money.
 
-lat.md/marketing-channels: caller price marks never move settlement.
+**Fix.** None.
 
-## Source-verified evidence
-
-- `sell_product` computes `finishedPrice = finishedGoodPriceCentsPerKg(product)` (`markets.ts:384`) and calls `sellFinishedGoodLot` without any caller price argument (`:675-679`).
-- Caller price keys are collected into `ignoredArgs` via `FINISHED_GOOD_PRICE_ARGS` (`markets.ts:691-699`, returned at `:686-690`); `schemaWithExtraArgs` strips rejected price keys from provider schemas (`src/farmbench/tools/input-schema-fallbacks.ts:881-899`).
-
-## Verdict
-
-WORKS — caller prices cannot mint cash on the finished-good path.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/error-model.md`, `lat.md/invariants.md`.

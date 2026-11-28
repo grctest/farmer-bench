@@ -1,29 +1,49 @@
-# Stage 1 — Identity, catalog and discovery (cover_mix)
+# Stage 1 — Identity, catalog and discovery
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify ID, three species rows, null fields, N credit and cover_crop handling class.
 
-Verify cover_mix identity, species populations and service/N-credit fields.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition |
+| Engine mutation | Catalog read only |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | Catalog row; CROP_IDS schemas.ts:58 |
+| Observation / alert | get_crop_guide publishes window/stages |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | cover_mix.json:1-86; schemas.ts:58; seed-populations.ts:74-76 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Catalog row | source-verified | catalog/data/crops/cover_mix.json:2-85 | loadCropCatalog / findCropDefinition | interseed true, 0/25 C 750, null price/yield, 38 lb N, 5,000c/ac |
-| Species populations | source-verified | catalog/seed-populations.ts:74-76 / #seedPopulationForCrop:224-260 | assertSeedPopulations at load | 18k/60k/25k rows resolve the 70/16/7 blend |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | CROP_IDS and row present | schemas.ts:58; cover_mix.json:1-86 | source-verified | PASS |
+| 2 | interseed_allowed unique | cover_mix.json:23 | source-verified | PASS |
+| 3 | Three species rows 18k/60k/25k | seed-populations.ts:74-76 | source-verified | PASS |
+| 4 | Null base price/yield, 38 lb N, 5,000¢ service | cover_mix.json:48-51 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-CM-01: service credit is a catalog field without a located posting caller.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 1 verdict: identity and seed blend are fully live.

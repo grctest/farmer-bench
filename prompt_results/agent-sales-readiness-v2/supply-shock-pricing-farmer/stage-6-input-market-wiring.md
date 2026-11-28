@@ -1,26 +1,19 @@
-# Stage 6 — Input-market wiring
+# Stage 6 — Input-market wiring — supply-shock-pricing farmer
 
-PARTIAL: probability/pct fire, but only on one flagged supplier..
+**Status: PARTIAL — the event fires on the order path, not on the quoted read price.**
 
 ## What works
+- `SUPPLIER_PRICE_SHOCK_PROBABILITY = 0.2` and `SUPPLIER_PRICE_SHOCK_PCT = 25` (`engine/input-market.ts:68-71`) are consumed on the live order path at `:715-732`: when `supplier.price_shock_events === true` and a seed is present, a `uniform('markets', day, 'supplier_price_shock:...')` draw re-quotes via `supplierQuotedUnitPriceCents`. Probe: `(500,100,true,25) → 625`. (**source-verified** + **runtime-probed**)
+- The flag is surfaced on the read side as `priceShockEvents` (`market-input-quote.ts:139`) so the agent can see that the supplier is exposure-flagged. (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Input market quote derivation#Product quote` says the quote layers shock multipliers, macro adjustment and rationing.
 
-- `SUPPLIER_PRICE_SHOCK_PROBABILITY = 0.2` and `SUPPLIER_PRICE_SHOCK_PCT = 25` are read on the live `placeInputOrder` path when `supplier.price_shock_events === true` and a seed is supplied (`src/farmbench/engine/input-market.ts:68-71,715-732`).
-- Only `fuel_terminal` carries the flag, and `diesel` is the product bound to it (`catalog/data/products/manifest.json:99-108`, `catalog/data/products/fuel.json:1-15`). The resulting quote is `supplierQuotedUnitPriceCents` (`:191-213`).
+## Broken / missing
+- `inputMarketQuote` (`market-input-quote.ts:70-77`) applies only `supplyShockPriceMultiplier` and `macroAdjustedUnitPriceCents`; it never applies the seeded 20%/25% supplier draw. Observed quote and paid unit price can diverge. (**source-verified**)
+- Only `fuel_terminal` in `catalog/data/products/manifest.json:99-108` sets `price_shock_events: true`; no fertilizer supplier is flagged, so a fertilizer price-shock event never fires. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Fertilizer/chemical/feed suppliers have `price_shock_events: null`, so the 20%/25% event path cannot fire for them; their only shock exposure is the catalog supply-shock multiplier.
-- The read-tool quote mirrors catalog shock and macro adjustment but NOT the seeded supplier price-shock event, so the quoted fuel price can differ from the price actually paid.
-
-## How to fix
-
-- Apply the same supplier-event draw to `inputMarketQuote` (seeded from context.seed) so observation matches settlement, and flag at least one fertilizer supplier if the lens requires input-event coverage.
+## Fix
+- Extract one seeded quoter (shock + macro + standing + discount) and call it from both `inputMarketQuote` and the order path; pass the same `seed` and day so the read is exact.
+- Flag a fertilizer supplier policy if the persona is meant to observe fertilizer price shocks.
 
 ## Evidence
-
-- Source-verified: `input-market.ts:68-71,191-213,715-732`; `catalog/data/products/manifest.json:99-108`; `catalog/data/products/fuel.json`; `market-input-quote.ts:54-144`.
-- Runtime-probed: `supplierQuotedUnitPriceCents(500,100,true,25)` = 625 cents.
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- `engine/input-market.ts#SUPPLIER_PRICE_SHOCK_PROBABILITY`, `#SUPPLIER_PRICE_SHOCK_PCT`, `#supplierQuotedUnitPriceCents` with live caller inside the input-order handler (`:715-732`); read counterpart `tools/registry/market-input-quote.ts#inputMarketQuote`.

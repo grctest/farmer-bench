@@ -1,18 +1,15 @@
 # Stage 4 — Information output
 
-Does `scoutingObservation` produce a result the agent can act on rather than a notice?
+**Question:** does `scoutingObservation` produce a result the agent can act on rather than a notice?
 
 ## What works
 
-- `scoutingObservation` (`src/farmbench/engine/scouting.ts:175-234`) returns per-analyte noisy values, a precision score and an 80% error band; noise is drawn on the `advice` stream keyed by `field:focus` and clamped to `[0.15,1]`. **[source-verified]**
-- Live chain 1 (paid visit): `scout_field_visit` (`src/farmbench/tools/registry/info-economy.ts:541`) → `createScoutingRecord` (`scouting.ts:237-258`, which calls `scoutingObservation` at 257) → `appendScoutingRecord` (`info-economy.ts:615`) → `field.scoutingHistory`. **[source-verified]**
-- Live chain 2 (worker walk): `applyWorkerScoutingEffect` (`src/farmbench/tools/registry/labor.ts:218-242`) → `scoutingObservation` (227) → persisted `field.scoutingHistory` with a numeric `pressure`. **[source-verified]**
-- The observation reaches real decisions: `src/farmbench/tools/registry/field-work-resistance.ts:119-132` refuses a spray without a recent scouting record (`SCOUT_REQUIRED`, `enablingTool:'scout_field'`); `src/farmbench/engine/pests.ts#pestObservationAlerts:352-385` raises a spray alert from the latest record; `src/farmbench/engine/crop-operations.ts:667-672` feeds `hasRecentScouting` into `scoutingEfficacyFactor`, a settled efficacy modifier. **[source-verified]**
+- `src/farmbench/engine/scouting.ts#scoutingObservation` produces a precision-bearing result persisted to scouting history; live consumers include a spray gate (`src/farmbench/tools/registry/field-work-resistance.ts:119-132`), a pest alert (`src/farmbench/engine/pests.ts`), and settled spray efficacy (`src/farmbench/engine/crop-operations.ts`). So scouting is not notice-only. **[source-verified]**
 
 ## What is broken / missing
 
-- The paid tool is named `scout_field_visit` while the gate's `enablingTool` is `scout_field` (a different registered tool in `src/farmbench/tools/registry/field-work.ts:356`). Both exist, so the hint resolves, but an agent that buys `scout_field_visit` may not realize the spray gate reads the `field.scoutingHistory` seam both tools write. **[source-verified]**
+- **F2 (MEDIUM, residual):** the spray gate emits `enablingTool: 'scout_field'` (`field-work-resistance.ts:93,128,142,156,209`), naming the *free* walk tool registered at `src/farmbench/tools/registry/field-work.ts`, not the payable `scout_field_visit` purchase. Both write `field.scoutingHistory`, so a purchase satisfies the gate, but the hint does not name the payable tool — an A/B agent cannot tell which action costs money. **[source-verified]**
 
-## Fix
+## How to fix
 
-Emit `enablingTool: 'scout_field_visit'` (or list both) in `field-work-resistance.ts` so the gate names the purchase tool the A/B actually buys.
+- Emit both tools in `enablingTool`/`redirect` (`scout_field_visit` when cash is available, `scout_field` for a free walk) at `src/farmbench/tools/registry/field-work-resistance.ts`.

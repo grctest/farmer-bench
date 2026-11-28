@@ -1,13 +1,9 @@
 # Stage 4 — Condition baseline
 
-**Question.** Do `fullConditionValueCents` and `USED_MACHINE_CONDITION` stay stable as hours accrue? **Verdict: WORKS.**
+`fullConditionValueCents` is stable, `USED_MACHINE_CONDITION` is a live buy stamp, but opening-fleet resale and condition-recompute use different bases.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `assetFullConditionValueCents` (`engine/machinery.ts:386-392`) prefers the stamped basis; `withRecomputedResale` preserves it at `:459-465`. `USED_MACHINE_CONDITION = 58` (`:512`) is applied by `buy_machine` at `tools/registry/machinery.ts:1204-1233` with a `realisticResaleValueCents` stamp for used units. `scenario.ts:401` stamps opening-fleet `fullConditionValueCents`, but opening resale is condition-only (1,800,000 for the utility tractor) rather than haircut-based `[RP]`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV][RP]`.** The stable basis exists but the two paths disagree; any condition write (wear, repair, storm, shop) recomputes from the haircut basis and jumps the scored field.
 
-- `[SV]` `USED_MACHINE_CONDITION = 58` (`machinery.ts:512`) is the used-market arrival condition; `assetFullConditionValueCents` (`:386-392`) reads a stamped `fullConditionValueCents`/`fullResaleValueCents` first and only derives from `resaleValueCents/condition` as fallback.
-- `[SV]` `withRecomputedResale` (`:453-466`) explicitly re-stamps `fullConditionValueCents: fullCondition` while recomputing `resaleValueCents`, so hours/condition changes do not drift the basis.
-- `[SV]` Live callers of `fullConditionValueCents`: `machinery.ts:459,1528`, `src/farmbench/engine/shop.ts:271`, `registry/machinery.ts:1614`, `machinery-auction.ts:185`, `quotes.ts:499`, `non-crop-insurance.ts:521`.
-
-No defect.
+**Fix.** Re-stamp opening-fleet `resaleValueCents` with `realisticResaleValueCents` at scenario build, or make `withRecomputedResale` preserve the existing scale when the basis was stamped in a different regime.

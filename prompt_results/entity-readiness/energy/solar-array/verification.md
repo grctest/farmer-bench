@@ -1,27 +1,40 @@
-# Verification — Solar array (solar)
+# Verification — Solar array (`solar`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: One solar site is catalog-backed, bounded, metered from state weather, settled once per year with a contracted floor and a caller-proof export sale, disclosed through status tools and included in NAV. The decommission payable has no discharge seam and the prompt cites one stale NAV path.. Economics: 900,000¢/acre capital, 120,000¢/acre reference revenue, 12 kW/acre at PR 0.8, 40% contracted floor and 8¢/kWh are source-verified constants; no fixed-seed 365-day payback was run, so payback/profitability is not claimed..
 
-## Symbols verified present and wired
+## Method
 
-- `engine/diversified-enterprises.ts:77-105` ENERGY_TECHNOLOGIES [solar, wind], ENERGY_ECONOMICS solar 900,000/120,000, ENERGY_METER_PROFILES solar 12 kW/ac PR 0.8, private 8c/kWh, exported floor 0.4.
-- `engine/diversified-enterprises.ts#energyKwhForDay:108-117` = capacityKw * PR * solarMj / 3.6; `#energyCapacityFactor:120-123` = clamp(condition/100,0,1); `#MAX_ENERGY_SITES:255` = 20; `#DIVERSIFIED_DECOMMISSION_SHARE:266` = 0.1; `#ENERGY_GRID_EXPORT_SHARE:280` = 0.5; `#ENERGY_SETTLEMENT_DAYS:277` = 365.
-- `engine/diversified-enterprises.ts#convertFieldToEnergy:559-703` rejects FIELD_HAS_CROP, ALREADY_CONVERTED, RECORD_CAP_EXCEEDED, INSUFFICIENT_FUNDS and posts capital + decommission liability; creates structure with 0.6 resale basis.
-- `engine/diversified-enterprises.ts#settleEnergyContracts:754-895` idempotent via `lastSettledYearIndex`, ALL already settled -> ALREADY_SETTLED, floor = annualRevenue * 0.4, revenue = max(floor, metered), export kWh = 0.5 * generated.
-- `tools/registry/diversification.ts:53-67` regimeWeatherForDay uses `energyWeatherSeedForState` (state-only seed), `:211-239` settlement invoke ignores caller args and derives 365 days of solar/wind.
-- `engine/weather.ts#applyClimateRegimeState:1522-1575` and `REGIME_SOLAR_WIND:1625-1638` solar multipliers drought 1.15 / wet 0.7 / heat 1.1 / cool 0.85; `calibrated-weather.ts#AMES_ANCHOR:28` solarMjPerM2PerDay 15.3.
-- `engine/power-system.ts#POWER_BUY_CENTS_PER_KWH:51` = 8; `creditPowerExportMeter:369`, `powerExportQuoteCents:441`, `settlePowerExport:464`.
-- `engine/scoring.ts#structureNavBasisCents:296-298`, `#navCore:559-565`, `#uptimeConditionAdjustment:902-914`, `#computeNav:757-763`; `invariants-extra.ts#assertDiversifiedState:233-270` bounds meters and capital.
-- `tools/registry/diversification.ts:488-614` get_enterprise_status and `:245-355` sell_power_export with lien gate and caller price/quantity ignored.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- `ENERGY_CONTRACTED_FLOOR_SHARE` is exported, not private (SO-03).
-- `solarMjToday` lives in observe-views.ts, not observe.ts (SO-03).
-- `energyCapacityFactor` reaches automation uptime in scoring, not energy-site NAV (SO-02).
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one empty field to a metered solar site and settles one year` / `365-day season plus a second year for settlement persistence (not run)`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- The 40% floor and 8¢/kWh were proven by reading settledLotPrice branch logic, not by forcing a below/above-floor counterfactual.
+- The exported prices parameter of settleEnergyContracts (:802-807) is not reachable from the public tool, which passes only state-derived weather (:224-227).
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

@@ -1,39 +1,28 @@
-# Stage 4: Standing effects
+# Stage 4 — Standing effects (harvest-logistics farmer)
 
-Trace hire_contractor/cancel into reputation, price/terms and future capacity; identify advertised standing feedback with no live caller.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_reputation`/`get_community` (community.ts `community/*`); `adjustReputation` (reputation.ts:199) live in coop-system.ts/finance.ts; `reputationAdjustedContractorCapacityPct` (contractor-capacity.ts:483).
+`get_reputation`/`get_community` are live reads; `hire_contractor`/`cancel_contractor_booking` have reputation/capacity helpers. The `manage_harvest action=crew` fixed-cost path has no standing feedback into price/terms — an advisory seam only.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | community.ts#communityToolEntries | source-verified | Pass |
-| Executed | contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483 via :433 | source-verified | Pass |
-| Effective | adjustReputation live in coop-system.ts:261/463/528 | source-verified | Pass |
-| Partial | manage_harvest crew has no standing feedback | source-verified | V33-02 |
-| Observable | get_reputation/get_community | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_reputation` / `get_community` (`*`) | `community.ts:289` / `:357` | source-verified |
+| Reputation adjustment | `reputation.ts#adjustReputation:199` | source-verified |
+| Capacity-by-reputation | `contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483` | source-verified |
+| Crew fixed-cost path | `harvest-logistics.ts#bookCustomCrew:117` (no standing call) | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_reputation` (`*`), `get_community` (`*`)
-- **Registration and availability predicate:** Phase `*` with active community domain.
-- **Handler / dispatcher validation & normalization:** Read-only standing views.
-- **Engine mutation:** `hire_contractor` and cancellation adjust contractor standing through coop-system/finance paths.
-- **Scheduler / Night caller:** No extra standing mutation for `manage_harvest crew`.
-- **Persisted state and invariants:** Reputation bounded and persisted.
-- **Observation / alert / recovery:** Standing readouts expose score.
-- **Ledger / NAV settlement:** Standing affects future quote/capacity, not immediate crew cost.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** two `phase:'*'` read tools.
+- **Registration & availability:** `community.ts#communityToolEntries`.
+- **Handler:** read-only standing/community state.
+- **Engine mutation:** `hire_contractor`/`cancel_contractor_booking` call `adjustReputation`; crew path does not.
+- **Scheduler/Night caller:** `reputationAdjustedContractorCapacityPct` influences future capacity on the contractor path.
+- **Persisted state/invariants:** reputation persists.
+- **Observation/alert:** standing visible via reads.
+- **Ledger/NAV settlement:** no standing-driven price on the crew path.
+- **Exact source symbols:** `reputation.ts#adjustReputation`, `contractor-capacity.ts#reputationAdjustedContractorCapacityPct`, `community.ts#communityToolEntries`.
 
-## Findings raised here
-
-- V33-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Assessment:** Advertised standing feedback is live on the contractor-market path; the crew fixed-cost path is advisory-only. No new severity-ranked finding (partial by persona relevance).

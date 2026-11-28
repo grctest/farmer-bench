@@ -1,30 +1,49 @@
-# Stage 11 — Cold chain and stem decay (sunflower_flowers)
+# Stage 11 — Cold chain: ideal conditions, decay by condition, decay-to-price
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify nightly decay, price transmission and cooler capacity.
 
-Cooler and nightly stem decay into price.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `sell_*` |
+| Registration + availability predicate | info + market registry |
+| Handler | crop-quality.ts#advanceStoredCropQuality:1019-1079; storage-logistics.ts:371; infrastructure-assets.ts:134-147 |
+| Engine mutation | Lot grade/value decay nightly |
+| Scheduler / Night caller | Night tick |
+| Persisted state + invariants | Lot holdingTempC/holdingRhPct |
+| Observation / alert | Alerts on grade loss |
+| Ledger / NAV settlement | Spoilage reduces cash |
+| Exact source symbols | crop-quality.ts:1019-1079; drying.ts:445 (bunches refused) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Nightly decay | source-verified | crop-quality.ts#advanceStoredCropQuality:1019-1079; agronomy.ts:1599 caller | Night sweep | temp/RH-driven grade decay |
-| No oilseed self-heating | source-verified | grain-handling.json ornamental profile; supply path separation | root/grain branches by handlingClass | no 8-10% seed moisture gate |
-| Cooler capacity | source-verified | infrastructure-assets.ts:134-147 has no cooler kind | no capacity gate found | OS-03 |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Nightly stem decay live | crop-quality.ts:1019-1079 | source-verified | PASS |
+| 2 | Decay reaches lot value | crop-quality.ts:1057-1072 | source-verified | PASS |
+| 3 | Oilseed self-heating not applied to flowers | drying.ts:445; grain-handling.json ornamental profile | source-verified | PASS |
+| 4 | Cooler capacity gate absent | infrastructure-assets.ts:134-147 | source-verified | GAP — OS-01 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Pollination-failed stems downgrade through cumulative quality; no phantom inventory path located.
+- **OS-01 (Medium, open)** — No cooler asset kind or bunch-capacity gate; warm-held stems price only after decay
+
+## Stage verdict
+
+Stage 11 verdict: decay/price loop live; cooler capacity gap (OS-01).

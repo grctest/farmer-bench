@@ -1,31 +1,39 @@
 # Flowering-heat / shatter farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** Stage-specific flowering heat and calibrated shatter are wired into bushels and cash, and flowering day is published, but the main grain heat thresholds are unreachable on the example seeds, there is no tool to steer a sowing date against a heat forecast, and the profit counterfactual is a synthetic yield injection.
+**Verdict: Partially ready — heat and shatter factors are live and settled, but grain heat thresholds are unreachable in the example year and there is no steering tool.**
 
-Lens: heat at anthesis cutting grain set and late-season dryness driving shatter loss before harvest. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes I ran with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
+Lens: Heat at anthesis cutting grain set and dry weather driving shatter loss before harvest. Persona: an AI agent playing a fixed-seed (`"1"`) 365-day season through the public tool surface, with no live model provider. This is a **source-first re-audit against the current tree**: every section-4 symbol was opened and its callers traced. Evidence tags: `[source-verified]` = direct file/symbol read; `[runtime-probed]` = probe executed with Node 26 type-stripping (no `bun` binary); `[committed-artifact]` = checked-in reference/golden file. No source, tests, config, `lat.md/`, prompts, or golden/reference artifacts were modified.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Flowering day and weather visible; no heat-at-bloom or shatter-risk read.
-- [stage-2-stage-tracking.md](stage-2-stage-tracking.md) — GDD reaches flowering for spring crops; stage is real.
-- [stage-3-planting-steer.md](stage-3-planting-steer.md) — Flowering date is derived from sowing, but no heat-forecast steering tool.
-- [stage-4-flowering-heat.md](stage-4-flowering-heat.md) — Factor live; corn/soybean 35 °C gate unreachable on seeds 1–3.
-- [stage-5-late-dryness-and-shatter.md](stage-5-late-dryness-and-shatter.md) — Weather-driven moisture → shatter factor → bushels.
-- [stage-6-harvest-settlement.md](stage-6-harvest-settlement.md) — Heat/shatter factors reach real bushels and lot value.
-- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; lens counterfactual is a 160-vs-60 bu/ac injection.
+- [stage-1-orientation.md](stage-1-orientation.md) — GDD/flowering projections visible; heat and shatter risk not forecast.
+- [stage-2-stage-tracking.md](stage-2-stage-tracking.md) — GDD reaches anthesis, so heat can be tied to stage.
+- [stage-3-planting-steer.md](stage-3-planting-steer.md) — Planting settles, but no tool steers anthesis away from hot windows.
+- [stage-4-flowering-heat.md](stage-4-flowering-heat.md) — Stage-specific factor is live but grain thresholds are unreachable on audit seeds.
+- [stage-5-late-dryness-and-shatter.md](stage-5-late-dryness-and-shatter.md) — Shatter settles, but risk is not visible pre-harvest and drydown is regime-blind.
+- [stage-6-harvest-settlement.md](stage-6-harvest-settlement.md) — Factors reach bushels, but no factor breakdown is reported.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a synthetic yield injection.
 
 ## Key design docs
 
-`lat.md/crops.md#Planting timing and weather losses`, `lat.md/crops.md#Yield and harvest`, `lat.md/weather.md#Daily weather`, `lat.md/season-workflows.md`, `lat.md/tool-domains#Schema fallbacks`, root `README.md`.
+`lat.md/crops.md#Planting timing and weather losses`, `lat.md/weather.md#Climate regimes`, `lat.md/season-workflows.md`, `lat.md/information-programs.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, root `README.md`.
 
 ## Key symbols
 
-`timing-curves.ts#floweringHeatYieldFactor`, `#FLOWERING_HEAT_RULES`, `#floweringHeatFactor`, `#shatterLossFactor`; `phenology.ts#stageForGdd`, `#predictedFloweringDayFor`; `agronomy.ts#createAgronomySystem`, `HEAT_DOME_REQUIRED_HOT_DAYS`; `crop-zones.ts#floweringHeatGroup`; `calibrated-weather.ts#CALIBRATED_EXTREMES`, `#CALIBRATED_DRYDOWN`; `crop-completion.ts#estimateHarvestMoisture`; `observe.ts#FieldObservation`.
+`timing-curves.ts#floweringHeatFactor`, `#floweringHeatYieldFactor`, `#shatterLossFactor`; `phenology.ts#stageForGdd`, `#predictedFloweringDayFor`, `#CALIBRATED_DAILY_GDD`; `agronomy.ts#createAgronomySystem`; `calibrated-weather.ts#CALIBRATED_EXTREMES`; `crop-completion.ts`; `runner/lifecycle-drivers-environmental.ts#cropLens`.
 
-## What works (source-verified)
+## What works (source-verified / runtime-probed)
 
-`FLOWERING_HEAT_RULES` publishes per-crop thresholds and loss bands (`timing-curves.ts:595-653`); agronomy applies `floweringHeatYieldFactor` only at `stage === 'flowering'` and kills the stand after the calibrated hot-day streak (`agronomy.ts:1310-1324,1404-1415`); `predictedFloweringDay` is published (`observe-views.ts:2026-2028`); `shatterLossFactor` is applied at harvest (`crop-completion.ts:1647-1665`) using weather-driven harvest moisture (`:551-620`).
+- [source-verified] `floweringHeatYieldFactor` is applied at flowering and anthesis heat can kill the stand (`agronomy.ts:1310-1324,1404-1415`).
+- [source-verified] `shatterLossFactor` is called at harvest settlement (`crop-completion.ts:1660`) with a calibrated soybean curve (`calibrated-weather.ts:471-481`).
+- [source-verified] `predictedFloweringDay` is derived and published (`phenology.ts:23-50`, `observe-views.ts:2070-2072`).
 
-## What is broken (source-verified / probed)
+## What is broken or missing for an AI agent (source-verified / runtime-probed / committed-artifact)
 
-`floweringHeatFactor` (`timing-curves.ts:269-280`) has no production caller; `[runtime-probed]` seed `"1"` maxT 32.8 °C with only 3 days ≥32 and 0 days ≥35/36/38, so corn/soybean/sorghum/sunflower bloom heat never fires; `get_planting_thermal_advice` is a phantom tool; harvest moisture uses `dailyWeather` rather than the regime-aware `weatherForRunDay`. See [findings-and-fixes.md](findings-and-fixes.md).
+- [runtime-probed] Seeds 1/2/3 peak at 32.8/33.2/33.6 °C with 0 days ≥35 °C and best ≥35 streak 0 — the 35/36/38 °C grain rules and 5-day kill never fire.
+- [source-verified] `get_planting_thermal_advice` is phantom and flowering projection uses flat `CALIBRATED_DAILY_GDD = 12`.
+- [committed-artifact] All seeds unprofitable; the counterfactual is a 160/60 bu/ac injection.
+
+## Findings
+
+6 current (reproducing) findings: F-01, F-02, F-03, F-04, F-05, F-06. See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes, and the list of previously reported items that no longer reproduce.

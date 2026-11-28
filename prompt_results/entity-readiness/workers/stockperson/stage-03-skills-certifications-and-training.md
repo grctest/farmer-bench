@@ -1,31 +1,33 @@
-# Stage 3 — Skills, certifications and training
+# Stage 3 — Skills Certifications And Training
 
-**Stage verdict: Partially functional.** `workerSkillFactor`, `trainWorker` and `vet_assistant` exams are live; no separate stockperson wage band exists.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | cert/train exposed |
-| Reachable | PASS | cash+worker |
-| Executed | PASS | exam charged |
-| Effective | PASS | skill factor |
-| Observable and recoverable | PASS | status |
-| Settled and durable | PASS | cost posted |
-| Repeatable and economical | PASS | persist |
+| Exposed | PASS | cert/training tools once |
+| Reachable | PASS | train to 0.5 |
+| Executed | PASS | vet_assistant cert |
+| Effective | PARTIAL | no stockperson band |
+| Observable/recoverable | PASS | skill observable |
+| Settled/durable | PASS | gain persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `CERT_EXAM_IDS` include vet_assistant | `engine/workforce.ts:1104` | source-verified |
-| `trainWorker` +0.1 | `engine/labour-management.ts:514` | source-verified |
-| No stockperson band | `catalog/data/labour/labour.json` | source-verified |
+| `WORKER_SPECIALTIES.stockperson` label 'Stock handling and health', minSkill 0.5 | `src/farmbench/engine/workforce.ts:31` | source-verified |
+| Specialty assigned via `manage_workforce`, persisted on `workerSeams[].specialty` | `src/farmbench/engine/workforce.ts:930-950` | source-verified |
+| No separate stockperson wage band; pay from hired role band | `src/farmbench/engine/labour-management.ts:139-146; src/farmbench/catalog/data/labour/labour.json` | source-verified |
+| Performance/coaching/autonomy tools once | `src/farmbench/tools/registry/labor-performance.ts:23,51,69,111` | source-verified |
 
 ## Full trace
 
-- **Handler.** Exam charges 6000¢ and raises skill on pass. _[source-verified]_
+- **Handler.** `trainWorker` (src/farmbench/engine/labour-management.ts:514); `attemptCertification` (src/farmbench/engine/workforce.ts:976+); `CERT_EXAM_IDS.vet_assistant` (src/farmbench/engine/workforce.ts:1110). _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-No wage-band fabrication.
+Training/certs live; no separate stockperson band.

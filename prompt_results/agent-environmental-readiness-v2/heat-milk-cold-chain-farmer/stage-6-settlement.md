@@ -1,15 +1,17 @@
-# Stage 6 — Settlement
+# Stage 6 — Settlement (heat–milk cold chain)
 
-**Question:** do milk sales and dump costs settle to cash/NAV?
+## Intent
 
-**Source-verified chain (no runtime probe run):**
-- Inventory units are created by `productUnitsPerHead` (`livestock-tick-helpers.ts:477-539`) and written through `advanceHerdForTick` → `LivestockUpdate` (`livestock-tick.ts:1260-1273`), so a dump physically removes `productUnits`.
-- Full-dump ledger debit: `src/farmbench/engine/livestock-tick.ts:568-581` posts `dumpedMilkLossCents` (loss of held units) on the night path.
-- Sale settlement: `src/farmbench/tools/livestock/registry-livestock-sales.ts:356` (`sellLivestockProduct`) is exposed through `sell_product` (`src/farmbench/tools/registry/markets.ts:654,773`) and `sell_direct` (`registry/market-channels.ts:758`). The handler applies `milkSettlementValueCents` (`:987-990`), then the dump/share and spoilage haircuts (`:995-1025`), and finally posts inventory reduction and cash through the shared sale path (`:1285-1291` echoes `tankDumpShare`).
-- `lat.md/enterprise-economics.md#Chains and sale paths` confirms the ledger is the single settlement authority and caller price keys are ignored.
+`lat.md/enterprise-economics.md` intends that dumps and spoilage realize a cash cost, not just a notice.
 
-**Observed behavior (source-derived):** a full dump produces zero saleable units plus a ledger loss; a partial dump produces fewer units and a proportional revenue cut; a sale attempted with a still-warm tank suffers a second spoilage haircut. No runtime transaction was executed, so no numeric year total is claimed.
+## Verified implementation
 
-**Assessment:** Settlement is live and non-cosmetic. The only gap is that `COOLER_FAILURE` at sale (`:996-1001`) returns the pre-audit state with a code but no `enablingTool` hint, unlike `manage_dairy`'s machine gates.
+- `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:356`) is the single sale mutation and is reached by `sell_product` / `sell_direct` and the `markets.ts:773` redirect. `source-verified`.
+- The milk branch (`:986-1026`) applies component pricing via `milkSettlementValueCents`, then `revenueCents *= (1 - dumpShare)` and `revenueCents *= (1 - milkSpoilageShareApplied)`, with `daysUncollected` derived from persisted `lastMilkDay`. `source-verified`.
+- A full dump (`dumpShare >= 1`) blocks the sale with `COOLER_FAILURE` (`:996-1001`). `source-verified`.
+- The nightly dump ledger is priced and posted separately (`livestock-tick.ts:549-568`), so the physical removal and the cash consequence are both real. `source-verified`.
+- Sale arguments (`product`, `quantity`, `channel`, `species`, weight) are expressible through generated schema keys merged by `input-schema-fallbacks.ts#fallbackArgKeysFor` (`:881-896`). `source-verified`.
 
-**Fix (LOW):** add `enablingTool: 'manage_dairy action=cool_tank'` to the `COOLER_FAILURE` sale result so an agent can recover in one step.
+## Verdict
+
+**Works.** Heat-driven losses settle through cash. The only residual is the missing `enablingTool` on the `COOLER_FAILURE` result (finding F4, stage 3).

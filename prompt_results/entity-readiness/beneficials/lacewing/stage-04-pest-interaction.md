@@ -1,32 +1,18 @@
-# Stage 4 — Pest interaction / Sale or payment resolution: Partially functional (source-derived only; no runtime probe)
+# Stage 4 — Pest interaction (`lacewing`)
 
-Scope: single entity audit of `lacewing`. `lacewing` — Green lacewings, efficacy 0.30, costCentsPerAcre 2200, persistenceDays 35, targets `soybean_aphid` + `corn_rootworm` (beneficials.ts:33-40) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Partially functional (source-verified seam; runtime effect not re-probed).** One release targeting `soybean_aphid`/`corn_rootworm` narrows the relevant pest factor; a second untreated field is the natural control in code, but no paired run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Target pest is crop-relevant | pests.ts PEST_PROFILES cropIds; beneficials.ts:295-311 gate | source-verified | Reachable | PASS |
-| Release reaches fieldPestQuality damage factor | agronomy.ts:1166-1170 withBeneficials at 587-588 | source-verified | Effective | PASS (source) |
-| Improves harvested quality vs no-release control | source path present; no paired fixed-seed run executed | source-verified | Effective | NOT RE-PROBED |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Target guilds resolve for crops | `beneficials.ts:295-311#cropRelevantPestIds/beneficialTargetsCrop`, `pests.ts:99,113` | source-verified | `soybean_aphid`→`soybean`; `corn_rootworm`→`corn`,`corn_early`; gate admits release only on a crop with a targeted guild |
+| Suppression applies per pest | `beneficials.ts:350-367` | source-verified | factor `0.700` for either target; strongest active efficacy wins |
+| Settlement consumes it | `agronomy.ts:441-453,1166-1170` | source-verified | `fieldPestQuality` receives `fieldPestSuppression` for the field's crop |
+| Untreated control | `beneficials.ts:350-352` (empty active list → `1`) | source-verified | a field with no release yields factor `1`; no paired fixed-seed run was performed |
 
 ## Complete trace
 
-- **Public tool / action & schema:** `release_beneficials` (action `release_beneficials`, domain `field_work`, phase `M/A/E`); closed schema with required alternatives `fieldId|field_id`, `beneficialId|beneficial_id` (field-work.ts:1205-1213; registry.ts:339-342). No `lotId` alias.
-- **Registration & availability predicate:** One registry entry in `field-work.ts`; `providerVisibleTools` (registry.ts:736-738) includes it (no placeholder); `availableToolsForState` (714-733) filters phase/domain/prerequisites only.
-- **Handler:** field-work.ts:1214-1255 — validates id via `isBeneficialId`, calls `releaseBeneficials(state, fieldId, beneficialId, state.clock)` with no options, returns cost + suppression or the domain code.
-- **Engine mutation:** beneficials.ts:119-206 — crop gate 133-136, active cap 137-143, lot 144-156, per-acre cost 157-163, dated release 167-173 (`lacewing` persistence 35 days), ledger 174-186, state write 188-204.
-- **Scheduler / Night caller:** No beneficial-specific system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43); release is synchronous at the handler. Harvest settlement consumes suppression via agronomy.ts:1141-1183.
-- **Persisted state & invariants:** `FieldState.beneficials` (field-state.ts:221, 287-293); `invariants-extra.ts:404-420` enforces active cap <= 6 and globally unique ids. `runTick` (tick.ts:80-106) does not prune releases.
-- **Observation / alert:** `activeBeneficialReleaseView` (beneficials.ts:235-264) via `fieldDecisionProjection` (observe-alerts.ts:2073) into `buildObservation` (observe.ts:2473); opportunity at profit-opportunities.ts:115-117. `scout_field` itself omits releases.
-- **Ledger / NAV settlement:** Costs post as debit `crop_protection` / credit `cash` (beneficials.ts:174-186); cash recomputed from ledger (200-203). Yield/quality effect flows through `fieldPestQuality` into harvest settlement (agronomy.ts:587-588, 1141-1183).
-- **Exact source symbols:** beneficials.ts#BENEFICIAL_PROFILES, #MAX_BENEFICIAL_RELEASES_PER_FIELD, #MIN_SUPPRESSION (private), #releaseBeneficials, #beneficialSuppression, #cropRelevantBeneficialSuppression, #beneficialFieldFactor, #activeBeneficialReleaseView, #beneficialProvenanceId; agronomy.ts#fieldPestSuppression, #fieldPestQuality; field-work.ts#release_beneficials, #scout_field; tick.ts#runTick; observe.ts#buildObservation; invariants-extra.ts beneficial-release block.
-- **Evidence class:** All rows source-verified by direct read; no runtime probe was executed.
+`release_beneficials` writes field A's release → harvest settlement for field A calls `fieldPestQuality(..., fieldPestSuppression(fieldA, cropId, clock), ...)` with factor `0.700`; field B (no release) receives factor `1`. Difference flows into harvested quality/grade and then sale price through the existing sale path. Scores/invariants: unchanged by this stage.
 
-## Findings implicated at this stage
-
-(no stage-specific finding; see findings-and-fixes.md for cross-cutting items). Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional (source-derived only; no runtime probe)**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+**Limitation:** source-derived arithmetic proves the *mechanism*, not a measured seed-specific quality delta; economics remain not verifiable at runtime. No control run was executed, so "effect survives a second field" is a source-verified capability, not an observed result.

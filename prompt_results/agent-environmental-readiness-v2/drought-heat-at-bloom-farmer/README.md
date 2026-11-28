@@ -1,32 +1,35 @@
-# Drought-heat-at-bloom farmer — agentic-readiness audit
+# Drought-heat-at-bloom farmer — agentic-readiness audit (re-run vs current source)
 
-**Verdict: Partially ready.** Every drought and bloom-heat mechanic is live and reaches honey/contract cash, but the 5-consecutive-hot-day anthesis *kill* gate is unreachable on seed 1 (runtime probe: max streak 2 neutral/drought, 3 heat), no fixed-seed profitable drought/heat hedge is published, and drought desiccation floors at 0.44 of clean forage rather than near zero.
+**Verdict: Partially ready.** Drought desiccation and calibrated bloom-heat yield loss are live and reach honey/contract cash, but the 5-consecutive-hot-day anthesis *kill* gate is unreachable on the audit seed, no fixed-seed profitable drought/heat hedge is published, and desiccation floors at ~0.44 of clean forage rather than near zero.
 
-**Lens/persona.** Dry/hot regimes desiccate nectar; extreme heat at anthesis blasts pollination. Honey-only apiary, seed 1, public tools, no live provider. Crop flowering is in scope only as bee nectar/pollination substrate.
+**Lens/persona.** Dry/hot regimes desiccate nectar; extreme heat at anthesis blasts pollination. Honey-only apiary, `--seed 1`, public tool surface, no live model provider. Crop flowering is in scope only as bee nectar/pollination substrate.
 
-## What works (source-verified)
+## Evidence legend
+- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/` (CLI `node_modules/.bin/lat` for lookups).
+- **[R] runtime-probed** — Node v26 `--experimental-strip-types` import of current pure engine functions; seed `1`, `yearIndex 1`.
+- **[C] committed-artifact** — `docs/reference/scripted-year-baseline.json` as committed.
 
-- Year 0 draws a real climate regime: `weather.ts#climateRegimeForYear:837`, `#advanceClimateState:1011`; the climate system enables work windows at `weather.ts:1081`. `applyClimateRegime:1104` and `#applyClimateRegimeState:1522` mutate tMin/tMax/precip/et0/solar/wind and recompute humidity via `#relativeHumidityForDay:413`.
-- Drought severity in `bees.ts#createApiarySystem:908-918` (event 0.8 / drought regime 0.6 / ≥14-day dry streak ≤0.7) is passed to `#forageIndex` (`apiary-quality.ts#forageIndex:358`) via `bees.ts:1090-1098` and again at settlement `bees.ts:1510-1518`. Runtime probe: clean forage 1.0 → drought-0.8 forage 0.44.
-- The calibrated bloom heat curve is live: `timing-curves.ts#floweringHeatYieldFactor:656` called at `agronomy.ts:1319`, folded into `thermalQuality` at `agronomy.ts:1511-1515`. Runtime probe: corn at 37 °C × 3 hot days → 0.775; 34 °C → 1. Heat-dome stand kill at `agronomy.ts:1404-1415` needs ≥5 hot days (`events.ts#HEAT_DOME_REQUIRED_HOT_DAYS:158`).
-- Observation surfaces regime/climate/heat-dome and drought-forage (`observe.ts:1905-1939`, `observe-alerts.ts:1041-1051`), with `get_field_status` now a registered tool.
+## What works ([S] unless noted)
+- Year climate regime is real: `weather.ts#climateRegimeForYear:837`, `#advanceClimateState`, work windows auto-enabled at `weather.ts:1081` (previously reported as resolved — confirmed still live). `applyClimateRegime:1104` and `#applyClimateRegimeState:1522` mutate tMin/tMax/precip/et0/solar/wind and recompute humidity via `#relativeHumidityForDay:413`.
+- Drought severity from `bees.ts#createApiarySystem:908-918` is passed to `apiary-quality.ts#forageIndex:358` both in the tick (`bees.ts:1090-1098`) and settlement (`bees.ts:1510-1518`). [R] clean=1.0, severity 0.8→0.44, 1.0→0.30.
+- Calibrated heat curve live: `timing-curves.ts#floweringHeatYieldFactor:656` called at `agronomy.ts:1319`, folded into thermal quality at `:1511-1515`. [R] corn `VT_R1` 37 °C ×3 → 0.775; 34 °C → 1. `CALIBRATED_EXTREMES#heat_dome` (`calibrated-weather.ts:283`) feeds `events.ts#heatDomeArmedForYear:196`.
+- Bloom-overlap settlement with `stageForGdd` and drought-scaled forage is live (`bees.ts:1455-1570`).
 
 ## What is broken or missing
-
-1. **High** — Anthesis heat *kill* unreachable on seed 1: max ≥35 °C streak 2 (neutral/drought) / 3 (heat) by runtime probe; kill needs 5 and the heat_dome event also needs 5 (`events.ts:163-181, 322-327`). Fix: calibrate thresholds/streak or arm kill from a rolled `heat_dome` event.
-2. **High** — No profitable fixed-seed hedge scenario: `docs/reference/scripted-year-baseline.json` seeds 1–3 are all `profitable:false`; `lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has no drought/heat apiary lens. Fix: publish paired regime counterfactuals.
-3. **Medium** — No-catalog climate fallback disagrees with catalog order: seed-1 draw 0.0715 → `drought` via fallback (`weather.ts:856`) but `neutral` with shipped catalog (`regimes.json`: neutral 0.50 first). Fix: make fallback cumulative match the catalog.
-4. **Medium** — `droughtDesiccationFactor` floor 0.3 (`apiary-quality.ts:102-105`) caps honey at ~44–58% of clean, not near zero.
-5. **Low** — Dead `timing-curves.ts#floweringHeatFactor:269` (no production callers) and stale `agronomy.ts.new` duplicate mislead audits.
+1. **High** — Anthesis heat *kill* unreachable on seed 1: [R] max ≥35 °C streak = 2 under neutral, drought and heat regimes; kill needs `HEAT_DOME_REQUIRED_HOT_DAYS=5` (`agronomy.ts:1404-1415`, `events.ts:170`).
+2. **High** — No fixed-seed profitable hedge published: [C] baseline seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no drought/heat apiary lens.
+3. **Medium** — No-catalog regime fallback disagrees with catalog order, seed-1 draw 0.0715 → `drought` via fallback (`weather.ts:856`) vs `neutral` with shipped `regimes.json` (neutral 0.50 first).
+4. **Medium** — `droughtDesiccationFactor` floor 0.3 (`apiary-quality.ts:102-105`) caps honey at 44–58 % of clean, not near zero.
+5. **Medium** — Advisory `manage_bees action:forage` omits `droughtSeverity` (`registry-livestock-bees-actions.ts:1513`) while settlement passes it (`bees.ts:1516`).
+6. **Medium** — `get_apiary_quality` row omits drought severity/siting/smoke/varroa-season signals (`foundation.ts:609-663`) that `ApiaryObservation` carries (`observe.ts:948`).
+7. **Low** — Stale honey fields in food-safety observation: `observe.ts:543-557` reads `moisturePct`/`floralPurityPct`, state stores `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`).
+8. **Low** — Dead `timing-curves.ts#floweringHeatFactor:269` (no production callers) and stale `agronomy.ts.new` duplicate mislead audits.
 
 ## Stage documents
-
 [1 Orientation](stage-1-orientation.md) · [2 Regime application](stage-2-regime-application.md) · [3 Nectar desiccation](stage-3-nectar-desiccation.md) · [4 Anthesis heat](stage-4-anthesis-heat.md) · [5 Pollination contracts](stage-5-pollination-contracts.md) · [6 Harvest and grade](stage-6-harvest-and-grade.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
 
 ## Key docs / symbols
-
-`lat.md/weather.md#Climate regimes`, `lat.md/events-markets.md#Events`, `lat.md/crops.md#Planting timing and weather losses`, `lat.md/livestock.md#Apiary`; `weather.ts#applyClimateRegime`, `agronomy.ts#createAgronomySystem`, `timing-curves.ts#floweringHeatYieldFactor`, `calibrated-weather.ts#CALIBRATED_EXTREMES`, `bees.ts#createApiarySystem`.
+`lat.md/weather.md#Climate regimes`, `lat.md/events-markets.md#Events`, `lat.md/crops.md#Planting timing and weather losses`, `lat.md/livestock.md#Apiary`; `weather.ts#applyClimateRegime`, `agronomy.ts#createAgronomySystem`, `timing-curves.ts#floweringHeatYieldFactor`, `calibrated-weather.ts#CALIBRATED_EXTREMES`, `bees.ts#createApiarySystem`, `observe.ts#buildObservation`.
 
 ## Method / constraints
-
-Design docs read first; every mechanic re-verified against current source (older audit folders were stale). Runtime probes used Node v26 type-stripping on pure engine functions only; no live model provider, no source/docs modified.
+Design docs read first; every mechanic re-verified against current source (previous audit folder was stale — numeric streak corrected from 3 to 2). No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.

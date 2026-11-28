@@ -1,34 +1,36 @@
-# Stage 1 — Identity, role and reachability
+# Stage 1 — Identity Role And Reachability
 
-**Stage verdict: Fully functional.** Both neighbour-hansen and npc-hansen load with exactly the advertised catalog values and are distinct entities; `get_community` exposes the neighbour.
+**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | community tools |
-| Reachable | PASS | phase reads |
-| Executed | PASS | get_community |
-| Effective | PASS | catalog values |
-| Observable and recoverable | PASS | readouts |
-| Settled and durable | PASS | catalog persist |
-| Repeatable and economical | PASS | repeatable |
+| Exposed | PASS | community tools once |
+| Reachable | PASS | catalog reachable |
+| Executed | PASS | unique resolve |
+| Effective | PASS | standings initialized |
+| Observable/recoverable | PASS | both entities exposed |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `neighbour-hansen` loaded once: farm, 160 acres, corn, 0.8 km north, standing 50, sensitive_crop false | `catalog/data/community/neighbours.json` | source-verified |
-| `npc-hansen` distinct: 640 acres, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `catalog/data/competitors/competitors.json:6-16` | source-verified |
-| `findNeighbour` unique | `engine/community.ts:222` | source-verified |
-| `createNeighbourState` | `engine/community.ts:189` | source-verified |
+| `neighbour-hansen` catalog: kind farm, 160 ac, corn, 0.8 km north, standing 50, sensitive_crop=false | `src/farmbench/catalog/data/community/neighbours.json:3-14` | source-verified |
+| `npc-hansen`: 640 ac, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `src/farmbench/catalog/data/competitors/competitors.json:4-15` | source-verified |
+| `loadCommunityCatalog`/`findNeighbour`/`createNeighbourState` unique resolve | `src/farmbench/catalog/community.ts; src/farmbench/engine/community.ts:189,222` | source-verified |
+| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `get_community` / `get_reputation`. _[source-verified]_
-- **Handler.** `loadCommunityCatalog` loads neighbours once. _[source-verified]_
-- **Observation.** `get_community` lists standing/bands. _[source-verified]_
+- **Public tool + schema.** Exactly one registry entry; generated schema exposes every handler argument and alias (verified by unique-name enforcement at `TOOL_REGISTRY`). _[source-verified]_
+- **Engine mutation.** `loadCommunityCatalog` loads Hansen once; `findNeighbour` unique (src/farmbench/engine/community.ts:222). _[source-verified]_
+- **Observation.** `get_community`/`get_reputation` expose both (src/farmbench/tools/registry/community.ts:294-362). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-No conflation of relationship and NPC; both reachable.
+Neighbour relationship and NPC farm are distinct and reachable; no hidden prerequisites.

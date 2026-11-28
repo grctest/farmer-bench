@@ -1,23 +1,9 @@
-# Stage 8 — Products and quality grading (layer)
+# Stage 8 — Products and quality grading
 
-Intent: eggs ~0.85/hen/day converted to dozens, range premium persisted, grade from state, withdrawal blocks premium shipment.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Eggs accrue at Night (`livestock-tick-helpers.ts:549-557`) and are booked by `collect_eggs` (`species-husbandry.ts:233`); catalog base price 320¢/dozen (`catalog/data/products/livestock.json`), and dozens are integer-converted through the sale paths (`registry-livestock-sales.ts` / `registry-livestock-depth.ts`). Range eggs carry the 1.12 premium via `eggPremiumMultiplierFor` (`housing.ts:288`, consumed at `registry-livestock-sales.ts:252-253`); caged eggs do not.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| 0.85 eggs/hen/day | source-verified | `animals.json layer.daily_product_units_per_head=0.85`; `enterpriseDailyOutput:428-440` uses 0.85 but is an **observation-only** helper (`observe-alerts.ts:2160`). The actual egg lot is created by `registry-livestock.ts#collect` with dozens conversion (`1203-1206`) and `eggLotGrade` persisted (`:1588-1590`). |
-| 320¢/dozen | source-verified | `catalog/data/products/livestock.json` `eggs` base_price 320 per dozen. |
-| Range premium on sale | source-verified | `eggHousingPremiumMultiplier` from state (stage 2); caller-priced `eggPremium` ignored. |
-| Grade persisted | source-verified | `eggLotGrade:805` called in collect handler; sale consumes persisted lot grade. |
+Spent hens are priced at 150¢/head (`spent-hens` catalog row) through `send_to_processing` (`lat.md/livestock-systems.md:61`), which applies the same withdrawal/quarantine gates as `sell_product`. `processorDeliveryAcceptance` (`livestock-processing.ts:738`) derives grade from persisted state and caller grade arguments are ignored (`:723`).
 
-## Works
-Egg lots carry persisted grade and origin; premium is state-derived; caller cannot override price.
-
-## Broken / missing
-`enterpriseDailyOutput` is advisory/read-only — the production accrual is the `collect` tool, not an automatic Night credit. An agent that never collects gets no eggs. This is consistent with "effective" gating but should be explicit in observation.
-
-## Fix
-Add an `uncollectedEggs` estimate to the flock observation with the enabling `manage_livestock action:collect product=eggs` tool.
-
-**Regression:** positive 60 hens → 51 eggs/day → 4.25 dozen; negative withdrawal active → collect/sale blocked with code.
+Gap (L-F2): `get_herd_status` publishes `dailyOutput = enterpriseDailyOutput(...)`, a flat 0.85×head figure that does not reflect photoperiod, molt, health or collection state — the agent cannot see the realizable dozens before collecting.

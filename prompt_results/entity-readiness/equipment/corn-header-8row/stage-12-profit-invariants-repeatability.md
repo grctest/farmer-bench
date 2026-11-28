@@ -1,40 +1,27 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Entity:** `corn_header_8row` · **Verdict: Partial**
+**Entity:** `corn_header_8row` · **Verdict: Technical partial / economic not verifiable**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**; no economic claim.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Season clock / systems | `tick.ts#runTick:80` | source-verified |
+| Ledger / scoring / invariant / observation | `ledger.ts:141`; `scoring.ts#scoreFarmRun:968`; `invariants.ts` at `tick.ts:103`; `observe.ts:2377` | source-verified |
+| Cost inputs (source-owned) | prices `equipment.json:816-818`; fuel `machinery.ts:1280`; switch `:636`; repair `:824`; mismatch loss `harvest.ts:347` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition/loss/sale durable | `machinery.ts:453`; `storage-state.ts:104`; `ledger.ts` | source-verified | Settled | PASS |
-| One-seed profitability | No probe; haircut/window/lodging gaps remain | source-verified | Repeatable | FAIL |
+| Header, loss history, receivable survive tick/year | `runTick:80` + `assertStateInvariants` + `scoreFarmRun` | source-verified | Settled | PASS |
+| Guard paths fail safely (lodged stand, soybeans, broken header, full bin) | `harvest.ts`, `capacity.ts`, `drying.ts:1000` | source-verified | Recoverable | PASS |
+| Second-season wear/condition/resale durability | `withRecomputedResale:453` | source-verified | Repeatable | PASS (source-only) |
+| Fixed-seed 365-day run reaches terminal state | not probed | runtime-probed | Repeatable | NOT VERIFIED |
+| Header profitability | not probed | runtime-probed | Economical | NOT VERIFIED |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Effective PARTIAL (CH-01/03/04/06) · other source gates PASS · Repeatable PASS (source) / not verified (runtime).
 
-## Findings
+**Findings:** CH-01, CH-03, CH-04, CH-06 carry. Technical support partial; economic viability **not verifiable** from source-only, not inferred from the reference or one seed.
 
-- **CH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
-- **CH-03 (Medium)** — Lodging loss is weather-derived, not a persisted stand condition. Exact fix and regression scenarios: `findings-and-fixes.md`.
-- **CH-04 (Medium)** — Published resale anchor is not the cash realisation for the 8-row header. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

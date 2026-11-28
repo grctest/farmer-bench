@@ -1,40 +1,34 @@
-# Stage 5 — Outcome
+# Stage 5 — Outcome — prevented-planting indemnity farmer
 
-**Question:** Does a fixed-seed year show one real cash posting while an unfiled or duplicate notice pays nothing?
+**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for profitability.**
+
+A fixed-seed year must show exactly one real cash posting for a filed notice, and nothing for an unfiled or duplicate notice.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Status |
+| Gate | Symbol | Current source | Evidence |
 |---|---|---|---|
-| A Night sweep settles due prevented-planting items | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` line 112 calls `settleDuePreventedPlanting` | source-verified | Pass |
-| The sweep has a live tick caller | `engine/finance-system.ts` line 143 calls `settlementSweepsNight`; `createFinanceSystem` is assembled in `engine/systems.ts:215` (canonical `finance` slot in `engine/tick.ts:40`) | source-verified | Pass |
-| Settlement posts a balanced cash/other-income ledger entry and removes the item | `engine/insurance-engine.ts#settleDuePreventedPlanting` lines 363–389 (`postLedgerEntry`, `finance.cashCents = accountBalanceCents(ledger,'cash')`, scheduled filter) | source-verified | Pass |
-| Settlement emits a paid notice once per item | `insurance-engine.ts` lines 390–400 (`NOTICE-PREVENTED-PLANTING-${item.id}`, code `PREVENTED_PLANTING_PAID`) | source-verified | Pass |
-| Unfiled / duplicate / unlinked paths write no scheduled item and no ledger entry | `registry/insurance.ts` lines 471–551 return early with `UNKNOWN_POLICY`, `UNLINKED_EVENT`, `ACREAGE_REPORT_MISSING`, `INVALID_ACRES`, `ALREADY_FILED` | source-verified | Pass |
-| A fixed-seed observation of a single posting exists | No dispatcher probe run (no operator authorization) | not re-probed | Open |
+| Scheduled item | `tools/registry/insurance.ts:552–591` | One `prevented_planting_payment` item with engine-derived `amountCents` | source-verified |
+| Night settlement | `engine/insurance-engine.ts#settleDuePreventedPlanting` | :348–404 — filters due items, debits `cash`, credits `other_income`, removes item, emits `PREVENTED_PLANTING_PAID` | source-verified |
+| Live caller | `engine/finance/lending-night.ts:112` | Calls the settlement helper in the Night lending pass | source-verified |
+| Postings | `engine/ledger.ts#postLedgerEntry`, `engine/finance-system.ts:143` | Balanced entry; cash recomputed from `accountBalanceCents` | source-verified |
+| Duplicate / unfiled | `tools/registry/insurance.ts:542–551`, `:504–510` | `ALREADY_FILED` / `ACREAGE_REPORT_MISSING` write no item | source-verified |
+| Fixed-seed proof | `README.md:3`, `docs/reference/scripted-year-baseline.json` | Mixed crop-and-layer script unprofitable on seeds 1–3 | committed-artifact |
 
 ## Trace
 
-- **Tool/action:** `claim_prevented_planting` (morning/afternoon/evening) → scheduled item → Night finance sweep.
-- **Handler (filing):** `registry/insurance.ts:465` (see stage 4).
-- **Night caller:** `settlementSweepsNight` → `settleDuePreventedPlanting`, invoked by `createFinanceSystem` in the canonical `finance` tick slot.
-- **Engine mutation:** `postLedgerEntry` debits `cash`, credits `other_income`; `finance.cashCents` is recomputed from the ledger; scheduled item removed; notice appended.
-- **Ledger/NAV:** balanced posting; `scoreFarmRun`/`computeNav` read cash from the ledger-derived `finance.cashCents` (see `engine/scoring.ts#computeNav` line 757).
-- **Observation:** `PREVENTED_PLANTING_PAID` notice visible through the observation/notices surface.
+- **Exposed / reachable:** the filing and settlement path is wired end-to-end through registered tools and Night callers.
+- **Executed / effective:** source confirms one cash debit and one income credit per due item; the scheduled item is removed so a second Night cannot re-post.
+- **Observable:** the settlement notice is persisted and the claim marker survives.
+- **Settled / durable:** cash equals the recomputed ledger balance; no caller price enters the amount.
+- **Repeatable:** duplicate and unfiled branches write nothing (fail safely).
+- **Economic / runtime:** no dispatcher probe was run; a fixed-seed indemnity-only cash posting and persona profitability are **not established**. The published reference is a mixed-enterprise artifact and is unprofitable.
 
 ## What works
-
-There is one live, end-to-end settlement path: filing writes a scheduled item, the Night finance system settles it exactly once, and the payout is a real cash debit backed by a balanced `other_income` credit. The dedupe marker is not consumed by settlement, so a second filing for the same policy/event/year is refused before any money moves. The docs' "single posting and reconciliation" requirement (`lat.md/finance.md#Ledger`, `lat.md/finance-night.md#Insurance and payroll`) is satisfied at the code level.
+The once-only settlement rail is engine-owned, calendar-bound (`dueYearIndex`/`dueDay`) and balanced.
 
 ## What is broken or missing
+Runtime evidence gap only: the audited claim cannot be promoted to "runtime-probed" without operator authorization for a fixed-seed dispatcher run.
 
-Cash settlement is **source-verified, not runtime-probed**: no fixed-seed dispatcher run was authorized, so this audit cannot assert that a specific seed actually observed one posting, nor that an unfiled year paid zero. Separately, the claim tool accepts `acres` from the caller and only caps it at `min(filedAcres, insuredAcres)`; a caller who over-reports acres up to the filed cap receives the full indemnity even if no planting actually failed on those acres (the event, not the field, is the authority). This is a bounded authority gap rather than a mint.
-
-## Fix
-
-For runtime certainty, add a regression that runs a fixed-seed 365-day dispatcher with one filed claim and asserts exactly one `PREVENTED_PLANTING_PAID` notice and one cash/other-income pair. To close the acreage authority gap, derive eligible acres from the policy's `fields` and the event's affected-field seam rather than solely from the caller's `acres` argument, echoing any ignored caller acres.
-
-## Regression scenarios
-
-- **Positive:** one eligible multi-day event, one filed claim, one Night tick → exactly one balanced cash posting and one paid notice, and the scheduled item is gone on the next observation.
-- **Negative:** no claim filed, or a second claim for the same key, or a claim linked to a non-qualifying event → zero `PREVENTED_PLANTING_PAID` notices and an unchanged `finance.cashCents` across the Night tick (apart from unrelated postings).
+## How to fix
+With operator approval, run a minimal seed-1 dispatcher probe: enroll → file → advance to due day → assert exactly one `cash` debit and one `other_income` credit, then re-file and assert zero new postings. Record as runtime-probed evidence.

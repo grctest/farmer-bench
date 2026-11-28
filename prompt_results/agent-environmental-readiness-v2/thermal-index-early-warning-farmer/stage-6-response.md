@@ -1,13 +1,14 @@
-# Stage 6 — Response
+# Stage 6 — Response (thermal early warning)
 
-**Question:** do warning-driven actions mutate herd state before damage occurs?
+## Intent
 
-**Source-verified mitigation levers (all persisted seams, not caller flags):**
-- Wind-chill: `src/farmbench/engine/livestock-tick.ts:207-220` — `shelterKind` cuts added cold penalty (barn 0.1 → none 1) and mortality; housing tools set `herd.shelterKind`.
-- Heat load: `livestock-tick.ts:230-249` — `heatIntakeFactor` re-evaluated with `herd.ventilationAirflowHours`, density ratio from `HERD_HOUSING_CAPS`, and `waterReserveL > 0`; the multiplier is clamped `[0.75, 1.25]` and changes the nightly thermal health term.
-- Husbandry intake: `src/farmbench/engine/livestock-husbandry.ts:209-239` — the same persisted ventilation/density/water seams plus sheep shear relief and dairy shelter relief move `heatFactor`/`yieldMultiplier`.
-- Water: `src/farmbench/engine/water-operations.ts#checkStockWater` and `heat_trough` write a heated-trough seam read at `livestock-tick.ts:189,205`.
+The prompt asks whether warning-driven actions mutate herd state before damage occurs.
 
-**Assessment:** Responses are real state mutations with next-tick consequences. The warnings are not cosmetic. Caveat: mitigation requires the agent to set structural seams (shelter, ventilation, water) rather than a one-shot "act on warning" tool; `lat.md/livestock-systems.md` documents this persisted-seam pattern.
+## Verified implementation
 
-**Fix (MEDIUM):** attach `enablingTool` hints to `heatDanger`/`coldDanger` observation rows (e.g. `manage_livestock shelter`, `manage_water_ops heat_trough`) so a warned agent knows the one-step response.
+- Mitigation seams are persisted and consumed by the tick: `herd.shelterKind`, `ventilationAirflowHours`, and heated troughs change the next-tick cold/heat load (`livestock-tick.ts:207-249`). `source-verified`.
+- Hot-weather alerts point to `manage_livestock action:shelter` (`observe-alerts.ts:1183,1213`). `source-verified`.
+
+## Verdict
+
+**Works.** Responses mutate real persisted state and change next-tick loss; the gap is delivery (F1), not the mutation itself.

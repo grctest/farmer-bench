@@ -1,13 +1,9 @@
 # Stage 2 — Catalog lookup
 
-**Question.** Are `beef-calf` and a piglet row present in `livestock.json`? **Verdict: BOTH PRESENT — prompt premise stale.**
+Both young-stock product rows now exist; the earlier "no piglet row" finding is resolved.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `src/farmbench/catalog/data/products/livestock.json:115-129` defines `beef-calf` at 150000 cents/head with supplier `breeding_stock`; `:131-145` defines `piglet` at 5000 cents/head, also `breeding_stock`, with the note "Provisional weaned piglet; young-stock sale counterpart to beef-calf". Both are category `livestock` with `provenance.source:'estimate'`, `confidence:'low'`, so they pass catalog validation as provisional values.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Reachability `[RP]`.** `sell_product product='beef-calf'` returned `INSUFFICIENT_INVENTORY` with `availableQuantity:0` — the product is recognized and priced, but the agent must first mint a lot through `process_livestock` (a beef-cow-calf herd at wean eligibility). `sell_product product='piglet'` returned `INVALID_SALE` (stage 3).
 
-- `[SV]` `src/farmbench/catalog/data/products/livestock.json` contains `beef-calf` (`base_price.amount_cents: 150000`, unit `head`, supplier `breeding_stock`) and `piglet` (`5000` cents/head, notes "Provisional weaned piglet; young-stock sale counterpart to beef-calf").
-- `[SV]` Both rows are category `livestock`, so `sellLivestockProduct` will find them at `registry-livestock-sales.ts:403-408` (`UNKNOWN_ID` is not the failure mode).
-- `[SV]` `lat.md/catalog-domains.md#Products, markets, and finance` documents catalog loading; the earlier "no piglet product" premise came from an older audit sweep and is not true of current source.
-
-No missing-row finding. The coverage gap is in species mapping (stage 3).
+**Fix.** None for coverage itself; see species-mapping fix for the sellable half.

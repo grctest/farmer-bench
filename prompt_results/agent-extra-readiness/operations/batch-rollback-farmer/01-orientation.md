@@ -4,18 +4,15 @@
 Does the agent see the session's mutable state before submitting a batch?
 
 ## Documented intent
-Docs: `lat.md/tools.md#Dispatcher sessions` — sessions carry mutable run context; `lat.md/runner-internals.md#Session snapshots and perturbation` — snapshot captures every mutable seam.
+`lat.md/tools.md#Dispatcher sessions` and `lat.md/runner-internals.md#Session snapshots and perturbation`: sessions carry mutable run context; snapshots capture every rollback seam.
 
 ## Source-verified trace
-`ToolSession` (`dispatcher.ts`:280-300) holds `run`, `gridWorld`, `failureCounts`, `lockedCalls`, `idempotency`, `transcript`, reflection tracker. `get_action_capacity`/`get_observation` project run state, not the snapshot watermarks (`transcriptLength`, `checkpoint`, `persistedTranscriptLength`).
-
-## Runtime probe
-Not probed for snapshot internals.
+`src/farmbench/runner/dispatcher.ts#ToolSession:280-300` holds `run`, `gridWorld`, `failureCounts`, `lockedCalls`, `idempotency`, `transcript`, reflection tracker and persistence handle. `get_action_capacity`/`get_observation` project `run.state`, not the snapshot watermarks (`transcriptLength`, `persistedTranscriptLength`, `checkpoint`). No tool exposes a `sessionSnapshotStatus` read; grep of `registry*` found none.
 
 ## Verdict
-**GAP (Medium):** the agent can read run state but there is no public read of the pre-batch watermarks or checkpoint, so it cannot confirm what the snapshot captured before submitting a batch.
+**GAP (Medium).** The agent can read farm state but not the pre-batch watermarks/checkpoint, so it cannot confirm exactly what the snapshot captured before submitting a batch.
 
-## Finding and fix
-Expose a `sessionSnapshotStatus` read with watermark ids/checkpoint.
+## Fix
+Add a read-only `session_snapshot_status` tool exposing the captured watermarks and checkpoint id (excluding secret material).
 
-**Fix:** Medium
+**Evidence:** source-verified (`dispatcher.ts#ToolSession:280-300`, `session-snapshot.ts#SessionMutableSnapshot:11-35`, `registry.ts`).

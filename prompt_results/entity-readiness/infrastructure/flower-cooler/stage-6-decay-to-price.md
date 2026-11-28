@@ -1,16 +1,14 @@
-# Stage 6 — Decay-to-price
+# Stage 6 — Decay-to-price (flower cooler)
 
+**Intent.** Every florist outlet consumes the decayed grade; no caller can override grade/price; a cull cannot be sold as grade A.
 
-**Verdict: Pass (source-verified).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Grade discount table is canonical | source-verified | grade-discounts.ts:21 `GRADE_DISCOUNTS` (a=0,b=0.08,c=0.22,cull=0.65) |
-| Every sale outlet uses `settledLotPriceCents` | source-verified | markets.ts:763, market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, logistics.ts:1627 |
-| Decayed grade reaches price | source-verified | crop-quality.ts:782 (valueFactor from `flower.grade`) |
+| Price authority | `settledLotPriceCents` (`market-sale-paths.ts` 205) and `GRADE_DISCOUNTS` (128-129, `grade-discounts.ts`) consume persisted lot grade | Pass for lots |
+| Consistency | sale tools (market-channels/markets/markets-tool-sell-spot) use the same settlement helper | Pass |
+| Override | caller price/grade labels ignored by settlement (state-derived) | Pass |
+| Cooler gate | no requirement that bunches passed through a working cooler | Fail (F-C3) |
 
-## Trace
+**Evidence matrix:** settledLotPriceCents [source-verified Pass]; GRADE_DISCOUNTS [source-verified Pass]; no cooler precondition [source-verified F-C3].
 
-`settledLotPriceCents` (market-sale-paths.ts:128-141) uses the canonical `GRADE_DISCOUNTS`; all listed sale tools consume it, so a warm-held lot that decayed to cull earns visibly less and cannot be sold as florist_a by caller label. This satisfies the decay-to-price gate for flower lots, independently of a cooler asset.
+**Findings:** F-C3 (High). The grade-to-price chain works for lots; what is missing is the cooler dependency. **Regression:** + cooled lot earns more than warm-held lot; - (post-fix) sale with absent/failed cooler refused; cull cannot be sold as A.

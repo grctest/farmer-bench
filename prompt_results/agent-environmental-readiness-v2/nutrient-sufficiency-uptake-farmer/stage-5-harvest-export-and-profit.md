@@ -1,10 +1,13 @@
 # Stage 5 — Harvest export and profit
 
-**Verdict: FUNCTIONAL LOOP; NO PHYSIOLOGY-SPECIFIC PROFIT PROOF.**
+A fixed-seed 365-day year must make nutrient physiology consequential.
 
-- Harvest export debits pools: `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest:336-` and `src/farmbench/engine/crop-completion.ts:1687` apply the net removal through `applyNutrients`, capped by the available pool (`lat.md/crops.md#Yield and harvest`). The season therefore closes the N/P/K budget.
-- Yield is gated by sufficiency through the daily quality product (`agronomy.ts:1508-1510` → `crop-completion.ts:945-953, 2160-2171`), so keeping pools in range has a real settlement consequence.
-- **Gap:** no published fixed-seed season compares a physiology-aware fertilization plan against an MRTN-rate or blanket plan on profit. `docs/reference/scripted-year-baseline.json` seed 1 is unprofitable (`profitCents: -20105289`); root `README.md:3-5` disclaims it as an AI evaluation. **Source-verified from committed artifacts; no runtime probe run here.**
-- **Gap:** because the read tool hides the limiting nutrient (stage 4), an agent cannot reliably correct the pool that is actually capping growth.
+**Design intent:** `lat.md/crops.md#Yield and harvest` says harvest export is capped by the available pool; `lat.md/design-decisions.md#Comparability contracts` requires paired evidence.
 
-Design intent: `lat.md/enterprise-economics.md#Input cost and yield return`; `lat.md/design-decisions.md#Evidence over claims`.
+**What works (source-verified):** harvest export debits pools via `applyNutrients` (`crop-completion.ts:1687`), capped by the available pool; sufficiency- and pH-driven quality reaches yield through the settlement chain.
+
+**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `nutrient-sufficiency-uptake-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`), resolving the old "no physiology proof" finding at artifact level.
+
+**What is broken (source-verified + committed-artifact, Medium):** the spec is `soilLens('nutrient-sufficiency-uptake-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ['sufficient','deficient'])` (`lifecycle-drivers-environmental.ts:737-743`): a starting-pool contrast, not a uptake-shape/sufficiency-timing driver; hashes and delta match six other lenses and all reference seeds are unprofitable (F-3).
+
+**Verdict:** export is real; artifact proof is generic pool sensitivity, not physiology-timing proof.

@@ -1,14 +1,9 @@
 # Stage 2 — Dating primitives
 
-**Question:** do `addInfoDays` and `offsetInfoDays` advance dates correctly across the 365-day clock?
+`addInfoDays` and `offsetInfoDays` advance dates correctly on the 365-day clock. **Works.** [runtime-probed] [source-verified]
 
-**Source-verified — yes.** `src/farmbench/engine/info-state.ts`:
-
-- `#infoDate` (lines 257-265) rejects `yearIndex < 0` or `day` outside 1..365;
-- `#addInfoDays` (268-277) computes `absolute = yearIndex*365 + day - 1 + days`, requires a non-negative safe integer offset, and returns `{yearIndex: floor(absolute/365), day: absolute%365 + 1}` — correct wrap into the next year;
-- `#offsetInfoDays` (296-305) accepts signed offsets and clamps the absolute day at 0;
-- `#compareInfoDates` (280-282) orders on the same absolute-day basis.
-
-**Live callers:** `addInfoDays` is used at creation time by `createInstalledSensor` (`info-sensors.ts:129`), `createActiveSubscription` (`info-subscriptions.ts:108`), `receiveLetters` (`letters.ts:248`), `requestConsultation` (`consultation.ts:404`, 424), `get_advice` (`info-advice.ts:343`, 498), `market-advice.ts` pending expiry and `shop.ts`. `offsetInfoDays` is used by `get_advice` for `provisionalLabelDay` (`info-advice.ts:497`). No stale/duplicate implementation exists elsewhere.
-
-**Verdict:** functional and single-authority. No finding.
+- `infoDate` validates year ≥ 0 and day 1..365; `addInfoDays` maps `yearIndex*365 + day - 1 + days`, wraps to next year, rejects negative offsets; `compareInfoDates` orders on the absolute day — `src/farmbench/engine/info-state.ts:257-282`.
+- `infoNotExpired` is inclusive (`current <= expiry`) and `offsetInfoDays` accepts signed offsets but clamps at absolute day zero — `info-state.ts:284-305`.
+- Probes: `addInfoDays({0,365},1) = {yearIndex:1,day:1}`; `offsetInfoDays({0,1},-3) = {yearIndex:0,day:1}`; `infoNotExpired({0,5},{0,5}) = true`. [runtime-probed]
+- Live uses: `addInfoDays` for advice expiry (`info-advice.ts:343,498`), subscriptions/sensors (`info-economy.ts:496`), consultations (`consultation.ts:404,424`); `offsetInfoDays` for `provisionalLabelDay` (`info-advice.ts:497`). [source-verified]
+- Design intent: `lat.md/information-programs.md#Information dating`. [committed-artifact]

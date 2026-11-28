@@ -1,17 +1,13 @@
-# Stage 05 — Interaction with the enterprise — lime
+# Stage 05 — Interaction with the enterprise (lime)
 
-**Verdict: Pass (source-verified).**
+**Intent.** pH effect reaches yield/quality at the right stage; dependent reads consume persisted soil truth.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Effect reaches yield/quality | source-verified | agronomy.ts:1510; nutrient-demand.ts:760; yield.ts |
-| Dependent reads consume persisted truth | source-verified | soil fields are read by `nutrientSufficiency`/`phQualityFactor` from `field.soil` |
+| Soil -> quality | `phQualityFactor` (`soil.ts` 690-697): 1 in [6,7], down to 0.7 at pH 5/8 | Pass |
+| Yield | `yield.ts`/crop valuation consume persisted pH-derived factor | Pass |
+| Non-destructive labels | reads use persisted soil, not caller's claimed pH | Pass |
 
-## Trace
+**Evidence matrix:** phQualityFactor [source-verified Pass]; yield channel [source-verified Pass]; state-derived reads [source-verified Pass].
 
-- `phQualityFactor(field.soil.ph)` is consumed in `agronomy.ts:1510` and `nutrient-demand.ts:760`, so the lime-driven pH change reaches crop quality and demand through the persisted soil field.
-- No caller label can substitute for the persisted soil value at these call sites.
-
-No runtime probe.
+**Findings:** none. **Regression:** + limed acidic field raises quality/yield; - unlimed field keeps lower factor.

@@ -1,24 +1,48 @@
 # Verification — feed-hazard auditor farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
 
-## Overall verdict
-- Technical support: **Partially functional** (orientation, health cuts, condition/mortality, quarantine and mycotoxin stages pass mechanically; the refusal stage fails; recovery discoverability is partial).
-- Economic viability: **Not verifiable** — no fixed-seed 365-day run or avoided-loss measurement.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
-## Gate summary
-| Gate | Result | Basis |
+## Dispatcher and shared-infrastructure chain
+Dispatcher chain (source-verified): `TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` (`:736`) / `exportToolSchemas` (`:802`) → `availableToolsForState` (`:714`) → `validateToolArgs` (`runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`tools/registry-types.ts:325`) → `invokeTool` (`runner/dispatcher.ts:835`). `buildObservation` is at `engine/observe.ts:2377`; `postLedgerEntry` at `engine/ledger.ts:141`; `scoreFarmRun` / `computeDetailedNav` at `engine/scoring.ts:968` / `:1484`; `assertStateInvariants` at `engine/state/invariants.ts:106`.
+
+## Symbol-location audit (current owners)
+| Symbol | Current location |
+|---|---|
+| `feedHazardTrigger / feedHazardLotNotice / feedHazard` | `src/farmbench/engine/livestock-depth.ts (:108, :116-139)` |
+| `assessFeedHazard` | `src/farmbench/engine/livestock-ration.ts` |
+| `feedHazardHealthFactor` | `src/farmbench/engine/livestock-health.ts` |
+| `reserveQualityReport / conditionDrift / dailyMortality` | `src/farmbench/engine/livestock-reserves.ts` |
+| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts (:663)` |
+| `mycotoxinRiskIndex / preSaleStorageRiskView` | `src/farmbench/engine/drying.ts` |
+| `siloHeatingRisk / advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts` |
+| `failedStorageSpoilageFactor` | `src/farmbench/engine/infrastructure-assets.ts` |
+| `manageLivestock` | `src/farmbench/tools/livestock/registry-livestock.ts (:524-703)` |
+| `feedSafetyFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:1179` |
+| `storageToolEntries / inputsToolEntries` | `src/farmbench/tools/registry/storage.ts / inputs.ts` |
+| `observabilityToolEntries` | `src/farmbench/tools/registry/observability.ts` |
+| `advanceStoredCropQuality` | `src/farmbench/engine/crop-quality.ts` |
+
+## Evidence-class ledger
+| Material claim class | Count | Basis |
 |---|---|---|
-| Exposed | pass | tool entries at `tools/registry.ts:127,168,189` and `tools/livestock/livestock.ts:81`; quarantine sub-action hidden from schema/description (F3) |
-| Reachable | pass | `manage_livestock` requires livestock domain + herd (`livestock.ts:91-92`); storage/observability tools have no hidden prerequisites |
-| Executed | partial | feed handler executes assessment but not refusal (F1); Night tick and market passes traced with callers |
-| Effective | partial | health/feedQuality/mortality change; feed-time label caller-controlled (F2) |
-| Observable/recoverable | partial | storage risk/readouts live; hazard notice unconsumed (F4); hold/dispose work but undiscoverable |
-| Settled/durable | pass | feed/disposal ledger postings; Night shrink single writer (root lots skipped to avoid duplicate debit `market-system.ts:366-374`) |
-| Repeatable/economical | not verifiable | no probe |
+| source-verified | all findings + matrix rows | direct `src/` reads on the re-run date |
+| committed-artifact | 0 used as evidence | prior 2026-11-27 reports read as leads only |
+| runtime-probed | 0 | no fixed-seed dispatcher probe authorized/run |
+| historical | 0 used as evidence | prior claims not relied on |
 
-## Symbol-location audit
-All prompt-cited symbols were found in the current tree: `livestock-depth.ts#feedHazardTrigger:91`, `#feedHazardLotNotice:116`, `#feedHazard:205`; `livestock-ration.ts#assessFeedHazard:313`; `livestock-health.ts#feedHazardHealthFactor:149`; `livestock-reserves.ts#reserveQualityReport:295`, `#conditionDrift:136`, `#dailyMortality`; `livestock-tick.ts#advanceHerdForTick:663`; `drying.ts#mycotoxinRiskIndex:751`, `#preSaleStorageRiskView:985`; `storage-logistics.ts#advanceWetHoldingClocks:405`; `infrastructure-assets.ts#failedStorageSpoilageFactor:700`; `market-system.ts#createMarketSystem:198`; `agronomy.ts#createAgronomySystem:775`; `crop-quality.ts#advanceStoredCropQuality:1005`; `observability.ts#observabilityToolEntries:2569`; `registry-livestock.ts#manageLivestock` (via `livestock.ts:93`); `storage.ts#storageToolEntries:1502`; `inputs.ts#inputsToolEntries:136`. No stale-path finding for these; only the hidden `feedSafetyAction` seam (F3).
+## Gate coverage
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+Exposed: feed/quarantine sub-actions share one `manage_livestock` entry but the schema omits `feedSafetyAction` (F3). Reachable: requires livestock + owned lot; hazard sub-actions reachable only via permissive validation. Executed: feed handler debits/penalizes rather than refusing (F1); Night tick downgrades persisted lots. Effective: `feedLot`/`feedQuality` persisted and consumed by health/mortality; feed-time mold label is caller-supplied (F2). Observable: storage/hazard notices generic (F4). Settled: health/milk-dump costs post to ledger. Repeatable: quarantine/dispose path exists; avoided-loss economics not re-probed.
 
 ## Probe limitations
-No runtime, test-chain, or provider probe was run. Seed/ruleset/opening/horizon: not re-probed; 365-day horizon is design context only. All line numbers from 2026-11-27 reads; concurrent remediation edits may shift them.
+Runtime behavior, one-seed profitability, and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
+
+## Scope guardrails
+Hazard detection, refusal and recovery only. Ration optimization, breeding, health programmes and marketing are out of scope except where a hazard decision directly changes them.

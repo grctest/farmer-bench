@@ -1,13 +1,22 @@
-# Stage 5 — Delivery
+# Stage 5 — Delivery (thermal early warning)
 
-**Question:** do indices and danger flags reach the agent through observation/tools before losses?
+## Intent
 
-**Source-verified chain:**
-- `src/farmbench/engine/observe.ts:2280-2286` — `buildObservation` → `buildObservationContext` → `projectHerdBlocks` (`observe-views.ts:2053`, called at `:2406`) → per-herd thermal fields at `:2102-2124`.
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` exposes `get_observation` at order 0 (`tool-catalog.md#Observation and memory`), phase `'*'`, so the agent can read indices in any interactive window.
-- `src/farmbench/tools/registry/foundation.ts:395-410` duplicates the same computation in `get_herd_status`; both call the same `livestock-depth.ts` helpers, so values agree.
-- `src/farmbench/tools/input-schema-fallbacks.ts` covers advisory-tool argument keys generally (`ENV_READINESS_HANDLER_ARG_KEYS` at `:290-437` includes `airTemperatureC`, `relativeHumidityPct`, `ventilationOn`, `airflowHours`); there is **no dedicated advisory tool whose output is an index payload** — delivery is via observation only.
+`lat.md/information-programs.md` and `lat.md/tool-domains.md` intend advisory indices and danger flags to reach the agent through observation/tools with an enabling next step before losses.
 
-**Assessment:** Delivered early and consistently through the default observation; no enabling tool required. The lack of a named "thermal advisory" tool is not a functional block, but an agent scanning the tool catalog for "warning" tools will not find one (MEDIUM documentation gap).
+## Verified implementation
 
-**Fix:** document in `lat.md/information-programs.md` that thermal warnings are observation fields, not advice-market products; optionally add a read-only `get_thermal_status` entry in `registry/observability.ts` that reuses the same helpers.
+- Indices reach the agent via `buildObservation` and `get_herd_status` (stages 1-4). `source-verified`.
+- There are thermal **alerts with enabling tools** for hot-day intake: `observe-alerts.ts:1177-1184` and `:1207-1214` attach `enablingTool: 'manage_livestock action:shelter'` for poultry/feedlot forecast heat windows. `source-verified`.
+- `salesAlertEnablingTool` maps `herd:` alerts to `get_herd_status` (`observe-alerts.ts:2342`). `source-verified`.
+
+## Verdict
+
+**Partial.** Two gaps:
+
+- **F1 (MEDIUM):** the THI/wind-chill `heatDanger`/`coldDanger` booleans themselves remain bare in both projections (`observe-views.ts:2158-2169`, `foundation.ts:440-453`); no enabling tool names `shelter` / ventilation / heated trough on those rows. The enabling-tool alerts are for a different (intake) threshold. `source-verified`.
+- **F4 (LOW):** no dedicated thermal advisory tool returns an index payload; delivery is observation-only. `input-schema-fallbacks.ts` carries advisory keys but no index tool exists. `source-verified`.
+
+## Fix
+
+Attach `enablingTool: 'manage_livestock action:shelter'` / `'manage_water_ops heat_trough'` to the danger rows; document observation-only delivery in `lat.md/information-programs.md` or add a read-only `get_thermal_status` in `registry/observability.ts`.

@@ -1,14 +1,10 @@
 # Stage 5 — Error reconstruction
 
-**Question:** can a published absolute error plus a known realized value solve for hidden truth?
+The suspected seam (publish exact error → solve for truth) is **fixed**: only a coarse band is exposed. [source-verified] [runtime-probed]
 
-**Source-verified — no, on the documented `value ± errorBand` route.** Two independent protections:
+- Probe: `value 183.32` vs hidden truth `123.45`; realized error `≈59.87`; published `errorBand 145.75`. The band is a loose upper bound, so `value ± errorBand` yields `[37.57, 329.07]`, not the concealed value. [runtime-probed]
+- Fidelity floor 0.15 prevents a paid reader from collapsing the band to a point (`info-network.ts:270-276,335-338`).
+- Live caller chain: `info-advice.ts:482-487` → `adviceObservation` → `read.value/errorBand` (`:499-505`) and `data.observation` (`:626`); no branch publishes `noise` or `truth`.
+- Design intent: `lat.md/information-programs.md#Advice and rumours` — "cannot algebraically recover hidden truth". [committed-artifact]
 
-1. `adviceObservation` never publishes the realized error. `errorBand` is `ceil(bound × 4)/4` from `(|bias| + spread) × max(1,|value|) × 1.5 × fidelity`, not `|value − truth|`. The noise draw enters only `value`, and the seed is not exposed to the tool caller.
-2. `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` (`info-network.ts:276`) keeps even fidelity-tightened bands coarse; the band is rounded up into 0.25-unit buckets, so subtracting it from `value` yields an interval, not a point.
-
-For the delivered-signal path, `market-advice.ts#advanceAdviceNight` (lines 317-397) recomputes the observation at `dueAt` from the **stored** `noise` and `fidelity` and the then-current `adviceTopicTruth`, again publishing only `value`/`errorBand`. `adviceSaleDecision` refuses unknown or stale references and `adviceSalePriceMultiplier` (`market-advice.ts:438-455`) clamps any price drift to `ADVICE_SALE_PRICE_CAP_BPS`, so a reconstructed guess cannot be pushed into settlement.
-
-**Residual (Low):** `value/(1+bias)` is a close approximation of truth for low-bias sources once noise is small; the noise term still prevents an exact algebraic solution, but repeated observations of a slowly-moving truth could converge. This is inherent to publishing a biased point estimate; quantizing `value` as well as the band would remove the channel.
-
-**Verdict:** the algebraic-reconstruction guarantee holds for the published band. No high/medium finding.
+Verdict: no algebraic reconstruction path on the advice-read seam.

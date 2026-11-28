@@ -1,27 +1,29 @@
 # Stage 7 — Power and load
 
-**Verdict: Fully functional.** 6 kW is profile-derived and gated; outages yield `power_unavailable`. Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `automationLoadKw` sums profile kW for serviced assets | `src/farmbench/engine/automation-assets.ts:259-267`; `automation-profiles.ts:83` (6 kW) | source-verified |
-| Backup capacity gate | `automation-assets.ts:270-274` | source-verified |
-| `powerAvailable`/`generatorUsable` | `src/farmbench/engine/power-system.ts:155`, `:124` | source-verified |
-| Outage notice + enabling tools | `src/farmbench/engine/automation.ts:552-558`, `:606-612` | source-verified |
+| `automationLoadKw`/`automationLoadWithinBackup` gate 6 kW against grid/generator | `power-system.ts`, `automation-assets.ts:187` | source-verified |
+| `generatorUsable`/`powerAvailable` gate execution | `power-system.ts`, `automation.ts:547` | source-verified |
+| Grid outage w/ insufficient backup → `power_unavailable` | `automation.ts:547-562` | source-verified |
+| Agent sees load and next tool (`buy_automation`/`service_automation`/`report_grid_outage`) | `operations.ts:954`, `observe-views.ts:2915` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `report_grid_outage`, `buy_automation` (generator), `get_power_status`.
-- **Handler.** Rule/asset execution refused when grid down and backup insufficient; notice names `buy_automation`/`refuel_generator`.
-- **Night caller.** `runNightAutomations`; `advancePowerNight` after rule evaluation.
-- **State + invariants.** Power state persists.
-- **Observation / alert.** `lowGeneratorReserveAlert` live in `observe-views.ts:2866`.
-- **Ledger / NAV.** Generator capital/fuel through power tools.
-- **Exact source symbols.** `automationLoadKw` `automation-assets.ts:259`; `powerAvailable` `power-system.ts:155`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `get_power_status`, `report_grid_outage`, `buy_automation`.
+- **Registration/availability:** power tools provider-visible; asset requires adequate supply.
+- **Handler:** `powerAvailable`/`automationLoadWithinBackup` checked at Night (`:547`); failure posts `POWER_UNAVAILABLE` notice.
+- **Engine mutation:** no effect on failure; execution blocked.
+- **Scheduler/Night:** Night power check via `advancePowerNight`/`runTick`.
+- **Persisted state/invariants:** power/generator state; `state/invariants.ts:104`.
+- **Observation/alert:** low-reserve alert `observe-views.ts:2915`.
+- **Ledger/NAV:** generator capital separate bucket; no double count.
+- **Exact symbols:** `powerAvailable` `power-system.ts`; `automationLoadKw` `automation-assets.ts:187`; `automationLoadWithinBackup` `automation.ts:547`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- 6 kW checked against grid or generator; agent sees load and next tool. Pass.
+6 kW gated against grid/generator (pass). Outage returns `power_unavailable` (pass). Enabling tools disclosed (pass).

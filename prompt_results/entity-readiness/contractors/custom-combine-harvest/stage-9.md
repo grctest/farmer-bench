@@ -1,17 +1,35 @@
-# Stage 9 — Settlement and ledger/NAV
+# Stage 9: Settlement and ledger/NAV
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **settlement and ledger/nav** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Posting | `postLedgerEntry` `machinery.ts:2987-2999`; Night `coop-system.ts:1158-1170`; forfeiture `coop-system.ts:511-525` | source-verified |
+| No double charge | Night skips already-noticed bookings `coop-system.ts:902-903`; completion path does not repost the hire cost | source-verified |
+| NAV | `scoreFarmRun` counts contractor bookings `scoring.ts:1195`; expense/structures reflected once | source-verified |
+| Invariants | `engine/state/invariants-extra.ts:729` validates contractor bookings | source-verified |
+| Persistence | Bookings, ledger and reputation survive ticks; `dueYearIndex` makes them year-aware (`machinery.ts:501-507`) | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| One `contractor_expense` debit and cash credit at `ratePerAcre×acres` | `machinery.ts:2942-2954,3001-3006`; `contractor-capacity.ts:2374`/`machinery.ts:2510` | source-verified | Present |
-| No second charge at work-order completion | completion functions only mutate field/inventory | source-verified | No second posting found |
-| `scoreFarmRun` counts expense/grain | `scoring.ts#scoreFarmRun:968-1010`; `navAssetTotalCents:1022-1042` | source-verified | Cash/inventory included in NAV |
-| Ledger balanced / post-once | `ledger.ts#postLedgerEntry:141-199`; `coop-system.ts:902-903` (notice-id guard) | source-verified | Present |
 
-## Trace
-Immediate: `costCents = round(ratePerAcre*field.acres)` (`2510`), posted once via `postLedgerEntry` (`2942-2954`) with cash recomputed from `accountBalanceCents` (`3003`). Booked: `amountCents` is locked at hire (`2409`), settled once at Night (`coop-system.ts:1158-1199`) with a `NOTICE-CONTRACTOR-BOOKING-<id>` id guard (`902-903`). Reputation +2 is applied at both the immediate (`machinery.ts:2998-3011`) and Night-settled (`coop-system.ts:1171-1198`) paths — the prior report's "no +2 on settlement" is stale (CH-08). Grain from the real harvest enters inventory through `applyHarvestCompletion`, which `navAssetTotalCents` prices.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Posting | `postLedgerEntry` | source-verified |
+| No double charge | `coop-system.ts:902-903` | source-verified |
+| NAV | `scoreFarmRun` | source-verified |
+| Invariants | `engine/state/invariants-extra.ts:729` | source-verified |
+| Persistence | `dueYearIndex` | source-verified |
 
-## Verdict
-**Functional.** No money-mint or double-post path was found for this service.
+## Findings raised by this stage
+
+None.

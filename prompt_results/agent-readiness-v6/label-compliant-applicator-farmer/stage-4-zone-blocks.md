@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Zoned realism spray creation | spray_field with zones/zoneId | `acresForZoneCreate` resolves zone acres; blocks checked per zone | `checkZoneSprayBlocks` uses per-zone `zoneSpray` annual rates | Dispatch binds machine/operator; commit per zone | zone commit bit idempotent (`scheduler/zone-commit.ts`) | zone blocks carry zoneId + reason | n/a | registry-work-order-zones.ts:213, work-order-label-checks.ts:347 | source-verified |
-| Whole-field standard spray | spray_field | `checkStandardSprayBlocks` wraps `checkZoneSprayBlocks` with `targetZoneIds:[field.id]` | Same legal-mirror code path | Scheduler dispatch unchanged | field-level `sprayRateByProduct` | field-level block | n/a | work-order-label-checks.ts:497-513 | source-verified |
-| Creation/activation parity | spray_field then activate_work_order | Both re-derive capacity from state | Activation rechecks machine capability and operator qualification | `runScheduler` owns progress | `ResumeConditions`, pause/cancel invariants | activation hints on proposals | fuel/wear posted once | registry-work-order-activation.ts:129, scheduler/index.ts | source-verified |
-| Per-zone annual rate state | n/a | zonePlots from `field.zoneSpray` | annualAppliedLbPerAcre uses plot rate, falls back to field rate | n/a | `field.zoneSpray` per product | n/a | n/a | work-order-label-checks.ts:406-473 | source-verified |
+| Zoned spray refuses on legal-mirror cuts | `spray_field` (`zones`/`zoneId`, `realism_v1`) | `createSprayWorkOrder` calls `checkZoneSprayBlocks` when `rulesetId==='realism_v1'` and zones present | Returns `LABEL_VIOLATION` with per-zone blocks | n/a | No mutation on block | `blocks` detail per zone | n/a | registry-work-orders.ts:1617-1642 | source-verified |
+| Creation and activation use the same legal mirror | `spray_field`, `activate_work_order` | Both invoke the label checker with derived `legal` | Activation re-checks REI stamp via `reiEntryBlocked` | scheduler activation | `field.rei`, zone spray state | blocks carry zone id | n/a | registry-work-order-activation.ts:746-747 | source-verified |
+| Per-zone annual-rate state is consumed | `spray_field` | `zoneSpray[].sprayRateByProduct` read by zone checker | Annual rate feeds `ANNUAL_RATE` reason | n/a | per-zone annual state | warnings for priced cuts | priced at commit | work-order-label-checks.ts:471-473 | source-verified |
+| Zone-acre seam precedence is ambiguous | `spray_field` with shared zone id | `resolveZoneRequest` checks `field.zones` before `managementZones` | Books `field.zones` acres | n/a | acres committed on order | read tool may show other seam | rate × acres mispriced | registry-work-order-zones.ts:71-78 | source-verified |
 
 ## Complete source trace
 
-Creation calls `checkZoneSprayBlocks` only when `state.runConfig?.rulesetId === "realism_v1"` and an explicit zone list was supplied; `checkStandardSprayBlocks` always runs, wrapping the same checker with the field id as a pseudo-zone. Both consume the identical `legal` context object from `sprayLegalContextWithBuffer`, so legal-mirror parity is structural. Activation (`activateOperationWorkOrder`) re-derives capacity and checks machine capability rather than re-running the label gate; the scheduler owns progress and zone commits. Zone acres are resolved by `resolveZoneRequest` with `field.zones` precedence (L-04).
+`createSprayWorkOrder` resolves zones through `acresForZoneCreate` -> `resolveZoneRequest`, then, under `realism_v1`, calls `checkZoneSprayBlocks` with the same `legal` context used by the standard path. Legal-mirror cuts refuse per zone; off-label rates stay on the priced BOOK path. Activation re-checks an active REI stamp (`reiEntryBlocked`) before execution. The acre lookup prefers `field.zones` over `field.managementZones` when an id exists in both (L-04), so the booked acreage can diverge from the observed seam.
 
 ## Stage findings
 
-- L-04: shared zone id resolves the realism seam first.
+- L-04: shared zone id resolves the realism-seam acreage first.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

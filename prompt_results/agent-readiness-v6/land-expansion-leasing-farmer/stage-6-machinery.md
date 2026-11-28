@@ -1,19 +1,24 @@
 # Stage 6 — Machinery
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Catalog/engine pricing, capacity, fuel/parts, automation power/service, contractor booking and real machine/crew slots are live for expanded acres.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_contractor_market`, `buy_machine`, `lease_machine`, `hire_contractor`, `lay_up_machine`, `buy_automation`, `service_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status`, `refuel_generator` — one entry each (source-verified) |
-| Reachable | Pass | Catalog machines/automation, cash, contractor standing, power/service prerequisites (source-verified) |
-| Executed | Pass | `buyMachine` (`equipment-acquisition.ts:53`), `bookContractor` (`contractor-capacity.ts:352`), `buyAutomationAsset`/`serviceAutomationAsset` (`automation-assets.ts`) (source-verified) |
-| Effective | Pass | `capacityResourcesForState` (`scheduler/capacity.ts:194`) has live scheduler, activation and observation callers (source-verified) |
-| Observable/recoverable | Pass | `get_contractor_market`, `get_automation_status`, outage/fuel notices (source-verified) |
-| Settled/durable | Pass | `machineryLeaseNight` (`obligations-night.ts:359`), automation/power Night passes (source-verified) |
-| Repeatable/economical | Pass | Purchased/leased machines add schedulable slots for expanded acres (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Buy/lease/sell machine | `src/farmbench/engine/equipment-acquisition.ts#buyMachine:53`, `#sellMachine:83`, `#leaseMachineCostCents:107` | source-verified | pass |
+| Contractor capacity | `src/farmbench/engine/contractor-capacity.ts#bookContractor:352` | source-verified | pass |
+| Automation | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset:142`, `#serviceAutomationAsset` (recently wired) | source-verified | pass |
+| Power/generator | `power-system.ts#installGenerator:322`, `#advancePowerNight:232` | source-verified | pass |
+| Schedulable capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState:193` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`buyMachine` records purchase basis, charges cash and appends a machine; `leaseMachineCostCents` (`equipment-acquisition.ts:107`) is engine-derived. `bookContractor` adds contractor capacity with cancellation recovery. `capacityResourcesForState` is called by `scheduler/index.ts:620,1854`, `registry-work-order-activation.ts:151`, `herd-work.ts:114` and `observe-views.ts:3080`, so added machinery/crew becomes real schedulable capacity. `advancePowerNight` and `advanceInfrastructureNight` run through `automation.ts:638,383`. No runtime probe was run.
+- **Exposed:** `get_contractor_market`, `buy_machine`, `lease_machine`, `hire_contractor`, `lay_up_machine`, `buy_automation`, `service_automation`, `get_automation_status`, `report_grid_outage`, `refuel_generator` registered once.
+- **Reachable:** requires cash/standing; contractor booking has capacity and cancellation.
+- **Executed:** handlers price from catalog/state; automation requires power/service; Night updates condition and power.
+- **Effective:** purchased/leased machines and crews add real schedulable slots through `capacityResourcesForState`; no caller-forged capacity.
+- **Observable/recoverable:** status tools disclose capacity/fuel/parts; outage reports name enabling tools.
+- **Settled/durable:** capital posts once; condition/resale bounded; snapshots survive ticks.
+- **Repeatable/economical:** second acquisition cycle works; payback not runtime-probed.
+- No open finding in this stage.

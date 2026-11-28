@@ -1,43 +1,35 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
 ## Claim under audit
 
-Does a price-observation tool expose the seeded path and current evening close before any sale?
+Does a price-observation tool expose the seeded price path and current evening close before any sale is attempted?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Tool registry plumbing | source-verified | `TOOL_REGISTRY` asserts name uniqueness at module load (`tools/registry.ts:578-644`); `providerVisibleTools()` filters placeholders (`:736-738`); `exportToolSchemas()` emits closed schemas (`:802-834`); `availableToolsForState()` filters phase/availability/domain (`:714-733`). |
-| `get_market_prices` | source-verified | `tools/registry/observe.ts:831-836`, domain `observe`, phase `*`, returns the live `MarketState` (pricesCents, priceProfiles, priceProvenance, lastClose). |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `tools/registry/observe.ts#get_market_prices:832-841` | source-verified | returns `state.market ?? createMarketState()` — current `pricesCents`, `priceProfiles`, `priceProvenance`, `lastClose` |
+| `markets.ts#createMarketState:376-416` | source-verified | builds profiles, prices, provenance, `basePricesCents` |
+| `observe.ts:2647-2658` marketReport slice | source-verified | rhythm/forecast context when present |
+| Forward path tool | source-verified (absent) | no `get_market_path` symbol (S1-03) |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Orientation | `get_market_prices` (phase `*`) | provider-visible single entry | read-only `state.market` return | none | read-only | current close + peak-day profiles | none | `tools/registry/observe.ts#get_market_prices`, `markets.ts#createMarketState` | source-verified |
+| Exposed | `get_market_prices` (observe, phase `*`) | one provider-visible entry | read-only | n/a | `state.market` | current close + profiles | n/a | `observe.ts#get_market_prices` | source-verified |
+
+The agent sees the current close and the peak-day parameters, but not the seeded future closes. Peak days are published in `DEFAULT_PRICE_PROFILES` (`markets.ts:247-356`). **S1-03 (Low)**.
 
 ## Verdict
 
-**Partially functional.** Current close and peak-day profiles are exposed source-verified; the deterministic forward path is not pre-quoted (S1-03). No runtime probe.
-
-## Findings raised by this stage
-
-### S1-03 — Low — Price observation exposes only the current close, not the deterministic forward path
-
-`get_market_prices` returns `state.market ?? createMarketState()` (`tools/registry/observe.ts:831-836`), so the agent sees `pricesCents`, `priceProfiles` (peak days) and `lastClose` but not the seeded future closes. The path is replayable, not pre-quoted; pulse timing must be inferred from peak days.
-
-**Fix:** Add a read-only `get_market_path` tool that steps `stepMarketPrices` over the remaining horizon on a cloned state without mutating live state, and label it provisional.
-
-**Positive regression:** An agent can read projected closes for days 150/225 before selling.
-
-**Negative regression:** No forward path is available and the agent must guess peak days; test must fail after fix.
+**Partially functional (source)** — current close visible, forward path absent. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: read prices before selling and see `lastClose`/`priceProfiles`. Negative: assert a future path is returned; today it is not.
+Positive: an agent reads day-150/225 projected closes before selling (after S1-03). Negative: only the current close is available; test must fail.
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

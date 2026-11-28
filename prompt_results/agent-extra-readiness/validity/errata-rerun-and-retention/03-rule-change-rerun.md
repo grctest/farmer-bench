@@ -1,27 +1,9 @@
 # Stage 3 — Rule-change rerun
 
-Intent: does `requiresRerunForRuleChange` force fresh runs instead of accepting errata?
+Verdict: works in the release workflow. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`errata.ts#requiresRerunForRuleChange:103-107` returns `changedRules.length > 0`. New since the stale audit, `scripts/release.ts#evaluateRuleChangeRerun:63-91` combines it with `ERRATA_VERSION_POLICY.requiresRerunForRuleChange`, classifies manifests as fresh when the committed `rulesHash` matches or `runNumber > 1` (with a non-empty seed), and returns `pass: fresh.length > 0`. `runReleaseWorkflow:147-174` computes `rerun` and blocks with `RULE_CHANGE_RERUN_GATE` before executing any command (`:172-174`), recording the summary in `release.json` (`:241`).
 
-- `src/farmbench/validity/errata.ts#requiresRerunForRuleChange:103-107` — `changedRules.length > 0`.
-- `ERRATA_VERSION_POLICY:21-31` declares `requiresRerunForRuleChange: true` and `overwriteHistoricalEvidence: false`; E1/E2 explicitly say "preserve, annotate and run a new evaluation" / "patch, mark invalidated entries and re-run".
-- `ERRATA_REGISTER:18` is empty (no confirmed reporting bug); `errataAffecting:87-100` filters by version; `recomputeReportingErratum:41-51` permits E3 correction **from saved components without rerun**.
+Probes: `changedRules:[]` → `{required:false, pass:true}`; `['rulesHash']` with one stale and one fresh manifest → `{required:true, stale:['old'], fresh:['fresh'], pass:true}`; with only stale manifests → `pass:false`.
 
-## Caller chain
-Repo grep for `requiresRerunForRuleChange`: only the definition at `errata.ts:103` and the property literal `ERRATA_VERSION_POLICY.requiresRerunForRuleChange` at `:30`. No production caller.
-
-## Evidence matrix
-
-| Claim | Class | Evidence |
-|---|---|---|
-| Helper returns true for any change | runtime-probed | Inline probe: `requiresRerunForRuleChange(['rulesHash'])` → true; `[]` → false. |
-| No report/release enforces it | source-verified | grep above; `season/reports.ts` does not import `errata.ts`. |
-
-## Verdict
-**Policy-only.** The rule exists as documentation and a helper; no pipeline calls it after a rule change. Old results can remain ranked with only an annotation at best.
-
-## Fix
-Wire `requiresRerunForRuleChange(changedRuleIds)` into `scripts/release.ts#runReleaseWorkflow` and `season/reports.ts#buildSeasonLeaderboard`; when true, mark all manifests whose `rulesHash` differs from the committed one as `excludedFromRanking` and require a fresh seeded run before publish.
-
-**Regression scenario.** Positive: no changed rules, current hashes → board builds. Negative: change `rulesHash` in one manifest → that row excluded, release blocked with the changed id list.
+Gap: V1 fairness still compares models only to each other (E16-F4).

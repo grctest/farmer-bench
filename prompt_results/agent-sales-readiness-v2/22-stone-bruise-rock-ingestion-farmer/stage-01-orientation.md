@@ -1,24 +1,27 @@
-# Stage 1: Orientation — stone load, rock risk and machine condition
+# Stage — Orientation
 
-**Auditor question.** Does buildObservation expose stone load, rock-risk zones and machine condition before fieldwork?
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-The agent must see a stony field and a grounded or worn machine before committing to a harvest order.
+Does `buildObservation` expose stone load, rock-risk zones and machine condition before fieldwork?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/observe-views.ts:1692-1702` emits `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick` and `stoneBruiseRiskAfterPickPct` from `engine/soil-grading.ts#stoneBruiseRiskPct`/`stoneCeilingByCrop`. Machine condition and `grounded` are emitted at `observe-views.ts:1530-1538` from `machine.condition` and `machine.outOfService`; `engine/observe-alerts.ts:1134-1141` raises a condition-service alert. `engine/state/land-state.ts:82` declares `RockTrapState`, but a `src/`-wide grep finds no observation field for it.
+`src/farmbench/engine/observe-views.ts:1736-1738`; `src/farmbench/engine/observe.ts:756-758`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. No field-level stone readout was exercised by the crop-only seed-1 driver; this stage is source-verified.
+## Verified result
 
-## Verdict
+PARTIAL — `stoneBruiseRiskPct` and `stoneBruiseRiskAfterPickPct` are now published on the field view (an improvement since the prior audit), but trap engagement has no observation field.
 
-**PARTIAL — stone load, bruise risk and machine condition are observable; rock-trap engagement is not.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01), [F-02](findings-and-fixes.md#f-02)
 
-Expose `rockTrap.engaged` and last-damage cost on the machine slice with `enablingTool` for the configuring tool.
+## Fix pointer
 
+Add trap state and the realized dockage share to the field/lot view.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

@@ -4,18 +4,18 @@
 With more orders than slots, does the scheduler queue rather than over-bind?
 
 ## Documented intent
-Docs: crop-work tools bind a runnable machine/operator or queue; `selectNextQueuedOrder`/`preemptForHigherPriority` govern dispatch.
+`lat.md/scheduler.md:79`: crop-work tools bind a runnable machine/operator or queue; `#Scheduling loop` covers `selectNextQueuedOrder`/`preemptForHigherPriority`.
 
 ## Source-verified trace
-`scheduler/index.ts` binds `usedMachineIds`/`usedOperatorIds` (1349-1355), `boundTrucks` vs `truckSlots` (1357-1358,1413-1416), and `crewHoursAfterReserves` gate in `registry-work-order-activation.ts`:984-988; queued orders counted in `get_action_capacity` (210-212).
+`src/farmbench/engine/scheduler/index.ts` binds `usedMachineIds`/`usedOperatorIds` (`:1349-1355`), compares `boundTruckSlots` to `truckSlots` (`:1357-1358`, `:1414-1416`), and adds a truck binding at `:1463`; `get_action_capacity` reports `boundMachines`/`schedulableMachines` and `queued` (`registry/scheduler.ts:268-284`). Activation honors the reserve budget (`registry-work-order-activation.ts:988-992`).
 
 ## Runtime probe
-Not probed: no over-order batch was submitted; this conclusion is source-verified only.
+Not probed with an over-order batch this run; conclusion is source-verified only.
 
 ## Verdict
-**WORKS (source-verified, not probed)** — binding gates exist on all three resources. This is the one stage where the prompt's requested runtime probe was not run.
+**WORKS (source-verified, not probed).** Binding gates exist on machine, operator and truck resources.
 
-## Finding and fix
-Add a `--seed 1` overload probe that submits >slots orders and asserts `queued` grows while bound counts stay at the cap.
+## Fix
+Add a `--seed 1` overload probe that submits more orders than slots and asserts `queued` grows while bound counts stay at the caps. Currently the agent cannot see bound/schedulable truck slots (Medium finding in `findings-and-fixes.md`).
 
-**Fix:** Low
+**Evidence:** source-verified (`scheduler/index.ts:1349-1463`, `registry/scheduler.ts:268-284`).

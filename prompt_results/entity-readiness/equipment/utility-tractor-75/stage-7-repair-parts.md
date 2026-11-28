@@ -1,4 +1,4 @@
-# Stage 7 — Repair and parts — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 7 — Repair and parts — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,32 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: downtime 2/4 + 0/5/2 − express − yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824, #repairPartsDelayDays:810` |
-| source-verified: express 1.5× quote | `engine/machinery.ts#repairQuoteCents:855, #REPAIR_EXPRESS_MULTIPLIER:807` |
-| source-verified: NAV gain − cash charge | `engine/machinery.ts#repairNetNavCents:912` |
-| source-verified: auction 3% + 15,000¢, ±10% noise, 4%/yr floor 0.4, relist 7,500¢ | `engine/machinery.ts#auctionSettlement:1711, #auctionRealisedGrossCents:1560, #AUCTION_RELIST_COST_CENTS` |
-| source-verified: lien release gate on sale/auction | `tools/registry/machinery.ts#sell_machine:1493, tools/registry/machinery-auction.ts:164` |
-| source-verified: yard skill/crew gate | `tools/registry/machinery-repair.ts#repairToolEntries:45` |
-| source-verified: shop parts/lead seam | `engine/shop.ts#SHOP_PARTS` |
+| source-verified: repair quote and NAV debit helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
+| source-verified: downtime 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
+| source-verified: express 1.5×; yard half cash quote + spare-parts lot + skill ≥0.5 worker for 4 crew-hours | `tools/registry/machinery-repair.ts#repairToolEntries` |
+| source-verified: value basis prevents NAV compounding | `engine/machinery.ts#realisticResaleValueCents:477` |
 
 ## Full implementation trace
 
-**Public tool/action.** `repair_machine` (`machinery-repair.ts:45`), `schedule_maintenance`, optional shop job.
+**Public tool/action.** `repair_machine` with express/yard alternatives.
 
-**Schema/registration.** One repair entry; closed schema admits express/yard/vendor/parts flags and worker id.
+**Registration/availability.** Repairs are phase-gated; yard repair requires a spare-parts lot and a qualified worker, otherwise a specific rejection is returned.
 
-**Availability.** Cash, parts and worker skill gates are handler-side; `hasSpareParts` sets `partsStatus`.
+**Handler → engine mutation.** `repairQuoteCents` and `repairNetNavCents` derive cash and NAV amounts from the stable full-condition value basis. `repairDowntimeDays` adds parts delay (0 in stock / 5 at peak / 2 otherwise), subtracts 1 for express and 1 for yard, and floors at 1 day. Express costs 1.5×; yard costs half the cash quote and consumes the parts lot and 4 crew-hours of a skill ≥0.5 worker.
 
-**Engine mutation.** `repairDowntimeDays` = 2/4 + 0/5/2 − 1 express − 1 yard, floored at 1; `repairQuoteCents` applies 1.5× for express; `repairNetNavCents` = value gain − cash charge; condition writes route through `withRecomputedResale`.
+**Scheduler/Night.** Out-of-service machines resume at the stamped readiness day; bound orders pause meanwhile.
 
-**Scheduler/Night.** `completeReadyRepairs` (`machinery-system.ts`) restores readiness at `readyTick`; yard repair requires a spare-parts lot and skill ≥0.5 worker for 4 crew-hours.
+**Persisted state/invariants.** Cash, NAV, condition, parts inventory and readiness day persist; integer amounts.
 
-**Observation.** Repair quotes and downtime are returned in tool data and notices.
+**Observation/alert.** Status and rejection data disclose quote, downtime and missing prerequisites.
 
-**Ledger/NAV/invariants.** NAV debits the true cost once via the changed resale and cash posting.
+**Ledger/NAV/settlement.** True cost debits NAV once; no compounding from a low resale basis.
 
 ## Conclusion
 
-Quote, downtime, parts delay and NAV consequence are state-derived and live. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Repair quotes, parts and downtime are persisted and caller-proof. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

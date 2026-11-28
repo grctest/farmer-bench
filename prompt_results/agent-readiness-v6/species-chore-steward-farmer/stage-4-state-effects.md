@@ -1,26 +1,39 @@
 # Stage 4: State effects — species-chore steward farmer
 
-Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — litter/brooder/health/care stamps persist and reach welfare/tick consumers; egg collection only books accrued units and has no inventory consumer.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Litter condition raised +20 capped 100 | `species-husbandry.ts:225-231` | source-verified | pass |
-| Brooder temp written to top-level herd | `patch.brooderTempC`, `tickPatch` `:216-222,333-336` | source-verified | pass |
-| Care stamp reaches welfare | `recordCareTask` `care.ts:368-409` → `careStatus` `care.ts:274-323` → `engine/livestock-welfare.ts:142,161` | source-verified | pass |
-| Care stamp reaches health penalty in tick | `careStatus(...).healthPenaltyPerDay` `engine/livestock-tick.ts:520` | source-verified | pass |
-| Health delta persists | `healthPct: min(100, health+delta)` `species-husbandry.ts:345` | source-verified | pass |
-| Egg units credited | `eggsCollectedDozens` `:276`; actual `productUnits` minted only by nightly layer tick (`layerProductionFactor` `:242`; comment `:240-241`) | source-verified | partial: no new saleable inventory from collection |
-| Care stamp has direct health effect | `CARE_TASK_SPECS` `care.ts:54`; `recordCareTask` applies spec health `care.ts:364-367,410+` | source-verified | pass |
+| Litter/brooder stamps persist | `engine/species-husbandry.ts#performSpeciesChore:216-232` | source-verified | pass |
+| Care-ledger stamps reach welfare/health | `engine/care.ts#recordCareTask / #careStatus` | source-verified | pass |
+| Egg dozens from accrued units | `engine/species-husbandry.ts:264-276` | source-verified | partial: no saleable lot (F3) |
+| Guardian walk reaches predation risk | `predation.ts#predationRisk:399-401` | source-verified | partial: filtered (F1) |
 
 ## Complete trace
-- **Public tool**: `perform_species_chore` as stage 3.
-- **Engine mutation**: `speciesDetail` patch + top-level `brooderTempC`, health, care ledger.
-- **Night consumer**: `advanceSpeciesChoresNight` `engine/species-husbandry.ts:535-609` decays litter by 2/night, expires brooder after 7 days, deducts 2 health below 40% litter and 1 for out-of-band temperature.
-- **Persistence/invariants**: `SpeciesDetailState` persisted on herd; `assertStateInvariants` `engine/state/invariants.ts` invoked in `tick.ts`/`facade.ts`.
-- **Observation**: `get_species_status` spreads detail; `get_observation` projects care status via `observe-views.ts:2620-2628`.
-- **Ledger/NAV**: `postLedgerEntry` single posting; `scoreFarmRun` (symbol in `engine/scoring.ts`) values herds via `livestockNavValueCents`.
-- **Finding**: F3 (Medium) — collection is an accrual bookkeeping action, not a mint; if docs promise saleable eggs from the chore, that is materially misleading.
+- **Public tool/schema**: No new tool; reads via `get_species_status` / `get_welfare_report`.
+- **Registration/availability**: Dependent on registered herd and prior chore.
+- **Handler**: Chore handler patches `speciesDetail` and top-level `brooderTempC`/health.
+- **Engine mutation**: `litterConditionPct`, `brooderTempC`, `eggsCollectedDozens`, care stamps, `healthPct + healthDelta`.
+- **Scheduler/Night caller**: `advanceSpeciesChoresNight` decays litter/expiry and emits missed notices.
+- **Persisted state/invariants**: Care stamps consumed by `careStatus`; egg stamp terminal (F3).
+- **Observation/alert**: Effects visible in status/observation; `SPECIES_CHORE_MISSED` generic only (F4).
+- **Ledger/NAV settlement**: No direct NAV line; herd value via `livestockNavValueCents`.
+- **Exact symbols/evidence**: As matrix; all source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective partial (F3 no saleable egg inventory; F1 walk stamp has no risk consumer).
+
+## Findings
+F3 (Medium), F1 (High). Evidence: source-verified.

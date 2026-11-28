@@ -1,10 +1,20 @@
 # REI and labels
 
-Label reasons are now partially blocking and REI is enforced in several paths; the standard work-order creation path still treats most label findings as warnings.
+Checks that re-entry and label gates block unsafe orders rather than only warning.
 
-- **S** `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (`:91`) is called by `src/farmbench/tools/registry-work-orders.ts:1667`; `#BLOCKING_LABEL_REASONS` (`:276`) now contains `PHI`, `REI`, `PLANT_BACK`, `BUFFER` and `CROP_UNLABELED` (runtime **R** probe of the exported set). Earlier claim that only PHI/REI/PLANT_BACK/BUFFER existed is **STALE** on the `CROP_UNLABELED` addition.
-- **S** `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` (`:343`), `#stageAllowed`, `#bufferMet`, `#reiUntilTickFromHours` (`:1201`) and `reiEntryBlocked` feed the work-order planning/activation gates (`registry-work-order-planning.ts:377–385`, `registry-work-order-activation.ts:695,1053`, `tool-codes.ts:549,568,762`). `src/farmbench/engine/crop-operations.ts:749–773` writes the REI field at spray settlement.
-- **S / finding** off-rate, rainfast and annual-rate-exceeded findings from `applySprayLabelChecks` remain warnings unless promoted into `BLOCKING_LABEL_REASONS`; on `standard` a labelled-but-suboptimal spray can still be booked. Finding SR-3 (Medium): choose one contract — either return `LABEL_VIOLATION` from the spray creator for all unsafe reasons, or state in `lat.md/compliance-trade.md#Application label checks` that only the five listed reasons block on `standard`.
-- **R** no REI injection probe was executed in this pass; the gate claims are source-verified only.
+## Documented intent
+- `lat.md/crop-operations.md#Interventions` (REI/drift), `lat.md/tool-domains.md` (work-order label checks), `lat.md/weather.md` (work windows).
 
-Verdict: hard gates exist for the five published reasons; off-rate/advisory label warnings remain priced rather than blocked.
+## Current source
+- `BLOCKING_LABEL_REASONS` blocks only `PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED`; `STRICT_BLOCKING_LABEL_REASONS` adds stage/rate/pollinator/wind/rainfast/inversion but applies only under strict mode. `[source-verified]` (`tools/work-order-label-checks.ts:276–311`).
+- `assessWorkWindow` is referenced only by observation/observability views (`observe-views.ts`, `tools/registry/observability.ts`, `tools/registry/work-windows.ts`) — no spray/harvest creation path consumes its smoke/lightning verdict. `[source-verified]`.
+- `reiUntilTickFromHours` exists as the REI gate. `[source-verified]` (`engine/application-constraints.ts`).
+
+## Gap
+- **SR-3 (still open, Medium):** on `standard`, rainfast/under-rate/annual-rate findings stay warnings and work-window setbacks do not gate field work. `[source-verified]`.
+
+## Resolved
+- Earlier "off-label sprays entirely unguarded": **fixed** — five blocking reasons exist. `[source-verified]`.
+
+## Verdict
+Published blocking reasons: **pass**. Full advisory set → gate: **gap**.

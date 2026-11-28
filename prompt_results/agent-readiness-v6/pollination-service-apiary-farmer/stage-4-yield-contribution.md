@@ -1,25 +1,22 @@
-# Stage 4 — Yield contribution
+# Stage 4 — Yield contribution and settlement
 
-Verdict: **Fully supported by source** for the yield mechanic; **defective cash direction** for the pollination-service revenue (F100-01).
-
-## Public tool, schema and registration
-
-No dedicated tool: yield contribution is a Night/flowering settlement and a harvest-completion settlement, not an agent action. Callers are `settleFieldWeatherAndSoil` consumers in `engine/agronomy.ts:893` (flowering tick) and `engine/crop-completion.ts:2127` (harvest).
+**Verdict:** Not functional for this persona. Bloom delivery and booking-fee fallback are live, but every settlement is posted `debit contractor_expense / credit cash`, so renting out the farm's own colonies reduces cash and never books revenue (F100-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | n/a | Engine settlement, not a tool |
-| Reachable | Pass | Rented colonies need an accepted contract and a field seam (source-verified) |
-| Executed | Pass | `canonicalPollinationFactor` called at flowering and harvest with rented hive credit (source-verified) |
-| Effective | Pass | `pollinationFactor` feeds `pollinationFactor:` into crop stand settlement (`agronomy.ts:1537`) and multiplies harvest `valueFactor` (`crop-completion.ts:2170`) (source-verified) |
-| Observable/recoverable | Pass | `rentedHivesForField` also feeds `observe-alerts.ts:1985` and `observability.ts:671` (source-verified) |
-| Settled/durable | Fail (cash) | `settleApiaryTick` posts `contractor_expense` debit / `cash` credit for every settlement (`bees.ts:1591-1607`); `cash` is an asset so a credit reduces cash (`ledger.ts:217`). Colony rental is booked as an outflow, never as revenue. |
-| Repeatable/economical | Not verifiable | No fixed-seed 365-day run was performed; source arithmetic shows a cash debit, so the persona cannot earn fee revenue as modelled. |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Bloom factor from rented colonies | `src/farmbench/engine/bees.ts#pollinationFactor`, `#pollinationSensitivity` | source-verified | pass |
+| Delivery/booking split | `bees.ts:1555-1580` settles `settlementKind: 'delivery' | 'booking'`, booking-only when no colonies delivered | source-verified | pass |
+| Own-colony contracts | `registry-apiary-contracts.ts:406-414` selects colonies from `state.apiary` | source-verified | pass |
+| Revenue posting | `bees.ts:1591-1608` posts `debit contractor_expense / credit cash` for all contracts | source-verified | **F100-01** |
+| Cash asset sign | `src/farmbench/engine/ledger.ts#accountBalanceCents` treats `cash` as an asset, so a credit decreases cash | source-verified | **F100-01** |
 
-## Trace
+## Complete trace
 
-`pollinationFactor` (`engine/bees.ts:574`) returns `1` for zero-sensitivity or missing density, otherwise `1 + 0.15*sensitivity*(2*coverage*forage - 1)` clamped to `[1-0.15*sensitivity, 1+0.15*sensitivity]`; `pollinationSensitivity`/`requiredHivesPerAcre` are catalogued per crop (`bees.ts:509-539`). `rentedHivesForField` (`bees.ts:689`) counts only contracted, living, health-weighted colonies seamed to that field; `agronomy.ts:893` adds them to `onFarmHiveCount` for the flowering factor and `crop-completion.ts:2131` adds them at harvest. The no-delivery booking-fee share settles only as kind `booking` (`bees.ts:1527-1558`), with a distinct `deliveryBasis` string, so no full fee is paid without live colonies.
-
-Finding **F100-01 (High)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed / reachable / executed:** accept → reserve → bloom settlement runs from the apiary Night pass; `pollinationFactor` reads the rented colonies at bloom.
+- **Effective:** a delivered contract contributes on-farm pollination through state; a no-delivery contract settles only as a booking fee (`settlementNote` at `bees.ts:1574`). **But the money direction is wrong for rented-out own colonies**: `contractor_expense` debit / `cash` credit decreases the farm's cash, and no receivable or `custom_work_income` credit is posted. Standing is improved via `postCustomWorkStanding` (:1621), but that is not cash/NAV revenue.
+- **Observable/recoverable:** settlement data discloses fee, booking/delivery basis and calibrated band; no revenue line exists to observe.
+- **Settled/durable:** one posting per settlement; contracts persist with `status:'settled'`.
+- **Repeatable/economical:** a second contract repeats the wrong-direction posting; the enterprise cannot earn the advertised per-hive fee from source.
+- **Finding link:** F100-01.

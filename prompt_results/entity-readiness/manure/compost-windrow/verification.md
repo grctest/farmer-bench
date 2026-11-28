@@ -1,10 +1,28 @@
-# Verification record — Compost windrow (`compost`)
+# Verification record — Compost windrow
 
-- **Mode:** source-only audit. No `bun test`, no `lat check`/full chain, no live model provider, no `invokeTool`/dispatcher execution, no tick run. Runtime behaviour is **not re-probed**.
-- **Parameters recorded (not executed):** seed `fb-audit-044`; ruleset standard (default CALIBRATED ruleset; configId "standard" per scenario.ts#544); opening scenario standard opening scenario; opt-in manure/perennial seams unregistered until an agent tool registers them; horizon day 1..365, yearIndex 0..N (single 365-day scored year; second-season probes are source-reasoned only).
-- **Evidence labels used:** source-verified for every claim in stage files and findings; committed-artifact for the prior 2026-11-26 reports in this folder; historical for superseded "no callers"/"age-based salvage" claims; **runtime-probed: none**.
-- **Source files directly read:** `engine/manure-storage.ts`, `engine/manure-management.ts`, `engine/waste-system.ts`, `engine/manure-application.ts`, `engine/soil-amendments.ts`, `engine/finance-system.ts`, `engine/finance/lending-night.ts`, `engine/automation.ts`, `engine/compliance.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/manure-invariants.ts`, `engine/state/invariants-waste.ts`, `tools/registry.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/compliance.ts`, `tools/registry/operations.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, plus `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
-- **Callers confirmed by direct search:** `advanceManureStorageNight ← finance-system.ts:147`; `advanceWasteNightTick ← lending-night.ts:166`; `sweepMmpDeadlines ← lending-night.ts:124`; `wasteInspectionOutcome ← automation.ts:318`; `manureReconciliation` and `manureStorageSafe` have live internal callers (prior "no callers" claim is stale); `dailyManureKg` is status/advisory only.
-- **What this audit cannot establish:** actual dispatcher reachability for a provider call, real 365-day cash/NAV outcomes, and whether a specific seed reaches terminal state without harness faults. No such result is claimed.
-- **Prior-artifact reconciliation:** many 2026-11-26 findings (double sale payment F-02, lagoon–AU disconnect F-01, double drawdown F-03, caller-override F-04, dead helpers F-11, haul cap F-08, compost gate bypass F-12, uncapitalized NAV F-07, advisory-blocks-harvest P-02, unpriced fruit sale P-01, duplicate lot P-03, age-based salvage P-04) are fixed or contradicted in current source and are **not** carried forward as current findings.
-- **No files outside this folder were modified.**
+## Method
+
+Source-first re-derivation from `TOOL_REGISTRY` (`tools/registry.ts:578`), `providerVisibleTools` (`:736`), `exportToolSchemas` (`:802`), `availableToolsForState` (`:714`), `validateToolArgs` (`runner/tool-validation.ts:39`), `normalizeToolArgKeys` (`tools/registry-types.ts:325`) and `invokeTool` (`runner/dispatcher.ts:835`), then handler → engine → Night → observation → ledger → invariants. Named helpers were checked for live callers by direct source search.
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | All constants, schemas, handlers, call sites, invariants and arithmetic in this rewrite |
+| source-verified (arithmetic) | Overflow-fine, fee/fine and mass-balance derivations that prove a mechanic or impossibility |
+| committed-artifact | Prior 2026-11-27 18:45 reports in this folder (IDs only; not status evidence) |
+| Historical | Fixed findings M-01, M-08 — retained with current-source proof of resolution |
+| runtime-probed | **None.** No dispatcher probe was run; no runtime success is asserted |
+
+## Checks deliberately not run
+
+`bun test`, the full check chain, live model providers and fixed-seed dispatcher probes were not run, per the prompt's guardrail (no explicit operator authorization). Therefore no claim of runtime reachability, idempotency at runtime, or 365-day terminal-state success is made.
+
+## Verification summary
+
+- Verdict: **Partially functional**; technical support partial, economic viability not established.
+- Open findings: 6 (M-02, M-03, M-04, M-05, M-06, M-07).
+- Now-fixed findings: 2 (M-01, M-08).
+- Guardrail premise (`manureStorageSafe` / `manureReconciliation` uncalled): resolved as **false** in current source; both have live callers.

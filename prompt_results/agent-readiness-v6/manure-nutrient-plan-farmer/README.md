@@ -1,27 +1,27 @@
-# Manure and nutrient-plan farmer — agentic readiness audit (v6)
+# Manure and nutrient-plan farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** The physical manure loop (priced registration, nightly fill/overflow, direct application, haul, compost curing, finished-compost soil application) is live through current source. The defining compliance premise is now reachable — current code adds registered storage design capacity to MMP animal units — but cadence/annual-update enforcement is only partly observable and several cadence helpers are dead. No runtime success is claimed; this is a source-only snapshot.
+**Partially functional.** Physical manure loop (registered storage, nightly fill/overflow, direct application, haul, compost curing, finished-compost soil application) is live through current source. The defining compliance applicability gate now includes registered storage design capacity in the AU authority, so the CFO/MMP threshold is reachable. Fee collection is explicitly simulation-only; cadence enforcement is split between a live Night sweep and dead cadence helpers. No runtime success is claimed.
 
-- **Technical support:** Partial. Storage/application/haul/compost tools have live handlers and Night callers; MMP filing is simulation-only; MMP late-penalty sweep and construction-review check are live in settlementSweepsNight; cadence helpers mmpPIndexUpdateDue/mmpSoilTestDue/mmpSoilSamplesRequired/mmpAnniversaryMonthDue/syntheticNmpThresholdEnforcementStatus have no production callers.
-- **Economic viability:** Not demonstrated. Filing fees ($250 initial, $15/AU annual with $15 min/$500 cap), storage registration, overflow fines and haul freight are modeled, but no manure/MMP profitability band is published and no fixed-seed run was executed. Technical support and economic viability are reported separately.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/52-manure-nutrient-plan-farmer.md` §3 stages 1–7: orientation, plan and fees, storage, application, haul and compost, deadlines, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config: MF-START-SWINE (400 CFO AU) + MF-START-APIARY (0 AU), no filed MMP, 365-day season horizon.
+Prompt `prompts/scenario-prompts/52-manure-nutrient-plan-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: MF-START-SWINE (400 CFO AU) + MF-START-APIARY (0 AU), no filed MMP, storage/manure compliance domains active; horizon: 365 days / four phases; annual MMP anniversary can fall inside or beyond the horizon.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Worked source-first over every symbol named in prompt section 4; then cross-checked the focused non-test lat.md docs, README.md and CHANGELOG.md. Prior v6 folder content was treated only as a lead; every finding status below is re-derived from current source. No bun test, full check chain, CLI dispatch, live model provider or fixed-seed dispatcher probe was executed (no operator authorization), so runtime is not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
-| 0 | 0 | 3 | 3 |
+| 0 | 0 | 3 | 2 |
 
 ## Stage documents
 
@@ -37,10 +37,13 @@
 
 ## Top open issues
 
-1. MF-01 — MMP status advertises unconfigured cadence while a live Night sweep enforces it
-2. MF-02 — Cadence helper set has no production caller
-3. MF-03 — Generic filing fallback accepts caller-authored penalty rate and cap
-4. MF-04 — Storage overflow fine appears re-chargeable every night while generation continues
-5. MF-05 — MMP threshold is strict-greater-than while construction review is greater-or-equal
+1. MF-01 — [Medium] MMP status advertises unconfigured cadence while a live Night sweep enforces it
+2. MF-03 — [Medium] Generic filing fallback accepts caller-authored penalty rate and cap
+3. MF-04 — [Medium] Storage overflow fine re-charges every night while generation continues
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- MF-06 (storage-AU authority)
+- MF-07 (compost -> soil path)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,40 +1,49 @@
-# Night-asset-effects farmer — readiness audit index
+# Audit index — night-asset-effects-farmer
 
-Scope: one narrow systems lens — **powered, serviced automation assets apply their Night effect and wear exactly once per Night**. Fixed-seed (`--seed 1`) agent persona, public tool surface, no live model provider. Out of scope: home life, succession, unrelated utility/nutrient/market tech trees.
+**Prompt:** `prompts/extra-prompts/operations/15-night-asset-effects-farmer.md`  
+**Lens:** Powered, serviced automation assets apply their night effect and wear once per night.  
+**Verdict:** PARTIAL — once-per-night/power/service gates live; telemetry and seeded evidence missing
 
-## Evidence conventions
+## Evidence legend
 
-- **[source-verified]** = exact file/symbol plus live caller chain in the current tree.
-- **[runtime-probed]** = command/probe actually run in this audit (scripts in `/tmp/opencode/fb020-probes/`, Bun 1.4.5, `FARMBENCH_DATA_DIR=/tmp/opencode/fb020-data`). Pre-existing files in this folder were treated as stale hypotheses, not evidence.
+- **source-verified** — file/symbol traced in current `src/` with a named live caller chain.
+- **runtime-probed** — freshly re-run against current source with `--seed 1` (or a module-level probe importing current symbols).
+- **committed-artifact** — pre-existing committed probe output retained as evidence; not re-run this audit.
 
-## Probes actually run
+## Stage index
 
-| Probe | Observed |
-|---|---|
-| `bun /tmp/opencode/fb020-probes/state.ts` | security camera with grid down → rule and asset executions both `power_unavailable`; `applyAutomationEffect` returns `AUTOMATION_SECURITY_MONITORED` with **state unchanged**; `useAutomationAsset` charges 100→99 then 99→98 when called twice directly; `serviceAutomationAsset` restores 100 |
-| `bun /tmp/opencode/fb020-probes/state2.ts` | two enabled rules bound to one powered camera → first `asset_executed`, second `asset_already_executed_tonight`; condition after the Night = **99** (one wear charge) |
-| `bun run farmbench run --seed 1` | 1460 steps, NAV 12,083,605 cents, hash `26d5020f…` |
-| `bun run farmbench smoke --seed 1` | 4 phases advanced |
+| Doc | Stage | Verdict |
+|---|---|---|
+| 01-orientation.md | Orientation — asset, power and service state | Partial: state exists, no rule-binding view |
+| 02-asset-profiles.md | Asset profiles | Works |
+| 03-power-gate.md | Power gate | Works |
+| 04-service-gate.md | Service gate | Works |
+| 05-use.md | Use — once-per-night wear | Works |
+| 06-night-effect.md | Night effect | Works |
+| 07-negative-probe.md | Negative probe — cut power / lapse service | Works (effect stops), telemetry misleading |
+| 08-evidence-and-settlement.md | Evidence and settlement | Gap — no seeded automation evidence |
 
-## Stage documents
+## What works
 
-1. [Orientation](01-orientation.md) — profiles, power and service state exposed before Night.
-2. [Asset profiles](02-asset-profiles.md) — `AUTOMATION_ASSET_PROFILES` effect/wear/maintenance authority.
-3. [Power gate](03-power-gate.md) — `powerAvailable` and backup-load check.
-4. [Service gate](04-service-gate.md) — `serviceAutomationAsset`, worn-out assets and rule binding.
-5. [Use](05-use.md) — `useAutomationAsset` and the once-per-Night `wornAssets` set.
-6. [Night effect](06-night-effect.md) — `applyAutomationEffect` and notice-only assets.
-7. [Negative probe](07-negative-probe.md) — cut power / let service lapse.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — what the seeded year proves.
+- `AUTOMATION_ASSET_PROFILES` is defined at `automation-profiles.ts:65` and re-exported by `automation-assets.ts`; it governs capital, maintenance, power and residual-labour bands and is consumed by `buyAutomationAsset`/`runNightAutomations` (source-verified).
+- `powerAvailable` (`power-system.ts:155`) is a real gate: `automation.ts:601` and `:547` refuse an asset when power is unavailable and record `power_unavailable` (source-verified).
+- `serviceAutomationAsset` (`automation-assets.ts:444`, tool at `tools/registry/operations.ts:904`) restores eligibility after wear (source-verified).
+- `useAutomationAsset` is called once per asset per Night through the `wornAssets` dedup (`automation.ts:591`, `:138`), so multiple rules cannot double-charge wear (source-verified).
+- `applyAutomationEffect` (`automation-effects.ts:507`) is invoked by `executeAutomationAsset` (`automation.ts:127`) from `runNightAutomations` once per bound asset per Night; effects post through inventory/herd seams (source-verified).
 
-## Ranked findings
+## Open findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+| ID | Severity | Summary |
+|---|---|---|
+| F1 | Medium | All automation refusals announced as AUTOMATION_EXECUTED |
+| F2 | Low | Full-season asset-effect evidence not produced by the no-op driver |
 
-1. **F1 (High)** — the docs promise an unbound but serviced/powered asset acts every Night ("continuous automation"), but `runNightAutomations:586-598` requires an enabled rule (`boundAssetIdsForRules`), so purchased capital can idle forever.
-2. **F2 (High)** — notice-only assets (`security_camera`, `generator_auto_transfer`) are charged wear because their effect notes are absent from `NO_OP_EFFECT_CODES` (`automation.ts:54-58`); probe: camera state unchanged yet condition 100→99.
-3. **F3 (Medium)** — the scheduler emits `AUTOMATION_EXECUTED` notices for **every** execution record, including `applied: false` power/service refusals (`scheduler/index.ts:1865-1877`), over-reporting Night execution to the agent.
+## Now-fixed / resolved
 
-## Documentation grounding
+- **Doc claimed "continuous automation" with no rule — resolved** — `lat.md/scheduler.md#Capital automation:73` now states that a serviced, powered asset acts at Night only when an enabled rule binds it, and `automation.ts:583-587` documents the rule authority. The rule requirement remains, but the hidden doc/behavior mismatch is gone. (source-verified)
+- **Notice-only camera/generator charged wear — resolved** — `NO_OP_EFFECT_CODES` (`automation.ts:54-60`) now includes `AUTOMATION_SECURITY_MONITORED` and `AUTOMATION_GENERATOR_READY`; `executeAutomationAsset:134-140` therefore does not wear an asset that only emits a same-state notice. (source-verified)
+- **Profile symbol citation drift — resolved** — `lat.md/scheduler.md#Capital automation:73` now links `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` (the definition file) rather than only the re-export. (source-verified)
 
-Read: all non-test `lat.md/*.md` files (excluding `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) and root `README.md`. Primary: `lat.md/scheduler.md#Capital automation`, `lat.md/scheduler.md#Standing night automations`, `lat.md/land-water.md#Farm utilities`, `lat.md/simulation.md#Tick ordering`, `lat.md/tool-catalog.md#Info, compliance, and systems`, `README.md#Rulesets`.
+Three prior findings are now fixed (doc mismatch, phantom wear, profile citation). Two open findings remain: misleading execution notices and no seeded asset evidence.
+
+See `findings-and-fixes.md` for exact file/symbol fixes and caller chains.

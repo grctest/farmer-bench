@@ -1,16 +1,9 @@
 # Stage 1 — Orientation
 
-**Design claim.** `lat.md/state-seams.md#Catalog references`: state is forbidden from embedding catalog objects so a catalog edit cannot silently rewrite a stored run; `lat.md/catalog-domains.md`: catalogs are the data contract.
+`lat.md/state-seams.md#Catalog references` states that state stores copied catalog ids, not live objects; `lat.md/catalog-domains.md#Registers and realism data` describes the bundled registers.
 
-**Source-verified state/observation.**
-- `buildObservation` (`engine/observe.ts:2280`) surfaces operational state (fields, herds, work orders, finance) but has no view that distinguishes a *stored id* from a *catalog definition*. `lat.md/state-model.md#Core and extensions` documents that `FarmState` stores ids and keys; there is no `get_catalog_binding` tool in `tools/registry/**`.
-- The facade exposes the binding: `FarmRun.catalogHash` (`engine/facade.ts:190`) and `snapshot(run).stateHash` (`:385-393`), and `restoreRun` checks `options.catalogHash !== catalog.hash` (`facade.ts:229-233`), but these are not surfaced in `Observation`.
-- Enabling tools resolve correctly: `tools/input-schema-fallbacks.ts` supplies handler keys so the agent's calls reach the same handlers regardless of spelling; notices carry `enablingTool` hints.
+**What works (`source-verified`).** `src/farmbench/engine/observe.ts#buildObservation` exposes ids for field work, inventory and work orders; enabling tools resolve via `src/farmbench/tools/input-schema-fallbacks.ts`, so the persona can act.
 
-**What works.** State shapes are id-based by construction (`src/farmbench/engine/state/types.ts`, seam modules documented in `lat.md/state-seams.md`), so the agent's normal actions copy ids, not objects.
+**What is broken/missing (`source-verified`).** `Observation` has no catalog hash or reference-count field; no `get_catalog_binding` tool is registered. `bundle.hash` (`src/farmbench/catalog/loader.ts:359`) and `sharedCatalogReferences` (`catalog-reference.ts:48-55`) are API-only. The agent cannot distinguish a stored id from a catalog definition or observe the binding. See F3.
 
-**What is broken/missing.** The agent cannot observe the catalog hash or which state fields are catalog references, so it cannot independently confirm stage 5's "catalog edit did not change my run" from inside a season.
-
-**Fix.** Add `get_catalog_binding` returning `{catalogHash, stateHash, catalogObjectRefs: sharedCatalogReferences(state, catalog).length}` and an `integrity` block in `Observation` carrying `catalogHash`.
-
-**Evidence class:** source-verified. No runtime probe run.
+**Fix.** Register `get_catalog_binding` returning `{catalogHash, stateHash, catalogObjectRefs}` and add `catalogHash` to `Observation`. See F3 in `findings-and-fixes.md`.

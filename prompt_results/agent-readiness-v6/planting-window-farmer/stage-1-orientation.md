@@ -1,41 +1,30 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation (planting-window farmer)
 
-Verify GDD, soil temperature, predicted flowering, local frost/rain, optimum windows, replant feasibility and insurance status are visible before the filing deadline.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_field_status`, `get_field_microclimate`, `get_crop_guide`, `get_weather_forecast` are single provider-visible `observe/*` entries in `observabilityToolEntries`/`observeToolEntries`. `get_replant_advice` is observability.ts:2426-2485; `get_insurance_status` is in observe.ts.
+Orientation tools expose GDD, soil temperature, predicted flowering, local frost/rain, optimum windows and replant feasibility before the deadline.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | observability.ts#observabilityToolEntries; observe.ts#observeToolEntries | source-verified | Pass |
-| Reachable | registry.ts#availableToolsForState:714 | source-verified | Pass — phase `*` |
-| Executed | observability.ts#getReplantAdvice:2436 | source-verified | Pass — read-only |
-| Effective | observability.ts:2447-2454 caller `plantingDay` | source-verified | Partial — V28-02 |
-| Observable/recovery | observability.ts:2469-2485 enablingTool | source-verified | Pass |
-| Settled/durable | N/A read-only | source-verified | N/A |
-| Repeatable | registry.ts#TOOL_REGISTRY:634 | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_field_status` (`*`, read-only) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_field_microclimate` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_weather_forecast` (`*`) | `observe.ts#observeToolEntries` | source-verified |
+| `get_crop_guide` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_replant_advice` (`*`) | `observability.ts#getReplantAdvice:2448-2519` | source-verified |
+| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_field_status` (`*`), `get_field_microclimate` (`*`), `get_weather_forecast` (`*`), `get_crop_guide` (`*`), `get_replant_advice` (`*`), `get_insurance_status` (`*`)
-- **Registration and availability predicate:** Unique registry entries; `TOOL_BY_NAME` throws on duplicates (registry.ts:634-644); domain `observe`, phase `*`; `availableToolsForState` filters phase and active domains.
-- **Handler / dispatcher validation & normalization:** `validateToolArgs` (tool-validation.ts:39-70) and `normalizeToolArgKeys` (registry-types.ts:325) precede the read-only handlers; `invokeTool` (dispatcher.ts:832) routes them.
-- **Engine mutation:** No engine mutation; `getReplantAdvice` reads `field.cropStand` and prefers caller `plantingDay` over `stand.plantingDay` (observability.ts:2447-2450).
-- **Scheduler / Night caller:** No scheduler or Night caller; observations are synchronous reads.
-- **Persisted state and invariants:** Persisted stand fields `plantingDay`, `emergedPlantsPerAcre`, `gddTarget`; invariants asserted at Night close.
-- **Observation / alert / recovery:** Returns `replantRecommended`, `replantFeasible`, `enablingTool: plant` (observability.ts:2482-2485).
-- **Ledger / NAV settlement:** No ledger/NAV effect.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** all five are `phase:'*'`, `domain:'observe'`/`'field_work'`-adjacent read tools, provider-visible with definitions in the named registries. `get_replant_advice` description at `observability.ts:2456-2457`.
+- **Registration & availability:** single entry each; `availableToolsForState` filters by phase/domain, all are `*`.
+- **Handler:** `getReplantAdvice` resolves field via `readField`, prefers caller `plantingDay`/`rainMmLast48h` (V28-02) over persisted stand truth (`:2469-2488`).
+- **Engine mutation:** none (read-only).
+- **Scheduler/Night caller:** none required for observation.
+- **Persisted state/invariants:** reads `field.cropStand`, `field.soil`, `state.clock`; no mutation.
+- **Observation/alert:** returns `replantRecommended`, `replantFeasible`, `crustLossPct`, `enablingTool:'plant'` (`:2501-2515`).
+- **Ledger/NAV settlement:** none (read-only).
+- **Exact source symbols:** `observability.ts#observabilityToolEntries`, `observe.ts#observeToolEntries`, `observability.ts#getReplantAdvice`, `engine/observe.ts#buildObservation`.
 
-## Findings raised here
-
-- V28-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Residual:** V28-02 (Medium) — same-stand agents can receive different what-if verdicts when a caller planting day is supplied. No core-loop blocker; orientation itself is functional.

@@ -1,24 +1,29 @@
-# Daily generation and storage dynamics — Waste duty (`duty`)
+# Stage 2 — Daily generation and storage dynamics — Waste duty
 
-Evidence matrix (stage 2 of 9). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `waste duty`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| Daily estimator live in Night fill | dailyManureKg :413; advanceManureStorageNight :444-455 | source-verified | advisory only |
-| Overflow fine state-derived | MANURE_STORAGE_KINDS[kind].overflowFineCents :466 (500¢/spill-size unit base) | source-verified | present |
-| Persistence across tick/year | manureStorageLastHerdKg :539-542; invariants-extra :1129 | source-verified | present |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
-- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
-- **Engine mutation:** entity Waste duty (`duty`): `WASTE_DUTY_KINDS` has exactly 11 kinds (`waste-system.ts:63-89`); `WASTE_DUTY_REGULATIONS` maps all 11 (`:552-604`); `WASTE_SPILL_BASE_PENALTY_CENTS = 500` (`:30`); `WASTE_COLLECTION_INTERVAL_DAYS = 7` (`:27`), `DEAD_STOCK_DEADLINE_MIN_HOURS = 24` / `_MAX_HOURS = 72` (`:58-60`), `NOTICE_TO_COMPLY_DAYS = 14` (`:33`).
-- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
-- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
-- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
-- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
-- **Evidence class:** source-verified throughout; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Executed | `advanceManureStorageNight` (`manure-storage.ts:449-550`) is live: called from `finance-system.ts:147` inside the Night composer, after all other night transforms. | source-verified |
+| Engine mutation | Fill uses the single herd-authoritative delta `manureReconciliation(state).fillKg / facilities.length` (`:459-462`), not a second per-head estimate; `appliedTodayKg` draws down records not stamped `storageDrawn` (`:429-447`). | source-verified |
+| Effective | Overflow charges the **state-derived** `MANURE_STORAGE_KINDS[kind].overflowFineCents` for waste duty = 500 (base spill penalty)c (`:466-494`), emits one dated `MANURE_OVERFLOW` notice per facility and clamps level to capacity. | source-verified |
+| Persisted | Writes `manureStorageLastHerdKg` (`:543-549`) so the next night's fill delta is measured against the same authority; survives tick and year boundary because it lives in `extendedSystems`. | source-verified |
+| Observation | `daysToFull` (`:552-567`) and `manureAlerts` near-full/unsafe-freeboard alerts disclose fill and the `manage_manure` enabling tool. | source-verified |
+| Invariant | `assertManureStorageState` bounds level between 0 and capacity and validates `manureStorageLastHerdKg ≥ 0` (`invariants-extra.ts:1139-1164`). | source-verified |
+| Guardrail | The prompt's claim that `manureReconciliation`/`manureStorageSafe` have no production callers is **resolved**: both are called by the Night sweep, `daysToFull`, `manureAlerts` and the registry status path. | source-verified |
 
-## Stage-specific trace — daily generation/storage
-- `dailyManureKg` (`:413-421`) sums `manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)`; it is **not** the night fill authority. `advanceManureStorageNight` (`:444-544`) uses `manureReconciliation(state).fillKg / facilityCount` where `fillKg = max(0, herdKg - manureStorageLastHerdKg)` (`:355-374`), stamps `manureStorageLastHerdKg = herdKg` at `:539-542`. Both estimators are published separately in `manage_manure action:status` (`:78-81`).
-- Overflow: when `after > capacityKg`, `pay(..., MANURE_STORAGE_KINDS[kind].overflowFineCents, "fines")` and a dated `MANURE_OVERFLOW` notice are posted once per facility per over-capacity night (`:461-487`); level is clamped to capacity (`:488`). For this entity the fine is **500¢/spill-size unit base** cents/night where a facility kind exists.
-- Persistence: facility `levelKg` survives the tick and year boundary (stored in `manureStorage`); no source decay of `conditionPct` for facilities (only `structuresWearNight` acts on `state.structures`).
+## Findings touching this stage
+
+- **M-03 (Medium, open)** — Facility condition never decays; NAV carries full registration cost indefinitely. Fix: Add a bounded condition decay for `manureStorage.facilities` in a Night pass, or document the no-wear policy and lock the NAV basis explicitly in `lat.md/environmental-systems.md`.
+- **M-05 (Low, open)** — Storage invariant hardcodes facility/windrow/haul caps. Fix: Import the named constants into `invariants-extra.ts` and add a bounded feedstock-vs-facility mass-reconciliation check.
+
+## Source anchors
+
+- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (waste duty: 500 (base spill penalty)c fine, per parent facility kindc/kg capacity)
+- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
+- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.

@@ -2,45 +2,39 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior TD-01 closed.
 
 ## Scope
 
-`install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, and the registry `*` phase versus dispatcher mutation locks.
+`install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, registry `*` phase vs dispatcher mutation locks.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `install_tile`, `field_work`, phase `*`, catalog cost description | source-verified |
-| Aliases | `fieldId`/`field_id` | source-verified |
-| Design bounds | `validateTileSystem` enforces `TILE_DESIGN_BOUNDS` on spacing/depth/coefficient; handler catches `RangeError` as `VALIDATION_ERROR` | source-verified |
-| Additional guards | Already-tiled and frozen-ground (`temperatureC <= 0`) refusals | source-verified |
-| Caller fractions | `wetSpotFraction`, `waterwayFraction`, `tileCondition`, `waterwayCondition` bounded to 0..1 | source-verified |
-| Cost authority | `tileInstallationCostCents(field.acres, system)`; `installCostCentsPerAcre` is not caller-settable | source-verified |
-| Ledger | `structures` debit / `cash` credit posted once | source-verified |
-| Persisted state / invariant | `assertDrainageState` bounds design envelope and trafficability gain 0..0.25 | source-verified |
-| Phase | Registry `*` but `invokeToolCore` refuses mutations during forced night sessions with `PHASE_NOT_ALLOWED` | source-verified |
+| Exposed | Single `install_tile` entry in field-work registry | source-verified |
+| Schema | `fieldId`/`field_id`; design args validated against `TILE_DESIGN_BOUNDS` | source-verified |
+| Reachable | Frozen-ground and cash gates | source-verified |
+| Executed | Handler posts ledger and calls `installTile` | source-verified |
+| Effective | Persists `field.drainage` with bounded spacing/depth/coefficient | source-verified |
+| Observable | Drainage status and observation reflect installation | source-verified |
+| Settled | Catalog-derived cost debited once | source-verified |
+| Repeatable | Repeat install guarded | source-verified |
 
 ## Positive path
 
-A valid in-bounds design on a thawed, untiled, affordable field posts one ledger entry and persists the drainage record.
+On unfrozen ground with cash, a bounded tile design is installed, posted and visible.
 
 ## Negative / guard path
 
-Out-of-bounds coefficient, frozen ground, duplicate install or insufficient cash returns a specific non-destructive code with no posting. Prior TD-01 is **closed**.
+Out-of-bounds design, frozen ground or insufficient cash returns specific codes with unchanged state.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (install_tile)
-- src/farmbench/engine/tile-drainage.ts#validateTileSystem#TILE_DESIGN_BOUNDS#tileInstallationCostCents#installTile
-- src/farmbench/engine/state/invariants-extra.ts#assertDrainageState
-- src/farmbench/runner/dispatcher.ts#invokeToolCore
+- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (install_tile, lines 1008-1086)
+- src/farmbench/engine/tile-drainage.ts#TILE_DESIGN_BOUNDS#installTile
+- src/farmbench/engine/ledger.ts#postLedgerEntry
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

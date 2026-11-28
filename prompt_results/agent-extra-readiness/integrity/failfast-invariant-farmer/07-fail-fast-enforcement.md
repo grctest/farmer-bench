@@ -1,18 +1,19 @@
 # Stage 7 — Fail-fast enforcement
 
-## Question
+## Contract
 
-Does a violated invariant abort the commit and produce an observable error rather than a logged notice?
+A violated invariant must abort the commit and produce an observable error.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/error-model.md`: invariant failures are surfaced as typed errors that block an invalid commit.
+`dispatcher.ts:1514-1527` catches the hub throw and returns a typed envelope with `INVARIANT_VIOLATION` before `session.run = nextRun` (`:1581`), and caches the rejection by `callId` (`:1525`).
 
 ## Evidence
 
-- **Runtime-probed:** direct `assertStateInvariants` throws `TypeError` for each injected violation (Stage 6); the invalid-state dispatcher probe threw on `end_phase` (`ledger cash must equal the finance cash balance`), i.e. the Night commit was aborted, not logged.
-- **Source-verified:** `snapshot-storage.ts#parseSnapshotRow:337-345` wraps thrown errors as `PersistedDataError`; `dispatcher.ts#invokeToolCore:1000-1013,1220-1226` returns typed tool envelopes for rejects. But the *invalid tool commit itself* is neither rejected nor wrapped because the hub is absent there (F1) — an agent can observe `OK` on a state that will fail at Night.
+- **runtime-probed:** rejected tool returned `VALIDATION_ERROR` with the hub message; no commit occurred.
 
 ## Verdict
 
-**Fail-fast holds where the hub is called; the missing tool-commit call makes enforcement partial.** Finding F1/F3 in [findings-and-fixes.md](findings-and-fixes.md).
+**Fixed.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

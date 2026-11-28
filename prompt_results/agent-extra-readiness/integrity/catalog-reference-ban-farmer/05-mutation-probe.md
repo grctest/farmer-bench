@@ -1,16 +1,9 @@
 # Stage 5 — Mutation probe
 
-**Design claim.** Altering a catalog register between sessions must not change a stored run's behavior because state holds copied ids.
+Can a catalog edit between sessions silently mutate a stored run through a held reference?
 
-**Source-verified probe paths.**
-- *Catalog edit by reload:* `loadCatalogBundle` rebuilds a new `CatalogBundle` with a new `hash` when JSON changes; `restoreRun` rejects a bundle whose hash differs from the run record (`facade.ts:229-233`). The manifest check `verifyRunManifest` also compares `catalogHash` (`run-manifest.ts:61,102-104`). So a catalog edit cannot be silently substituted into an existing run without failing closed.
-- *Held object mutation:* a catalog object shared by identity with state is rejected at create/restore/tick/session (`facade.ts:186,236,246,274,322`; `dispatcher.ts:373`) and detached at tick (`facade.ts:316`). A catalog edit that mutates an object in place would therefore either be rejected before commit or the state would hold a clone immune to the edit.
-- *State fields:* state stores ids (e.g. `productId`, `cropId`, `equipmentId` across seam modules documented in `lat.md/state-seams.md`); no live catalogue object field was found in the cited paths.
+**What works (`source-verified`).** `facade.ts#restoreRun` (`:229`) compares `options.catalogHash !== catalog.hash` and rejects a mismatched bundle, so an edited bundle cannot be bound to a restored run through the normal path. `assertNoCatalogReferences` runs both before and after the `structuredClone` (`:236,246`).
 
-**What works.** Both plausible edit mechanisms are covered: hash mismatch fails reload; object sharing fails the guard/detach.
+**What is broken/missing (`source-verified`).** `sharedCatalogReferences` intersects `collectObjectReferences(state)` with `catalogObjectSet(catalog)` (`catalog-reference.ts:48-55`), and that set is built from the exact bundle object (`:35-45`). An object captured from a different `CatalogBundle` instance (e.g. after `clearCatalogCache` + reload, or a second data dir) has different identities and is not detected; `detachCatalogReferences` (`:76-132`) likewise skips it. `restoreRun`'s hash binding protects reload but not in-session object capture (F1).
 
-**What is broken/missing.** The identity-only nature of `sharedCatalogReferences` means an object from a *different* bundle instance (same data content, different object identities) is not detected — if a tool handler captured one, mutating that bundle would not be caught by this guard. No runtime probe was run, so the persona's simulated catalog edit is a source-level inference, not an observed behavior.
-
-**Fix.** Add the structural shape check from Stage 3 and a fixed-seed golden test that edits a catalog JSON between two sessions and asserts the second session's stateHash/cash/ledger are identical.
-
-**Evidence class:** source-verified. No runtime probe run.
+**Fix.** Add a structural shape check (reject state objects whose key sets match catalog table rows outside whitelisted fields), or run `structuredClone` at every commit boundary so no external object identity can survive. See F1 in `findings-and-fixes.md`.

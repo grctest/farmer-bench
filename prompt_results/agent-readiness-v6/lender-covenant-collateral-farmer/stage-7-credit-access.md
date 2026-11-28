@@ -1,43 +1,40 @@
-# Stage 7: Credit access — lender-covenant collateral farmer
+# Stage 7 — Credit access
 
-## Stage verdict
-
-Not verifiable (source-only); technical support partial.
+Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
 
 ## Scope
-
-Applications, scheduled disbursements, term loans, operating line, interest, waiver/default fees, cash, debt, receivables and NAV across clean, breached and denied-credit seasons.
+Reconcile applications, disbursements, term loans, operating line, interest, waiver/default fees, cash, debt, receivables and NAV across clean, breached and denied-credit seasons.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
-| Dispatcher validation | No persona run executed | source-verified |
-| Engine mutation | `settleDueCreditDisbursements` posts cash/debt once per due item; covenant fees post once per night | source-verified |
-| Scheduler / Night caller | `finance/lending-night.ts` interest, covenants, rollover, disbursements | source-verified |
-| Persisted state / invariants | `assertStateInvariants`, `assertNavBreakdownReconciles` | source-verified |
-| Observation / alert | Lender status and obligations disclose access and deadlines | source-verified |
-| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `#assertNavBreakdownReconciles` | source-verified |
+| Exposed | scoring reads exposed. | source-verified |
+| Reachable | terminal state needs a full run. | source-verified |
+| Executed | no fixed-seed run executed. | not re-probed |
+| Effective | credit/cash/debt post from persisted state. | source-verified |
+| Observable/recoverable | NAV reads available. | source-verified |
+| Settled/durable | `assertNavBreakdownReconciles`, invariants. | source-verified |
+| Repeatable/economical | three arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
 
-## Positive path (source-derived, not probed)
+## Complete trace
+- **Tool/action and schema:** terminal scoring reads.
+- **Handler:** `scoreFarmRun`, `computeNav`.
+- **Engine mutation:** none at read.
+- **Scheduler/Night caller:** Night interest/disbursement feed ledger.
+- **Persisted state/invariants:** pledged-asset treatment; `assertNavBreakdownReconciles`.
+- **Observation/alert:** terminal observation.
+- **Ledger/NAV:** balanced postings; liabilities in NAV.
+- Exact symbols: src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun / #assertNavBreakdownReconciles; src/farmbench/engine/finance.ts#settleDueCreditDisbursements; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
 
-Keeping covenants and packages clean preserves the operating line and avoids waiver/spread fees, improving cash and NAV.
+## Positive path
+A fixed-seed covenant-keeping season yields higher NAV than breach/denial controls.
 
-## Negative / guard path (source-derived)
+## Negative / guard path
+Seed-1 reference loss is not attributed to this persona (proposed probe required).
 
-Breach or denial raises costs and tightens credit; M-43-1 understates the borrowing base regardless of real eligible assets.
+## Findings raised in this stage
+E-43-1 (economic, not verifiable). No runtime success claimed.
 
-## Exact source citations
-
-- `src/farmbench/engine/finance/lending-night.ts`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#assertNavBreakdownReconciles`
-- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
-
-## Evidence labels
-
-**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
-
-## Stage-specific findings
-
-- **E-43-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and the clean/breach/denied comparison remain unmeasured.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,11 +1,8 @@
 # Stage 1 — Orientation
 
-**Question:** does status expose design capacity, freeboard, fill fraction, MMP cadence and turn-due state?
+`manage_manure action:status` exposes design capacity, level, days-to-full, both fill estimators and alert IDs; cadence/turn-due detail is indirect. **Works, with a detail gap.** [source-verified]
 
-**Source-verified — yes, through one registered tool.** `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` registers `manage_manure` (order 19.1, domain `field_work`, phase `M/A/E`); it is included in `TOOL_REGISTRY` by `src/farmbench/tools/registry.ts` and dispatched by name via `runner/dispatcher.ts#findTool`. The `status` action (`registry/manure-storage.ts:70-103`) publishes `capacityKg`, `levelKg`, `daysToFull`, windrow `turnCount`/`temperatureC`/`cured`, haul count and `alerts`.
-
-`src/farmbench/engine/manure-storage.ts#manureAlerts` (lines 919-1000) supplies the remaining fields: fill fraction ≥ 0.8 or `daysToFull <= 7` triggers `manure:full`; insufficient freeboard against `MANURE_PROVISIONAL_FREEBOARD_PCT = 0.1` triggers `manure:unsafe_freeboard`; `mmpCadenceView` triggers `manure:mmp_overdue` with the published penalty and `enablingTool: 'file_report'`; windrows needing a turn emit `manure:turn_due` with `action:turn` in the message and `enablingTool: 'manage_manure'`; cured windrows emit `manure:cured`. All alerts name a callable tool.
-
-**Nuance:** status publishes two differently labelled generation numbers — `dailyGenerationKg` (`calibrated_per_head`) and `nightFillKg` (`herd_pool_delta`) — precisely because the Night sweep uses the latter (stage 2). An agent reading only `dailyGenerationKg` would mis-predict fill.
-
-**Verdict:** functional and agent-usable. **Fix:** include the numeric fill fraction and `freeboardPct` directly in the status payload (currently only encoded in alert ids/messages) so an agent can rank facilities without parsing prose.
+- Tool `manage_manure` (order 19.1, domain `field_work`, phase `M/A/E`) is registered via `src/farmbench/tools/registry.ts:158` from `src/farmbench/tools/registry/manure-storage.ts:27-205`. Action `status` returns `dailyGenerationKg` (`dailyManureKg`, labelled `calibrated_per_head`), `nightFillKg` (`manureReconciliation().fillKg`, labelled `herd_pool_delta`), per-facility `capacityKg/levelKg/daysToFull`, windrow state, haul count and `alerts` IDs (`manure-storage.ts:70-103`).
+- `manureAlerts` publishes reconciliation, near-capacity/freeboard, MMP-overdue (with `file_report` enabling tool), cured and turn-due alerts — `src/farmbench/engine/manure-storage.ts:942-1021`; joined into observations at `src/farmbench/engine/observe-views.ts:2938`.
+- Gap (F2): `status` does not return explicit numeric `fillFraction`, `freeboardKg`, MMP cadence days or `turnDue` flags — only `alerts: string[]`. The agent must cross-reference alert messages and `get_compliance_status`.
+- Design intent: `lat.md/environmental-systems.md#Manure storage and valorization` says alerts surface "reconciliation, freeboard, MMP cadence and turn-due state". [committed-artifact]

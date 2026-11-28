@@ -1,20 +1,22 @@
 # Stage 2 — Baseline capacity
 
-`capacityResourcesForState` must derive resources from live state rather than a constant.
+Does `capacityResourcesForState` derive resources from live state rather than a constant?
 
 ## Intent (docs)
 
-`lat.md/scheduler.md#Capacity` and `lat.md/machinery-labor.md#Contractor capacity` describe state-derived crew and machine capacity.
+`lat.md/scheduler.md#...`: "derives crew as `1 + employed hands`, machines from the delivered, serviceable fleet, trucks strictly from serviceable units".
 
 ## Source-verified
 
-`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState:194-241`:
+- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState:195-244`: `crew = 1 + employed` (`:227`), `effectiveCrewHoursFactor` derived from onboarding (`:203-210`, `:228-230`), `machines` from serviceable fleet (`:211-219`, `:231-232`), `trucks` from serviceable truck units (`:220-223`, `:236`), `ownerCapacityMultiplier` from `state.extendedSystems?.ownerInjury` (`:237-239`). **[source-verified]**
+- Live callers: `scheduler/index.ts:620,1854`, `dispatcher.ts:392,1421`, `observe-views.ts:1352,3134`, `herd-work.ts:114`, `animal-care` tools. **[source-verified]**
 
-- **Crew** = `1 + employed`, where employed counts `state.labour.workers[].employed` (`:199-202`, `:228`). Onboarding ramp reduces hours via `effectiveWorkerCrew / employed` (`:204-211`).
-- **Machines** = `Math.max(base.machines, serviceable.length)` (`:212-220`, `:232`), where serviceable requires positive condition, not out-of-service, not grounded, not laid up for the year, and delivered by the current day (`:212-219`). A catalog excludes yard-only `construct`-only implements (`:214`, `isYardOnlyMachine:169-181`).
-- **Trucks** = count of serviceable machines with `equipmentId` starting `grain_truck` (`:137-152`, `:221-223`, `:236`) — no phantom floor.
-- `ownerCapacityMultiplier` derives from `ownerInjury` unless the base supplies one (`:237-239`).
+## Runtime probe (seed 1) — [runtime-probed]
 
-## Verdict
-
-**Functional with caveats.** Crew/trucks are purely state-derived; machines are state-derived above a floor. The floor and the base-supplied multiplier are the two override seams in F1/F2.
+```
+node ... -e "import {capacityResourcesForState} from '.../capacity.ts';
+const st={labour:{workers:[]},machinery:{machines:[{id:'t1',equipmentId:'row_crop_tractor_150',condition:100}]},clock:{day:100,yearIndex:0,phase:'morning'},extendedSystems:{}};
+console.log(capacityResourcesForState(st,{crew:2,machines:4,trucks:1}));"
+→ {crew:1, machines:1, trucks:0, effectiveCrewHoursFactor:1, ownerCapacityMultiplier:0}
+```
+The raised base of 4 machines does **not** mask the single owned machine: the frozen-default seam is closed. **[committed-artifact d65e9624]**

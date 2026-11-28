@@ -4,19 +4,21 @@ Question: does a fixed-seed 365-day year reward proper lay-up and punish neglect
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
+The lens asks for committed seasonal evidence that lay-up decisions change condition, resale and NAV.
 
 ## What works (source-verified)
 
-- The engine makes neglect costly and storage priced (stages 3–6): 8,500 cents paid, condition/resale preserved, storm exposure spared, cold-start risk avoided.
-- A lens id `equipment-winter-lay-up-farmer` exists with arms `['stored','exposed']` (`lifecycle-drivers-environmental.ts:947-953`).
+- Lay-up cost, protection and exposure loss are real mutations, so the mechanics can be consequential.
 
 ## What is broken / missing for an AI agent
 
-- **High:** the lens is `machineLens(...)` (`:457-471`) that only patches condition/resale to `SOUND`/`WORN`; it never calls `lay_up_machine`, never runs a freezing night, and never posts the 8,500-cent cost. `scenario-library.ts#runLensCounterfactual` (`:788`) defaults to `days = 1`; `runAllLensCounterfactuals` (`:830-838`) uses the default. The published delta is a valuation proxy, not a lay-up season.
-- No lifecycle driver compares stored vs exposed fleets over 365 days with the real Night cold-exposure pass; the six-night cap (stage 5) means even such a driver would saturate early.
+- **F-01 (High):** `machineLens` (`lifecycle-drivers-environmental.ts:457-471`, id `:947-953`) is a 1-day `SOUND`/`WORN` proxy with no lay-up step. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
+- Combined with the six-night exposure cap (F-04), neglect has bounded downside, weakening the economic signal even if a full-season driver were added.
 
 ## How to fix
 
-- Add a 365-day `winter_lay_up` driver: on a fixed seed, store the careful fleet via `lay_up_machine` and leave the control fleet out, then compare condition, resale, repair cash and NAV after the freeze window.
-- Remove or disclose the six-night exposure cap so the comparison reflects the whole winter.
+Add a 365-day `winter_lay_up` driver comparing laid-up vs exposed fleets on condition, resale, 8,500-cent costs and NAV, after lifting the exposure cap.
+
+## Previously-reported-now-fixed
+
+None: the 1-day proxy finding still reproduces.

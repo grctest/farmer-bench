@@ -1,47 +1,31 @@
-# Findings and fixes — hot-path performance
+# Findings and fixes — hot-path performance (current source)
 
-Severity-ranked; all fixes are prose proposals, none applied. **[S]** source-verified, **[R]** runtime-probed. Since no code changed, there are no "after" numbers; see `step-4-equivalence-proof.md` for the protocol.
+Severity-ranked; all fixes are prose proposals, none applied. **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact.
 
-## F1 — High **[S]** `canonicalHashCached` is a no-op; the real subtree cache exists but is not used
+## Previously reported — now resolved
+### RESOLVED (was F1, High): `canonicalHashCached` no-op
+`src/farmbench/core/canonical.ts:53-57` now hashes `canonicalStringifyCached(value)` under the same `farmbench-canonical-json-v1\0` domain prefix; `src/farmbench/engine/facade.ts:398-399` `stateHash` now calls it. No fix remains. [SRC] + [RT] (cached==uncached assertions pass)
 
-**Location**: `src/farmbench/core/canonical.ts#canonicalHashCached` (lines 53-55), `#canonicalStringifyCached` (lines 25-27), `#CANONICAL_STRING_CACHE` (line 16).
+### RESOLVED (was F2, High): unsafe in-place session defaulting
+`src/farmbench/runner/dispatcher.ts:379-388` clones `run` and `run.state` before assigning `marketRhythm`, so the identity-keyed cache cannot see a mutated subtree. No fix remains. [SRC]
 
-`canonicalHashCached` calls `canonicalHash`, which calls `canonicalStringify` with no `WeakMap`. Every `snapshot()` → `stateHash()` (`src/farmbench/engine/facade.ts#stateHash`, line 398) fully reserializes state despite `canonicalStringifyCached` being available and already documented as byte-identical.
+## Current findings
 
-**Fix**: implement `canonicalHashCached` as a SHA-256 over `farmbench-canonical-json-v${CANONICAL_VERSION}\0` + `canonicalStringifyCached(value)` (same domain prefix as `canonicalHash`). Keep `canonicalHash` untouched as the uncached arbiter. Verify with `tests/unit/zz-todo-v3-contracts.test.ts:1060,1066` and golden hashes.
+### F1 — Medium **[SRC]** `get_observation` bypasses the bounded observation cache
+**Location**: `src/farmbench/tools/registry/observe.ts:311` calls `buildObservation`; `src/farmbench/engine/observe.ts#cachedObservation:674` (FIFO 16) is used only by `providers/prompt.ts:374`.
+**Fix**: call `cachedObservation(state, { includeYesterday?, seed? })`, then add `rumours` outside the cached payload. Keep the exact option set so `observationCacheKey` (`observe.ts:642`) is stable. Re-run `bun run bench:tick`, `bun test tests/unit/tool-schema-parity.test.ts`, and confirm `lat.md/runner-internals.md#Observation and result caching` still matches. No engine math or hash change.
 
-## F2 — High **[S]** Enabling F1 is unsafe until `createSession` stops mutating state in place
+### F2 — Medium **[SRC]** Rollup cache is unbounded and its WeakRef registry is not compacted
+**Locations**: `rollup-cache.ts#createRollupCache:54-66`, `#cachedZoneMean:133-156`, `#liveCaches:49`, `#liveRollupCaches:70-77`.
+`entries` grows per key without a cap; dead `WeakRef`s are filtered but never removed from `liveCaches`. Conflicts with `lat.md/design-decisions.md#Resource discipline`.
+**Fix**: add `MAX_ROLLUP_ENTRIES` with FIFO eviction inside `cachedZoneMean` and splice deref'd refs in `liveRollupCaches`, mirroring `rng.ts:130-131`. Memo-only; verify `parallel-rollup-cache` (6/6 [RT]) and tick checksum 33.8787 stay unchanged.
 
-**Location**: `src/farmbench/runner/dispatcher.ts#createSession` (lines 374-385) assigns `run.state.extendedSystems.marketRhythm` directly.
+### F3 — Low **[SRC]** Per-draw RNG allocation remains
+**Location**: `src/farmbench/core/rng.ts#drawUniform:180-214` allocates a `Uint8Array`, `DataView` and three encoded arrays per draw; the framed prefix cache (`:128-171`, cap 1024) already removes the repeated prefix work.
+**Fix (optional)**: reuse a bounded scratch buffer with explicit length; prove byte-identical blake2b input against golden vectors and reject if framing changes.
 
-The identity-keyed serializer assumes immutable objects (its own doc comment at `canonical.ts:19-24`). In-place mutation after a cached hash would serve a stale subtree.
-
-**Fix**: make `createSession` clone `run`/`run.state` before the defaulting assignments, or add an explicit invalidation hook on the `CANONICAL_STRING_CACHE` when `createSession` mutates. Do not land F1 without this; re-run determinism tests with two sessions sharing a run.
-
-## F3 — Medium **[S]** `get_observation` bypasses the bounded observation cache
-
-**Location**: `src/farmbench/tools/registry/observe.ts:310` calls `buildObservation` directly; `src/farmbench/engine/observe.ts#cachedObservation` (lines 664-683) exists with FIFO limit 16.
-
-**Fix**: call `cachedObservation(state, options)` and compute `rumours` afterwards (outside the cached payload). Keep the exact option set so `observationCacheKey` (seed, includeYesterday, navCents, rounds, full transcript) is stable. Re-check `lat.md/runner-internals.md#Observation and result caching` still matches.
-
-## F4 — Medium **[S]** Rollup cache has no entry cap and a non-compacted WeakRef registry
-
-**Location**: `src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache` (lines 54-66), `#cachedZoneMean` (lines 133-156), `#liveCaches` (line 49).
-
-`entries` grows per `(scope, field, zone, layer, version)` with no `MAX_ENTRIES`; `liveCaches` never drops dead WeakRefs. This conflicts with `lat.md/design-decisions.md#Resource discipline` ("caches are bounded").
-
-**Fix**: add `MAX_ROLLUP_ENTRIES` with FIFO eviction inside `cachedZoneMean` and prune deref'd refs in `liveRollupCaches()` (or during `notifyZoneCommits`). Memo-only change; no engine math or hash effect.
-
-## F5 — Low **[S]** Per-draw RNG allocation remains
-
-**Location**: `src/farmbench/core/rng.ts#drawUniform` (lines 180-214) allocates a fresh `Uint8Array` and `DataView` per draw; the framed prefix is already cached with a 1,024-entry cap.
-
-**Fix (optional)**: reuse a bounded module scratch buffer with explicit length, then prove byte-identical blake2b input against golden vectors. Reject if any framing changes.
-
-## F6 — Info **[R]** Baseline within budget; full validation blocked
-
-`bun run bench:tick` (seed 1) shows standard tick p95 22.702 ms and realism p95 0.953 ms against the published 500 ms realism budget; realism checksum `33.8787`. Full `bun run check` (file-size gate) and `bun test` (600 s timeout) do not complete — see `step-6-validation.md`. Do not attribute these blockers to the proposed optimizations.
+### F4 — Info **[RT][ART]** Baseline within budget; full equivalence gate blocked
+`bench:tick` seed 1: standard p95 **17.421 ms**, realism p95 **0.834 ms** (500 ms budget), checksum **33.8787** unchanged. However `bun test tests/golden` fails at `catalogHash` (`e0adb84b…` committed [ART] vs `408500d4…` current [RT]) and `reference:check` fails on seed-2 profit drift. These are pre-existing artifact drifts; do not regenerate golden/reference as a shortcut.
 
 ## Guardrails respected
-
-No value, draw, system order, or hash was changed; no golden fixture or reference-year baseline was updated; no prompt/audit folder was touched.
+No value, draw, system order, or hash domain prefix changed; no audit folder touched; no generated or golden artifact edited.

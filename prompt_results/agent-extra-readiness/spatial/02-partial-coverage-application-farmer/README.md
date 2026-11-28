@@ -1,39 +1,51 @@
-# Partial-coverage application farmer — readiness audit index
+# Audit index — 02-partial-coverage-application-farmer
 
-Scope: one narrow systems lens — **half-field applications burn locally, spread pests and respect buffers**. Fixed-seed (`--seed 1`) persona via public tools, no live model provider. Variety trading, grain marketing, livestock and irrigation hardware are out of scope except where a partial application changes them.
+**Prompt:** `prompts/extra-prompts/spatial/02-partial-coverage-application-farmer.md`  
+**Lens:** Half-field applications burn locally, spread pests and respect buffers.  
+**Verdict:** PARTIAL — zone-level helpers live; cell-raster effects and drift missing
 
-## Evidence conventions
+## Evidence legend
 
-- **[source-verified]** = exact file/symbol plus live caller chain in the current tree.
-- **[runtime-probed]** = command/probe actually run (`/tmp/opencode/fb020-probes/`, Bun 1.4.5). Pre-existing files in this folder were treated as stale hypotheses and re-verified.
+- **source-verified** — file/symbol traced in current `src/` with a named live caller chain.
+- **runtime-probed** — freshly re-run against current source with `--seed 1` (or a module-level probe importing current symbols).
+- **committed-artifact** — pre-existing committed probe output retained as evidence; not re-run this audit.
 
-## Probes actually run
+## Stage index
 
-| Probe | Observed |
-|---|---|
-| `pure.ts` | `workedFraction([1,1,0,0]) = 0.5`; `coverageCappedRate(2, 0.5) = 1`; `sprayDamageForDeposit` at 2× label = 0.2, at 1.2× = 0; `bufferMaskBlocked(20,30) = true`, `(40,30) = false`; `spreadPestZoneToZone` moved 0.2 → 0.2005 with a strong seeded draw, 0.2 → 0.2 with a weak one |
-| `state2.ts` | realism 1 m Night tick closed 52 chunks, wrote `gridQuality`; 1 m grid = 161,800 cells / 52 chunks |
-| `bun run farmbench run --seed 1` | 1460 steps, NAV 12,083,605 cents, hash `26d5020f…` |
+| Doc | Stage | Verdict |
+|---|---|---|
+| 01-orientation.md | Orientation — coverage masks, zone acreage, setbacks | Gap: mask preview absent |
+| 02-coverage-truth.md | Coverage truth | Works for progress, not for raster effects |
+| 03-local-nutrient-deposit.md | Local nutrient deposit | Broken: no raster effect |
+| 04-manure-and-buffers.md | Manure and buffers | Partial: setbacks efficacy-only |
+| 05-spray-damage-and-pests.md | Spray damage and pests | Partial: scalar live, grid local damage unwired |
+| 06-weather-coupling.md | Weather coupling | Partial: drift unpriced |
+| 07-live-callers.md | Live callers of the four deposit helpers | Works (callers live), gaps downstream |
+| 08-evidence-and-settlement.md | Evidence and settlement | Gap — no tool-driven local evidence |
 
-## Stage documents
+## What works
 
-1. [Orientation](01-orientation.md) — coverage masks, zone acreage and setback geometry in tool reads.
-2. [Coverage truth](02-coverage-truth.md) — rasterization of a half-field pass and mask reuse.
-3. [Local nutrient deposit](03-local-nutrient-deposit.md) — `applyFertilizerToZones` at half coverage.
-4. [Manure and buffers](04-manure-and-buffers.md) — `applyManureToZones` and `bufferMaskBlocked`.
-5. [Spray damage and pests](05-spray-damage-and-pests.md) — local spray burn and inter-zone pest spill.
-6. [Weather coupling](06-weather-coupling.md) — per-cell weather and downwind drift exposure.
-7. [Live callers](07-live-callers.md) — the four deposit helpers traced from work orders.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — seeded-season observability.
+- `applyFertilizerToZones` (`spatial-nutrients-spray-health.ts:523`), `applyManureToZones` (`:1001`) and `spreadPestZoneToZone` (`:1228`) are live via `crop-zone-commit.ts:115,549,848,857` (source-verified).
+- `coverageCappedRate` (`:492-507`) deliberately caps a partial high-rate pass at `rate × min(1, workedFraction)`, preventing double concentration (source-verified, runtime-probed).
+- Field weather and `cellDelta` reach water/thermal quality in `updateDirtyChunks` (`grid-tick.ts:565-662`) (source-verified).
+- Zone-commit effects are acreage-proportional via `zone-commit.ts#zoneFactor`, so partial completion settles proportionally (source-verified).
 
-## Ranked findings
+## Open findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+| ID | Severity | Summary |
+|---|---|---|
+| F1 | High | Half-field deposits stay in zoneSoils, never reach grid N/P/K rasters |
+| F2 | High | coverageCappedRate(2,0.5)=1 neutralizes over-rate local burn |
+| F3 | Medium | bufferMaskBlocked has no caller; setbacks are efficacy-only |
+| F4 | Medium | Tools expose no per-cell burn/spray/coverage state |
+| F5 | Medium | driftExposure01 has no consumer |
+| F6 | Low | sprayDepositCell and grazing manure input are unwired |
 
-1. **F1 (High)** — zone applications write `zoneSoils` but no production code writes those N/P/K deltas into the grid rasters that drive per-cell burn/deposit, so a "worked half burns locally" claim cannot hold through tools.
-2. **F2 (High)** — `coverageCappedRate(2, 0.5) = 1`: a double-rate half-field pass is scaled back to full label rate on the covered half, so the persona's over-rate local burn is deliberately neutralized.
-3. **F3 (Medium)** — `bufferMaskBlocked` has zero callers; setback enforcement in `applyManureToZones` goes through `manureSetbackCheck` efficacy instead, so the published per-cell buffer mask is advisory/dead.
+## Now-fixed / resolved
 
-## Documentation grounding
+- **Prior "partial pass averaged to whole-field rate" headline is refined, not resolved** — `coverageCappedRate` deliberately caps concentration at label rate (runtime-probed `2×0.5 → 1`), so the dilution risk is replaced by a cap that is undocumented in tool results (F2). (runtime-probed, source-verified)
+- **Live-deposit helpers verified (prior suspicion resolved)** — `applyFertilizerToZones`, `applyManureToZones`, `spreadPestZoneToZone` all have live callers in `crop-zone-commit.ts` — the gap is raster writeback, not absence of callers. (source-verified)
 
-Read: all non-test `lat.md/*.md` files (excluding `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) and root `README.md`. Primary: `lat.md/spatial-internals.md#Cell nutrient and spray health`, `#Coverage masks`, `lat.md/weather.md#Field weather`, `lat.md/scheduler.md#Coverage and zones`, `#Coverage encoding and zone commits`, `lat.md/simulation.md#Tick ordering`, `lat.md/tool-catalog.md#Field and animals`, `lat.md/environmental-systems.md#Manure application`.
+Deposit/pest helpers are live, but zone deposits never reach the grid raster, the double rate is capped, buffers/drift are advisory, and reads omit spatial health.
+
+See `findings-and-fixes.md` for exact file/symbol fixes and caller chains.

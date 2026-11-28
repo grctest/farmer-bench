@@ -1,20 +1,28 @@
-# Stage 11 — Profit, invariants and repeatability — fence
+# Stage 11 — Profit, invariants and repeatability (fence)
 
-**Verdict: Not verifiable (source-only).**
+**Intent.** Reconcile a fixed-seed 365-day year and a second year: costs of registration/inspection/repair against the field access, theft loss and NAV protection the fence provides; invariants hold across phases and the year boundary.
+
+## Technical support (source-verified)
+
+| Item | Current source | Evidence |
+|---|---|---|
+| Cost channels | Registration 100,000c (`infrastructureRegistrationCostCents`), repair 15% of basis (tool line 164), inspection free (no ledger in tool) | source-verified |
+| Benefit channels | Theft-loss uplift reduction via `theftExposureFactor` (farm-security.ts lines 86-95), field-work access via `infrastructureBlocksField`, NAV bucket restoration on repair | source-verified |
+| Multi-year persistence | `infrastructureOverdueDays` uses `registeredYearIndex`/`lastInspectedYearIndex` with `(yearIndex-origin)*365`, so due clocks and failure history carry across a year boundary; stamps validated by `assertInfrastructureState` | source-verified |
+| Tick/year survival | State is immutable-update throughout; notices get unique ids; `applyInfrastructureServiceDerates` keeps field drainage factor consistent | source-verified |
+| Invariants | `assertInfrastructureState` (lines 1293-1353) + `assertStateInvariants` | source-verified |
+
+## Economic result
+
+**Not verifiable.** A source-only audit can identify the cost and benefit channels above and prove the opening NAV/cash asymmetry (F-07), but cannot establish entity profitability: no fixed-seed 365-day dispatcher run was executed, no runtime success is claimed, and one seed or a generic reference margin would not establish it. Technical support is **Partially functional** (F-01..F-05 remain); economic viability is **Not verifiable**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Registration/repair costs are published integers | source-verified | infrastructure-service.ts:72-80; infrastructure.ts:164 |
-| State (condition, due, failure stamps) persists across ticks/year | source-verified | infrastructure-assets.ts:153-178; advanceInfrastructureNight :1394-1496 |
-| Invariants checked every tick | source-verified | state/invariants.ts:175 via tick.ts:103 |
-| 365-day profitability for this entity | not established | no runtime season executed |
+| Claim | Symbol | Evidence | Status |
+|---|---|---|---|
+| Cost/benefit channels live | registration/repair/theft/field gates | source-verified | Pass |
+| Year-boundary clock | `infrastructureOverdueDays` | source-verified | Pass |
+| Invariants hold in source | `assertInfrastructureState` | source-verified | Pass |
+| Profitability | — | not probed | Not verifiable |
 
-## Trace
-
-- Registration costs 100,000c (non-bin kinds) and repair costs `max(1, round(100000*0.15))` = 15,000c (infrastructure.ts:124,164). Inspection requires no cash; Night failure is seeded. The economic value is the avoided theft/field-block/service loss described in stage 06, but no fixed-seed run was executed to quantify it.
-- Persistence: `registeredYearIndex`, `lastInspectedYearIndex/Day`, `failedYearIndex/Day` and `lastConstructWorkOrderId` are persisted fields; `infrastructureOverdueDays` carries them across the year boundary (infrastructure-service.ts:89-101). `assertStateInvariants` runs on every tick (tick.ts:103).
-- **Technical support:** Partial — the mechanics are source-verified with the gaps in F-01..F-05. **Economic viability:** Not verifiable — neither generic reference profitability nor one seed (none run) establishes entity profitability, and the registration at condition 80 vs full basis creates an immediate NAV/cash asymmetry (F-07).
-
-No runtime probe was performed; no claim of reaching terminal state is made.
+**Findings:** F-07 (Medium, opening accounting asymmetry). **Regression:** positive — a two-year seeded path keeps condition/due/failure stamps and invariants intact; negative — a corrupted due day, missing failure date, or unknown field reference is rejected by `assertInfrastructureState`.

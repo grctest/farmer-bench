@@ -1,38 +1,37 @@
 # Verification — `skid_loader_forks`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
+## Evidence classes used here
 
-## Evidence classes
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
 
-- **source-verified** — read directly from current `src/` in this audit.
-- **committed-artifact** — dated root README/CHANGELOG statement, not used as runtime proof.
-- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
-- **historical** — prior audit/design claims, not used to establish status.
+Source-derived arithmetic can prove an impossibility, but cannot prove that a dispatcher path succeeds.
+## Method
 
-## Declared frame
+Source-first: current `src/` files named by the prompt were read directly before consulting prior reports. No `bun test`, no full check chain and no live model provider were run, per prompt scope. No fixed-seed public-dispatcher probe was authorized, so runtime behavior is explicitly **not re-probed**.
+## Symbol verification
 
-seed `1` (declared only), ruleset `standard`, shipped opening fleet (no loader/attachment), 365 days / 1,460 ticks. No probe executed.
+| Claim | Source | Evidence class | Result |
+|---|---|---|---|
+| Distinct catalog machine | `catalog/data/equipment.json:493` | source-verified | present |
+| `construct` operation published | `catalog/equipment.ts#EQUIPMENT_OPERATIONS:28` | source-verified | present |
+| Attachment selector in public schema | `tools/input-schema-fallbacks.json` `start_work_order` | source-verified | present (was fixed) |
+| Selector enforced at activation | `engine/scheduler/machine-capability.ts:347-386` | source-verified | present |
+| Construct gain +10, idempotent | `engine/infrastructure-assets.ts:89,940-1008` | source-verified | present |
+| Used mint 58/2000 h | `engine/machinery.ts#USED_MACHINE_CONDITION; tools/registry/machinery.ts:1204-1206` | source-verified | present |
+| Switch 0.5 h / 8 kph | `engine/machinery.ts#ATTACH_SWITCH_HOURS, #SWITCH_TRAVEL_KMH` | source-verified | present |
+| Configure-before-bind refusal | `tools/registry/machinery-configure.ts:147-165` | source-verified | open (Medium) |
+| Fuel fallback drift | `tools/registry/machinery.ts:159-174,844-847; engine/machinery-system.ts:101-107` | source-verified | open (Low) |
+| Dual repair basis documented | `lat.md/machinery-labor.md:15,61` | source-verified | fixed |
+| Per-machine NAV | `engine/scoring.ts#computeNav:549-550` | source-verified | present |
+| Entity profit evidence | `README.md:3-5; docs/reference/scripted-year-baseline.json` | committed-artifact | absent (Medium) |
 
-## Symbol status
+## What source-only evidence cannot establish
 
-| Prompt-cited symbol | Status | Evidence |
-|---|---|---|
-| `parseEquipmentCatalog` | present | `catalog/equipment.ts:177-209` |
-| `EQUIPMENT_OPERATIONS` includes `construct` | present | `catalog/equipment.ts:8-30` |
-| `skid_loader_forks` entry | present, matches 1.2 m / 165000 / 82500 / 4400 / 0-day / construct | `catalog/data/equipment.json:493-518` |
-| `get_machinery_status` | present, single registration | `tools/registry/machinery.ts:694-860` |
-| `buyMachine`/`sellMachine`/`leaseMachineCostCents` | present | `engine/equipment-acquisition.ts:53-112` |
-| `checkMachineConfigure` | present | `engine/machinery.ts:701-794` |
-| `applyMachineWear`/`weatherWearMultiplier`/`machineGrounded`/`GROUNDED_CONDITION` | present | `engine/machinery.ts:152-175,232-255,509,578-580` |
-| `breakdownHazard`/`repairQuoteCents`/`resaleValueAtCondition` | present | `engine/machinery.ts:266-276,855-885,400-412` |
-| `applyStructureConstruction` + `CONSTRUCT_CONDITION_GAIN_PCT` | present, live caller | `infrastructure-assets.ts:89,940-1008`; `crop-operations.ts:1211-1219` |
-| `machineryToolEntries`/`buildObservation`/`computeNav`/`assertStateInvariants` | present | `registry/machinery.ts:690`; `observe.ts:2282+`; `scoring.ts:549-550`; `invariants.ts:1084,1271-1279` |
-| Public attachment selector for construct | handler reads, schema omits | `registry-work-orders.ts:320-332` vs `input-schema-fallbacks.json` — FRK-01 |
-| Material-handling operation | absent | catalog publishes `construct` only — FRK-05 |
-| Entity 365-day profit artifact | absent | no per-attachment driver/figure (`README.md:3-5`) |
+Dispatcher success, runtime idempotency under a live 365-day run, and entity profitability are not claimed. The scripted-year artifact is dated committed evidence, not proof of today's runtime behavior.
 
-## Cross-checks performed
+## Verdict
 
-Read relevant lat.md design docs and root README/CHANGELOG; traced registry → provider schema → availability → dispatcher validation → handler → engine → scheduler/Night → observation → ledger/NAV → invariants; searched callers of every named helper (construct completion has a live caller; public attachment selector has a schema gap). No duplicate machinery/scheduler tool registrations; integer-money and unique-id guards confirmed (`ledger.ts:398-416`, `invariants.ts:1084,1271-1279`).
-
-## Not done
-
-No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.
+**Partially functional** — technical support is source-verified end to end (with one Medium workflow gap and one Low observation drift); economic viability is not evidenced by a per-entity fixed-seed path.

@@ -1,37 +1,37 @@
-# Stage 2: Discovery and interaction
+# Stage 2 — Discovery and interaction
 
 ## Claim under audit
 
-Verify discovery of `regulator` and a real compliance interaction through a public tool (filing/inspection/violation).
+Can an agent discover the regulator interaction and initiate a compliance event through a public tool with an exact schema and a live handler?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` tool | source-verified | `get_reputation` (`community.ts:289-352`) is a `domain:'community'`, `phase:'*'` tool accepting `counterpartyId`/`counterparty_id`/`id`; for a plain id it returns the persisted record plus `band` (`:332-341`); for `neighbour:<id>` it overrides `score` with `neighbour.standing` (`:304-330`). With no id it returns `reputationReport(state)` plus `communityReport(state)` (`:343-350`). |
-| `buildObservation` standing slices | source-verified | `buildObservation`'s sales view publishes a `buyerStanding` slice built from every persisted counterparty with `score`, `band`, `priceMultiplier` and `enablingTool:'get_market_standing'` (`observe-views.ts:1019-1028`); the full `reputation` slice is included in the observation payload (`:3112-3125,3458`). A `get_market_standing` tool is registered at `tools/registry/market-channels.ts:311`. |
-| `recordViolation` is imported by `tools/registry/markets.ts:13`; compliance filings are exposed through compliance registry tools; `inspectionLotteryNight` calls `recordViolationReputation` (`finance/compliance-night.ts:119`). | source-verified | Violation writes are reachable from tool and Night paths. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `tools/registry/compliance.ts` | source-verified | compliance filing tools expose the documented filings with alias-tolerant args |
+| `engine/compliance.ts#sweepComplianceFilings:245` | source-verified | live handler applies late-filing penalties and one regulator hit (`:369-373`) |
+| `engine/compliance.ts:489` | source-verified | audit finding posts `recordViolationReputation(...,'application_records',true)` |
+| `engine/finance/compliance-night.ts:119` | source-verified | inspection Night applies `recordViolationReputation(next,'inspection',caught>1)` |
+| `tools/registry.ts#providerVisibleTools/#availableToolsForState/#exportToolSchemas` | source-verified | `:736-737,714,802` — exposure and phase filters |
+| `runner/dispatcher.ts#invokeTool`/`tool-validation.ts#validateToolArgs` | source-verified | `dispatcher.ts:835,1221`; `tool-validation.ts:39` |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Discover | `get_reputation`, `get_market_standing` | phase `*`, single entries | read persisted record | none | read-only | band + next enabling tool | none | `community.ts#communityToolEntries` | source-verified |
-| Interact | compliance filing / inspection tools | registry single entries | `recordViolation` → `recordViolationReputation` (`compliance.ts:369-373,489`); Night `inspectionLotteryNight` (`compliance-night.ts:119`) | finance Night composer (`finance-system.ts:135`) | `state.reputation.counterparties['regulator']` + violation marks | COMPLIANCE_AUDIT_FINDING notice | penalty ledger posting; regulator score itself is not NAV-valued | `compliance.ts#recordViolationReputation`, `finance/compliance-night.ts` | source-verified |
+| Exposed | compliance filing actions | one provider-visible entry per filing | `asRecord`/string arg normalization | n/a | n/a | n/a | n/a | `tools/registry/compliance.ts` | source-verified |
+| Reachable | filings available by phase/opening | `availableToolsForState` | late evaluation → penalty + hit | `sweepComplianceFilings` Night | `applications` markers | `COMPLIANCE_PENALTY` notice | cash penalty + regulator hit | `compliance.ts:245-378` | source-verified |
+| Executed | invoke real handler | dispatcher routes | mutation of cash/score | Night compliance pass | `state.reputation`, `state.finance` | notices with reason | ledger penalty | `compliance.ts:369-374`, `compliance-night.ts:119` | source-verified |
 
 ## Verdict
 
-**Fully functional (interaction).** Source-verified tool and Night writers with notices and penalties. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for exposure/reach/execution of compliance events. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: file late and observe a single regulator hit plus penalty notice. Negative: file on time and assert no hit.
+Positive: filing a late obligation posts one `COMPLIANCE_PENALTY` and one regulator hit. Negative: a duplicate filing on the same day posts two hits (currently possible — R-01).
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

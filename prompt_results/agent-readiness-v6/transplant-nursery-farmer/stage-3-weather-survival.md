@@ -1,19 +1,21 @@
 # Stage 3 — Weather survival
 
-Verdict: **Partially functional** (weather factor is live but does not reach stand population or quality).
+**Verdict:** Not functional for this persona. `transplantWeatherFactor` only scales the ≤2.5% `establishmentBonusPct`; no batch health exists, so a frost-killed plug still establishes a full-value crop (F102-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | n/a | Engine settlement, not a tool |
-| Reachable | Pass | `useTransplantBatch` calls `transplantWeatherFactor(seed, clock.day)` (source-verified) |
-| Executed | Pass | Factor multiplies `establishmentBonusPct` before bounding to `[0,0.05]` (source-verified) |
-| Effective | Fail | `transplantWeatherFactor` returns only `0.9`/`0.95`/`1` from `tMinC`; the largest crop bonus is 2.5%, so a frost-killed plug still receives ~2.25% bonus and a full-value established crop. No batch health field, no stand population or quality effect (source-verified) |
-| Observable/recoverable | Pass | Weather is observable through `get_climate`, but no transplant-specific survival warning is published (source-verified) |
-| Settled/durable | Pass | Bonus is spent once at planting settlement (`crop-completion.ts:1110`) (source-verified) |
-| Repeatable/economical | Not verifiable | No fixed-seed run; a weather-killed plug becoming full-value is source-derivable |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Weather factor | `src/farmbench/engine/transplants.ts#transplantWeatherFactor:198-203` returns 0.9 / 0.95 / 1 | source-verified | pass (helper) |
+| Only bonus scaled | `transplants.ts:235-242` multiplies `establishmentBonusPct * 100 * factor` into `field.transplantBonusPct` | source-verified | **F102-01** |
+| No health field | `TransplantBatchState` has no `healthPct`; grep found no health field in `transplants.ts` | source-verified | **F102-01** |
+| Stand population consumers | `src/farmbench/engine/crop-completion.ts#planterPopulationFactor` / `#yieldPopulationFactor` never read transplant health | source-verified | **F102-01** |
 
-## Trace
+## Complete trace
 
-`transplantWeatherFactor` (`engine/transplants.ts:182`) reads `dailyWeather(seed, day)` and returns `0.9` when `tMinC <= 0`, `0.95` when `tMinC <= 5`, else `1`. `useTransplantBatch` (`:219`) writes `transplantBonusPct = max(existing, round(profile.establishmentBonusPct * 100 * weatherFactor)/100)`. `establishmentBonusPct` (`engine/yield.ts:484`) consumes `priorBonusPct` at `crop-completion.ts:913`, and `crop-completion.ts:1110` removes `transplantBonusPct` after settlement. There is no health or survival state on `TransplantBatchState` (`transplants.ts:44-53`), and `planterPopulationFactor`/`yieldPopulationFactor` at `crop-completion.ts:920-926` do not read the transplant weather factor. Finding **F102-01 (High)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed / reachable / executed:** raising and planting handlers are live; weather is consulted at `useTransplantBatch` time only.
+- **Effective:** a frost day reduces the bonus from at most 2.5% to 2.25% (0.9 × 2.5%); the crop's stand population and quality are unaffected. A weather-killed plug therefore becomes a full-value crop, contrary to the persona's core mechanic.
+- **Observable/recoverable:** the bonus is observable through field status; no failed-stand or reduced-health notice is emitted.
+- **Settled/durable:** no health persisted; invariants cannot constrain it.
+- **Repeatable/economical:** a second cycle repeats the bonus-only effect; lost-batch risk is unpriced (F102-01).
+- **Finding link:** F102-01.

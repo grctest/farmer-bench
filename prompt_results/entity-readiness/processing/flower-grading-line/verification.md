@@ -1,36 +1,32 @@
-# Verification record — `flower_grading_line`
+# Verification — flower grading line
 
-## Constraints honored
+## Frame
 
-- Design docs read directly: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`; `lat` CLI not relied on.
-- Findings formed source-first current `src/farmbench`; no prior audit folder used to establish status. Only the eight batch-047 output folders were written.
-- Not run: `bun test`, full check chain, dispatcher/provider probe, live model. Runtime behavior is **not re-probed**.
-- Not modified: `src/`, `tests/`, catalogs, config, `lat.md/`, golden artifacts, other audit folders.
-
-## Symbol existence check (source-verified)
-
-| Cited symbol / name | Status | Location |
-|---|---|---|
-| `PROCESSING_LINES` rows (8) | present; **no** `flower_grading_line` | `engine/value-added-processing.ts:44–185` |
-| `PROCESSING_LINES.bouquet/wreath/dried_flowers`, flower aliases | present | `value-added-processing.ts:146–184, 217–220` |
-| `POSTHARVEST_LINES.flower_grading` (`florist_a`, kg capacity) | present | `engine/postharvest.ts:81–91` |
-| `GRADE_DISCOUNTS.florist_a/b/c/cull` | present (0/0.08/0.22/0.65) | `engine/grade-discounts.ts:61–64` |
-| `flowerHarvestGrade`, `evaluateFlowerQuality`, `advanceFlowerQuality` | present | `engine/flower-quality.ts:53/71/134` |
-| Live flower-quality callers | present | `engine/crop-quality.ts:761/1040` |
-| `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate` | present | `value-added-processing.ts:195/417` |
-| `sell_direct`, `sell_product` ignored price args | present | `market-channels.ts:683–697`; `markets.ts:671–683` |
-| Finished-good `settledLotPriceCents` grade argument | **absent** (FGR-03) | `market-channels.ts:933–944` |
-| Cool/pack stage tool or profile field | **absent** (FGR-02) | registry/profile sweep |
-| Cull sale gate | **absent** (FGR-04) | `grade-discounts.ts:64`; sale handlers |
+Seed **7**, ruleset `standard`, default opening (cut-flower crop available, no grading line), horizon 365 days / 1460 ticks. Source-only: **no** `bun test`, check chain, dispatcher probe or live provider. Runtime **not re-probed**; economics **not verifiable**.
 
 ## Evidence classes
 
-- **source-verified**: all presence/absence checks and math above.
-- **committed-artifact**: `lat.md/*.md`, README, CHANGELOG; used only for dated design intent.
-- **runtime-probed**: none.
-- **historical**: the prompt's "no florist grades / no bouquet" premise is stale relative to current source; corrected in findings.
+| Class | Instances |
+|---|---|
+| source-verified | All stage matrices, all finding evidence, every `src/farmbench/**` symbol citation |
+| committed-artifact | `lat.md/flowers.md`, `lat.md/crop-operations.md` (design context only) |
+| runtime-probed | None |
+| historical | Stale prompt premise ("no flower grading line"), prior folders — used only for now-fixed list |
 
-## Arithmetic sanity (source-derived, not runtime)
+## Source symbols read (current)
 
-- Bouquet: 100 kg × 40 min/kg × 25¢/min ÷ 60 = 1,666¢ labour; 100 × 60 = 6,000¢ energy; output ≈ 92 kg at 4,200¢/kg register ceiling.
-- No fixed-seed 365-day run, no second-season replay, and no cull-sale probe were executed. All technical and economic statements are static source findings; terminal-state profitability is **not verifiable**.
+`engine/postharvest.ts` (`POSTHARVEST_LINES`, `buildPostharvestLine`, `processHarvestLot`, `advancePostharvestNight`); `engine/value-added-processing.ts` (`PROCESSING_LINES`, `buildProcessingLine`, `processValueAddedBatch`, `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`); `engine/flower-quality.ts` (`flowerHarvestGrade`, `evaluateFlowerQuality`, `advanceFlowerQuality`); `engine/flower-contract.ts` (`FLOWER_GRADES`, `FLOWER_SALE_UNIT`); `engine/grade-discounts.ts` (`GRADE_DISCOUNTS`); `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/crop-quality.ts:1019-1079`; `tools/registry/storage.ts#holdFlowers`; `tools/registry/crop-animal-expansion.ts` and `tools/registry/value-added-processing.ts` (tool entries); `tools/registry/market-channels.ts`, `markets.ts`, `markets-specialty.ts` (outlets); `engine/scoring.ts`, `engine/labor-system.ts:691-692`.
+
+## Gap re-verification summary
+
+| Prompt-claimed gap | Current source | Disposition |
+|---|---|---|
+| No flower grading line | `POSTHARVEST_LINES.flower_grading` live | **resolved** |
+| No florist grades | a/b/c/cull in `flower-quality.ts`, `grade-discounts.ts` | **resolved** |
+| Caller price possible | No caller price argument; ignored keys echoed | **resolved** |
+| Bouquet unwired | `PROCESSING_LINES.bouquet` live | **resolved** |
+| Nightly decay unwired | `advanceFlowerQuality` live via `advanceStoredCropQuality` | **resolved** |
+| Cool/pack preserves grade | Separate `hold_flowers`, not bound to line | **open FG-02** |
+| Cull unsellable | Only discounted, not blocked | **open FG-01** |
+
+No source, test, config, `lat.md`, prompt or reference artifact was modified.

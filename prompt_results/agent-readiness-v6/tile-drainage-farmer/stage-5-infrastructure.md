@@ -2,44 +2,38 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
 `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset` for ditches, culverts, lanes and entrances, including seeded Night failures and field-work blocking.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | Single `infrastructure` group with register/inspect/repair entries | source-verified |
-| Catalogue | `INFRASTRUCTURE_ASSET_KINDS` fixes the closed kinds | source-verified |
-| Seeded failures | `advanceInfrastructureNight` rolls condition damage from state and clock | source-verified |
-| Night caller | `runNightAutomations` invokes the infrastructure Night pass | source-verified |
-| Field blocking | `infrastructureBlocksField` gates field work on asset state | source-verified |
-| Repair | Engine-derived cost and condition restoration; inspection stamps dues | source-verified |
-| Invariants | `assertInfrastructureState` enforces unique ids and bounded condition | source-verified |
-| NAV | `infrastructureAssetNavValueCents` prices registered assets once in both bases | source-verified |
+| Exposed | Single infrastructure registrations | source-verified |
+| Reachable | Field-work/operations domains | source-verified |
+| Executed | Real handlers register/inspect/repair assets | source-verified |
+| Effective | `infrastructureBlocksField` gates field work; `advanceInfrastructureNight` seeds failures | source-verified |
+| Observable | `get_infrastructure_status` and notices disclose condition/inspection dues | source-verified |
+| Settled | Repair cash/ledger posts | source-verified |
+| Repeatable | Unique asset ids; repeated inspection/repair | source-verified |
 
 ## Positive path
 
-A registered ditch fails at Night, blocks field work, and an inspection plus repair restores service with one ledger posting.
+An agent registers a ditch, inspects it, sees a seeded Night failure notice and repairs it, unblocking field work.
 
 ## Negative / guard path
 
-An unregistered or healthy asset is neutral; duplicate ids are rejected by invariants. No new defect found here beyond the general observability gap.
+Unqualified repair or unknown asset returns a specific code; invariants via `assertInfrastructureState`.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries
+- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries (register/inspect/repair/get status)
 - src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS#infrastructureBlocksField#advanceInfrastructureNight#assertInfrastructureState
-- src/farmbench/engine/automation.ts#runNightAutomations
-- src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents
+- src/farmbench/engine/automation.ts#runNightAutomations; src/farmbench/engine/scheduler/index.ts#runScheduler
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

@@ -1,11 +1,20 @@
 # Stage 5 — Enabling tool
 
-**Claim under test:** confirm a stale or unusable reading names the tool that can refresh or apply it.
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS — refresh tool named..
 
-**Source-verified.** `src/farmbench/engine/imagery.ts#ImageryAlert` (lines 340–348) types `enablingTool: 'order_imagery'` as required, and `#imageryAlerts` line 369 sets it on every alert. The `--seed 1` probe confirmed `enablingTool: 'order_imagery'` on both pre-expiry and stale alerts, and those alerts appear in `Observation.alerts` (ids `imagery:IMG-X`).
+## What works
+- Every `imageryAlerts` entry sets `enablingTool: 'order_imagery'` (375). Post-fan-in inference in `observe-views.ts` (2965–2976) preserves it.
+- Runtime probe: observation at day 16 contained the imagery alert with `enablingTool: order_imagery`.
 
-For the *apply* path, `#applyImageryPrescription` (lines 253–312) returns structured failure data naming a tool in two cases: an expired/out-of-year order returns `PRECONDITION_FAILED` with `data.enablingTool: 'order_imagery'` (lines 263–274), and a field with no management zones returns `NO_MANAGEMENT_ZONES` with `enablingTool: 'soil_test'` and `args: {samplingMode:'precision_grid'}` (lines 284–295). `lat.md/crops.md#Precision imagery and decision support` line 93 says `NO_MANAGEMENT_ZONES` names `soil_test` — verified.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Runtime-probed.** Alert-side enabling tool confirmed in the observation sweep; prescription failure payloads were source-verified (no tool round executed).
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** PASS — refresh and prerequisite tools are explicitly named.
+## Evidence
+- source-verified: `engine/imagery.ts#imageryAlerts` (375), `engine/observe-views.ts#buildObservationTail` (2965–2976).
+- runtime-probed: seed 1 observation included `enablingTool: order_imagery` on the stale alert.
+
+## Stage verdict
+PASS — refresh tool named.

@@ -1,26 +1,18 @@
-# Stage 4 — Rumour reliability
+# Stage 4 — Rumour reliability — advice-rumour-price-signal farmer
 
-WORKS as observation, BROKEN as sale input..
+**Status: BANDS WORK on a live path; the items are observation-only by design.**
 
 ## What works
+- `RUMOUR_RELIABILITY` (`engine/info-network.ts:166-174`) publishes 0.35 weather claim to 0.75 land/equipment sale; `rumourItem` (`:208-232`) scales the band by the seeded draw (`confidence = reliability × draw`) and marks staleness against the claim day. (**source-verified**)
+- `seededBriefingRumours` (`:254-268`) draws on the `advice` stream keyed by year/day/tag; `tools/registry/observe.ts:318` calls it on the live briefing path. Probe (seed 1): price 0.38, local_yield 0.34, elevator_queue 0.03, contractor 0.57, land/equipment 0.68, programme 0.07, weather 0.02. (**source-verified** + **runtime-probed**)
+- Design anchor: `lat.md/information-programs.md#Advice and rumours` (rumour tags and bands). (**source-verified**)
 
-- `RUMOUR_RELIABILITY` publishes bands 0.35–0.75 across seven tags (`info-network.ts:166-183`); `seededBriefingRumours` draws on the `advice` stream keyed by year/day/tag and returns one item per tag (`info-network.ts:254-268`).
-- `get_observation` attaches those rumours with the live seed (`tools/registry/observe.ts:305-323`).
+## Broken / missing
+- Every `RumourItem` sets `stateChange:false` (`:185-199`); no sale tool accepts a rumour reference. Published accuracy/bias/lag cannot directly improve an executed sale. (**source-verified**)
+- Some seed-1 rumours have very low realized confidence (0.02–0.07), so the band is honest but often uninformative. (**runtime-probed**)
 
-## What is broken or missing for an AI agent
-
-- `RumourItem.stateChange` is always `false` and `rumours` count on the info-network seam is bookkeeping only; no pricing or reservation path reads a rumour.
-- Probe confidence varies with the draw (price 0.38, elevator_queue 0.03) rather than tracking the published 0.45 band closely, so the band is not a calibrated hit rate.
-
-## How to fix
-
-- Either document rumours as pure colour, or add a bounded rumour signal with a freshness window and a versioned reliability calibration.
+## Fix
+- Either define a bounded rumour-to-decision bridge (e.g. a provisional price signal with a wide band and short life) or document rumours explicitly as colour, not an edge.
 
 ## Evidence
-
-- Source-verified: `info-network.ts:166-183,185-199,239-268`; `tools/registry/observe.ts:305-323`.
-- Runtime-probed: seed 1 day 1 produced 7 rumours; price tag confidence 0.38, weather_claim 0.02, all `stateChange:false`.
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `engine/info-network.ts#RUMOUR_RELIABILITY`, `#rumourItem`, `#seededBriefingRumours` with caller `tools/registry/observe.ts#get_observation`.

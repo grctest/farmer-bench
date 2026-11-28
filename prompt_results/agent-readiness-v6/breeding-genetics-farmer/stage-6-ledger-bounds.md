@@ -1,21 +1,17 @@
-# Stage 6 — Ledger bounds (breeding and genetics farmer)
+# Stage 6 — Ledger bounds — breeding and genetics farmer
 
-**Stage verdict: Fully functional (technical).** The genetics ledger is capped at 400 records, paged with bounded limit, archives dead/sold/culled records first, and preserves stable animal/parent ids across birth. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_genetics cursor=... limit=...` | cursor >=0, limit <=200 | `advancedSystemsToolEntries` | `getGeneticsStatus` `registry-livestock-depth.ts:700-751` | — | `ledgerCursor` | source-verified |
-| `appendGeneticsRecord` | engine helper | `livestock-cohorts.ts:878` | `GENETICS_LEDGER_CAP` 400 (:72); dead-first archival then oldest | calving calls `resolveCalvingGenetics` at :1228 | stable ids | source-verified |
-| `expressEpd` | engine helper | `livestock-cohorts.ts:906` | mid-parent EPD expression draw | birth | — | source-verified |
+| `get_genetics cursor=... limit=...` | cursor/limit | advancedSystemsToolEntries | `appendGeneticsRecord` bounded by `GENETICS_LEDGER_CAP` with stable animal/parent ids | offspring records at birth persist across years | paged reads | source-verified |
 
 ## Complete trace
 
-`appendGeneticsRecord` normalizes birth dates, pushes a new record, then trims to `GENETICS_LEDGER_CAP` by removing dead/sold/culled records before shifting the oldest. `getGeneticsStatus` pages the ledger with a 200-row cap and reports `nextCursor`, so a large herd cannot dump the whole stream in one call. `PEDIGREE_DEPTH_CAP` truncates ancestor chains; `pedigreeInbreedingPct` works from the persisted records. Duplicate records are avoided by canonical ids and the role-based dedupe in `ledgerBreedingCandidates`.
-
-## Findings raised in this stage
-
-- None.
+`GENETICS_LEDGER_CAP` bounds the ledger and archival order is stable; `ensureIndividuals` and `expressEpd` keep ids and EPDs consistent, offspring are created at birth, and duplicate records are rejected. Continued recording on large herds is bounded rather than unbounded. No finding.

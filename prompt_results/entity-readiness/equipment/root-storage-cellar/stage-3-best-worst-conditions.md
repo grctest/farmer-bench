@@ -1,39 +1,28 @@
 # Stage 3 — Best and worst conditions
 
-**Entity:** `ROOT-STORAGE-n / ROOT-STORE-n` · **Verdict: Mostly functional**
+**Entity:** `ROOT-STORAGE-n` · **Verdict: Mostly functional** (RC-03)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `operations#build_root_storage` (`tools/registry/operations.ts:489`), `store_root_crop` (`storage.ts:1864`), `configure_root_store` (`storage.ts:2260`), `repair_structure`; keys `capacityUnit`, `capacity`, `structureId` in `input-schema-fallbacks.json#build_root_storage` | source-verified |
-| Handler | `tools/registry/operations.ts:489+` build with `rootStoreBuildQuoteCents`, `DUPLICATE_ID` guard, owner-hour gate; `storage.ts#storeRootCrop`/`#configureRootStore` | source-verified |
-| Engine mutation | `storage-logistics.ts#rootQuantityCwt` (`:79`), `#rootOccupancyCwt` (`:190`), `#storageCapacityAvailable` (`:371`), `#storageOverflowBu` (`:546`); `crop-quality.ts#potatoCureOutcome` (`:213`), `#rootHoldingWindowStatus` (`:353`), `#advanceStoredCropQuality` (`:1005`); `infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `configure_root_store`, `store_root_crop`, `get_storage_status` | source-verified |
+| Handler | `registry/storage.ts:2260+` (temp/RH from root profile) | source-verified |
+| Engine mutation | `crop-quality.ts#potatoCureOutcome:213-224`, `#rootHoldingWindowStatus:353`, storability 0.45–0.95 / 1–12% loss `:153-164`; `advanceStoredCropQuality:1005` | source-verified |
+| Observation | `observe-views.ts`; `observe.ts:2377` | source-verified |
+| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Storability 0.45–0.95 / 1–12% per 30d | `crop-quality.ts:153-164` | source-verified | Effective | PASS |
-| Cure/hold timers as lot arithmetic | `storage.ts:2260+`; no timed structure phase | source-verified | Effective | PARTIAL |
-| Observability | `observe-views.ts:394-399` root readouts | source-verified | Observable | PASS |
+| Persisted temp/humidity/days change quality and cwt | `crop-quality.ts:1005`, `storage.ts:2260` | source-verified | Effective | PASS |
+| Storability 0.45–0.95 and 1–12%/30d applied | `crop-quality.ts:153-164,213-224` | source-verified | Effective | PASS |
+| Observation publishes cure/hold progress + enabling tool | `observe.ts:2377`, `observe-views.ts` | source-verified | Observable | PARTIAL (RC-03) |
+| Cure is a timed structure action | no separate structure timer; lot-day arithmetic | source-verified | Executed | FAIL (RC-03) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (RC-03) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed/Reachable PASS · Executed PARTIAL · Effective/Settled PASS · Observable PARTIAL · Repeatable PARTIAL.
 
-## Findings
+**Findings:** RC-03 (Medium).
 
-- **RC-03 (Medium)** — Root cure/hold timers are lot-level day arithmetic, not a timed structure action. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

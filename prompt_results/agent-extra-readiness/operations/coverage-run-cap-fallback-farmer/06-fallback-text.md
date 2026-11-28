@@ -4,18 +4,15 @@
 Does `WORK_ORDER_MASK_FALLBACK_NOTE` state the permille deterministically, independent of resolution?
 
 ## Documented intent
-Docs: stable fallback note via caller sink, no global I/O.
+`lat.md/scheduler.md:27`: stable fallback note via a caller sink, no global I/O.
 
 ## Source-verified trace
-`work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE`:768-769 = '[work-orders] mask cap exceeded; falling back to permille bands' — fixed text with no cellM/resolution term. `noteMaskFallback`:781 appends a reason (`N runs over cap` / `N cells over cap`).
-
-## Runtime probe
-Not probed; text read directly from source.
+`src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE:768-769` is fixed text: `'[work-orders] mask cap exceeded; falling back to permille bands'` — no `cellM`/resolution term. `#noteMaskFallback:781` appends a bounded reason (`N runs over cap` / `N cells over cap` / mask-disagreement). `permilleBandsForProgress` uses `COVERAGE_GRID_COLS = 100` (`:1061`), so the fallback is a per-mille band encoding independent of the true cell grid.
 
 ## Verdict
-**WORKS** — the note is resolution-independent and permille-based.
+**WORKS** — the note is resolution-independent and permille-based. **Low gap:** it is free text with no structured `capTrigger`/counts, so an agent cannot reliably distinguish run-cap from cell-cap fallback programmatically.
 
-## Finding and fix
-No defect; optionally add a structured `capTrigger` field to the emitted effect.
+## Fix
+Add `capTrigger`, `runs`, `cells` fields to the emitted `WORK_ORDER_MASK_FALLBACK` effect data.
 
-**Fix:**
+**Evidence:** source-verified (`work-orders.ts#WORK_ORDER_MASK_FALLBACK_NOTE:768-769`, `#noteMaskFallback:781`, `COVERAGE_GRID_COLS:1061`).

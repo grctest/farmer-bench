@@ -1,24 +1,18 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection — price-forecast farmer
 
-WORKS: settlement price is engine-derived; caller forecast value cannot become a price..
+**Status: WORKS; Low raw-JSON parity nit.**
 
 ## What works
+- `IGNORED_SALE_PRICE_ARGS` (`engine/markets.ts:118-130`) and `sellSpotToolEntries` (`tools/registry/markets-tool-sell-spot.ts:52,95,194`) reject caller prices and echo `ignoredArgs`; the engine quote from `spotQuoteForLot` is authoritative. (**source-verified**)
+- Calibration values are derived from the submitted forecast and replayed closes, never from a caller-supplied "actual" price. (**source-verified**)
+- `fallbackArgKeysFor('sell_spot')` removes `priceCents` from the live schema (runtime-probed). (**runtime-probed**)
 
-- `spotQuoteForLot` builds the quote from market state/grade/reputation (`markets.ts:721-791`); `IGNORED_SALE_PRICE_ARGS` lists caller price aliases (`:113-130`); `sellSpotLot` validates against the engine quote.
-- `createForecastSubmission` validates but does not set any sale price.
+## Broken / missing
+- Raw `tools/input-schema-fallbacks.json` still lists `priceCents` for `sell_spot`; filtered at runtime, so only a parity nit. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Raw `input-schema-fallbacks.json` still lists `priceCents` for `sell_spot`; generated TS filter removes it (`.ts:881-899`), so raw-artifact consumers see a rejected arg.
-
-## How to fix
-
-- Regenerate raw JSON from `fallbackArgKeysFor` and pin parity.
+## Fix
+- Regenerate raw JSON from the TS filter and pin parity in a gate.
 
 ## Evidence
-
-- Source-verified: `markets.ts:113-130,721-791`; `input-schema-fallbacks.ts:881-899`; raw JSON key inspection.
-
-Lens: Documented price forecasts with intervals and forecast-driven selling versus weather-only forecast variables.
-
-Persona: Seed-1 agent submitting price forecasts with intervals, reading calibration and selling early or late on the forecast.
+- `engine/markets.ts#IGNORED_SALE_PRICE_ARGS` → `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- Design anchor: `lat.md/events-markets.md#Markets and prices` (forged quote cannot move cash).

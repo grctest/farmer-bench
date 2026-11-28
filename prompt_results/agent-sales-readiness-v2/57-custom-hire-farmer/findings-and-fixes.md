@@ -1,34 +1,57 @@
-# Findings and fixes — 57-custom-hire-farmer
+# Findings and fixes — The custom-hire farmer
 
 ## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
 
-## F-01 — Lateness and completion are caller-asserted in record_ancillary_income (High)
+Every claim below carries one of three labels:
 
-**Evidence (source-verified):** `src/farmbench/tools/registry/finance.ts:2166-2170` reads `daysLate`/`completed` from input; `:2345-2352` applies standing hit only from those flags; by contrast `src/farmbench/engine/custom-job-market.ts:418` derives liability from state.
+- **source-verified** — exact `src/farmbench/...` symbol plus its live-caller chain in current `src/` (checked on this re-run, not inherited from the prior sweep).
+- **runtime-probed** — a fixed-seed (`--seed 1`) dispatcher or scripted-year probe run on this re-run. The probe harness is `node --import /tmp/opencode/register.mjs /tmp/opencode/<probe>.ts`; the loader shims `bun:sqlite` to Node's built-in SQLite and supplies the `Bun` globals used by catalog loading. No workspace source, config, test or golden artifact was modified by the harness, and no live model provider was invoked.
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json` read as committed evidence only; the corresponding scenario was also **runtime-probed** again this re-run where noted.
 
-**Fix:** Derive `daysLate`/`completed` from the completed harvest work order deadline and persisted miss markers (as `acceptCustomJob` does) and echo caller values as ignored.
+Prior-sweep findings that the current source no longer supports are marked **NOW-FIXED** in `findings-and-fixes.md` and removed from the active severity list. Stale prompt premises are recorded as Info, never as defects.
 
-## F-02 — Job costs are unvalidated caller inputs (Medium)
 
-**Evidence (source-verified):** `src/farmbench/tools/registry/finance.ts:2149-2165` accepts `fuelCents`, `laborCents`, `wearCents`, `travelCents` with only a non-negative clamp; margin at `:2198-2205` uses them directly.
+## Active findings (severity-ranked)
 
-**Fix:** Source costs from catalog rates times units/hours or bound them to published bands; report any caller override as ignored.
+### F-01 — Lateness and completion are still caller-asserted in record_ancillary_income (High)
 
-## F-03 — Committed lens never exercises a custom-work offer (Medium)
+**Label: source-verified.** `src/farmbench/tools/registry/finance.ts:2179-2183` reads `daysLate`/`completed` from input and applies the standing hit at `:2357-2365`; the newly added work-evidence gate (`:146-174`, `:2090-2103`) proves a harvest happened but does not derive its timeliness. `src/farmbench/engine/custom-job-market.ts:418` derives liability from state instead.
 
-**Evidence (source-verified):** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1408-1423` uses wage-only `record_ancillary_income`; baseline `deltaCents 5000`, `metric cash`, `seed 3`.
+**Fix:** Derive `daysLate`/`completed` from the completed harvest work order deadline and persisted miss markers, and echo caller values as ignored.
 
-**Fix:** Add a lane posting a custom offer with a completed machine-bound harvest order and compare on-time vs late cash/standing.
+### F-02 — Job costs are unbounded caller inputs (Medium)
 
-## F-04 — `capCents` observation reports booked income, not cap (Low)
+**Label: runtime-probed + source-verified.** Seed-1 wage-only call with four 9,000c cost overrides posted -36,000c cash with `costCents:36000` and no `ignoredArgs`. `src/farmbench/tools/registry/finance.ts:2162-2178` accepts `fuelCents`, `laborCents`, `wearCents`, `travelCents` with only a non-negative clamp; margin at `:2211-2219` uses them directly.
 
-**Evidence (source-verified):** `src/farmbench/engine/observe-views.ts:1106` reads ancillary.incomeCents; published caps at `src/farmbench/engine/ancillary-income.ts:22-27`.
+**Fix:** Source costs from catalog rates × units/hours or bound them to published bands; report any caller override as ignored.
 
-**Fix:** Publish `seasonIncomeCents` and `phaseCapCents` separately.
+### F-03 — Committed 365-day lane never exercises a custom-work offer (Medium)
+
+**Label: runtime-probed + committed-artifact + source-verified.** Seed-1 `custom_hire` scenario toolCodes = only `record_ancillary_income`, cash 6,000; committed lens 57 `deltaCents:5000`, `seed:"3"`, `metric:"cash"`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:1408-1423` is wage-only.
+
+**Fix:** Add a lane that posts an offer, completes a machine-bound harvest work order, then records income, comparing on-time vs late cash and standing.
+
+### F-04 — `capCents` observation reports booked income, not the cap (Low)
+
+**Label: runtime-probed + source-verified.** After posting an offer, `get_observation.sales.customHire.capCents` is `null`; `src/farmbench/engine/observe-views.ts:1117` reads `ancillary.incomeCents` while the real caps live at `src/farmbench/engine/ancillary-income.ts:22-27`.
+
+**Fix:** Publish `seasonIncomeCents` and `phaseCapCents`/`seasonCapCents` as separate fields.
+
+### F-05 — Caller rate/units are ignored without an ignoredArgs echo (Low)
+
+**Label: runtime-probed + source-verified.** A `record_ancillary_income` call with `rateCents:999999, units:999` alongside a valid offer produced no `ignoredArgs`, although `src/farmbench/tools/registry/finance.ts:2000-2008` echoes them on the `NO_OFFER` branch.
+
+**Fix:** Extend the `ignoredArgs` echo to every branch where caller rate/units are supplied and rejected.
+
+## NOW-FIXED since the prior sweep
+
+- Prior F-01 portion "custom work can be paid with no work behind it" — **resolved**: `completedHarvestWorkEvidence` now blocks `record_ancillary_income` with `NO_WORK_EVIDENCE` (runtime-confirmed); the remaining gap is only caller-asserted timeliness.
+- Prior F-04 "no runtime probe" — **resolved**: seed-1 offer/cost/cap probes now run.
 
 ## Fix order
-1. F-01 (state-derived lateness). 2. F-02 (bounded costs). 3. F-03 (offer lane). 4. F-04 (observation label).
+
+1. F-01
+2. F-02
+3. F-03
+4. F-04
+5. F-05

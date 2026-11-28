@@ -1,13 +1,9 @@
 # Stage 7 — NAV reflection
 
-**Question.** Does removal and cash posting change the scored machinery bucket? **Verdict: WORKS.**
+A sale removes the machine from the scored bucket and adds cash; a repair currently reduces NAV while reporting a gain.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Sale path `[SV][RP]`.** Removing the machine from `state.machinery.machines` (`tools/registry/machinery.ts:1613-1615`) removes its `resaleValueCents` from `collectRawSums` (`engine/scoring.ts:549-552`); cash is posted at `:1564-1572`. Net NAV moves by cash − resale plus the gain/loss lines.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Repair path `[SV][RP]`.** Seed-1 repair of `utility_tractor_75` (conditionGain 25, cost 450,000) changed state resale 1,800,000 → 467,308 (−1,332,692) while the tool reported `valueGainCents:129,808` and `netNavCents:-320,192`. Actual NAV delta including cash cost is about −1,782,692. Cause: `withRecomputedResale` (`engine/machinery.ts:453-466`) applies the haircut basis to a machine whose opening value was condition-only, while `repairValueGainCents` (`:896-909`) compares two haircut-basis values.
 
-- `[SV]` `sellMachine` filters the machine out of `state.machinery.machines` (`equipment-acquisition.ts:89-95`); the tool passes the posted state (`:1601-1606`).
-- `[SV]` `collectRawSums` re-sums remaining machines' `resaleValueCents` (`src/farmbench/engine/scoring.ts:549-552`) and `assembleNav` applies the machinery haircut (`:661`), so the bucket falls by the sold machine's live resale (not purchase cost).
-- `[SV]` The gain/loss legs (stage 6) are separate income/loss accounts, so cash and NAV reconcile.
-
-No defect.
+**Fix.** Unify the basis at opening and on condition writes; derive reported gain from the persisted pre-write `resaleValueCents` so observation and NAV agree.

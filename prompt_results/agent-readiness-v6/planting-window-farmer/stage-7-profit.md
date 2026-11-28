@@ -1,39 +1,22 @@
-# Stage 7: Profit
+# Stage 7 — Profit (planting-window farmer)
 
-Determine whether a 365-day year rewards on-time planting and punishes late planting through yield, replant cost and coverage rather than caller labels.
-
-**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`computeNav`, `scoreFarmRun`, `bankruptcyReason` live in scoring.ts; no persona run was executed.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | scoring.ts#computeNav/#scoreFarmRun | source-verified | Pass |
-| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
-| Effective | crop-completion.ts:758-775 | source-verified | Partial — V28-01 |
-| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
-| Repeatable/economical | none | runtime-probed | Not verifiable |
+| Item | Current source / evidence | Evidence class |
+|---|---|---|
+| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 (−20,105,289 / −26,548,381 / −13,077,812 cents) | committed-artifact |
+| Scoring | `scoring.ts#computeNav` / `#scoreFarmRun` | source-verified |
+| Invariants | `state/invariants.ts#assertStateInvariants` | source-verified |
+| Yield/replant/coverage economics | `crop-completion.ts#applyCropWorkOrderCompletion` planting fitness, `FINAL_PLANTING_VOID_FACTOR`, `timing-curves.ts#replantTriggered` | source-verified |
+| Fixed-seed 365-day persona probe | Not executed | not re-probed |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Scoring is engine-level, invoked by runner lifecycle drivers.
-- **Registration and availability predicate:** Terminal scoring follows the last season tick.
-- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
-- **Engine mutation:** NAV and score consume persisted yield, coverage and ledger.
-- **Scheduler / Night caller:** Night close validates invariants before terminal scoring.
-- **Persisted state and invariants:** State invariants asserted; both NAV bases computed by the engine.
-- **Observation / alert / recovery:** Score and NAV reported by runner results.
-- **Ledger / NAV settlement:** Reference doc reports seeds 1–3 unprofitable (committed-artifact); not attributable to this persona.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Technical support:** source-supported. On-time planting yields a higher `calibratedPlantingYieldFactor`, late planting past the final date reduces fitness by 0.7 and voids coverage, and replant triggers consume persisted stand truth. The override (V28-01) is the main source-level exception.
+- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run was executed for this persona; the committed reference year is unprofitable on seeds 1–3 (committed-artifact) and does not establish timing-strategy profitability. Neither generic reference profitability nor one seed is claimed.
+- **Repeatability:** a second equivalent season path cannot be confirmed without a runtime probe; guard paths (rejections, rollback) are source-supported.
+- **Terminal state:** `computeNav`/`scoreFarmRun`/`assertStateInvariants` are source-present; terminal invariants not runtime-probed.
 
-## Findings raised here
-
-- V28-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Conclusion:** Technical support partially functional; persona economics not verifiable. No claim of seed-1 or reference profitability for this persona.

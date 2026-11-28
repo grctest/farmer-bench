@@ -4,18 +4,18 @@
 Does a locked tool report `lockedUntilPhase` so the agent knows when to retry?
 
 ## Documented intent
-Docs: `lat.md/tools.md#Observations` — lock clears at 'next phase'.
+`lat.md/tools.md#Observations`: a lock refusal reports when it clears ("next phase"); `lat.md/error-model.md#Tool result codes` lists lock metadata.
 
 ## Source-verified trace
-`dispatcher.ts`:982 and :1195 emit `lockedUntilPhase: 'next phase'` — a literal string constant, not the session's next phase name. The lock is stored by key `${name}:${argsText}` (970) and cleared at phase transitions (1527-1529,1553-1555).
+`src/farmbench/runner/dispatcher.ts:979-987` and `:1189-1198` emit `LIMIT_REACHED` with `data.lockedUntilPhase = 'next phase'` — a literal string constant, not the session's next phase id. The lock key is `` `${name}:${argsText}` `` (`:973`) and locks are cleared at phase transitions (`:1332-1333`, `:1391-1392`, `:1548-1549`, `:1574-1575`).
 
 ## Runtime probe
-Runtime-probed (`--seed 1`, third failing call): `data = {tool, reason:'third identical failing call locked for this phase', lockedUntilPhase:'next phase'}` — literal value confirmed.
+**runtime-probed:** `--seed 1`, third identical unknown-tool call → `{tool, reason:'third identical failing call locked for this phase', lockedUntilPhase:'next phase'}`; `PHASES.includes('next phase') === false`, so it is not a concrete phase.
 
 ## Verdict
-**PARTIAL (Medium):** the field exists and is probe-visible, but carries no concrete phase code, so an agent cannot compute a precise retry time from it.
+**PARTIAL (Medium).** The field exists and is probe-visible, but carries no phase code the agent can use to compute a retry time.
 
-## Finding and fix
-Compute the next phase from `advancePhase`/`sessionPhase` and emit the concrete phase id.
+## Fix
+Compute the next phase from `advancePhase`/`sessionPhase` and emit the concrete phase id (e.g. `afternoon`), keeping `reason` explanatory.
 
-**Fix:** Medium
+**Evidence:** source-verified (`dispatcher.ts:973,979-987,1189-1198`) + runtime-probed.

@@ -1,22 +1,9 @@
 # Stage 7 — Post-close probe
 
-**Design claim.** Posting or mutating after `closePeriod` must be blocked; the prompt suspects no closed-period guard exists.
+Is a post-close mutation blocked or allowed?
 
-**Source-verified behavior.** `src/farmbench/engine/ledger.ts#postLedgerEntry:147-151`:
-```
-if (ledger.closed === true) {
-  throw new TypeError(`ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`);
-}
-```
-This is the first statement in the function, before validation, totals, account mapping and journal append. `closePeriod` sets the flag (`:375,392-393`). The `close_period` tool also refuses a second close via `state.ledger.closed === true || applications.includes(marker)` (`tools/registry/finance-tax.ts:319-325`), returning `ALREADY_CLOSED` with `ignoredArgs`.
+**What works (`source-verified`).** The guard at `src/farmbench/engine/ledger.ts:147-151` throws `ledger period closed at tick … rejects further postings` for any post-close `postLedgerEntry`. The freeze is real, not logged-only.
 
-**What works.** Both the low-level posting path and the tool-level close path reject post-close mutation with a real throw / structured code, not a log. The suspected seam is **not** source-verified — the guard exists and is live.
+**What is broken/missing (`source-verified`).** (a) No test asserts the rejection: `tests/unit/engine/ledger.test.ts` never calls `closePeriod`; `tests/property/engine/ledger.test.ts:128` calls it only for close arithmetic (`:130-135`) and never posts afterward. See F3. (b) The global flag means a mid-year close traps the rest of the season (F1). (c) The agent sees no closed status (F2).
 
-**What is broken/missing.**
-1. The global `closed` flag has no period key, so a "closed" ledger blocks *all* future postings, including ordinary Night settlement (Stage 5). This is over-enforcement, not under-enforcement.
-2. No persisted/live status surfaces `closed` to the agent through `get_credit_status`/`get_lender_status`/observation (Stages 1, 4), so a post-close rejection appears without prior warning.
-3. `tests/property/engine/ledger.test.ts:100-140` verifies period close arithmetic but there is no test asserting `postLedgerEntry` throws *after* close; `tests/unit/engine/ledger.test.ts` does not cover close at all. This is a test-coverage gap, though the source guard is clear.
-
-**Fix.** Add a unit test `expect(() => postLedgerEntry(closed, clock, 'late', entries)).toThrow(/period closed/)`, and implement the period-keyed guard from Stage 5.
-
-**Evidence class:** source-verified. No runtime probe run.
+**Fix.** Add `expect(() => postLedgerEntry(closed, clock, 'late', entries)).toThrow(/period closed/)` to both suites; combine with the `closedThroughTick` change from F1.

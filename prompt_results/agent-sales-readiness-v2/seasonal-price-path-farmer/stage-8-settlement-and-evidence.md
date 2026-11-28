@@ -1,35 +1,37 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
 ## Claim under audit
 
-Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing?
+Does a fixed-seed 365-day year show pulse-timed proceeds landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Ledger/standing | source-verified | `sell_spot` calls `sellSpotLot` then `recordBuyerSale(state,'elevator',revenueCents)` (`tools/registry/markets.ts:181-196`); Night limit fills call `sellSpotLot` at engine close and `recordBuyerSale` (`market-system.ts:1347-1376`). |
-| NAV | source-verified | `scoreFarmRun` reads ledger-derived cash/assets; no standalone seasonal-price NAV bucket. |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `markets-tool-sell-spot.ts:561-566,755` | source-verified | settlement posts cash at the engine unit price |
+| `buyer-standing.ts#recordBuyerSale:139-145` | source-verified | settled sale credits buyer reputation; called from multiple outlets |
+| `scoring.ts#scoreFarmRun` | source-verified | NAV consumes ledger balances |
+| `market-system.ts#settleLimitOrdersNight:1252-1399` | source-verified | resting orders fill at Night close and post cash |
+| Fixed-seed 365-day terminal state | not re-probed | no dispatcher probe; economics not verifiable |
+| Prior design notes | committed-artifact | dated evidence only |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Settlement | `sell_spot` / `place_limit_order` | registry single entries | ledger posting + standing mutation | Night limit executor | cash/standing/inventory survive tick | `LIMIT_ORDER_FILLED` notice | cash + buyer standing + NAV | `market-system.ts#settleLimitOrdersNight`, `buyer-standing.ts#recordBuyerSale` | source-verified |
+| Settled | `sell_spot`, limit orders | live tools | cash + buyer standing | Night fills | `state.ledger`, `state.reputation` | sale data | cash/receivable/NAV | `markets-tool-sell-spot.ts`, `market-system.ts#settleLimitOrdersNight` | source-verified |
+| Durable | quote path | n/a | n/a | evening close | `state.market` | `get_market_prices` | quote source | `markets.ts#stepMarketPrices` | source-verified (no probe) |
+
+The mechanism is not cosmetic at the code level: engine quotes reach cash/receivables and standing. But no fixed-seed year was probed, so realized pulse-timing profit is **not verifiable**.
 
 ## Verdict
 
-**Technical support: functional** — settlement and standing chains are source-verified. **Economics: not verifiable** — a fixed-seed 365-day pulse-timing probe was not run; generic reference profitability does not establish this lens's profitability.
-
-## Findings raised by this stage
-
-No new finding at this stage.
+**Technical support: partial (source); Economics: not verifiable.** No entity-profitability claim.
 
 ## Regression scenarios
 
-Positive: a seeded year shows cash/standing changes after a pulsed close sale. Negative: no cash effect; test must fail after a probe is authorized.
+Positive: a `--seed 1` year shows cash increasing on pulse-timed sales. Negative: pulse timing never changes realized proceeds; test must fail (requires authorized probe).
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

@@ -1,30 +1,49 @@
-# Stage 5 — Management practices (sugar_beet)
+# Stage 5 — Management practices: best and worst
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify interventions persist state, blocked work stays recoverable, and a generic harvester cannot substitute for the scoped lifter.
 
-Prepared seedbed, calibration, defoliation schedule and crop-scoped lifter.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `start_work_order` / `terminate_crop` |
+| Registration + availability predicate | work-order registry; machine capability gates |
+| Handler | scheduler/machine-capability.ts:729-786 |
+| Engine mutation | Field seedbed/compaction/residue and work-order status mutate |
+| Scheduler / Night caller | Scheduler binds machine/operator or queues with enabling tool |
+| Persisted state + invariants | Work orders, machine inventory, field state |
+| Observation / alert | Rejections return specific codes + enablingTool |
+| Ledger / NAV settlement | Fuel/wear and custom-hire costs post to ledger |
+| Exact source symbols | scheduler/machine-capability.ts#harvestImplementCoversCrop:78; application-constraints.ts#flowerHarvestHeaderAllowed (analogous scope check) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Crop-scoped lifter | source-verified | engine/scheduler/machine-capability.ts:756-775; tools/registry/machinery.ts:147-149 | harvest work-order activation | generic harvester rejected for root crops |
-| Interventions persist state | source-verified | engine/crop-interventions.ts / engine/crop-operations.ts | tool handlers | seeded stands and soil records mutate state |
-| Blocked work recoverable | source-verified | runner/dispatcher.ts#invokeTool rejection codes with enablingTool | tool handlers | specific, non-destructive codes |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Scoped lifter requirement is enforced at binding | machine-capability.ts:729-786 | source-verified | PASS |
+| 2 | Rejected work is non-destructive and recoverable | work-order queue/queued status | source-verified | PASS |
+| 3 | Calibration gates exist for planter and sprayer | sprayer-hygiene.ts; machinery-system.ts | source-verified | PASS |
+| 4 | Defoliation schedule is a hard gate rather than a notice | crop-operations.ts#applyCropWorkOrderCompletion | source-verified | PARTIAL — schedule is advisory in the paths read |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-The advertised mandatory defoliation schedule is represented by harvest timing and machine scoping; no separate `beet_defoliator_lifter` booking-as-a-service tool exists.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 5 verdict: machine scope and recovery are wired; defoliation scheduling is partly advisory.

@@ -1,42 +1,41 @@
-# Stage 4: Planting
+# Stage 4 — Planting
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** plant_field binds machine and operator or stays proposed; seed is charged only on a bound order and variety identity is persisted into stand traits.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/field-work.ts#fieldWorkToolEntries, tools/registry-work-order-planting.ts#createPlantingWorkOrder; schema: field_id/fieldId, crop, seed_units/seedUnits, variety, optional seedLotId | source-verified |
+| Reachable | Partially functional | *; M/A/E mutation | source-verified |
+| Executed | Partially functional | maybeActivateCropWorkOrder, bindRunnableCropWorkOrder, applyCropWorkOrderCompletion; Night caller: Crop work-order scheduler | source-verified |
+| Effective | Partially functional | Binds machine/operator or stays proposed/queued; seed charged only for a bound order | source-verified |
+| Observable and recoverable | Partially functional | Notice enablingTool activate_work_order; source symbols: tools/registry/field-work.ts#fieldWorkToolEntries, tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
+| Settled and durable | Partially functional | Seed cost via ledger; state/invariants: Stand creation + inventory debit persisted | source-verified |
+| Repeatable and economical | Partially functional | plant_field description requires both machine_id and operator to activate (field-work.ts:156); no auto-bind fallback for planting (spray_field auto-binds). createPlantingWorkOrder emits QUEUED when resources are unavailable (:1252), but an unattended farm cannot bind an operator. source-verified. | source-verified |
 
-- **Public tool / action:** plant_field (*; mutation blocked during non-interactive Night) with field_id/fieldId, crop/cropId, seed_units/seedUnits, variety/varietyId, seedLotId/seed_lot_id
-- **Exact schema / aliases:** seedUnits safe whole integer >0; variety alias trio; seedLotId alias; trafficOverride boolean.
-- **Registration & availability predicate:** fieldWorkToolEntries (tools/registry/field-work.ts:108); createPlantingWorkOrder (registry-work-order-planting.ts).
-- **Handler:** field-work.ts:118 -> createPlantingWorkOrder; variety validation at registry-work-order-planting.ts:633-655.
-- **Engine mutation:** Queue/proposed work order; seed debit only on bound order; stand creation at completion.
-- **Scheduler / Night caller:** maybeActivateCropWorkOrder / bindRunnableCropWorkOrder promote queued orders; scheduler runs bound orders.
-- **Persisted state & invariants:** workOrders effectData.varietyId/seedUnits/seedLotId; crop stands.
-- **Observation / alert:** Proposed/queued/active/reserved status; rejection codes.
-- **Ledger / NAV settlement:** Inventory debit and cash once at completion (applyCropWorkOrderCompletion).
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One plant_field entry (source-verified). |
-| Reachable | Machine+operator required for activation (source-verified). |
-| Executed | Work-order dispatch live (source-verified). |
-| Effective | Variety effect persists to stand (source-verified). |
-| Observable | Order status disclosed (source-verified). |
-| Settled | Seed debited once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Both machine_id and operator required to activate | source-verified | tools/registry/field-work.ts:117 |
-| Variety must be registered/engine-compatible | source-verified | registry-work-order-planting.ts:633-655 |
-| Variety traits resolved at completion | source-verified | crop-completion.ts:370-384, :776-782 |
-| seedUnits safe integer | source-verified | registry-work-order-planting.ts:724-742 |
+| Public tool / action | plant_field (*; mutation blocked in non-interactive Night) | source-verified |
+| Exact schema (aliases / required / alternatives) | field_id/fieldId, crop, seed_units/seedUnits, variety, optional seedLotId | source-verified |
+| Registration entry (exactly one) | tools/registry/field-work.ts#fieldWorkToolEntries, tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
+| Availability predicate | *; M/A/E mutation | source-verified |
+| Handler | maybeActivateCropWorkOrder, bindRunnableCropWorkOrder, applyCropWorkOrderCompletion | source-verified |
+| Engine mutation | Binds machine/operator or stays proposed/queued; seed charged only for a bound order | source-verified |
+| Scheduler / Night caller | Crop work-order scheduler | source-verified |
+| Persisted state and invariants | Stand creation + inventory debit persisted | source-verified |
+| Observation / alert | Notice enablingTool activate_work_order | source-verified |
+| Ledger / NAV settlement | Seed cost via ledger | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+plant_field description requires both machine_id and operator to activate (field-work.ts:156); no auto-bind fallback for planting (spray_field auto-binds). createPlantingWorkOrder emits QUEUED when resources are unavailable (:1252), but an unattended farm cannot bind an operator. source-verified.
+
+## Findings touching this stage
+
+- **VS-02 [Medium, OPEN]** — Planting activation requires both machine_id and operator with no auto-bind fallback
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

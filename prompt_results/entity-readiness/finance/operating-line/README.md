@@ -1,41 +1,45 @@
-# Operating line — individual-entity readiness audit (index)
+# Entity readiness — `operating line`
+**Overall verdict: Partially functional.** Technical support: the core instrument loop is source-verified present with the findings below. Economic viability: not evidenced by a per-entity fixed-seed path.
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Audit frame (declared, not executed)
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Scope guardrails
 
-- **Entity:** the `operating line` — revolving short-term credit line; published anchors `DEFAULT_PRIME_PCT = 8.0` and `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000`.
-- **Persona:** an agent playing one 365-day season who reads terms, opens a draw, honours deadlines/covenants, settles once and tracks standing.
-- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening finance state; **horizon:** 365 days / 1,460 ticks.
-- **Authorization:** no fixed-seed dispatcher probe, `bun test`, full check chain or live provider was run. Claims are **source-verified** or **committed-artifact**; none are runtime-probed.
+Only the `operating line` instrument and its cash flows are in scope. Farms, crops and buyers are examined only where an instrument action directly depends on them. `scoreEventResponse` is advisory with no scored effect and is not treated as a payout.
 
-## Overall verdict
+## Findings summary
 
-**Partially functional.**
-
-- **Technical support: partially functional (source-verified).** Pricing from persisted prime/standing, eligibility gating, nightly accrual, covenant/lien gates, default memory, observation and balanced settlement all have live callers. Three gaps remain: caller-controlled flags in `get_credit_status` outside `whatIf`, a reputation terms multiplier that does not reach lending rates, and fractional draw amounts that are classified as harness faults rather than validation errors.
-- **Economics: not verifiable** source-only.
-
-## Top findings
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| OL-01 | Medium | `get_credit_status` accepts caller filing/collateral flags even when `whatIf` is false, so the displayed decision can be forged while settlement ignores them. |
-| OL-02 | Medium | `reputationTermsMultiplier` does not feed `creditRateBps` or nightly line-rate derivation; defaults are remembered via rating markers/lender reputation only. |
-| OL-03 | Medium | Fractional `amountCents` on `borrow_operating_line` reaches `postLedgerEntry` and is classified `HARNESS_ERROR`. |
-| OL-04 | Medium | No horizon guard on `request_credit` disbursement lag; a late request schedules cash beyond the scored year. |
-| OL-05 | Medium | No entity-specific economics/repeatability evidence. |
+| OL-01 | Medium | Caller-forged filing flags in `get_credit_status` |
+| OL-02 | Medium | Reputation terms multiplier not wired into lending |
+| OL-03 | Medium | Fractional draw classified as harness fault |
+| OL-04 | Medium | Credit disbursement can fall outside the scored horizon |
+| OL-05 | Medium | Entity economics not evidenced |
+
+## Now-fixed items
+
+No stale finding in this pack was verified as fixed in current source: OL-01 through OL-05 remain open (see findings-and-fixes.md).
 
 ## Stage index
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Partially functional |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Partially functional |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partially functional |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partially functional |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not verifiable (economics) |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Identity and terms](stage-01-identity-and-terms.md) | Partially functional | OL-01 |
+| 2 | [Opening and eligibility](stage-02-opening-and-eligibility.md) | Partially functional | OL-04 |
+| 3 | [Pricing and settlement math](stage-03-pricing-and-settlement-math.md) | Partially functional | OL-03 |
+| 4 | [Nightly life and deadlines](stage-04-nightly-life-and-deadlines.md) | Partially functional | OL-04 |
+| 5 | [Cross-instrument gates](stage-05-cross-instrument-gates.md) | Functionally supported in source | none |
+| 6 | [Reputation and standing](stage-06-reputation-and-standing.md) | Partially functional | OL-02 |
+| 7 | [Observation and alerts](stage-07-observation-and-alerts.md) | Partially functional | OL-01 |
+| 8 | [Failure modes and recovery](stage-08-failure-modes-and-recovery.md) | Partially functional | OL-03, OL-04 |
+| 9 | [Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md) | Partially functional | OL-05 |
 
-`verification.md` records exact symbol status and evidence class.
+## Artifacts
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

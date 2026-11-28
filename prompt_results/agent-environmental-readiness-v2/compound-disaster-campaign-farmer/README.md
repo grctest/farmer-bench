@@ -1,29 +1,32 @@
-# Audit: The compound-disaster-campaign farmer
+# Compound-disaster-campaign farmer — audit index
 
-## Verdict
+**Lens:** scheduled wind→hail→flood→replant-squeeze campaigns stacking hazards and amplifying overlapping events. **Verdict: the campaign machinery exists but the prompted sequence does not ship, and playbook/compounding effects are largely notice-only — 7 findings (2 high, 4 medium, 1 low), none resolved since the prior audit.**
 
-**Partially ready.** Compound campaigns, scheduled multi-stage shocks and a real overlap multiplier are live, but the exact `wind→hail→flood→replant-squeeze` sequence named in the prompt does not ship; no seeded year arms a campaign by default; hail/wind/replant-squeeze stages do not auto-open playbook incidents; and the `replant_field` playbook action charges money without mutating crop state.
+Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; resolved items would be listed in `findings-and-fixes.md` (none for this lens).
 
-- **Lens:** scheduled wind→hail→flood→replant-squeeze campaigns stacking hazards and amplifying overlapping events.
-- **Method:** source-first. Read root `README.md`, the non-test `lat.md/` docs, then traced every cited symbol. **Runtime-probed: none** (`bun` unavailable); all claims **source-verified**.
-- **Scope:** stacked-campaign response only; isolated events, irrigation hardware and marketing excluded except where the campaign changes them.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — direct read of the cited current source symbol.
+- `[runtime-probed]` — not used (no `bun` runner).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works when armed |
-| 2. Schedule | [stage-2-schedule.md](stage-2-schedule.md) | **Broken** (no seeded default; wrong sequence) |
-| 3. Stage progression | [stage-3-stage-progression.md](stage-3-stage-progression.md) | Partial |
-| 4. Compounding | [stage-4-compounding.md](stage-4-compounding.md) | Works |
-| 5. Playbooks | [stage-5-playbooks.md](stage-5-playbooks.md) | Partial |
-| 6. Replant squeeze | [stage-6-replant-squeeze.md](stage-6-replant-squeeze.md) | **Broken** |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Works-with-caveat | `get_disaster_campaign` reads schedule/overlap, but hazard count double-counts (M6) |
+| 2 Schedule | Broken | No wind→hail→flood→replant campaign; arming is paid/counterfactual only (H1) |
+| 3 Stage progression | Partial | Stages fire as events, but only flood/outage auto-open playbook incidents (M3) |
+| 4 Compounding | Partial | `compoundEventFactor` exists on events but incident losses ignore it (M4) |
+| 5 Playbooks | Partial | Three tools reach playbooks; `replant_field`/`order_seed` are paid no-ops (H2) |
+| 6 Replant squeeze | Partial | Deadline/advice actions exist, but no stand reset or work order settles (H2) |
+| 7 Profit | Works-with-caveat | Event losses and incident losses are real, but stacking does not amplify incident damage |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/weather#Climate regimes`, `lat.md/events-markets#Events` and `#Event magnitude and breadth`, `lat.md/compliance-trade`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/weather-compound-disasters.ts` (all three cited campaign symbols), re-exported by `src/farmbench/engine/weather.ts:1649-1656`; `src/farmbench/engine/events.ts#createEventSystem` (:290) and `#compoundEventFactor` (:813); `src/farmbench/engine/events-breadth.ts#eventMagnitude` (:56) and `#eventLossCents` (:121); `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` (:29).
-- Tools: `src/farmbench/tools/registry/events.ts#eventsToolEntries` (:38) and `#arm_disaster_campaign` (:203); `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` (:18).
+`lat.md/weather.md#Weather and climate#Climate regimes` (37), `lat.md/events-markets.md#Events` (25) and `#Event magnitude and breadth` (39), `lat.md/compliance-trade.md#Compliance filings` (9) and `#Records and logbooks` (73), `lat.md/tool-domains.md#Registry groups`/`#Schema fallbacks`, plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-schedule.md`, `stage-3-stage-progression.md`, `stage-4-compounding.md`, `stage-5-playbooks.md`, `stage-6-replant-squeeze.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings and exact fixes.

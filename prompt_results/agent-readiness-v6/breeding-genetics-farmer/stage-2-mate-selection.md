@@ -1,20 +1,17 @@
-# Stage 2 — Mate selection (breeding and genetics farmer)
+# Stage 2 — Mate selection — breeding and genetics farmer
 
-**Stage verdict: Fully functional (technical).** The recommendation set is ledger-derived; caller-supplied candidates are explicitly hypothetical and cannot shift it. Selection index, EPD units, inbreeding coefficient and ceiling rejection are live. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_livestock action=genetics\|mating_plan` | action aliases via `MANAGE_LIVESTOCK_ACTIONS` | `livestockToolEntries`; depth layer `manageLivestockDepth` `src/farmbench/tools/livestock/registry-livestock-depth.ts` | `selectMatings` `src/farmbench/engine/livestock-genetics.ts:297`; `selectionIndex` :237, `inbreedingCoefficient` :258, `pedigreeInbreedingPct` :466 | none at call; recommendations stored if caller persists a plan | ceiling rejection code | source-verified |
-| `get_genetics` | read | advanced-systems | same ledger authority | — | EPDs, inbreeding, replacement pressure | source-verified |
+| `manage_livestock action=genetics\|mating_plan` | action, herd, optional candidates | manageLivestockDepth | state-derived candidate list; selection index and inbreeding coefficient computed from ledger | none | read-only recommendation; no mutation | source-verified |
 
 ## Complete trace
 
-`ledgerBreedingCandidates` (`livestock-genetics.ts:553`) builds `sires`/`dams` only from records whose `role` is sire/dam/replacement and whose `bornYearIndex` yields a valid age; caller overrides are returned separately as `hypotheticalSires`/`hypotheticalDams` with `source:'ledger'`. This closes BG-15: a fabricated high-EPD candidate cannot enter `selectMatings` through the recommendation path. `selectionIndex` applies published weights to EPD values with unit handling (`epdValue`/`numericEpd`), and `inbreedingCoefficient`/`pedigreeInbreedingPct` enforce the ceiling before a mating is recommended. `manageLivestockDepth` is the current owner of the action; the dated aggregate path still exists as a router but does not own the genetics handler.
-
-## Findings raised in this stage
-
-- None. BG-15 closed.
+`selectMatings`, `selectionIndex`, `inbreedingCoefficient` and `pedigreeInbreedingPct` derive candidates from persisted herd/pedigree state, enforce the inbreeding ceiling and species/age/condition gates, and return recommendations without mutating breeding state. Caller candidates are hypothetical-only. No blocker.

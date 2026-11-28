@@ -1,10 +1,16 @@
 # Tick order
 
-Canonical system order and exact-set assertion are intact, but invariants are not checked on every tick under default settings.
+Checks canonical system order and the invariant gate on every tick.
 
-- **S** `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick` (`:71`), `#assertSameSystemSet` (`:113`) and `#validateSystemOrder` reject missing, extra, duplicate and out-of-order systems. `src/farmbench/engine/systems.ts#createStandardSystems` and `#standardSystemNames` supply the expected set; production callers pass it (`facade.ts`, `dispatcher.ts`, `phase-advance.ts`).
-- **S** `src/farmbench/engine/facade.ts#endPhase` (`:268`) derives `validate = options.validate ?? (run.validateAlways === true || run.state.clock.phase === 'night')` at `:305`; only Night ticks and `validateAlways` runs call `assertStateInvariants`. `applyEffects` and the scheduler add additional validation, but the documented "every tick" claim is not literal. Finding NP-1 (High).
-- **S** `createRun` does call `assertStateInvariants`, `assertNoCatalogReferences` and `assertDomainCapabilities` once at opening (`facade.ts:185–187`) — the earlier "unwired domain guard" claim is **STALE** for run creation.
-- **R** the 1,460-tick no-op produced no validation exception and a reproducible final hash; only 365 of the ticks were Night closes.
+## Documented intent
+- `lat.md/simulation.md#Tick ordering`, `lat.md/invariants.md`: every tick runs canonical systems in order; invariants pass on every tick.
 
-Verdict: system ordering is a positive control; validation cadence is the residual contract mismatch.
+## Current source
+- `CANONICAL_SYSTEM_ORDER` and `runTick` validate system order and (when `expected` is supplied) exact set equality. `[source-verified]` (`engine/tick.ts:80–95`).
+- `endPhase` derives `validate = options.validate ?? (run.validateAlways === true || phase === 'night')`, so only the 365 Night closes invoke `assertStateInvariants` by default. `[source-verified]` (`engine/facade.ts:303–307`).
+
+## Finding
+- **NP-1 (still open, High):** "invariants on every tick" is not the default — 365 of 1,460 ticks run the hub. `[source-verified]`.
+
+## Verdict
+System order: **pass**. Invariant cadence: **gap vs docs**.

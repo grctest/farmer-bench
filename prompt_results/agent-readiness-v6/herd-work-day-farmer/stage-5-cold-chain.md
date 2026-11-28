@@ -1,41 +1,41 @@
-# Stage 5: Cold chain
+# Stage 5 — Cold chain
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** There is no public manage_fridge action; grid/generator state reaches efficacy through powerAvailable inside the Night pass.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/herd-work.ts + herd-health registry; schema: no public manage_fridge action in current registry | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
+| Executed | Partially functional | advanceHerdWorkNight (engine/herd-work.ts:438), vaccineEfficacy (engine/vaccine-efficacy.ts, re-export at herd-work.ts:29); Night caller: advanceHerdWorkNight via createLaborSystem (engine/labor-system.ts:700), owner-only | source-verified |
+| Effective | Partially functional | Fridge warms without power into vaccineEfficacy | source-verified |
+| Observable and recoverable | Partially functional | status exposes fridge/efficacy; source symbols: tools/registry/herd-work.ts + herd-health registry | source-verified |
+| Settled and durable | Partially functional | No direct cash; state/invariants: Efficacy persisted on herd state | source-verified |
+| Repeatable and economical | Partially functional | There is no public manage_fridge action; grid/generator state reaches efficacy through the owner-only Night pass. Re-export and Night caller are live. source-verified. | source-verified |
 
-- **Public tool / action:** husbandry_task task=vaccinate; run_herd_diagnostic kind=vaccinate; manage_herd_work action=status; advanceHerdWorkNight
-- **Exact schema / aliases:** No fridge mutation tool in current registry.
-- **Registration & availability predicate:** herdWorkToolEntries (status), herd-health registry (vaccinate).
-- **Handler:** checkVaccineFridge (herd-work.ts:414) invoked by advanceHerdWorkNight (:438).
-- **Engine mutation:** Fridge temperature/excursions mutate when powerAvailable(state) is false; vaccineEfficacy = max(0,1-0.1*excursions).
-- **Scheduler / Night caller:** advanceHerdWorkNight (labor-system.ts:700) owner path; skips only powered farm with no seam.
-- **Persisted state & invariants:** extendedSystems.herdWork.fridgeTempC/fridgeExcursions.
-- **Observation / alert:** status reports fridgeTempC/excursions/efficacy; herdWorkAlerts for excursions.
-- **Ledger / NAV settlement:** No direct cash; efficacy affects vaccination outcomes.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Status only; no fridge control tool (source-verified). |
-| Reachable | Outage path materializes seam (source-verified). |
-| Executed | Night caller live (source-verified). |
-| Effective | Efficacy degrades with excursions (source-verified). |
-| Observable | Status/alerts (source-verified). |
-| Settled | No cash (source-verified). |
-| Repeatable | Recovery requires restoring power via power tools (source-derived). |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| vaccineEfficacy re-exported by herd-work and consumed by animal-care/herd-health | source-verified | herd-work.ts:29; animal-care.ts:32, :515 |
-| advanceHerdWorkNight uses powerAvailable | source-verified | herd-work.ts:419-450 |
-| No manage_fridge tool name in registry | source-verified | src-wide search |
+| Public tool / action | husbandry_task vaccinate, run_herd_diagnostic kind=vaccinate, manage_herd_work action=status | source-verified |
+| Exact schema (aliases / required / alternatives) | no public manage_fridge action in current registry | source-verified |
+| Registration entry (exactly one) | tools/registry/herd-work.ts + herd-health registry | source-verified |
+| Availability predicate | livestock domain; M/A/E | source-verified |
+| Handler | advanceHerdWorkNight (engine/herd-work.ts:438), vaccineEfficacy (engine/vaccine-efficacy.ts, re-export at herd-work.ts:29) | source-verified |
+| Engine mutation | Fridge warms without power into vaccineEfficacy | source-verified |
+| Scheduler / Night caller | advanceHerdWorkNight via createLaborSystem (engine/labor-system.ts:700), owner-only | source-verified |
+| Persisted state and invariants | Efficacy persisted on herd state | source-verified |
+| Observation / alert | status exposes fridge/efficacy | source-verified |
+| Ledger / NAV settlement | No direct cash | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+There is no public manage_fridge action; grid/generator state reaches efficacy through the owner-only Night pass. Re-export and Night caller are live. source-verified.
+
+## Now-fixed items recorded here
+
+- **HW-05 [RESOLVED]** — Weight baseline, cold-chain and efficacy wiring are live
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

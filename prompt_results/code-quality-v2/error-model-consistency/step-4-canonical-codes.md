@@ -1,24 +1,13 @@
 # Step 4 — Use canonical codes
 
-Return codes from `CANONICAL_TOOL_ERROR_CODES` and narrow handler strings with `requireToolResultCode` at the dispatcher seam.
+Canonical codes and dispatcher narrowing are intact; one gap remains in how rolled-back batches are labeled to callers.
 
-## Source-verified code sets and narrowing
+## Evidence
 
-- `src/farmbench/tools/tool-codes.ts:31-56` — `CANONICAL_TOOL_ERROR_CODES` (20 literals, `as const satisfies readonly string[]`) and `CanonicalToolErrorCode`.
-- `:72-80` `LEGACY_TOOL_CODE_ALIASES` maps UNKNOWN_ID/UNKNOWN_TOOL → NOT_FOUND, UNKNOWN_ACTION → VALIDATION_ERROR, INSUFFICIENT_FUNDS → INSUFFICIENT_CASH, TOOL_NOT_AVAILABLE → PHASE_NOT_ALLOWED.
-- `:83-102` `BOUNDARY_RESULT_CODES` includes `BATCH_TOO_LARGE` and `PHASE_ADVANCEMENT_NOT_FINAL`.
-- `:65-69` `ToolResultCode` is the closed union of canonical/boundary/handler/protocol codes.
-- `:881-886` `requireToolResultCode` throws on unregistered codes; `:905-913` `isKnownToolCode` is the membership predicate.
-- `:897-902` `canonicalToolCode` is deliberately wide (`CanonicalToolErrorCode | string` → effectively `string`); its doc comment says callers needing a closed union must use `requireToolResultCode`. No dispatch path was found using its wide return for branching.
+- **source-verified:** `src/farmbench/tools/tool-codes.ts:31,56,881,941` provide the canonical list, closed union, narrowing helper and classifier; `src/farmbench/runner/dispatcher.ts:83-84,634,1460` uses `requireToolResultCode`/`isKnownToolCode` and fails closed on unregistered codes.
+- **source-verified:** `src/farmbench/runner/dispatcher.ts:1727-1739` remaps successful envelopes from a failed batch to `ok: false`, `status: 'rejected'`, `code: 'VALIDATION_ERROR'`, with `data.reason: 'ROLLED_BACK'` and `rolledBack: true`. The earlier "returns ok:true for reverted calls" finding is **resolved** in source.
+- **source-verified:** no `BATCH_ROLLED_BACK` code is registered; the rollback is expressed through the existing `VALIDATION_ERROR` plus a data marker.
 
-## Source-verified dispatcher use
+## Proposed work
 
-`dispatcher.ts:618-653` `envelope()` calls `toolStatusForCode(code)` (`:625`) and `requireToolResultCode(code)` (`:631`). `invokeBatch` returns `BATCH_TOO_LARGE` (`:1610-1619`) and `PHASE_ADVANCEMENT_NOT_FINAL` (`:1620-1634`) as structured rejection envelopes with `chargeRound: false`. `dispatcher.ts:1457-1470` rejects an unregistered handler code as `HARNESS_ERROR` with bounded fault evidence. This preserves retryability and agent-visible status mapping.
-
-## Runtime-probed
-
-`bun test tests/unit/runner/invoke-batch-rollback.test.ts tests/unit/persistence/persisted-json-boundaries.test.ts tests/unit/tools/boundary.test.ts` → 31 pass / 0 fail (19.20s).
-
-## Proposed changes
-
-None. Do not convert legacy codes on the wire: `tool-codes.ts:16-17` says the dispatcher deliberately leaves them for agent-visible stability.
+If agents/tests must distinguish a batch rollback from a genuine validation failure, register a dedicated canonical code (e.g. `BATCH_ROLLED_BACK`) in `CANONICAL_TOOL_ERROR_CODES`/`ERROR_CODES` and use it at `dispatcher.ts:1732`. That changes agent-visible status mapping and needs operator sign-off; otherwise keep the current data marker and document it (E2, LOW).

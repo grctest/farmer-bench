@@ -1,22 +1,26 @@
-# Verification record - Cherry orchard (`cherry`)
+# Verification - Cherry orchard (`cherry`)
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a 730-day second year is assessed only by source arithmetic). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** from current `src/`; **committed-artifact** from dated docs/CHANGELOG; **historical** only as prior context, never as current status.
+Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper, constant, state field or notice with no live caller is **not** an implemented loop.
 
-## Symbols checked by direct read
+## Symbol check table
 
-| Claim | Exact source symbol | Evidence class | Result |
+| Check | Current source symbol | Evidence class | Result |
 |---|---|---|---|
-| PERENNIAL_PROFILES / training factors / history bound | src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES; src/farmbench/engine/perennial-blocks.ts#TRAINING_SYSTEMS / #TRAINING_SYSTEM_FACTORS | source-verified | read in full |
-| establish / prune / thin / applyBlockWork | src/farmbench/engine/perennial-blocks.ts#establishBlock:216-294; src/farmbench/engine/perennial-blocks.ts#pruneBlock:297-335; src/farmbench/engine/perennial-blocks.ts#thinFruit:338-381; src/farmbench/engine/perennial-blocks.ts#applyBlockWork:384-417 | source-verified | read in full |
-| harvest / sale / remove / factor / alerts | src/farmbench/engine/perennial-blocks.ts#harvestBlock:463-548; src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot:555-645; src/farmbench/engine/perennial-blocks.ts#removeBlock:648-710; src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745; src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts:818-880 | source-verified | read in full |
-| tool registry + provider plumbing | src/farmbench/tools/registry/perennial-blocks.ts:117-555; src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632, #uniqueness:635-644, #availableToolsForState:714-733, #providerVisibleTools:736-738, #exportToolSchemas:802-830; src/farmbench/runner/dispatcher.ts#invokeTool:832; tool-validation.ts#validateToolArgs:39; tools/registry-types.ts#normalizeToolArgKeys:325 | source-verified | read |
-| catalog exclusion / provisional register | src/farmbench/catalog/schemas.ts#CROP_IDS:43-61; src/farmbench/catalog/provisional.ts:900-908; source-register.ts:1346-1357 | source-verified | read |
-| NAV / wear / lien / spot outlet / invariants | src/farmbench/engine/scoring.ts#structureNavBasisCents:276-298 / #computeNav:559-565; src/farmbench/engine/finance/household-night.ts#structuresWearNight:14-32; machinery.ts#applyStructureConditionWrite:433-445; src/farmbench/engine/lender.ts#lienSaleGuard:661-669; src/farmbench/engine/markets.ts#sellSpotLot:794-856; src/farmbench/engine/state/invariants-extra.ts:447-464 | source-verified | read |
-| settlement consumer in agronomy / observation | src/farmbench/engine/agronomy.ts:1272; src/farmbench/tools/registry/observability.ts:507-516; src/farmbench/engine/observe-views.ts:2876; observe-alerts.ts:2077 | source-verified | caller grep + read |
+| cherry profile + catalog exclusion | src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES:85-100; catalog/schemas.ts#CROP_IDS:43 | source-verified | PASS |
+| paid care and guards | src/farmbench/engine/perennial-blocks.ts#establishBlock:216 / #pruneBlock:297 / #thinFruit:338 / #applyBlockWork:384 | source-verified | PASS |
+| factor reaches harvest | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713 / #harvestBlock:489 | source-verified | PASS |
+| sale / lien / NAV / removal | src/farmbench/engine/perennial-blocks.ts:555-710; lender.ts:661; scoring.ts:276-298,757 | source-verified | PASS |
+| tool exposure is single | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117; tools/registry.ts:578 | source-verified | PASS |
+| observation wiring | observability.ts:513-522; observe-alerts.ts:2082-2097; observe-views.ts:2925 | source-verified | PASS |
+| stale age-based doc | lat.md/plan-prompts.md:43 vs PR:422 | committed-artifact | OPEN doc gap (CH-05) |
+| dispatcher / profitability | not run | not re-probed | Not verifiable |
 
-## Non-claims
+## Evidence classes used
 
-- No `bun test`, full check chain, dispatcher probe or live model provider was run; all results are source-verified or committed-artifact.
-- Committed artifacts and prior audit folders are dated evidence only and were not used to establish current status.
-- No source, test, config, catalog, golden artifact, `lat.md/` file or other audit folder was modified.
-- No fixed-seed profitability figure is claimed; economics are reported separately from technical support.
+- **source-verified** - direct read of the current `src/farmbench` file named in the row; arithmetic derived from it is labelled as such and never used to claim runtime success.
+- **committed-artifact** - a dated `lat.md/`, `CHANGELOG.md` or prior-pack statement. It corroborates intent or records a fix; it does not prove today's dispatcher behaviour.
+- **not re-probed** - runtime status for every dispatcher, `bun test`, check-chain and live provider claim.
+
+## Execution limits and non-claims
+
+No public-dispatcher probe was authorized; no test suite, check chain or model provider was run. Every PASS is a source-wiring or arithmetic result. No profitability figure, harvest success, lot id or cash posting is claimed as an observed runtime outcome. Findings marked resolved were re-derived from current source and are not counted as open gaps.

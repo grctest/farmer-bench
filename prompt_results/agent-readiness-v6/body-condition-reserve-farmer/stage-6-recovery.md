@@ -1,45 +1,40 @@
-# Stage 6: Recovery — body-condition-reserve-farmer
+# Stage 6: Recovery — body-condition and reserve farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
 Reserve rebuilding, winter top-up, `manage_forage action=budget|status`, cover-day alerts and condition rebound after intervention.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Forage tools | `manage_forage` multi-action entry routes budget/status and feed actions | source-verified |
-| Budget | `setForageBudget` persists intent; `forageCoverDays` derives cover | source-verified |
-| Alerts | `forageAlerts` and `reserveAlerts` name actionable tools | source-verified |
-| Night pass | `advanceForageNight` settles forage state | source-verified |
-| Winter | `topUpWinterReserve` moves feed into the herd reserve | source-verified |
-| Condition rebound | Night sufficiency improves condition via `conditionDrift` | source-verified |
-| Enabling tool parity | Feed alerts now name registered `manage_livestock`/`manage_water` tools | source-verified |
-| Ledger / NAV | Top-ups post cash once | source-verified |
+| Exposed | Forage budget/status and herd reserve tools are registrations | source-verified |
+| Reachable | Forage/livestock domains | source-verified |
+| Executed | `setForageBudget`/`topUpWinterReserve` mutate state | source-verified |
+| Effective | `forageCoverDays`/`forageAlerts` drive real feed and alerts | source-verified |
+| Observable | Cover-day alerts and enabling tools published | source-verified |
+| Settled | Top-up cash/ledger posts | source-verified |
+| Repeatable | Repeat budget/status cycles | source-verified |
 
 ## Positive path
 
-An agent sets a forage budget, tops up winter reserves and sees cover days and condition recover next tick.
+A forage budget and winter top-up rebuild cover days and condition rebounds after a shortfall.
 
 ## Negative / guard path
 
-The phantom `feed_livestock` hint is gone (**BC-01 closed**). No new defect at this stage.
+`reserveAlerts` now names a registered enabling tool (`manage_livestock`), closing the prior phantom-tool gap (BC-01).
 
 ## Exact source citations
 
-- src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries
 - src/farmbench/engine/forage.ts#setForageBudget#forageCoverDays#forageAlerts#advanceForageNight
 - src/farmbench/engine/livestock-nutrition.ts#topUpWinterReserve
-- src/farmbench/engine/livestock-reserves.ts#conditionDrift#reserveAlerts
+- src/farmbench/engine/livestock-reserves.ts#reserveAlerts
+- src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

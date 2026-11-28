@@ -1,16 +1,8 @@
 # Stage 4 — Timeliness
 
-**Question:** do `advisedLagDays` and `advisedVisitCostCents` reflect a real, paid-for reduction in lag?
+`advisedLagDays` reduces lag and advances signal delivery for grounded topics; for weather/equipment reads the change is label-only. **Partial — findings F1, F3.** [source-verified] [runtime-probed]
 
-**Source-verified — yes.** `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` (lines 183-197) takes the **largest** `lagReductionDays` among active subscriptions whose `coveredSourceIds` include the source id, so an unrelated bundle cannot make another source timely. `#advisedVisitCostCents` (lines 165-175) returns 0 only when a covering subscription is active.
-
-Live consumer `src/farmbench/tools/registry/info-advice.ts`:
-
-- line 323-328 publishes `coveredBySubscription` per source from `advisedVisitCostCents`;
-- line 361-366 sets the actual `visitCostCents` from the same authority;
-- line 424-429 computes `lagDays` via `advisedLagDays`;
-- line 464 uses `stalenessMultiplier = 1 + lagDays × 0.15`, so a shorter lag tightens the immediate read's noise;
-- line 497 uses `provisionalLabelDay = offsetInfoDays(current, −lagDays)`;
-- line 539 passes `lagDays` into `makePendingAdviceRequest`, which sets `dueAt` (`market-advice.ts:295-315`). `advanceAdviceNight` delivers the signal only when `compareInfoDates(dueAt, current) <= 0` (`market-advice.ts:317-397`).
-
-Both fields are therefore state-derived, coverage-scoped, and change when and how a read arrives. **Verdict:** functional. No finding.
+- Probe: `advisedLagDays(1, undefined, day10, 'market_analyst') = 1`; with `market_news` active `= 0`. [runtime-probed]
+- `get_advice` computes `lagDays = advisedLagDays(...)` (`info-advice.ts:424-429`), uses it in `stalenessMultiplier = 1 + lagDays*0.15` (`:464`) and `provisionalLabelDay = offsetInfoDays(current, -lagDays)` (`:497`), and sets the pending signal's `dueAt` via `makePendingAdviceRequest` (`:532-543`, `market-advice.ts:287-315`).
+- Limitation: pending signals exist only when `marketTopic = isAdviceTopic(topic)` (`info-advice.ts:296,532`), i.e. the 7 market topics in `market-advice.ts:37-45`. Weather (`weather/heat/cold/storm/frost`) and equipment topics get no delayed signal, so reduced lag affects only published metadata there. [source-verified]
+- `weather_premium` has `lagReductionDays = 0` and `paid_weather_service` has `lagDays = 0` (`info-subscriptions.ts:47-58`, `info-network.ts:125-133`), so there is no timeliness to buy on the weather source (F3).

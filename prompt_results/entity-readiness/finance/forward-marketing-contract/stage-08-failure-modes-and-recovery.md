@@ -1,23 +1,26 @@
 # Stage 08 — Failure modes and recovery
 
-**Verdict: Functional.**
+Verify forged price, missed delivery, duplicate settlement and blocked sale are non-destructive. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Guard | Code / path | Behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Insufficient cash / no crop | `markets.ts:373-388,417-427` | `VALIDATION_ERROR` / slot reason, state unchanged | S |
-| Ineligible collateral / lien | `lender.ts#lienSaleGuard` call sites | `SALE_REQUIRES_LIEN_RELEASE`, no cash moved | S |
-| Missed notice | `finance.ts:228-235` appeal deadline + `appeal_contract_default` | 30-day appeal path with evidence | S/CА |
-| Covenant breach | `lender.ts#checkLenderCovenants`, `covenantsNight` | Breach marker and spread step-up, not an opaque failure | S/CA |
-| Caller-forged price | `markets.ts:435-445` | `price`/`priceCents` rejected; basis/floor clamped in engine | S |
-| Duplicate settlement | contract `status` transitions in `marketing-contracts.ts` | Settled/defaulted contracts filtered out of open-term reads (`quotes.ts:652-657`); settlement idempotent by status (CA) | S/CA |
-| Blocked sale | enumerated lien call sites | Specific code plus `release_lien` enabling tool | S |
+| Forged price | engine-set price; caller keys rejected | source-verified | safe |
+| Missed notice | FWD-03 fix required for cross-year delivery | source-verified | friction |
+| Duplicate settle | second settle rejected | source-verified | safe |
+| Blocked sale | lien/covenant gates | source-verified | safe |
 
-## Complete trace
+## End-to-end trace
 
-- **Registry / availability**: codes registered in `tools/tool-codes.ts#TOOL_RESULT_CODES`; domain rejections mapped to `rejected` via `DOMAIN_REJECTION_CODES` (CA `tool-domains.md#Result codes`).
-- **Handler / rollback**: early returns use unchanged state; no partial ledger write before a gate.
-- **Night settlement**: default posts haircut and reputation, appeal restores — non-minting.
-- **Observation / recovery**: every rejection names the correcting tool (`get_contract_terms`, `release_lien`, `appeal_contract_default`).
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: rejection codes
+- **Reachable**: guards reachable
+- **Executed**: synchronous
+- **Effective**: no mutation
+- **Observable**: specific codes
+- **Settled / durable**: no mint
+- **Repeatable**: retry after cure
+
+## Verdict
+
+Partially functional (FWD-03 disclosure). Finding: FWD-03 (open).

@@ -1,15 +1,18 @@
-# Stage 3 — Water demand
+# Stage 3 — Water demand (drought–pasture failure)
 
-**Question:** does the drought per-head multiplier consume water reserves?
+## Intent
 
-**Design intent:** `lat.md/land-water.md#Water operations` covers stock-water status; `lat.md/nutrient-herd-detail.md#Reserves and mortality` describes water-freeze/shortfall shares.
+`lat.md/land-water.md` intends a declared drought to raise per-head water demand and consume water reserves.
 
-**Source-verified mechanics:**
-- `src/farmbench/engine/livestock-tick-helpers.ts:330` — `const waterNeedPerHead = (dailyWaterLPerHead / 4) * (drought ? 1.5 : 1);` — a 1.5× per-head multiplier on the live sufficiency path.
-- `:331-341` — `waterSufficiency = waterAvailability / waterNeedPerHead` (floored), feeding `herdSufficiency` and then `conditionDrift`/`settleMortality`.
-- `src/farmbench/engine/livestock-tick.ts:1272` — the realized `waterLPerHead` is handed to `advanceHerdDetail` for cohort/individual rollups, so the multiplier reaches detail too.
-- `src/farmbench/engine/livestock-tick.ts:365-380` — `herdHasTickReserves` computes `waterNeedL = head × animal.daily_water_l_per_head / 4` with **no** drought multiplier and emits `STOCK_WATER_*` notices on that basis.
+## Verified implementation
 
-**Assessment:** The multiplier is real and consequential for health/mortality, but the **notice path under-reports demand**: at 1.5× need, a herd can be thirsty (sufficiency < 1) while the tick-reserve check still says water is fine, so the warning `stock water unavailable` never fires.
+- `herdSufficiency` applies the multiplier: `livestock-tick-helpers.ts:330` sets `waterNeedPerHead = (dailyWaterLPerHead / 4) * (drought ? 1.5 : 1)`, and the nightly tick passes `waterLPerHead: waterNeedPerHead` into consumption (`livestock-tick.ts:1139,1272`). `source-verified`.
+- `livestock.ts:233-260` consumes `min(waterReserveL, waterNeeded)` and flags a shortfall. `source-verified`.
 
-**Fix (MEDIUM):** pass `drought` into `herdHasTickReserves` (`livestock-tick.ts:365-380`) and scale `waterNeedL` by the same 1.5 factor, ideally via a shared `waterNeedPerHeadFor(animal, drought)` helper used by both sites.
+## Verdict
+
+**Partial.** The stock-water notice path `herdHasTickReserves` (`livestock-tick.ts:365-412`) computes `waterNeedL = (herd.head * animal.daily_water_l_per_head) / 4` at `:372` **without** the 1.5× drought multiplier. A thirsty herd can therefore read `waterOk = true` in the notice gate while the sufficiency path charges 1.5×, suppressing the `STOCK_WATER_*` warning. This is finding **F2** (MEDIUM).
+
+## Fix
+
+Inject `drought: droughtActiveForState(state, clock)` into `herdHasTickReserves` and scale `waterNeedL` with the same helper used in `livestock-tick-helpers.ts:330`.

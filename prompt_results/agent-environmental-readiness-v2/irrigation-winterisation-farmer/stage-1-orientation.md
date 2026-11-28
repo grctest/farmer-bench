@@ -1,18 +1,18 @@
 # Stage 1 — Orientation
 
-**Verdict: Works.** The agent can see whether each irrigated field has a system, its winterisation standing, the day-280 deadline and tonight's freeze risk through both `buildObservation` and a dedicated status tool.
+**Verdict: works.** The agent can see irrigation-system presence, winterisation status, the day-280 deadline, a burst-cost estimate and tonight's freeze risk through both `buildObservation` and a dedicated status tool. **[source-verified]**
 
-**Design intent.** `lat.md/land-water.md#Irrigation hazards and frost` promises a visible deadline and burst-pipe bill; `lat.md/tool-catalog.md` and `lat.md/tool-domains.md#Schema fallbacks` promise the status read is exposed with an enabling tool.
+**Design intent.** `lat.md/land-water.md#Irrigation hazards and frost` promises a visible deadline and burst bill; `lat.md/tool-domains.md#Schema fallbacks` promises the read is exposed with an enabling tool.
 
-**Source-verified trace (S).**
-- `src/farmbench/engine/observe-views.ts#buildObservationContext` composes `winterisation` data at `:1584-1601`: `deadlineDay: WINTERISATION_DEADLINE_DAY`, per-field `winterisationStatus(...)`, `burstCostEstimateCents: BURST_PIPE_REPAIR_COST_CENTS`, `forecastMinC` and `freezeRiskTonight` from `winterisationFreezeForecast` (`:1278-1306`). `observe.ts:1975-1982` types the block; `observe.ts#buildObservation` (`:2280`) is the public entry.
-- `observe-alerts.ts:970-986` emits an `winterisation` alert past the due day with `enablingTool: 'winterise_irrigation'`.
-- `tools/registry/infrastructure.ts#get_winterisation_status` (`:482-537`) filters fields with `hasIrrigationSystem`, returns `dueDay`, `daysUntil`, `winterised`, `overdue`, `burstActive`, `burstUntilDay` and a contextual `enablingTool` (`winterise_irrigation` or `repair_burst_pipe`).
-- `hasIrrigationSystem` (`water-rights.ts:816-830`) is true when `pivotUniformityPct` is tracked or a `WR-<fieldId>` right / `WELL-<fieldId>` well exists. Dryland fields are filtered out.
-- Enabling schemas exist: `tools/input-schema-fallbacks.json` contains `get_winterisation_status`, `winterise_irrigation`, `repair_burst_pipe`.
+**Current source trace.**
+- `observe-views.ts` winterisation block (~1619-1635): `deadlineDay: WINTERISATION_DEADLINE_DAY`, per-field `winterisationStatus(...)`, `burstCostEstimateCents: BURST_PIPE_REPAIR_COST_CENTS`, `forecastMinC` and `freezeRiskTonight` from `winterisationFreezeForecast` (1289-1319). `observe.ts` types the block (1466) and `buildObservation` is the public entry.
+- `observe-alerts.ts:976` emits an overdue-winterisation alert with `enablingTool:'winterise_irrigation'`.
+- `tools/registry/infrastructure.ts#get_winterisation_status` (~482-537) filters with `hasIrrigationSystem` and returns `dueDay`, `daysUntil`, `winterised`, `overdue`, `burstActive`, `burstUntilDay` plus a contextual enabling tool.
+- `water-rights.ts#hasIrrigationSystem` (816-830) is true when `pivotUniformityPct` is tracked or a `WR-<fieldId>` right / `WELL-<fieldId>` well exists; dryland fields are filtered out.
+- `tools/input-schema-fallbacks.json` contains `get_winterisation_status`, `winterise_irrigation`, `repair_burst_pipe`. **[committed-artifact]**
 
-**Runtime probe (R).** `winterisationStatus({yearIndex:0,day:281})` → `{winterised:false, overdue:true, dueDay:280}`; with `winterisedYearIndex:0,winterisedDay:250` → `{winterised:true, overdue:false, dueDay:280}`.
+**Runtime probe.** `winterisationStatus({yearIndex:0,day:281})` → `{winterised:false,overdue:true,dueDay:280}`; adding a day-250 stamp → `{winterised:true,overdue:false}`. **[runtime-probed]**
 
-**What works / gaps.** Presence, status, deadline, cost estimate and freeze forecast are all observable and actionable. Gap: the observation layer casts `field` to read `burstUntilDay` instead of using a typed field field (`observe-views.ts:523-527`), a maintenance/debt risk, not an agentic blocker.
+**What works / gaps.** Presence, status, deadline, cost and freeze forecast are all observable and actionable. Remaining minor gap: `burstUntilDay` is now typed on field state (`engine/state/field-state.ts:271`) but `burstCostPosted` is still read via a cast in `registry/infrastructure.ts` (~557-582). **[source-verified]**
 
-**Fix.** Promote `burstUntilDay`/`burstCostPosted` into the typed `PersistedFieldState` so observation and tools stop casting (Low: `engine/state/types.ts`, `water-rights.ts#PersistedFieldState`).
+**Fix (Low).** Add `burstCostPosted?: boolean` to the typed field state and drop the casts in `registry/infrastructure.ts` and `observe-views.ts`.

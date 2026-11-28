@@ -1,24 +1,27 @@
-# Stage 6: Contract settlement
+# Stage — Contract settlement
 
-**Auditor question.** Check settleDueForwardContracts; does a defaulting buyer fail to pay?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-A defaulted/blacklisted buyer should not settle a forward delivery.
+Does a defaulting buyer fail to pay?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/marketing-contracts.ts#settleDueForwardContracts` (`:754`) is called from `engine/market-system.ts:322` on Night settlement. It applies `BUYER_DEFAULT_HAIRCUT_PCT` recovery to collection losses, calls `recordDefaultReputation` (`:941`), and gates due contracts with `buyerStandingBlock(next, contract.buyer)` at `:1019` — a blacklisted buyer is skipped before any payment. `settleDueCollections` (`:settleDueCollections`) collects receivables with the published haircut.
+`src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Source-verified Night caller; no default settlement occurred in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS — defaulted forward contracts do not produce payment.
 
-**WORKS — default blocks payment and books a haircut.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

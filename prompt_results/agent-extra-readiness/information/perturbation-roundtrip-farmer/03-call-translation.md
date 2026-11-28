@@ -1,19 +1,15 @@
 # Stage 3 — Call translation
 
-Does `translatePerturbedCall` restore the canonical tool name and every argument field name exactly?
+**Question:** does `translatePerturbedCall` restore the canonical tool name and every argument field name exactly?
 
 ## What works
 
-- `translatePerturbedCall` (`src/farmbench/runner/perturbation.ts:169-189`) restores the name via `canonicalToolName`, preserves `callId`, and copies arguments. Unknown names are preserved so the dispatcher returns `UNKNOWN_TOOL` (167-168). **[source-verified]**
-- For `reordered`, it reverses key order (146-148, 180-182) — object key order has no handler semantics, so the round trip is lossless. For `reworded`, no call transformation occurs. **[source-verified]**
-- For `units`, `translateMetricAreas` (151-163) converts `area_hectares`/`areaHectares` to `acres` and removes the hectare keys, with a finite-number guard. **[source-verified]**
-- Live caller: `src/farmbench/providers/session.ts#runProviderDay:828-830` maps **all** raw calls (native or text-parsed) through `translatePerturbedCall` before `invokeBatch` at line 844. **[source-verified]**
+- `src/farmbench/runner/perturbation.ts#translatePerturbedCall:169-189` restores canonical names via `canonicalToolName` (`:120-133`), preserves `callId`, and translates metric areas via `translateMetricAreas:151-163`. Its live caller is `src/farmbench/providers/session.ts#runProviderDay`, covering both native and text call channels (`session.ts:806-830`). **[source-verified]**
 
 ## What is broken / missing
 
-- The hectare argument the translator expects is not in any tool schema (01-perturbation-contract.md), so the translation branch is unreachable through the documented prompt path — the model cannot legally emit `area_hectares`. **[source-verified]**
-- `translatePerturbedCall` does not invert `perturbedToolList` explicitly; it relies on the `_v2` suffix convention. A future profile with a non-suffix rename map would silently fail to translate. **[source-verified]**
+- **F1 (HIGH, residual):** the `units` profile (`perturbation.ts:63,230-233`) instructs the model to "report and submit areas in hectares using `area_hectares`", and `translateMetricAreas:155-160` converts that key back to `acres`. But `area_hectares`/`areaHectares` appear nowhere in `src/farmbench/tools/input-schema-fallbacks.json` or any hand-written schema; `providerToolsForSession` only reorders schema properties and leaves argument names canonical. A model obeying the prompt sends a key the closed validation schema rejects as `VALIDATION_ERROR` before `translatePerturbedCall` can help (it runs later, at `session.ts:829`). **[source-verified]**
 
-## Fix
+## How to fix
 
-Expose the hectare argument in schemas or change the prompt; document that translation is suffix-based and derive it from the same rename map used for advertising.
+- Add `area_hectares`/`areaHectares` to `TOOL_ARG_KEYS_BY_NAME`/validation keys for tools with acre arguments, or change the prompt to say areas are *displayed* in hectares while `acres` remains the argument name. Symbols: `src/farmbench/runner/perturbation.ts#translateMetricAreas`, `src/farmbench/tools/input-schema-fallbacks.json`.

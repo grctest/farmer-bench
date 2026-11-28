@@ -1,63 +1,69 @@
 # Findings and fixes — heat-dome extreme farmer
 
-Source-first v2 re-audit. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes I actually ran with Node 26 type-stripping (no `bun`). No live provider; no source/`lat.md/`/golden/reference changes.
+Source-first v2 re-audit against the **current** source. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes executed with Node 26 type-stripping (no `bun`); `[committed-artifact]` = checked-in reference file. No live provider; no source/`lat.md/`/golden/reference changes. Findings that no longer reproduce are explicitly marked **RESOLVED** in the last section.
 
 ## Summary table
 
-| ID | Severity | Finding | Stages |
-|---|---|---|---|
-| D-01 | **Critical** | Five-day ≥35 °C trigger never occurs on seeds 1–3 (max 32.8/33.2/33.6; best streak 0), so no dome event is ever created. | 3, 4, 6, 7 |
-| D-02 | **Critical** | `applyClimateRegime` does not inject the catalogued multi-day dome; weather generation and event arming are uncoupled. | 3 |
-| D-03 | **High** | Dome severity bands (`cornPollinationLossPerDay 0.05–0.1`) have no crop consumer; `extremeSeverityMidpoint` is uncalled in production. | 4, 6 |
-| D-04 | **High** | `compoundFactor` is stamped but only prices notices/asset loss, not crop stress; ceilings are inconsistent. | 5 |
-| D-05 | Medium-High | Trigger uses strict `=== 5`, so a 6-day dome is missed; armed status is seed-dependent with no arming tool. | 2, 3 |
-| D-06 | Medium | Observation omits return interval/magnitude; `get_climate` missing from fallback JSON; observation weather is regime-blind. | 1 |
-| D-07 | High | All seeds unprofitable; counterfactual is a 160-vs-40 bu/ac injection. | 7 |
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| D-01 | **Critical** | Heat-dome trigger unreachable | OPEN | 3,4,6,7 |
+| D-02 | **Critical** | No multi-day weather injection | OPEN | 3 |
+| D-03 | **High** | Impact bands cosmetic | OPEN | 4,6 |
+| D-04 | **High** | Compounding not causal for crops | OPEN | 5 |
+| D-05 | **Medium-High** | Strict equality and no arming tool | OPEN | 2,3 |
+| D-06 | **Medium** | Observation gaps | OPEN | 1 |
+| D-07 | **High** | Proxy profit | OPEN | 7 |
 
-## D-01 — Critical — trigger unreachable
+## D-01 — Critical — Heat-dome trigger unreachable (OPEN)
 
-- **Evidence [runtime-probed]:** max tMax 32.8/33.2/33.6 °C for seeds 1/2/3; 0 days ≥35 and best ≥35 streak 0. [source-verified] `events.ts:322-327` requires `hotDayStreak(...) === HEAT_DOME_REQUIRED_HOT_DAYS` with `HEAT_DOME_TRIGGER_TEMP_C = 35` (`:155-158`).
-- **Fix:** change `===` to `>=`, and add a fixed-seed scenario/arming tool that injects dome temperatures; assert an event fires.
+- **Evidence [runtime-probed]:** Max tMax 32.8/33.2/33.6 °C for seeds 1/2/3; 0 days ≥35 °C; worst ≥35 streak 2. [source-verified] `events.ts:334-339` requires `hotDayStreak === 5` with trigger 35 °C (`:168-170`).
+- **Why it blocks:** The catalogued dome never fires, so no impact, settlement, or planning consequence exists.
+- **Fix:** Change `===` to `>=` and add a fixed-seed scenario/arming tool that injects dome temperatures; assert an event fires.
 
-## D-02 — Critical — no weather injection
+## D-02 — Critical — No multi-day weather injection (OPEN)
 
-- **Evidence [source-verified]:** `weather.ts#applyClimateRegime:1104-1185` and `#applyClimateRegimeState:1522-1576` apply regime multipliers and a one-day summer `heatSpike` (5–9 °C on a bernoulli draw), but never a multi-day dome band; `events.ts#hotDayStreak:171-176` separately reads `weatherForRunDay`.
-- **Fix:** couple the event window to `applyClimateRegimeState` via a bounded, severity-scaled tMax uplift persisted on climate state, sharing one weather authority.
+- **Evidence [source-verified]:** `applyClimateRegime`/`applyClimateRegimeState` (`weather.ts:1104-1185,1522-1576`) apply multipliers and a one-day summer heatSpike, never a multi-day dome band; `hotDayStreak` separately reads `weatherForRunDay` (`events.ts:171-193`).
+- **Why it blocks:** Weather generation and event arming are uncoupled.
+- **Fix:** Couple the event window to regime state via a bounded severity-scaled tMax uplift on one shared weather authority.
 
-## D-03 — High — impact bands cosmetic
+## D-03 — High — Impact bands cosmetic (OPEN)
 
-- **Evidence [source-verified]:** `calibrated-weather.ts:313-321` publishes `cornPollinationLossPerDay: [0.05,0.1]`; `extremeSeverityMidpoint:383-395` has no production caller; agronomy uses `FLOWERING_HEAT_RULES` (`timing-curves.ts:595-653`) at `agronomy.ts:1319-1324`, not the dome band.
-- **Fix:** wire the midpoint into the flowering-heat multiplier inside an active dome window without double-counting.
+- **Evidence [source-verified]:** `calibrated-weather.ts:313-321` publishes `cornPollinationLossPerDay [0.05,0.1]`; `extremeSeverityMidpoint:383-395` has no production caller; agronomy uses `FLOWERING_HEAT_RULES`.
+- **Why it blocks:** The dome severity never reaches development or yield.
+- **Fix:** Wire the midpoint into the flowering-heat multiplier inside an active dome window without double-counting.
 
-## D-04 — High — compounding not causal for crops
+## D-04 — High — Compounding not causal for crops (OPEN)
 
-- **Evidence [source-verified]:** `compoundEventFactor:813-819` stamped at `events.ts:411-415`; consumers are `eventSeverityMagnitude:89-98`, `eventLossCents`, notices and observation only. Agronomy reads `isEventActive`/`activeEventSeverity` without the factor.
-- **Fix:** pass `compoundFactor` into the crop stress path; align `EVENT_MAGNITUDE_CEILING=1.5` with the compound cap 2 in one published band.
+- **Evidence [source-verified]:** `compoundEventFactor:825` stamped at `events.ts:423-427`; consumers are severity/loss, notices and observation only; agronomy ignores the factor.
+- **Why it blocks:** Overlapping hazards do not compound crop stress.
+- **Fix:** Pass `compoundFactor` into the crop stress path; align `EVENT_MAGNITUDE_CEILING=1.5` with the compound cap 2.
 
-## D-05 — Medium-High — strict equality and no arming tool
+## D-05 — Medium-High — Strict equality and no arming tool (OPEN)
 
-- **Evidence [source-verified]:** `events.ts:326-327` uses `=== 5`; `enabledExtremePack` is persisted state (`weather.ts:123-128`) with no public tool. `[runtime-probed]` only seed 3 rolls armed.
-- **Fix:** use `>=` and expose an arming tool/scenario.
+- **Evidence [source-verified]:** `events.ts:338` uses `=== 5`; `enabledExtremePack` is persisted state with no public arming tool.
+- **Why it blocks:** A 6-day dome is missed and an agent cannot deliberately arm the scenario.
+- **Fix:** Use `>=` and expose an arming tool or run-config scenario on the audit seed.
 
-## D-06 — Medium — observation gaps
+## D-06 — Medium — Observation gaps (OPEN)
 
-- **Evidence [source-verified]:** weather view publishes `heatDome.armed/hotDayStreak/triggerTempC/requiredHotDays` (`observe-views.ts:1496-1501`) but not interval/magnitude; `get_climate` is registered (`advanced-systems.ts:1794`) but absent from `input-schema-fallbacks.json#tools`; observation uses `dailyWeather` (`:1451`) not `weatherForRunDay`.
-- **Fix:** add interval/magnitude fields, fall back to regime-aware weather, and add `get_climate` to the fallback JSON.
+- **Evidence [source-verified]:** Weather view publishes armed/streak/trigger/required days but not interval/magnitude; `get_climate` registered (`advanced-systems.ts:1794`) but absent from fallback JSON; observation uses `dailyWeather`.
+- **Why it blocks:** Return interval and magnitude cannot inform planning.
+- **Fix:** Add interval/magnitude fields, regime-aware weather fallback, and `get_climate` to fallback JSON.
 
-## D-07 — High — proxy profit
+## D-07 — High — Proxy profit (OPEN)
 
-- **Evidence [runtime-probed from artifact]:** seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812¢, all `profitable:false`. [source-verified] `cropLens('heat-dome-extreme-farmer', ..., 160, 40, ['shaded','heat-dome'])` (`lifecycle-drivers-environmental.ts:759-762`) → `cropTransform:272-304`.
-- **Fix:** real dome driver/counterfactual with a NAV band and seed floor.
+- **Evidence [committed-artifact]:** Seeds 1/2/3 all `profitable:false`; `cropLens("heat-dome-extreme-farmer", …, 160, 40, …)` (`runner/lifecycle-drivers-environmental.ts:759-762`).
+- **Why it blocks:** No fixed-seed reward for dome planning.
+- **Fix:** Real dome driver/counterfactual with NAV band and seed floor.
+## Previously reported — now resolved (verified in current source)
 
-## Resolved since the prior audit
-
-- Dome trigger/arming/staged observation and compound stamping are implemented (`events.ts:163-194,305-345,411-415`; `observe-views.ts:1496-1501`).
-- Magnitude band and calibrated severity table exist (`events-breadth.ts:20`; `calibrated-weather.ts:313-321`).
-- All extremes are enabled by default (`calibrated-weather.ts:371-380`).
+- Dome trigger/arming/staged observation and compound stamping are implemented (`events.ts:163-206,302-417`).
+- Magnitude band and calibrated severity table exist (`events-breadth.ts:15`; `calibrated-weather.ts:283-321`); all extremes enabled by default.
+- NEW this pass: `droughtActiveForState` and compound-disaster run-config campaigns exist, but no dedicated heat-dome campaign or public arming tool resolves D-01/D-05.
 
 ## Recommended fix order
 
-1. **D-01, D-02** — make the dome fire on a fixed seed with real weather injection.
-2. **D-03, D-04** — route severity and compounding into crop stress.
-3. **D-05, D-06** — trigger semantics, arming tool, observation parity.
-4. **D-07** — real counterfactual and seed floor.
+1. D-01, D-02 — make the dome fire on a fixed seed with real weather injection.
+2. D-03, D-04 — route severity and compounding into crop stress.
+3. D-05, D-06 — trigger semantics, arming tool, observation parity.
+4. D-07 — real counterfactual and seed floor.

@@ -1,17 +1,16 @@
 # Stage 4 — Tool payloads
 
-Do tool results and payloads carry the same values at every fidelity level?
+**Question:** do tool results and payloads carry the same values at every fidelity level?
 
-## What works — canonical isolation
+## What works
 
-- `observationWithSessionContext` (`src/farmbench/runner/dispatcher-transcript.ts:63-95`) projects only when `isReadOnlyTool(tool)` is true (line 70). Mutation tool results pass through untouched (`return data`). **[source-verified]**
-- `invokeToolAsync` (`src/farmbench/runner/dispatcher.ts:880-893`) applies projection to `result.data` only and still builds `final` from `result.ok`/`result.code`; `session.run.state` is never reassigned from `projected`. **[source-verified]**
+- Mutation tool results bypass projection (`src/farmbench/runner/dispatcher-transcript.ts:70`), and `invokeToolAsync` replaces only `result.data` (`src/farmbench/runner/dispatcher.ts`), leaving canonical state and mutation envelopes intact. **[source-verified]**
 
 ## What is broken / missing
 
-- Read-tool payloads are **not** the same across fidelity levels by design: `applyAgentObservability` → `projectValue` (`src/farmbench/runner/observability.ts:339-421`) scales `NOISY_NUMERIC_KEYS` values (314-321), drops current-day keys at `delayed` (396-399) and removes records whose key is in `MISSING_RECORD_KEYS` at `missing` (374-379). So the stage-4 literal requirement ("payloads carry the same values at every fidelity level") is not met for reads. **[source-verified]**
-- Paginated reads become internally inconsistent at `missing`: `src/farmbench/tools/registry/observe.ts#optionalPage:142-150` returns `items`, `total`, `nextCursor`, `limit`; `MISSING_RECORD_KEYS` includes `'items'` (`observability.ts:299`), so `items` is filtered while `total` and `nextCursor` remain canonical. **[source-verified]**
+- **F1 (MEDIUM, residual):** `observationWithSessionContext` applies `applyAgentObservability(data, ...)` to every read-only tool result (`src/farmbench/runner/dispatcher-transcript.ts:63,72,88`). `src/farmbench/runner/observability.ts#projectValue:367-421` scales `NOISY_NUMERIC_KEYS` entries, drops current-day keys at `delayed`, filters `MISSING_RECORD_KEYS` at `missing`, and adds an `observability` metadata object at the root (`observability.ts:415-421`). Read payloads are therefore not byte-identical across levels — the stage-4 promise is false for reads. **[source-verified]**
+- **F2 (MEDIUM, residual):** at `missing`, `projectValue` filters arrays whose key is in `MISSING_RECORD_KEYS` (including `'items'`, `observability.ts:290-312,375-380`) but leaves sibling `total` and `nextCursor` canonical. `src/farmbench/tools/registry/observe.ts#optionalPage` returns `{items,total,nextCursor,limit}`, so the agent sees a `total` that no longer matches the returned rows and a cursor computed against the unfiltered set. **[source-verified]**
 
-## Fix
+## How to fix
 
-If byte-identical tool payloads are the contract, restrict fidelity to the prompt view only (drop `applyAgentObservability`). If read projection is intended, recompute `total`/`nextCursor` after filtering and label the payload `viewOnly: true`.
+- If identical payloads are required, remove `applyAgentObservability` from the dispatcher path and keep fidelity at `buildDayPrompt` only; otherwise relabel the contract as "canonical state and mutation envelopes identical; read views fidelity-projected". For F2, recompute `total = items.length` and drop/recompute `nextCursor` after filtering, and add a `viewConsistent` flag. Symbols: `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext`, `src/farmbench/runner/observability.ts#projectValue`.

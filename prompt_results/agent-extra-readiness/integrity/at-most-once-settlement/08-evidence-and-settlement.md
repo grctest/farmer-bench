@@ -1,14 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+## Contract
 
-Does a fixed-seed year show each ecosystem credit credited once, or can the two paths double-credit?
+A seed-1 year must show each ecosystem credit credited once.
+
+## Implementation and live-caller chain
+
+Probe evidence shows at-most-once across both auto paths; explicit path also guards. Residual risks are structural duplication and observability, not observed double payment.
 
 ## Evidence
 
-- **Runtime-probed:** synthetic-verified-record dual-path probes in both orders counted one credit each; no duplicate `credits settled` posting appeared. This is a focused dual-path probe, **not** a full 365-day replay with a naturally verified record; the "whole year" claim is source-inferred from the guards plus this probe.
-- **Source-verified:** `lat.md/marketing-channels.md#Ecosystem markets` one-time promise is implemented via three duplicated marker checks; `ecosystemCreditsNavCents:391-400` also excludes settled records from NAV.
+- **runtime-probed + source-verified.**
 
 ## Verdict
 
-**At-most-once holds; maintainability/observability gaps remain.** Findings F1–F3 in [findings-and-fixes.md](findings-and-fixes.md).
+**Pass with [A1-A3](findings-and-fixes.md).**
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

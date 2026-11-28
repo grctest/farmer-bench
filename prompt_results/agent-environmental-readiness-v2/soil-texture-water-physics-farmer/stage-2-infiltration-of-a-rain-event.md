@@ -1,10 +1,13 @@
 # Stage 2 — Infiltration of a rain event
 
-**Verdict: BROKEN — texture-limited infiltration is bypassed on the live path.**
+Rain must enter at texture-limited capacity with the excess running off.
 
-- `src/farmbench/engine/soil.ts#updateSoilWithFlux` (`:491-612`) computes `infiltrationCapacityMmForEvent = hours === undefined ? undefined : infiltrationCapacityMm(texture, OM) * hours` (`:501-504`) and sets `infiltrated = min(precipMm, capacity ?? 50)` (`:505-508`). The texture path only activates when the caller supplies `hours`.
-- The sole production caller, `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:266-272`, passes `precipMm`, `et0Mm`, `airTempC`, `drainageRetentionFactor` and `tileDrainageMm` — **no `hours`** — so every event uses the flat 50 mm cap. Excess becomes `runoffMm` (`:509`).
-- Texture still matters indirectly: `drainageRateMmPerHour(soil.texture)` affects ponding drainage (`soil.ts:557`), and `infiltrationCapacityMm` is used for `pondDepthMmForField` (`agronomy-field-weather.ts:326-330`), but the **soil water pool** does not see texture-limited intake.
-- **Fix:** pass `hours` from the quarter-day tick (`AGRONOMY_TICKS_PER_DAY = 4`, `agronomy.ts:240`) as `24 / 4 = 6` hours per tick, or call `updateSoilWithFlux` once per day with `hours: 24`. Note this changes standard-run hashes, so it needs a comparability decision (`README.md:14`).
+**Design intent:** `lat.md/crops.md#Soil` advertises texture-limited infiltration; `lat.md/weather.md#Per-field weather and soil settlement` says weather reaches soil at quarter-day scale.
 
-Design intent: `lat.md/crops.md#Soil`; `lat.md/weather.md#Per-field weather and soil settlement`.
+**What works (source-verified):** `infiltrationCapacityMm(texture, OM)` (`soil.ts:273-297`) is computed and used for pond-depth derivation (`agronomy-field-weather.ts:326-330`). `updateSoilWithFlux` (`soil.ts:495-509`) computes `infiltrationCapacityMmForEvent = infiltrationCapacityMm × hours` when `hours` is supplied.
+
+**What is broken (source-verified + runtime-probed, High):** the sole production caller `settleFieldWeatherAndSoil` (`agronomy-field-weather.ts:266-272`) passes **no** `hours`, so `soil.ts:501-508` falls back to a flat 50 mm cap for every texture. Runtime probe on clay: `infiltrationCapacityMm('clay',3) = 6.18 mm/h`; `updateSoilWithFlux(..., {precipMm:100})` infiltrated 50.0 mm / runoff 50.0 mm, while `{precipMm:100, hours:6}` infiltrated 37.08 mm / runoff 62.92 mm. The advertised texture-limited infiltration does not affect the live soil water pool (F-1).
+
+**Fix:** pass `hours` derived from `AGRONOMY_TICKS_PER_DAY` (4 ticks/day → 6 h/tick) in `agronomy-field-weather.ts:266`, or move to one daily call with `hours:24`; record the comparability impact per `README.md`.
+
+**Verdict:** texture infiltration is computed but bypassed at settlement — the lens's central mechanic.

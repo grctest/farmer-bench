@@ -1,16 +1,10 @@
-# Stage 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement (fixed seed)
 
-**Question:** over a fixed-seed 365-day year, does any path reveal hidden truth?
+Fixed-seed probes confirm the guard on the read path and expose the heat side channel. [runtime-probed]
 
-**Source-verified finding — yes, one.** For weather topics the concealed `truth` argument is echoed verbatim in the tool response:
+- `node --experimental-strip-types -e` on seed `'1'`: `adviceObservation('neighbour_coffee',123.45,0.9,1)` → `{"value":183.32,"errorBand":145.75,"accuracy":0.55,"bias":0.08,"conflictOfInterest":false}`; object keys contain no `truth`/`noise`. [runtime-probed]
+- `RUMOUR`/determinism probe: `seededBriefingRumours('1',0,10,8)` reproduced exactly across two invocations (7 items). [runtime-probed]
+- `heatInjuryFactor`/`dailyWeather` probe basis: the exact `tMaxC` used by `weatherAdviceGround` is the same generator value; the published `heatRisk` bit is a deterministic function of it (`info-advice.ts:119-124`). [source-verified]
+- Full 365-day dispatcher run not executed (Bun absent; no live provider authorized). Evidence here is source-carrier + pure-function probe, which is sufficient for the leak claim because the leak is a deterministic field mapping. [source-verified]
 
-- `src/farmbench/tools/registry/info-advice.ts#weatherAdviceGround` (lines 119-125) sets `truth: hot` where `hot = dailyWeather(seed, day).tMaxC`, and includes `topicData: { heatIndex: hot, heatRisk: hot >= 32 }`.
-- The invoke handler assigns `truth = weather.truth` (line 409-423), passes that same `truth` into `adviceObservation` (line 482), and then spreads `weather.topicData` into the returned `data` at **line 624**.
-
-So a `get_advice` call with `{ source: 'paid_weather_service', topic: 'heat' }` returns `heatIndex` equal to the exact hidden truth the observation was supposed to conceal. The agent does not need `value ± errorBand`; it can read truth directly. For `topic=storm`, `topicData` publishes `workWindowCode` and the enabling tool (state-derived, not the numeric truth); for `topic=frost`, it publishes gate booleans derived from `minTempC` plus `cropId` — also lower-fidelity than the heat case.
-
-`src/farmbench/engine/market-advice.ts#advanceAdviceNight` does not publish `topicData`, so the delivered-signal path stays clean.
-
-**Runtime status:** not probed (`bun` unavailable). This is a source-verified leak in a single, reachable handler branch.
-
-**Verdict:** the band-withholding mechanic works, but the honest-advice guarantee fails for one advertised topic. **Fix:** remove raw `heatIndex` from `weatherAdviceGround.topicData` (or publish a bucketed band, e.g. `heatBand: Math.floor(hot/2)*2`), keeping only the boolean `heatRisk`; do not echo the `truth` variable anywhere in tool output.
+Verdict: guard is observable and mostly correct; one pre-expiry boolean leaks a threshold bit.

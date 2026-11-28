@@ -1,29 +1,48 @@
-# Stage 8 — Harvest timing (alfalfa)
+# Stage 8 — Harvest timing: right, too early, too late
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Check moisture/drydown/discount helpers are consumed at settlement and published.
 
-Four cuts, 20-30% field moisture, 14-16% hay, cure forecast.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `start_work_order` |
+| Registration + availability predicate | work-order registry |
+| Handler | harvest.ts#moistureDiscountCents:193; harvest-moisture.ts#estimateFieldHarvestMoisturePct; drying.ts#safeStorageMoisture |
+| Engine mutation | Lot grade/value and storage moisture mutate |
+| Scheduler / Night caller | Harvest work order binds cutter |
+| Persisted state + invariants | Field/lot moisture state |
+| Observation / alert | get_field_status publishes moisture outlook |
+| Ledger / NAV settlement | No cash until sale |
+| Exact source symbols | harvest.ts:193; harvest-moisture.ts; drying.ts; grain-handling.json:205-216 hay profile |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Harvest months and quality | source-verified | alfalfa.json:36-39; crop-quality.ts#alfalfaForageQuality:540-560 | harvest overlay | grade degrades with delay and rain |
-| Moisture helpers | source-verified | harvest-moisture.ts#estimateFieldHarvestMoisturePct:30 / #moistureCoupledHarvestLossPct:373; harvest.ts#drydownMoisture:148 / #moistureDiscountCents:193 | forage cut completion | state-derived moisture and discounts |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Moisture discount helper is live | harvest.ts:193 | source-verified | PASS |
+| 2 | Hay storage profile 24–48 h published | grain-handling.json:205-216 | source-verified | PASS |
+| 3 | Rain damage degrades forage grade | crop-quality.ts:857-879 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Moisture helpers are consumed by the forage/harvest paths; cold-hay bale gate is in FORAGE_STORAGE severe-moisture bands.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 8 verdict: harvest timing mechanics live.

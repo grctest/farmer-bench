@@ -1,40 +1,28 @@
 # Stage 4 — Settings and calibration
 
-**Entity:** `greenhouse seam / protected structures` · **Verdict: Functional**
+**Entity:** greenhouse seam / protected structures · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_greenhouse` (`tools/registry/greenhouse.ts:38-241`, one tool, actions enable/disable/service/climate/scout/beneficials/status); `sell_structure`; keys `action`, `fieldId`, `mode`, `setpointC`, `beneficialId` in `input-schema-fallbacks.json#manage_greenhouse` | source-verified |
-| Handler | `tools/registry/greenhouse.ts#invoke` switch (`:57-237`) → `enableGreenhouseClimate` `:60`, `setGreenhouseClimate` `:95`, `scoutGreenhouse` `:112`, `releaseBeneficials` `:164`, `serviceGreenhouseClimate` `:74` | source-verified |
-| Engine mutation | `engine/greenhouse-climate.ts#enableGreenhouseClimate` (`:90`), `#disableGreenhouseClimate` (`:128`), `#setGreenhouseClimate` (`:148`), `#greenhouseDiseaseFactor` (`:196`), `#greenhouseSettlementDiseaseFactor` (`:246`), `#advanceGreenhouseNight` (`:313`), `#scoutGreenhouse` (`:410`), `#releaseGreenhouseBeneficials` (`:454`); `engine/labor-system.ts:698`, `engine/agronomy.ts:1174` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `manage_greenhouse action=climate` (`greenhouse.ts:95`) | source-verified |
+| Handler / mutation | `setGreenhouseClimate:148` writes `field.greenhouseClimate` (mode/setpoint/humidity) | source-verified |
+| Consumers | `advanceGreenhouseNight:313`; `greenhouseDiseaseFactorForDay:213`, `greenhouseSettlementDiseaseFactor:246`; energy `greenhouseEnergyFactorForDay:275+` | source-verified |
+| Observation / ledger | `greenhouse.ts:206+`; `observe.ts:2377`; `ledger.ts:141` energy | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Setpoints written to seam | `withClimate` (`:80-87`) | source-verified | Effective | PASS |
-| Out-of-range rejected | `VALIDATION_ERROR` (`:157-182`) | source-verified | Executed | PASS |
-| Controller fault blocks setpoint | `CONTROLLER_FAULT` (`:160-172`) | source-verified | Executed | PASS |
-| Energy priced in Night ledger | `postLedgerEntry` (`:299,497`) | source-verified | Settled | PASS |
+| Setpoints written to persisted seam | `setGreenhouseClimate:148`; `withClimate:84` | source-verified | Executed | PASS |
+| Stored values (not caller label) drive night + disease | `advanceGreenhouseNight:313`; `greenhouse-climate.ts:246` | source-verified | Effective | PASS |
+| Out-of-range / missing setpoints fail safely | `setGreenhouseClimate` validation | source-verified | Recoverable | PASS |
+| Settings + cost observable | `greenhouse.ts:206+`; `observe.ts:2377` | source-verified | Observable | PASS |
+| Caller cannot declare perfect climate while paying nothing | energy factor + ledger | source-verified | Effective | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none unique (G2-02 carries on the disease readout).
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

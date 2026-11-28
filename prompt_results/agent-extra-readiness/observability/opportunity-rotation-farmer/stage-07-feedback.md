@@ -1,9 +1,20 @@
 # Stage 7 — Feedback
 
-**Claim under test:** after acting, does the opportunity feed update to reflect the new state?
+**Lens audit stage** of the opportunity-rotation-farmer operational loop. Verdict: PASS — feed updates after action and over time..
 
-**Source-verified.** `buildObservation` is a pure function of `FarmState` + `ObservationOptions` and is rebuilt per provider round (`lat.md/tools.md#Observations`: "The provider loop rebuilds this view per round"; `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` re-applies observability). `opportunityRelevance` (`src/farmbench/engine/profit-opportunities.ts`, lines 650–767) reads live state such as inventory lots, owned parcels, active policies, export meters and direct-sale seams. Therefore a settled action that changes any of those inputs re-orders or removes the lever on the next observation.
+## What works
+- Opportunities are rebuilt from current state each round; relevance and availability are re-evaluated after mutations.
+- The observation cache is keyed on state identity (`observe.ts#OBSERVATION_CACHE`, 638).
 
-**Runtime-probed.** The pivot mutation (adding a pond) played the role of a state change and produced a different 8-slot slice, including `pond` and dropping `soil_test`. No post-action dispatcher round was executed; this is a state-change probe, not a settlement probe.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — feed is state-derived and re-sliced each round (source-verified + state-change probe).
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/observe.ts#buildObservation` + `OBSERVATION_CACHE`.
+- runtime-probed: seed 1 day-40/90/150/220/300/360 snapshots show the slice changing over the season.
+
+## Stage verdict
+PASS — feed updates after action and over time.

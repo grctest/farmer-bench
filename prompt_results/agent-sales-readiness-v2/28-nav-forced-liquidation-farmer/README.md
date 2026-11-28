@@ -1,44 +1,49 @@
-# Audit — nav-forced-liquidation farmer
+# Audit pack — 28-nav-forced-liquidation-farmer
 
-**Lens.** book value buckets and bankruptcy haircuts must agree with what sales actually realize
+Re-run of the 28 sales/valuation audit prompt against the **current** `src/` and non-test `lat.md` tree. This pack fully replaces the prior stale content.
 
-**Verdict.** MOSTLY WORKS — both NAV bases share one bucket fold and haircut table and the seed-1 run is byte-identical to the committed baseline; haircuts remain scoring math rather than realized liquidation quotes, and the counterfactual is a machine-resale proxy.
+## Lens
 
-## Scope
+Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-Autonomous single-agent audit of whether this narrow sales/valuation mechanic is exposed, reachable and functionally settled through the public tool surface over a 365-day season. Farming life, succession, and out-of-lens enterprises are excluded. Every documented mechanic was treated as suspect until a live caller and a cash/receivable/NAV/buyer-standing effect were traced.
+Design docs consulted for intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, plus root `README.md`. Excluded: `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`.
 
-## Design docs read
+## Verdict
 
-`lat.md/scoring.md#NAV and outcomes`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
+**MOSTLY WORKS** — Both NAV bases share one bucket fold and haircut table and the committed seed-1 figures agree with the prior probe; haircuts remain scoring math rather than realized liquidation quotes, and the counterfactual is a machine-resale proxy.
 
-README.md and the non-test `lat.md/` corpus were read for world/phase-clock/settlement intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
+
+## Findings summary
+
+| ID | Severity | Status | Finding | Stage |
+|---|---|---|---|---|
+| F-01 | Medium | OPEN | Forced-liquidation haircuts are scoring math, not realized sale quotes | 5,8 |
+| F-02 | Medium | OPEN | Lens counterfactual is a machine-resale proxy | 8 |
+| F-03 | Low | OPEN | `collectRawSums` is module-private | 2 |
+| F-04 | Low | OPEN (prior-run claim, not re-probed) | Seed-1 year has zero growing/perennial/ecosystem buckets | 1,3,4 |
+| F-05 | Info (works) | WORKS | Single-fold NAV and rankability verified | 1,6,7,8 |
+
+Full severity-ranked detail, exact file/symbol fixes and removed/resolved items: [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index
 
-- [Stage 1 — Orientation — NAV components and rankability](stage-01-orientation.md)
-- [Stage 2 — Raw buckets](stage-02-raw-buckets.md)
-- [Stage 3 — Growing and perennial value](stage-03-growing-and-perennial.md)
-- [Stage 4 — Ecosystem value](stage-04-ecosystem-value.md)
-- [Stage 5 — Forced liquidation](stage-05-forced-liquidation.md)
-- [Stage 6 — NAV agreement](stage-06-nav-agreement.md)
-- [Stage 7 — Outcome](stage-07-outcome.md)
-- [Stage 8 — Settlement and evidence](stage-08-settlement-and-evidence.md)
+- [Orientation](stage-01-orientation.md)
+- [Raw buckets](stage-02-raw-buckets.md)
+- [Growing and perennial value](stage-03-growing-and-perennial.md)
+- [Ecosystem value](stage-04-ecosystem-value.md)
+- [Forced liquidation](stage-05-forced-liquidation.md)
+- [NAV agreement](stage-06-nav-agreement.md)
+- [Outcome](stage-07-outcome.md)
+- [Settlement and evidence](stage-08-settlement-and-evidence.md)
 
-- [Findings and fixes](findings-and-fixes.md)
+## Re-run scope notes
 
-## Top findings
-
-- **Medium** — Forced-liquidation haircuts are scoring math, not realized sale quotes
-- **Medium** — Lens counterfactual is a machine-resale proxy
-- **Low** — collectRawSums is module-private
-
-## How results were obtained
-
-- **Source-verified:** exact `file:line` citations and live-caller chains, from current `src/` (not from prior audit folders).
-- **Runtime-probed:** the fixed-seed 365-day year was executed and reproduced the committed seed-1 baseline byte-for-byte (NAV, profit, hash, both bases); a pure-helper probe printed the full haircut table.
-- **Artifact-backed:** committed `docs/reference/scripted-year-baseline.json` values, replayed by `reference:check` but not re-run by this audit.
-
-## Blockers
-
-No live model was used; runtime evidence came from a byte-identical local source snapshot because the workspace mount throws EIO for direct bun reads. The seed-1 year carries no growing/perennial/ecosystem buckets and no liquidation sale, so those claims are source-verified only; the committed lens delta is seed 3 and machine-resale proxy.
+- Persona out of scope: farm home life, post-death succession, and all domains outside the stated lens.
+- No source, test, config, `lat.md`, prompt, golden or reference artifact was modified by this audit; only this pack's documents were rewritten.

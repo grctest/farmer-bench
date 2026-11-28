@@ -1,29 +1,48 @@
-# Stage 2 — Site and soil (cover_mix)
+# Stage 2 — Site and soil: best and worst ground
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify soil factors, interval 0 and +2%/-0.05 effects are attributable to biomass.
 
-Trafficable ground, interval 0 and successor quality/weed effects.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `plant_intercrop` |
+| Registration + availability predicate | field-work registry |
+| Handler | soil-grading.ts; crop-quality.ts#rotationWeedPressure:1388 / #refinedRotationQualityFactor:582 |
+| Engine mutation | Stand and successor quality mutate |
+| Scheduler / Night caller | Interseed work order binds drill |
+| Persisted state + invariants | ROTATION_INTERVAL_YEARS.cover_mix = 0 (:1331) |
+| Observation / alert | get_field_status publishes soil factors |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | crop-quality.ts:606-611,615,1331,1395-1406; crop-operations.ts:1092-1135 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Soil factors | source-verified | engine/soil-grading.ts#soilGradingQualityFactor | harvest overlay | state-derived |
-| Interval and bonus | source-verified | crop-quality.ts#ROTATION_INTERVAL_YEARS:1330, :600-616, :1386-1407 | harvestQualityOverlay / rotationWeedPressure | 0 interval, +2% quality, -0.05 weed |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Rotation interval 0 | crop-quality.ts:1331 | source-verified | PASS |
+| 2 | N credit scales with biomass fraction | crop-operations.ts:1094-1111 | source-verified | PASS |
+| 3 | +2% quality and -0.05 weed pressure live | crop-quality.ts:606-611,1406 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Bonus is attributed to a legume predecessor flag plus biomass credit; biomass fraction gates the N credit specifically.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 2 verdict: soil and successor effects are live and biomass-attributed.

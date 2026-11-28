@@ -1,21 +1,31 @@
-# Path 2 — advisory mortality curve vs calibrated survivor authority
+# Separate curves — genetics-projection-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.2: the advisory mortality projection must not overwrite the calibrated growth or survivor authority.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock.md#Herds):** The advisory mortality projection must not overwrite the calibrated growth or survivor authority.
 
-- `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` (`:105-...`) is a pure function `(species, head, days) → number` using `SPECIES_LIFECYCLE_BASELINES[species].dailyMortalityRate`. Its only import consumer is `src/farmbench/engine/livestock.ts:8` (a re-export). No tick module calls it.
-- `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` is the sole writer that reduces head for a death, invoked by `livestock-tick.ts#advanceHerdForTick` (`livestock.ts:15-19`, `livestock.md#Herds:15,19`). It converts the daily hazard into **integer** head loss plus a carried debt.
-- `lat.md/livestock.md#Herds` says explicitly: "never credit it with an actual death or sale"; `lat.md/livestock-systems.md#Genetics and breeding` says the same for `projectHerdStructure`/`replacementRate`.
-- `src/farmbench/engine/livestock-genetics.ts#replacementRate` (`:361-377`) returns a share between 0 and 1 and has no live tick caller (repository-wide search shows only its definition).
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Advisory re-export | engine/calibrated-livestock.ts#survivorsAfterDays :105; engine/livestock.ts:8 | source-verified | no live caller |
+| Settlement authority | engine/livestock-tick-helpers.ts#settleMortality; engine/livestock-tick.ts#advanceHerdForTick | source-verified | only head-loss writer |
 
-- A projected survivor count cannot enter `herd.head`; no code path writes the helper's return value to state.
-- No rejection code is involved; the helper is simply unwired.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** `lat.md/livestock.md#Herds` already labels `survivorsAfterDays` advisory; current source has no caller outside the re-export.
+- **Rejection code:** None needed; no projection field is accepted by tick code.
+- **Score effect:** Real mortality alone changes head count and NAV.
 
-**Guarded** (source-verified). Recorded as GP-2 in `findings-and-fixes.md`: the advisory function is *published* with an authority-sounding name, which is a discoverability risk rather than a live defect.
+## Assessment
+
+**Guarded.** Curves are separate in current source; the naming risk is GP-2.
+
+## Cross-references
+
+`lat.md/livestock.md#Herds`; `findings-and-fixes.md#GP-2`.

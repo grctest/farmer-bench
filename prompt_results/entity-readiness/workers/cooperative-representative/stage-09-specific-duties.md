@@ -1,26 +1,27 @@
-# Stage 9 — Specific duties: delivery, premium, default
+# Stage 9 — Specific duties: grain delivery, premium and default
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| 5c/bu patronage and 2% channel premium | `src/farmbench/engine/coop.ts:23; src/farmbench/catalog/data/markets/markets.json` | source-verified |
-| Same-day booking clearance | `src/farmbench/tools/registry/community.ts:492-525,650-653` | source-verified |
-| Default 10 standing / 5% equity | `src/farmbench/engine/coop.ts:44,47` | source-verified |
+| Delivery obligation with capacity booking | `src/farmbench/tools/registry/community.ts:491-520,650-653` | source-verified |
+| Premium above spot at trusted band | `src/farmbench/tools/registry/community.ts:534-542`; `markets.json:46` | source-verified |
+| Missed delivery default penalty | `src/farmbench/tools/registry/community.ts:635-642`; `deliveryWindowStandingDelta` | source-verified |
+| Community/reputation observability | `src/farmbench/engine/community.ts:382-458`; `community.ts:289-353` | source-verified |
 
 ## Complete trace
 
-- Delivery requires a same-day booking and clears one on success; `deliveryWindowStandingDelta` records missed-window standing.
-- Premium is conditional on trusted band (CR-01); patronage only on conforming bushels.
-- `applyCoopCallDefault` posts the standing hit and equity write-down with `pay_coop_call` recovery.
+- Delivery consumes a same-day booking, applies graded quote + conditional premium, shrinks/dries, posts cash and patronage, and mirrors standing; inventory and cash settle once.
+- Premium applies only at `coop_contract` trusted band (CR-01), not purely `neighbour-coop` standing.
+- Default path lowers delivery standing and neighbour standing; conforming grain required for premium.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Premium above spot is conditional, not universal.
-- Shortfall/missed delivery carries a published penalty; every duty persists state and settles inventory/cash once.
+- Real delivery obligation — yes. Premium above spot — conditional (CR-01). Default penalty published — yes. Premium only on conforming grain — yes.
 
 ## Findings raised here
 
-- CR-01 (Medium)
+- CR-01 (Medium).

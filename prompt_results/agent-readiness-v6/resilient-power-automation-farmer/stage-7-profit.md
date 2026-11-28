@@ -1,41 +1,40 @@
-# Stage 7: Profit — resilient-power automation farmer
+# Stage 7 — Profit
 
-## Stage verdict
-
-Not verifiable (source-only); technical support strong.
+Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
 
 ## Scope
-
-Automation capital, service, fuel, protected yield, avoided shrink, cash and NAV across repeated outages and a no-backup control.
+Reconcile automation capital, service, fuel, protected yield, avoided shrink, cash and NAV across repeated outages and a no-backup control.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
-| Dispatcher validation | No persona run executed | source-verified |
-| Engine mutation | Fuel cash debits each outage night; capital and service post once | source-verified |
-| Scheduler / Night caller | `automation.ts:638`, `scheduler/index.ts:1858`, `market-system.ts:388` | source-verified |
-| Persisted state / invariants | `assertStateInvariants`, `assertInfrastructureState`, integer fuel to 0.01 L | source-verified |
-| Ledger / NAV / scoring | `scoring.ts#automationCapitalCents`, `#sensorCapitalCents`, `#assembleNav`, `#scoreFarmRun` | source-verified |
+| Exposed | scoring reads exposed. | source-verified |
+| Reachable | terminal state needs a full run. | source-verified |
+| Executed | no fixed-seed run executed. | not re-probed |
+| Effective | fuel/capital/repair post from persisted state. | source-verified |
+| Observable/recoverable | NAV reads available. | source-verified |
+| Settled/durable | `assembleNav`, invariants. | source-verified |
+| Repeatable/economical | outage/no-backup paths source-supported; NAV delta unmeasured. | source-verified / not verifiable |
 
-## Positive path (source-derived, not probed)
+## Complete trace
+- **Tool/action and schema:** terminal scoring reads.
+- **Handler:** `scoreFarmRun`, `computeNav`.
+- **Engine mutation:** none at read.
+- **Scheduler/Night caller:** Night fuel/shrink feed ledger.
+- **Persisted state/invariants:** `assertStateInvariants`, `assertInfrastructureState`.
+- **Observation/alert:** terminal observation.
+- **Ledger/NAV:** one posting per event; residuals with haircuts.
+- Exact symbols: src/farmbench/engine/scoring.ts#assembleNav / #scoreFarmRun; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
 
-Backup avoids automation downtime and shrink; capital and fuel are scored, so the uptime strategy has a measurable cost/benefit mechanism.
+## Positive path
+A fixed-seed backup season yields higher NAV than the no-backup control.
 
-## Negative / guard path (source-derived)
+## Negative / guard path
+Seed-1 reference loss is not attributed to this persona (proposed probe required).
 
-The no-backup control loses protected work and pays shrink; M-39-1 can make a nominally fuelled generator useless, weakening the control contrast.
+## Findings raised in this stage
+E-39-1 (economic, not verifiable). No runtime success claimed.
 
-## Exact source citations
-
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#assembleNav`
-- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
-
-## Evidence labels
-
-**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
-
-## Stage-specific findings
-
-- **E-39-1 (economic, not verifiable):** no seed/ruleset/opening scenario was executed; persona profitability and uptime value remain unmeasured.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

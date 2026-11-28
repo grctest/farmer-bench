@@ -1,6 +1,8 @@
 # Verification — Adaptive strategy-switching farmer
 
-## Documents read
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables were committed at `265dcc16`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+
+## Documents read (committed-artifact)
 
 - `lat.md/agent-readiness.md`
 - `lat.md/remediation-state.md`
@@ -12,78 +14,74 @@
 - `lat.md/state-model.md`
 - `lat.md/state-seams.md`
 - `lat.md/invariants.md`
-- `lat.md/finance.md`
-- `lat.md/finance-night.md`
-- `lat.md/scoring.md`
-- `lat.md/simulation.md`
-- `lat.md/scheduler.md`
-- `lat.md/events-markets.md`
-- `lat.md/marketing-channels.md`
-- `README.md`
-- `CHANGELOG.md`
-- `lat.md/state-model.md`
-- `lat.md/state-seams.md`
 - `lat.md/simulation.md`
 - `lat.md/architecture.md`
 - `lat.md/scheduler.md`
+- `lat.md/events-markets.md`
 - `lat.md/weather.md`
 - `lat.md/information-programs.md`
 - `lat.md/land-water.md`
 - `lat.md/livestock.md`
+- `lat.md/livestock-systems.md`
 - `lat.md/crops.md`
 - `lat.md/runner-scripts.md`
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/scoring.md`
 - `lat.md/season-workflows.md`
+- `README.md`
+- `CHANGELOG.md`
 
-## Source modules read or symbol-inspected
+## Source modules read or symbol-inspected (source-verified)
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-- `src/farmbench/tools/registry.ts#availableToolsForState`
-- `src/farmbench/tools/registry.ts#providerVisibleTools`
-- `src/farmbench/tools/registry.ts#exportToolSchemas`
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#availableToolsForState` / `#exportToolSchemas`
 - `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`
-- `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`
 - `src/farmbench/runner/tool-validation.ts#validateToolArgs`
 - `src/farmbench/runner/dispatcher.ts#invokeTool`
-- `src/farmbench/engine/active-domains.ts#activeDomains`
-- `src/farmbench/engine/systems.ts#createStandardSystems`
-- `src/farmbench/engine/tick.ts#runTick`
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/active-domains.ts#activeDomains`
-- `src/farmbench/engine/active-domains.ts#domainCapabilityMap`
-- `src/farmbench/engine/active-domains.ts#assertDomainCapabilities`
-- `src/farmbench/engine/facade.ts`
-- `src/farmbench/engine/farm-plan.ts#recordFarmPlan`
-- `src/farmbench/engine/farm-plan.ts#farmPlanVariance`
-- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`
-- `src/farmbench/tools/registry/scheduler.ts`
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-- `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities`
-- `src/farmbench/engine/observe-views.ts#buildObservationTail`
+- `src/farmbench/engine/active-domains.ts#activeDomains` / `#domainCapabilityMap` / `#assertDomainCapabilities`
+- `src/farmbench/engine/state/types.ts#FarmState` / `#ExtendedSystemsState`
+- `src/farmbench/engine/systems.ts#createStandardSystems` / `#standardSystemNames`
+- `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` / `#runTick`
+- `src/farmbench/runner/dispatcher.ts#createSession`
+- `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries`
+- `src/farmbench/engine/farm-plan.ts#recordFarmPlan` / `#farmPlanVariance`
+- `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities:771`
+- `src/farmbench/engine/observe.ts#buildObservation` / `#selectObservedOpportunities:614`
+- `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions` / `#autoResumeDecision`
+- `src/farmbench/engine/scheduler/index.ts#runScheduler`
+- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`
+- `src/farmbench/tools/registry/leases.ts#leasesToolEntries` / `land-auctions.ts#landAuctionsToolEntries` / `labor.ts#laborToolEntries` / `machinery.ts#machineryToolEntries` / `field-work.ts#fieldWorkToolEntries`
+- `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` / `land-enterprises.ts#landEnterpriseToolEntries` / `diversification.ts#diversificationToolEntries:621-674`
+- `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`
 - `src/farmbench/engine/run-config.ts#resolveRunConfig`
+- `src/farmbench/engine/state/opening-scenarios.ts#buildOpeningState`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`
+- `src/farmbench/engine/state/nav.ts#assessNavAcrossStates`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState` / `#assertLandEnterpriseState`
 
 ## Method
 
-Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV/scoring → invariants using direct source reads and targeted symbol searches. A helper, constant, state field or notice without a live caller is recorded as advisory, not as a working loop.
+Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. Every prior finding's exact symbol was re-opened; `diversification.ts` was confirmed unchanged since `265dcc16`.
 
 ## Evidence classes used
 
-- **source-verified** for all registry/handler/engine/Night/observation/settlement/invariant traces.
-- **committed-artifact** for `lat.md/` docs, root `README.md` and `CHANGELOG.md`.
-- **No runtime-probed evidence.** No dispatcher probe, test, check chain, script, CLI command or live provider was run; no claim of a probe is made.
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence: no dispatcher probe, test, check chain, script, CLI command or live provider was run.
 
 ## Re-status of prior audit findings
 
-- **F15-01 — FIXED:** `advanceSpeciesChoresNight` is called from `labor-system.ts#runNightDomainPasses:701`, so a mid-season livestock/poultry pivot gets its missed-chore night pass.
-- **F15-03 — FIXED:** `observe-views.ts:2696` now filters active events by tick and `buildObservationTail` emits them as alerts with `expiresAtTick`, so onset-only event visibility no longer holds.
+- **F15-01 — FIXED:** `advanceSpeciesChoresNight` called from `labor-system.ts:701`.
+- **F15-03 — FIXED:** active events filtered by tick and emitted as alerts with `expiresAtTick`.
+- **F15-02 — STILL OPEN:** `retire_enterprise` (diversification.ts:641-674) clears records without settlement.
 
 ## Unresolved checks / blockers
 
 - No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and profitability are not runtime-probed.
 - No `bun test`, check chain, script or live provider was run.
-- Findings remain source-verified only and must be confirmed by an authorized fixed-seed probe before closure.
 
 ## Caveat
 
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog or `lat.md/` file was modified during this audit. A source-only audit cannot assert that any dispatcher path succeeds or that the persona is profitable on a fixed seed.
+Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert that any dispatcher path succeeds or that the persona is profitable on a fixed seed.

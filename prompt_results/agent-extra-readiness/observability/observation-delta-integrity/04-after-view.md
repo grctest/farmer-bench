@@ -1,21 +1,25 @@
 # 4. After view — same-day observation selects delta mode
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/runner-internals.md#Observation and result caching` — a `WeakMap` caches one view per state/options pair; `lat.md/runner-internals.md#Turn transcripts` — the last projected view is stored per session for delta reads.
 
 ## Evidence
 
-- `src/farmbench/runner/dispatcher-transcript.ts:92-95` — `LAST_PROJECTED_OBSERVATION` WeakMap keyed by session; `mode === "delta" ? observationDelta(previous, projected) : projected`.
-- `src/farmbench/engine/observe.ts:2683-2689` — a new day/year returns the full `current` observation, so same-day calls select delta.
+- **source-verified** — `src/farmbench/engine/observe.ts:2790-2796`: a full `Observation` is returned when `previous === null` or the year/day differs; otherwise an `ObservationDelta` with `fromTick`/`toTick` is built.
+- **source-verified** — `src/farmbench/runner/dispatcher-transcript.ts:92-94`: stores the projected view in `LAST_PROJECTED_OBSERVATION` on every `get_observation`, then applies `observationDelta` when `mode === 'delta'`.
+- **runtime-probed** — after the seed-1 mutation, `get_observation {mode:'delta'}` returned `yearIndex, day, phase, date, fromTick, toTick, financeDelta, changes`; same-day selection confirmed.
 
 ## What works
 
-- Same-day baseline reuse is session-scoped and cannot mix states (WeakMap keyed by session; full view re-projected each call).
+Delta mode is selected only within the same year/day; the new-day path returns the full view by construction.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+Because the baseline is refreshed on *every* `get_observation` (including full reads), an intervening full read collapses the delta to framing keys only. An agent must issue the delta read immediately after the action it wants to explain.
 
 ## Fix
 
-- No source-level change required.
-
+Document the refresh semantics in the tool description (stage 1 fix) or key the baseline to a `sinceTick`/`callId` so an agent can request a delta over an explicit window.

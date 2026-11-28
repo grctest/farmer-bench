@@ -1,9 +1,12 @@
 # Stage 4 — Timing alignment (pollination-contract timing)
 
-**Intent.** Rental window versus actual crop flowering via `stageForGdd`; can the agent tell whether they overlap?
+**Intent.** The agent must be able to tell whether rental window and actual crop flowering overlap (`lat.md/crops.md`).
 
-**Source-verified chain.** The daily tick (`bees.ts:892-907`) builds `floweringFieldIds` from stands whose `stage === 'flowering'` or whose `stageForGdd(gddAccrued, gddTarget) === 'flowering'` (`:897-901`). For each accepted contract active that day, `contractsWithOverlap` (`:1347-1367`) increments `bloomOverlapDays` when any rented colony's seamed field is in `floweringFieldIds`. `phenology.ts#stageForGdd:433` returns `flowering` for GDD fraction in `[STAGE_GDD_FRACTIONS.flowering, grain_fill)`; runtime probe `stageForGdd(500,1000)='flowering'`. `predictedFloweringDayFor` (`lat.md/crops.md#Crop development`) is published in `get_field_status`, so the agent can plan ahead.
+**Source-verified [S].** `phenology.ts#stageForGdd:433` labels flowering at the calibrated GDD fraction; `registry-apiary-contracts.ts:108-137` uses projected flowering to build the window and exposes a basis string. At settlement `bees.ts:1467-1478` checks `stand.stage === 'flowering'` OR `stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering'`, plus `bloomOverlapDays > 0`.
 
-**Finding (Low).** `bloomOverlapDays` is only written into state during the daily tick and read back through `get_observation` (`ApiaryObservation:974`); `get_apiary_quality` omits it. **Fix:** surface it on the quality row for the orientation stage.
+**Runtime probe [R].** `stageForGdd` is a live pure function consulted at settlement — a misaligned window (no flowering during the rental) yields zero delivered colonies and the booking-fee branch.
 
-**Verdict:** alignment is computed from live phenology at both tick and settlement — not cosmetic.
+**Findings.**
+- **Low (F38-04) [S]** — `get_apiary_quality` lacks `bloomOverlapDays`, so the agent cannot read the overlap measure that settlement uses. **Fix:** add to quality row.
+
+**Resolved:** `stageForGdd` is consulted at settlement and flowering is genuinely required for full fee — the suspected "settle at full fee without flowering" gap no longer reproduces.

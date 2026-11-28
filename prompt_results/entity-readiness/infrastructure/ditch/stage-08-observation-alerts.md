@@ -1,22 +1,26 @@
 # Stage 08 — Observation and alerts
 
-**Verdict: Functional.**
+Verify status/alerts disclose condition, due day, overdue days, failed state and the next enabling tool. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| `get_infrastructure_status` discloses condition, due day, overdue days, failed state | `tools/registry/infrastructure.ts#getInfrastructureStatus:332-387` | Each asset row includes full asset fields plus `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable`, `enablingTool` | S |
-| Next enabling tool | `infrastructure.ts:349-354` | `repair_infrastructure_asset` when failed, `inspect_infrastructure_asset` when overdue, `null` otherwise | S |
-| Field block reasons | `infrastructure.ts:370-383` | `blockingCode`, `failedAssetIds`, `failedKinds`, `scope`, `enablingTool` | S |
-| `buildObservation` / alerts | `engine/observe-alerts.ts:2247` maps `INFRASTRUCTURE_FAILED` → `repair_infrastructure_asset`; `buildObservation` aggregates alerts/notices (CA `tools.md#Observations`) | Live notice-to-tool hint | S/CA |
+| Status tool | tools/registry/infrastructure.ts `get_infrastructure_status` rows incl. condition/due/overdue/failed | source-verified | complete |
+| Observation | engine/observe.ts `buildObservation` infrastructure rows and notices | source-verified | present |
+| Alerts | `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` with enabling tool | source-verified | specific |
+| Defect | due notice re-emitted nightly with fresh id (see stage 03) | source-verified | friction |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / schema**: `get_infrastructure_status` is `phase:'*'`, read-only, provider-visible; no required args.
-- **Handler / read**: `infrastructure.ts:341-386`; no mutation.
-- **Scheduler / Night caller**: none; observation rebuilt per round.
-- **Persisted state / invariants**: read-only over `state.extendedSystems.infrastructure`.
-- **Observation / alert**: `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` / kind-specific notice; `get_drainage_status` exposes `infrastructureServiceFactor` (`infrastructure.ts:864`).
-- **Ledger / NAV**: read-only; no posting.
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: read-only status tools, phase '*'
+- **Reachable**: available whenever the domain is active
+- **Executed**: reads persisted asset state
+- **Effective**: agent can see due day and enabling tool
+- **Observable**: yes, apart from repeated due notices
+- **Settled / durable**: read-only; no posting
+- **Repeatable**: stable across ticks
+
+## Verdict
+
+Partially functional. Finding: INF-04 (Medium, open).

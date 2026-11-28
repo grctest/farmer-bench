@@ -1,18 +1,29 @@
-# Stage 6 — Reserves and mortality
+# Stage 6 — Reserves and mortality: cover days and cold-driven losses
 
-**Question:** do cover days and cold-driven demand raises actually consume reserves and drive losses?
+Purpose: verify raised cold demand consumes reserves and settles losses. **Verdict: settlement real; sentinel presentation incomplete.**
 
-## Source-verified mechanics
+## Design intent
 
-- `reserveCoverageDays(reserve, dailyNeed)` (`src/farmbench/engine/livestock-reserves.ts:272-284`) returns `Infinity` at zero need; clients map it to a sentinel (`UNBOUNDED_DAYS_SENTINEL` = 999 per `lat.md/nutrient-herd-detail#Reserves and mortality`).
-- `reserveQualityReport` (`:295-344`) applies `waterFreezeFraction(tMinC, heatedWater)` to usable water, computes feed/water days remaining and emits alerts for low quality, frozen water and under-one-day cover.
-- `dailyMortality` (`:194-269`) adds feed shortfall `(1-feed)*0.02`, water shortfall `(1-water)*0.035`, condition, health, thermal >0.5, crowding and disease causes, returning a bounded expected rate and integer head loss.
-- `conditionDrift` (`:136-188`) subtracts up to 0.25 for feed shortfall and 0.35 for water shortfall, plus 0.15 × thermal stress; this feeds the next night's condition and mortality.
-- The tick wires thermal mortality/penalty into these via `thermalReserveForHerd` (`livestock-tick.ts:222-253`) and `herdSufficiency`; winter top-up debits inventory (`livestock-tick.ts:1008-1018`).
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-## Gaps / broken
+## Source verification
 
-- `waterFreezeFraction` returns 0 whenever `heated === true` (`livestock-reserves.ts:100-105`), and `winterRationForHousing` assumes `heated` for all confined housing (`grazing.ts:470`), so a confined herd without a purchased trough heater can be reported as having full drinkable water. This defeats the cold-driven water-shortfall mortality path for the common confined case.
-- Mortality rounding uses `floor` below a 0.5 rate (`livestock-reserves.ts:260-263`), so small chronic shortfalls on small herds can produce zero realized head loss for many nights.
+- `reserveCoverageDays` and `dailyMortality` in `livestock-reserves.ts` compute cover and losses; `reserveQualityReport` reports `feedDaysRemaining`/`waterDaysRemaining` via `roundDays` (`:344-345`) `[source-verified]`.
+- `UNBOUNDED_DAYS_SENTINEL = 999` exists (`:350`) but is not flagged by `reserveQualityReport` (L6) `[source-verified]`.
+- The tick consumes reserves under cold demand (`livestock-tick.ts:991-1046`) `[source-verified]`.
 
-**Verdict:** works — real reserve consumption and loss settlement — with the confined-heating conflation as the main defect. **Runtime-probed: none.**
+## What works
+
+Cold-driven demand genuinely depletes feed/water reserves and mortality settles when cover runs out; the report flags frozen water and short coverage.
+
+## What is broken or missing for an AI agent
+
+- **L6:** unbounded cover is rendered as 999 without an `unbounded` flag, which an agent could misread `[source-verified]`.
+
+## How to fix
+
+Emit the sentinel with `unbounded: true`. See `findings-and-fixes.md` L6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

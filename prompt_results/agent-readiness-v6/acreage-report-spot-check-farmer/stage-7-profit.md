@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Eligibility and withholding | file_acreage_report, apply_grant | `fsaEligibility` live | `postFsaArcPlc` withholds | Night | notice + no cash | n/a | cash only when all gates pass | programs.ts:168,1219 | source-verified |
-| Sequestration | get_fsa_payment | 5.7% published | `fsaNetPaymentCents` | Night | n/a | net readout | net cash | calibrated-finance.ts:289-318 | source-verified |
-| Year keys and invariants | end_day / year rollover | clock tools | No program-specific invariant (A-02) | fixed system order | application keys persist | n/a | scoreFarmRun | invariants.ts:104 | source-verified |
-| Persona A/B | n/a | No accurate-vs-sloppy filing A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
+| Accurate vs sloppy reporting changes withholding and cash | program tools | spot-check gate live | withheld or paid once | Night | payment marker | notices | dual-basis NAV | programs.ts, scoring.ts#scoreFarmRun | source-verified |
+| Eligibility and sequestration gate payments | `get_fsa_payment`, `apply_grant` | live | guarded payment | Night | program seam | n/a | ledger | programs.ts#fsaEligibility | source-verified |
+| Program keys and receivables persist across years | full season | year/day keyed | n/a | Night | no program invariant (A-02) | n/a | n/a | A-02 | source-verified |
+| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
 
 ## Complete source trace
 
-Reporting accuracy changes cash only through the documented withholding gates: timely filing, within-tolerance acres and closed documents. Sequestration is a published 5.7% cut and receivables are haircut once. A second filing/payment cycle is keyed by year and survives rollover, but no program-specific invariant guards the applications seam, and no accurate-versus-sloppy A/B is published. Profitability for this persona is therefore not verifiable from source.
+Accurate versus sloppy filing changes spot-check withholding, eligibility and payment timing, all of which post through the ledger into NAV; sequestration and receivable haircuts are applied once. Program keys are year/day keyed, but no program-state invariant guards them at phase boundaries (A-02). No fixed-seed accurate-versus-sloppy A/B isolates reporting accuracy, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
 
 ## Stage findings
 
-- A-02: missing program invariant; no persona A/B.
+- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

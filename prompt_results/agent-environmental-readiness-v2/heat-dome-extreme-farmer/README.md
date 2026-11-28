@@ -1,31 +1,39 @@
 # Heat-dome extreme farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** The dome is catalogued, probability-armed, staged in observation and can be stamped with a compound factor, but its five-hot-day trigger never occurs on the shipped seeds, `applyClimateRegime` does not inject a dome (only generic regime shifts and a heat spike), and its calibrated impact bands do not reach crops.
+**Verdict: Partially ready — catalog, arming, trigger and compounding are implemented, but a ≥35 °C 5-day dome never fires in the example year and impact bands do not reach crops.**
 
-Lens: a catalogued multi-day heat dome — trigger bands, return intervals and impact bands reshaping a season. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes run with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
+Lens: A catalogued multi-day heat dome — trigger bands, return intervals and impact bands reshaping a season. Persona: an AI agent playing a fixed-seed (`"1"`) 365-day season through the public tool surface, with no live model provider. This is a **source-first re-audit against the current tree**: every section-4 symbol was opened and its callers traced. Evidence tags: `[source-verified]` = direct file/symbol read; `[runtime-probed]` = probe executed with Node 26 type-stripping (no `bun` binary); `[committed-artifact]` = checked-in reference/golden file. No source, tests, config, `lat.md/`, prompts, or golden/reference artifacts were modified.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Regime, trigger bands and armed status are observable.
-- [stage-2-catalog-and-probability.md](stage-2-catalog-and-probability.md) — Magnitude band and 1-in-6 interval defined; armed only on seed 3.
-- [stage-3-trigger.md](stage-3-trigger.md) — Five-day ≥35 °C streak never occurs; dome cannot fire.
-- [stage-4-impact-bands.md](stage-4-impact-bands.md) — Severity bands are published but have no crop consumer.
-- [stage-5-compounding.md](stage-5-compounding.md) — `compoundFactor` is stamped but only prices notices/asset loss, not crop stress.
-- [stage-6-settlement.md](stage-6-settlement.md) — No dome-specific bushel/revenue path; only the generic flowering-heat kill.
-- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a 160-vs-40 bu/ac injection.
+- [stage-1-orientation.md](stage-1-orientation.md) — Regime/dome trigger read exposed; return interval/magnitude not.
+- [stage-2-catalog-and-probability.md](stage-2-catalog-and-probability.md) — Catalogued with bands/probability, but seed 1 does not roll it.
+- [stage-3-trigger.md](stage-3-trigger.md) — Trigger is strict `=== 5` and no weather injection exists.
+- [stage-4-impact-bands.md](stage-4-impact-bands.md) — Magnitude bands exist but are not consumed by crops.
+- [stage-5-compounding.md](stage-5-compounding.md) — Compound factor stamped but only prices notices/asset loss.
+- [stage-6-settlement.md](stage-6-settlement.md) — Dome effects do not reach bushels/revenue in the example year.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a synthetic yield injection.
 
 ## Key design docs
 
-`lat.md/events-markets#Events`, `lat.md/events-markets#Event magnitude and breadth`, `lat.md/weather#Climate regimes`, `lat.md/validity#Calibration and performance`, `lat.md/tool-catalog#Observation and memory`, root `README.md`.
+`lat.md/events-markets#Markets and risks#Events`, `lat.md/weather.md#Climate regimes`, `lat.md/validity.md#Calibration and performance`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, root `README.md`.
 
 ## Key symbols
 
-`calibrated-weather.ts#CALIBRATED_EXTREMES`, `#extremeEnabled`, `#extremeAnnualProbability`, `#extremeSeverityMidpoint`; `events-breadth.ts#EVENT_MAGNITUDES`, `#eventMagnitude`; `events.ts#hotDayStreak`, `#heatDomeArmedForYear`, `#createEventSystem`, `#compoundEventFactor`; `weather.ts#applyClimateRegime`, `#weatherForRunDay`; `observe-views.ts#projectWeatherView`.
+`calibrated-weather.ts#CALIBRATED_EXTREMES`, `#extremeEnabled`, `#extremeAnnualProbability`; `events-breadth.ts#EVENT_MAGNITUDES`; `events.ts#compoundEventFactor`, `#heatDomeArmedForYear`, `#hotDayStreak`, `#HEAT_DOME_REQUIRED_HOT_DAYS`; `weather.ts#applyClimateRegime`, `#applyClimateRegimeState`; `runner/lifecycle-drivers-environmental.ts#cropLens`.
 
-## What works (source-verified)
+## What works (source-verified / runtime-probed)
 
-`heat_dome` is catalogued with trigger, 1-in-6 return interval and severity bands (`calibrated-weather.ts:313-321`); magnitude band 0.7–1.3 (`events-breadth.ts:20`); armed-by-probability and streak trigger are implemented (`events.ts:163-194,322-327`); observation publishes `heatDome.armed/hotDayStreak/triggerTempC/requiredHotDays` (`observe-views.ts:1443-1501`); overlapping hazards receive a bounded `compoundFactor` (`events.ts:411-415`).
+- [source-verified] Dome trigger/arming/staged observation and compound stamping are implemented (`events.ts:163-206,302-417`).
+- [source-verified] Magnitude band and calibrated severity table exist (`events-breadth.ts:15`, `calibrated-weather.ts:283-321`); extremes enabled by default.
+- [runtime-probed] `heatDomeArmedForYear("1",0,[])=false` (p≈0.1667); worst ≥35 °C streak = 2 vs required 5.
 
-## What is broken (source-verified / probed)
+## What is broken or missing for an AI agent (source-verified / runtime-probed / committed-artifact)
 
-`[runtime-probed]` best streak of consecutive tMax ≥35 °C is 0 on seeds 1–3 (max 32.8/33.2/33.6), so the dome never arms into an event even though seed 3 rolls "armed". `applyClimateRegime` applies only regime multipliers and a summer heat spike, not a multi-day dome. `extremeSeverityMidpoint` and the dome's `cornPollinationLossPerDay` band have no crop consumer; `compoundFactor` reaches only `eventLossCents`/notices. See [findings-and-fixes.md](findings-and-fixes.md).
+- [runtime-probed] Max tMax 32.8/33.2/33.6 °C for seeds 1/2/3; 0 days ≥35 °C — the dome can never satisfy its trigger.
+- [source-verified] `applyClimateRegime`/`applyClimateRegimeState` inject multipliers and a one-day heat spike, never a multi-day dome band; weather generation and event arming are uncoupled.
+- [committed-artifact] All seeds unprofitable; the counterfactual is a 160/40 bu/ac injection.
+
+## Findings
+
+7 current (reproducing) findings: D-01, D-02, D-03, D-04, D-05, D-06, D-07. See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes, and the list of previously reported items that no longer reproduce.

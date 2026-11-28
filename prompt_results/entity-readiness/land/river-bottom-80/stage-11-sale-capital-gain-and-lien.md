@@ -1,33 +1,32 @@
-# Stage 11 — Sale, capital gain and lien — `river_bottom_80 (River bottom 80)`
+# Stage — Sale, capital gain and lien (river_bottom_80 (River bottom 80))
 
-Sale honours lien release, posts once, removes the parcel from NAV and cannot be sold twice.
+`sell_land` honours `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` (lender.ts:655,674), `parcelSaleNetCashCents`, `parcelCapitalGainCents`, `forcedLiquidationBreakdown` and `computeDetailedNav`; the sale posts once, releases the lien, removes the parcel from NAV and cannot be sold twice.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` | source-verified | PASS | transaction-friction.ts; core/errors.ts |
-| `parcelSaleNetCashCents` / `parcelCapitalGainCents` | source-verified | PASS | parcel-transfers.ts:129,74 |
-| `forcedLiquidationBreakdown` / `computeDetailedNav` | source-verified | PASS | scoring.ts:954,1484; state/nav.ts:75 |
-| `sell_land` action registration | source-verified | PASS | tools/registry/leases.ts:739-741 |
+| Lien guard | lender.ts#lienSaleGuard (655,674) | source-verified | present |
+| Sale/capital gain | parcel-transfers.ts#parcelSaleNetCashCents, #parcelCapitalGainCents | source-verified | present |
+| NAV | scoring.ts#computeDetailedNav (1484) | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
-- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
-- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
-- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
-- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
-- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
-- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `sell_land`.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Lien release required before sale.
+- **Engine mutation:** Cash/NAV/parcel removal once.
+- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Observation:** Sale quote disclosed.
+- **Ledger/NAV:** Capital gains account posted once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Fully functional** — single-posting sale with lien guard.
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

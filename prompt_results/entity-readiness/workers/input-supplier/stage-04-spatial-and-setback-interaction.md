@@ -1,35 +1,35 @@
-# Stage 4: Spatial and setback interaction
+# Stage 4 — Spatial and setback interaction
 
 ## Claim under audit
 
-Verify input purchases and terms read this standing rather than a caller label; no neighbour spatial seam is documented for suppliers.
+Do input purchases and terms read the persisted standing rather than a caller label, and are neighbour spatial flags used where a documented seam requires them?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `input-market.ts:622-628,733-738` reads only persisted state; `supplierStandingFactor` and `supplierStandingPriceMultiplier` are derived from `getReputationScore`. | source-verified | No caller label reaches availability or price. |
-| Community catalogs | source-verified | `catalog/data/community/neighbours.json` lists seven neighbour ids (`neighbour-hansen`, `-orchard`, `-apiary`, `-creek`, `-town`, `-foodbank`, `-coop`) with `distance_km`, `bearing`, `sensitive_crop`, `water_body`; `landlords.json` lists only `landlord-hansen`. Neither file contains `processor`, `regulator` or `input_supplier` rows. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `input-market.ts:622-628` | source-verified | availability from persisted score, not caller label |
+| `input-market.ts:624-625,737` | source-verified | terms/price from persisted score |
+| `catalog/data/community/neighbours.json` | source-verified | spatial fields belong to neighbour/water seams |
+| `input-market.ts:618-619` | source-verified | `supplierStockUnits` caller value is ignored |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Spatial | no supplier distance/setback argument | n/a | none; supplier standing is global | none | n/a | n/a | n/a | `input-market.ts#placeInputOrder` | source-verified |
+| Effective | input purchase | live tool | score-derived fill + price | ETA receipt | `state.reputation.input_supplier` | order data | adjusted cash | `input-market.ts:622-628,737` | source-verified |
+
+No spatial/seam flag (`distance_km`, `bearing`, `sensitive_crop`, `water_body`) is documented for an input purchase; the prompt's spatial clause is a neighbour/water-backyard concern and is out of this counterparty's scope. Terms and price now read persisted state — the named suspect seam is **resolved**. The only material issue is attribution (I-01).
 
 ## Verdict
 
-**Not functional (spatial) / fully functional (no caller label).** No supplier spatial seam exists source-verified; economics are state-derived. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for state-derived terms; spatial clause not applicable. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: forged `standingScore` is ignored. Negative: a neighbour flag argument has no supplier effect.
+Positive: a score change alters both fill and price. Negative: a caller `supplierStockUnits` changes fill; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

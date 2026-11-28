@@ -1,29 +1,29 @@
 # Verification — Forage and hay enterprise farmer
 
-## Documents read
+Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `crops.md`, `crop-operations.md`, `livestock-systems.md`, `livestock.md`, `information-programs.md`, `weather.md`, `environmental-systems.md`, `scheduler.md`, `simulation.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `scoring.md`, `state-seams.md`, `invariants.md`. Root `README.md` and `CHANGELOG.md`.
+## Method and labels
 
-## Source modules traced
+- **source-verified**: direct reads of `lat.md/` docs and named registry/engine symbols with live-caller searches.
+- **committed-artifact**: reference baseline marks seeds 1–3 unprofitable; not proof of runtime.
+- **historical**: prior leads retained only where reconfirmed.
+- **runtime-probed**: none (no dispatcher probe, test chain, or model provider).
 
-`tools/registry-work-order-forage.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry/markets.ts`, `runner/dispatcher.ts`, `engine/forage.ts`, `engine/forage-constants.ts`, `engine/crop-operations.ts`, `engine/scheduler/index.ts`, `engine/labor-system.ts`, `engine/certifications.ts`, `engine/livestock-nutrition.ts`, `engine/markets.ts`, `engine/storage-logistics.ts`, `engine/lender.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`.
+## Per-finding re-verification
 
-All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| F23-01 | Open (High) | `markets.ts#sell_forage` still passes caller-derived `cropId` to `resolveCertificationSale`; no lot-provenance crop id is read. | **Still open** |
+| V23-01 | Fixed | `manage_forage status` publishes `FORAGE_CROPS`/`FORAGE_STORAGE` bands. | **Remains fixed** |
+| Delayed-lab lead | Fixed | `FORAGE_TEST_TURNAROUND_DAYS` has callers in `forage.ts` and `letters.ts`. | **Remains fixed** |
+| Night caller | Wired | `advanceForageNight` called from `labor-system.ts#runNightDomainPasses`. | **Confirmed** |
+| manage_forage registration | Wired | `forageToolEntries` is the single registration with `schedule|test|budget|status` actions. | **Confirmed** |
 
-## Evidence classes used
+## Claims deliberately not made
 
-- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
-- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
-- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
+- No claim that a mow/rake/bale/sell dispatcher sequence executed successfully.
+- No claim of persona profitability; economics unverified and reference unprofitable.
 
-No claim in this audit is **runtime-probed**.
+## Sources read
 
-## Not run
-
-No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
-
-## Caveats and unresolved checks
-
-- Prior finding V23-01 is remediated: `manage_forage action=status` now publishes `bands.crops` (eligible FORAGE_CROPS) and `bands.storage` plus `labTurnaroundDays`.
-- F23-01 is a code-trace conclusion; no runtime premium value was probed.
-- No fixed-seed forage run was executed; persona profitability is unproven.
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/livestock-systems.md`, `lat.md/livestock.md`, `lat.md/information-programs.md`, `lat.md/weather.md`, `lat.md/environmental-systems.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`; and source files `tools/registry-work-order-forage.ts`, `tools/registry/markets.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `engine/forage.ts`, `engine/forage-constants.ts`, `engine/crop-operations.ts`, `engine/scheduler/index.ts`, `engine/labor-system.ts`, `engine/livestock-nutrition.ts`, `engine/markets.ts`, `engine/storage-logistics.ts`, `engine/lender.ts`, `engine/certifications.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `runner/dispatcher.ts`.

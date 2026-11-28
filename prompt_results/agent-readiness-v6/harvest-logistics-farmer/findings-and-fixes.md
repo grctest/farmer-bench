@@ -1,44 +1,44 @@
-# Findings and fixes
+# Findings and fixes — harvest-logistics farmer
 
-Severity-ranked findings with exact fixes and regression scenarios.
+Severity-ranked findings re-derived from current source at commit `b22a8a34`. Each fix names the owning symbol and carries a positive and negative regression.
 
-Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). All evidence below is **source-verified**; no runtime probe was run.
 
-| ID | Severity | Title | Primary evidence |
-|---|---|---|---|
-| V33-01 | High | Grain-cart assignment is caller-authored and starvation changes only an alert | engine/harvest-logistics.ts#assignGrainCart:80-114; #harvestLogisticsAlerts:227-236; tools/registry/harvest-logistics.ts:38-43; engine/observe-views.ts:2898 |
-| V33-02 | Medium | manage_harvest crew booking posts cost but creates no executable field work | engine/harvest-logistics.ts#bookCustomCrew:117-204 (ledger :161-173); tools/registry-work-order-harvest.ts:54 |
-| V33-03 | Medium | Straw fate has no residue or nutrient consumer | engine/harvest-logistics.ts#setStrawFate:207-224; engine/state/field-state.ts#FieldState:55; engine/observe-views.ts:1665; engine/crop-completion.ts#residueKgHaForHarvest:487 |
+| ID | Severity | Status | Title | Primary evidence |
+|---|---|---|---|---|
+| V33-01 | High | STILL OPEN | Grain-cart assignment is caller-authored and starvation changes only an alert | `harvest-logistics.ts#assignGrainCart:80-104` / `#harvestLogisticsAlerts:227-236`; `registry/harvest-logistics.ts:38`; `scheduler/capacity.ts#capacityResourcesForState:193` |
+| V33-02 | Medium → resolved | FIXED | Crew booking now gates hand-harvest work orders via recorded crews | `registry-work-order-harvest.ts#handHarvestCrewCovers:48-60,485-509`; `harvest-logistics.ts#bookCustomCrew:117` |
+| V33-03 | Medium | STILL OPEN | Straw fate has no residue or nutrient consumer | `harvest-logistics.ts#setStrawFate:207-224`; `observe-views.ts:1701`; `crop-completion.ts#residueKgHaForHarvest:487,1356` |
 
-## V33-01 — Grain-cart assignment is caller-authored and starvation changes only an alert (High)
+## V33-01 — Grain-cart assignment is caller-authored and starvation changes only an alert (High, STILL OPEN)
 
-**Evidence class:** source-verified
+**Evidence class:** source-verified.
 
-`manage_harvest action=cart` accepts a caller `cartCapacityBu` (default 250) that is not resolved against any owned machine record; `assignGrainCart` computes `starvationRisk` and persists it, but whole-tree search finds its only consumers in `harvestLogisticsAlerts` and `assertHarvestLogisticsState`. `capacityResourcesForState` and the scheduler do not read cart records, so starvation never reduces throughput or saleable bushels (source-verified).
+`manage_harvest action=cart` accepts caller `cartCapacityBu` (default 250, `registry/harvest-logistics.ts:38`) not resolved against any owned/catalog machine. `assignGrainCart` computes and persists `starvationRisk` (`harvest-logistics.ts:95-104`), but whole-tree search finds its only consumers in `harvestLogisticsAlerts:235` and `assertHarvestLogisticsState:985-987`. `capacityResourcesForState` (`scheduler/capacity.ts:193`) and the scheduler do not read cart records, so starvation never reduces throughput or saleable bushels.
 
-**Fix:** Resolve `cartId` to a catalog/owned machine capacity in `assignGrainCart` (reject unknown ids), and feed `starvationRisk` into `capacityResourcesForState` or `applyCropWorkOrderCompletion` throughput so it changes harvested quantity, not only an alert.
+**Fix:** Resolve `cartId` to an owned machine capacity in `assignGrainCart` (reject unknown ids), and feed `starvationRisk` into `capacityResourcesForState` or `applyCropWorkOrderCompletion` throughput so it changes harvested quantity, not only an alert.
 
 **Positive regression:** A small cart bound to a real machine reduces completed bushels versus a large cart on an identical field.
 
-**Negative regression:** An unknown `cartId` is rejected with `UNKNOWN_ID`; a high-risk assignment cannot be neutralised by passing a large caller capacity.
+**Negative regression:** An unknown `cartId` is rejected; a high-risk assignment cannot be neutralised by passing a large caller capacity.
 
-## V33-02 — manage_harvest crew booking posts cost but creates no executable field work (Medium)
+## V33-02 — Crew booking now gates hand-harvest work orders (FIXED)
 
-**Evidence class:** source-verified
+**Evidence class:** source-verified.
 
-`bookCustomCrew` checks window overlap, charges `contractor_expense` and writes a `CustomCrewBooking`, but no work order is created and no Night executor consumes the record. The separate `hire_contractor` path uses `bookContractor` (custom-job-market.ts:158) and `settleDueContractorBookings` (labor-system.ts:702) and can create real field effect. An agent using the advertised crew path pays for coordination that never executes (source-verified).
+The prior audit found `bookCustomCrew` charges `contractor_expense` and writes a `CustomCrewBooking` but creates no executable field work. Current source adds `handHarvestCrewCovers` (`registry-work-order-harvest.ts:48-60`), which reads `logisticsFor(state).crews` and is called at `:485-509`: a hand-harvest crop without a covering crew window returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED`, `enablingTool:'activate_work_order'` and `crewEnablingTool:'manage_harvest'`. The separate `hire_contractor` path still uses `bookContractor` (`contractor-capacity.ts:352`) and `settleDueContractorBookings` (`coop-system.ts:886`). The advertised crew path now has a live production consumer for hand-harvest crops; machine-harvest bookings remain advisory-only (residual, not a new finding).
 
-**Fix:** Have the crew branch call `hire_contractor` with the same window and service, or mark the response `advisoryOnly:true` and stop posting cash until a scheduled item exists.
+**Fix (residual):** Optionally extend crew gating to machine-harvest coordination or mark those bookings `advisoryOnly:true`.
 
-**Positive regression:** A booked crew produces a scheduled item that Night settles and a field operation that completes.
+**Positive regression:** A booked crew covering the window allows the hand-harvest order to activate and complete.
 
-**Negative regression:** Cancel before the window: penalty posts once and no field work occurs; a second cancellation returns `UNKNOWN_BOOKING`.
+**Negative regression:** Cancel before the window: penalty posts once and the order stays queued; a second cancellation returns `UNKNOWN_BOOKING`.
 
-## V33-03 — Straw fate has no residue or nutrient consumer (Medium)
+## V33-03 — Straw fate has no residue or nutrient consumer (Medium, STILL OPEN)
 
-**Evidence class:** source-verified
+**Evidence class:** source-verified.
 
-`setStrawFate` persists `field.strawFate`, but the only reads are the observation view and tool status response. `residueKgHaForHarvest` computes residue from harvested mass and does not consult the fate; no bale or grazing work-order caller exists. Residue/nutrient accounting claims for this tool are advisory seams (source-verified).
+`setStrawFate` persists `field.strawFate` (`harvest-logistics.ts:207-224`), but the only reads are the observation view (`observe-views.ts:1701`) and tool status response (`registry/harvest-logistics.ts:117-121`). `residueKgHaForHarvest` (`crop-completion.ts:487,1356`) computes residue from harvested mass and does not consult fate; no bale/grazing work-order caller exists. Residue/nutrient accounting claims for this tool are advisory seams.
 
 **Fix:** Pass `field.strawFate` into `residueKgHaForHarvest` (bale removes a fraction, chop/graze returns a fraction) and create or require a work order for bale/graze outcomes.
 

@@ -1,27 +1,26 @@
 # Stage 5 — Reputation consequences
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `recordCommunityReputation` writes `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
-| `mirrorNeighbourStanding` dual write | `src/farmbench/tools/registry/community.ts:102-114` | source-verified |
-| `neighbourReputationKey` | `src/farmbench/engine/community.ts:630-633` | source-verified |
-| `reputationReport` sorted keys | `src/farmbench/engine/reputation.ts:350-380` | source-verified |
+| `recordCommunityReputation` ⇒ `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
+| `mirrorNeighbourStanding` writes both stores | `src/farmbench/tools/registry/community.ts:255-266` | source-verified |
+| Drift complaint lowers standing | `src/farmbench/engine/community.ts:516-533`; `crop-interventions.ts:284-302` | source-verified |
+| `landlordReputationKey` separate lease key | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
 
 ## Complete trace
 
-- Writers resolve the key through the helper, not a caller string.
-- Later `get_reputation`/`get_community` reads the updated standing from state.
-- The reputation graph is sorted, bounded and persisted with the state snapshot.
+- Complaints against the farm target nearest sensitive neighbour (`community.ts:672-694`), which includes water bodies; standing drops and reputation mirrors.
+- Later interactions read persisted standing.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The correct `neighbour:<id>` key is recorded and read back.
-- No caller-forged key path found in live neighbour tools.
+- Right key recorded — yes. Later interaction reads update — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

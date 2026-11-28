@@ -1,13 +1,9 @@
 # Stage 1 — Orientation
 
-**Question.** Does `buildObservation` surface land auctions, reserve guidance and neighbour bids? **Verdict: PARTIAL.**
+The agent can see auction lots and engine reserve guidance, but not the deterministic neighbour bids that will decide clearing.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `observe-views.ts:830-845` publishes `lotId`, `parcelId`, `status`, `openingBidCents`, `reserveCents`, `bookCents` and `enablingTool:'bid_on_land_auction'`. `get_land_auctions` adds `engineReserveCentsPerAcre`, soil class, parcel features and `daysUntilClose` (`tools/registry/land-auctions.ts:171-207`). Seed-1 probe returned six open lots with engine reserves (e.g. `auction_hill_quarter_rent` 8,922c/acre at day 1).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV]`.** `neighbourAuctionBids` has no observation/read caller: the only callers are `settleLeaseAuction` (`lease-engine.ts:823`) and the bid tool (`land-auctions.ts:361` through settle). The top neighbour bid (9,072c/acre at day 250 in the probe) is visible only *after* bidding.
 
-- `[SV]` `src/farmbench/engine/observe-views.ts:791-845` builds `slices.auctions.land` from open `state.landAuctions.lots`, reporting `lotId`, `parcelId`, `kind`, `status`, `openingBidCents`, `reserveCents: lot.reservePriceCents ?? 0`, `bookCents` and `enablingTool:'bid_on_land_auction'`.
-- `[SV]` `get_land_auctions` (`land-auctions.ts:121-229`) additionally reports `engineReserveCentsPerAcre` (`:200-202`) computed via `engineReserveCentsPerAcre`.
-- `[SV]` No neighbour bids are published in either view; they are computed only inside `settleLeaseAuction` (`land-auctions.ts:361-373` -> `lease-engine.ts:822`).
-
-**Finding (MEDIUM).** An agent cannot inspect competition before submitting a sealed bid. **Fix:** add `neighbourBids`/`topNeighbourBidCentsPerAcre` to `slices.auctions.land` using the same `neighbourAuctionBids` inputs.
+**Fix.** Publish a deterministic `expectedTopNeighbourBidCentsPerAcre` in `get_land_auctions` and the observation lot rows, using `neighbourAuctionBids` as the read-side authority.

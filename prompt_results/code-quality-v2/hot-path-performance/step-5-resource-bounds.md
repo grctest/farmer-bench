@@ -1,22 +1,11 @@
 # Step 5 — Resource bounds
 
-Source-verified inventory of the caps an optimization must respect. No changes were applied.
+Evidence: **[SRC]**.
 
-| Cache / structure | Symbol | Bound | Behavior at limit |
-|---|---|---|---|
-| RNG framed prefixes | `src/farmbench/core/rng.ts#prefixCache`, `MAX_PREFIX_CACHE_ENTRIES` | 1,024 entries | oldest evicted (insertion-ordered Map, lines 166-170) |
-| Canonical subtree strings | `src/farmbench/core/canonical.ts#CANONICAL_STRING_CACHE` | WeakMap (GC-bound) | no explicit cap; keys are objects |
-| System sets | `src/farmbench/engine/facade.ts#SYSTEM_SET_CACHE`, `SYSTEM_SET_CACHE_LIMIT` | 16 entries | full clear (lines 295-297) |
-| NAV view | `src/farmbench/engine/facade.ts#NAV_CACHE` | WeakMap keyed by `FarmState` | GC-bound |
-| Observation view | `src/farmbench/engine/observe.ts#OBSERVATION_CACHE`, `OBSERVATION_CACHE_LIMIT` | 16 per state | FIFO eviction (lines 677-681) |
-| Rollup entries | `src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache#entries` | **none** | only cleared by `markRollupDirty`; grows by `(scope, field, zone, layer, version)` |
-| Live cache registry | `src/farmbench/engine/spatial/parallel/rollup-cache.ts#liveCaches` | **none** | array of `WeakRef`s; deref'd entries are never compacted |
-| Grid memory | `src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB`, `DEFAULT_MAX_GRID_MB` | 256 MB; `cells × layers × 4 / 1,048,576` | `decideLOD` walks 1 → 5 → 10 m and always warns when degraded |
+- **Grid LOD**: `lod.ts#estimateGridMB` enforces `maxGridMB`; `bun run bench:tick` reports a 3.7 MB raster under the realism config and stays below the 500 ms/tick budget. [RT]
+- **Prefix cache**: `rng.ts:128-131` caps framed prefixes at 1024 with insertion-order eviction — the model for O-4. [SRC]
+- **Observation cache**: `observe.ts#cachedObservation` already FIFO-caps at 16; O-3 introduces no new cache, it only reuses this one. [SRC]
+- **Rollup cache (finding 2)**: `rollup-cache.ts:54-66` creates an unbounded `entries` Map; `cachedZoneMean:133-156` inserts every `(scope, field, zone, layer, version)` key with no `MAX_ENTRIES`; `liveCaches:49` is a `WeakRef[]` whose dead refs are filtered at `:70-77` but never spliced, so the registry array itself grows monotonically. This conflicts with `lat.md/design-decisions.md#Resource discipline` ("caches are bounded"). [SRC]
+- **Heap**: tick benchmark peak delta 19.59 MB; no unbounded growth observed in the measured window, but the rollup keyspace is not capped by construction. [RT]
 
-## Findings relevant to step 5
-
-- `createRollupCache` assigns a unique `world-N` scope and pushes a `WeakRef` into `liveCaches` on every call (lines 54-66). In a long-lived process that creates many rollup caches, the array grows monotonically even after the caches are collected. Add periodic compaction of dead WeakRefs (e.g. during `notifyZoneCommits`) — memo-only, so no hash effect.
-- `cachedZoneMean` inserts one entry per distinct key and never evicts within a version. Keys are bounded by fields × zones × layers, but `scope` includes a monotonic counter, so a new cache per session plus no dirty bump means old entries remain reachable only if the cache is reachable; WeakRef keeps collectability. Still, add an `MAX_ENTRIES` FIFO cap to match the documented "bounded caches" design.
-- `decideLOD` validates `base1mCells`, `maxGridMB`, and `requestedCellM`; `estimateGridMB` rejects non-safe-integer/negative inputs. `enforceLOD` throws if a degraded decision has a null warning (lines 69-80). No change needed.
-
-**Runtime probe**: `bun run bench:tick` reported heap 4.8MB → 24.5MB (delta 19.67MB) for the realism case with `raster=3.7MB` — consistent with several live raster copies plus the unbounded registry, but not a leak proof (no repeated-run heap trend was measured).
+O-4 restores the documented bounded-cache contract without changing any engine value.

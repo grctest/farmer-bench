@@ -1,52 +1,33 @@
-# Stage 3 — Best and worst field conditions
+# Stage 3: Best and worst field conditions — Subsoiler
 
-**Scope:** the single `subsoiler` machine (`Subsoiler`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
 
-**Stage verdict:** Partially functional — see notes and evidence matrix
+Entity facts: `subsoiler`, tillage, tier T1, operation(s) `till (deep_till settings)`, 150 hp tractor, 3 m, width/speed-derived (working_speed_kph 5, acres_per_hour null), 7 days lead, 900,000¢ new / 472,500¢ used / 20,250¢ lease.
 
-## Gate matrix
+## Complete trace
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
-| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
-| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
-| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
-| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
-| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
-| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
+| Gate | Reality in current source | Exact source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `get_field_status`/observation publish soil temperature, moisture and `trafficabilityReason` before an order is committed. | `src/farmbench/tools/registry/observability.ts; src/farmbench/engine/soil.ts#soilTrafficabilityReason` | source-verified |
+| Reachable | Trafficability/work-window gate at order creation; forced work needs a disclosed `trafficOverride`. | `src/farmbench/tools/registry-work-orders.ts:415-430; src/farmbench/engine/soil.ts#isTrafficable:630` | source-verified |
+| Executed | `workWeatherContext` derives water fraction/temperature/override from persisted field + weather for the tick's wear/fuel pass; a field that freezes mid-order is paused (`FROZEN_GROUND`). | `src/farmbench/engine/machinery-system.ts#workWeatherContext:114-157,#createMachinerySystem:234-266,492-503` | source-verified |
+| Effective | `weatherWearMultiplier` = mud ×2.5, frozen ×1.6, forced ×1.5 (product); cold-season `wearFactor` 2 vs 0.5 in mild conditions. | `src/farmbench/engine/machinery.ts#weatherWearMultiplier:152-175; src/farmbench/engine/machinery-system.ts:387` | source-verified |
+| Observable/recoverable | `FROZEN_GROUND`, `MACHINE_GROUNDED` notices name `get_field_status`/`repair_machine`; no partial wear is charged on a paused order. | `src/farmbench/engine/machinery-system.ts:492-515` | source-verified |
+| Settled/durable | Wear is written through `withRecomputedResale`; condition/hours persist across ticks. | `src/farmbench/engine/machinery.ts#applyMachineWear:232-255` | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|
-| subsoiler catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
-| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
-| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
-| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
-| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
-| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
+| Claim | Class | Basis |
+|---|---|---|
+| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
+| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
+| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
+| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
 
-## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
+## Findings in this stage
 
-1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
-2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
-3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
-4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
-5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
-6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
-7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
-8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
-9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
-10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
-11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
+No open finding is attributed to this stage by the re-audit; shared cross-stage findings are listed in `findings-and-fixes.md`.
 
-## Stage notes
+## Recently fixed items relevant to this stage
 
-- Trafficability pauses active work orders (`src/farmbench/engine/scheduler/index.ts:824-845`); frozen fields are paused before wear in the Night pass unless `trafficOverride` is set (`src/farmbench/engine/machinery-system.ts:233-265,426-435`).
-- Weather wear ×2.5 mud / ×1.6 frozen / ×1.5 forced is applied through `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts:152-175`).
-- `get_field_status` publishes `trafficable`, `soilWaterMm`, `soilTempC` and `trafficabilityReason` before the agent commits (`src/farmbench/tools/registry/observability.ts:517-564`).
-
-## Linked findings
-
-See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.
+- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.

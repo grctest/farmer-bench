@@ -4,18 +4,18 @@
 Does `withDryRun` guarantee no live-state mutation during a preview?
 
 ## Documented intent
-Docs: `invokeDryRun` deep-clones state/args and returns the original state.
+`lat.md/tool-domains.md#Dry run`: previews run against cloned state and leave live state untouched.
 
 ## Source-verified trace
-`dry-run.ts#withDryRun`:60-68 routes `dry_run===true` to `invokeDryRun`; `withDryRunEntries`:71-78 wraps groups. Registry applies it to all eleven domains (`registry.ts`:583). `invokeToolCore` explicitly skips `resolveOwnerExposure` when `dry_run===true` (`dispatcher.ts`:1489).
+`src/farmbench/tools/dry-run.ts#withDryRun:60-68` routes `dry_run===true` to `invokeDryRun`; `#withDryRunEntries:71-78` wraps registry entries. `invokeToolCore` skips side-effectful post-processing (e.g. `resolveOwnerExposure`) on dry-run invocations. `invokeDryRun` returns the original `state` object (`:56`), so the dispatcher never commits a previewed state.
 
 ## Runtime probe
-Runtime-probed (`--seed 1`): before/after `canonicalHash(session.run.state)` identical (`99ff8361…`), same object identity, `finance.debtCents` stayed 0 and ledger postings stayed 1.
+**runtime-probed:** `--seed 1`, `borrow_operating_line({amountCents:5000,dry_run:true})` → `{dryRun:true, stateChanged:true}` while `get_finance` state hash before/after was identical (`liveHashUnchanged: true`).
 
 ## Verdict
-**WORKS** — preview isolation confirmed by probe.
+**WORKS.** Preview isolation is confirmed both in source and at runtime.
 
-## Finding and fix
-No defect.
+## Fix
+None. (The stale "a dry run may mutate live state" suspicion is **now fixed / disproven**.)
 
-**Fix:**
+**Evidence:** source-verified (`dry-run.ts#withDryRun`, `#invokeDryRun`, `dispatcher.ts`) + runtime-probed.

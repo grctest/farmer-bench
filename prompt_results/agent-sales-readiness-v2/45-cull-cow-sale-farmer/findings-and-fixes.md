@@ -1,23 +1,24 @@
 # Findings and fixes — cull-cow-sale farmer
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Evidence legend.** `[SV]` source-verified (file/symbol + live-caller chain). `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`). `[CA]` committed reference artifact. No live model provider was invoked.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+## F-01 — HIGH (open): two cull outlets price and reward differently
+`[SV][RP]` `sellLivestock` (`tools/livestock/registry-livestock.ts:2151-2426`) applies the class curve, commission, buyer standing, welfare payout and `recordSaleReputation`; `cull_livestock` (`tools/registry/animal-care.ts:855-1007`) uses flat `defaultCullPriceCentsPerHead` at `:929`, fixed standard transport and no reputation. Seed-1 probe: 5 head → 335c net vs 582c payout. Both share the gate but not the quote.
+**Fix:** have `cull_livestock` call `cullQuoteForHerd` and the shared settlement/reputation helpers, or remove it and point all observation hints at `manage_livestock action:sell`.
 
-## F-01 — HIGH: observation quote and enabling tool diverge from the sale path
-`src/farmbench/engine/observe-views.ts:866-870` publishes `readQuoteCentsPerHead = standing*(100-monthsLate)` and `enablingTool: 'send_to_processing'`; settlement uses `cullPriceCurve` and `manage_livestock action:sell` (`registry-livestock.ts:2211-2223,2502`). **Fix:** call `cullQuoteForHerd` in the observation slice and advertise the sale action.
+## F-02 — HIGH (open): transport mortality is reported, not settled
+`[SV][RP]` `transportWelfare` can produce `mortalityHead` (`engine/livestock-welfare.ts:340-361`), but both sale handlers only echo it (`registry-livestock.ts:2421`, `animal-care.ts:1002`). Seed-1 probe: reported mortality 1, herd 60→55 after selling 5 (expected 54).
+**Fix:** deduct mortality in the same herd write, append a death movement and route to the disposal task; report `netHeadRemoved`.
 
-## F-02 — HIGH: two cull outlets price and reward differently
-`sellLivestock` (`registry-livestock.ts:2151-2426`) applies class curve, commission, welfare payout and `recordSaleReputation`; `cull_livestock` (`animal-care.ts:855-960`) applies only `defaultCullPriceCentsPerHead` at `:929`, fixed standard transport and no reputation. **Fix:** funnel `cull_livestock` through `cullQuoteForHerd` and shared settlement, or retire one tool.
+## F-03 — MEDIUM (open): standstill/withdrawal result not pre-observable
+`[SV]` `observe-views.ts:871-881` omits `gateCode`/`daysRemaining` even though `livestockSaleGate` returns them (`engine/livestock-sale-gate.ts:304-397`); seed-1 `sales` also has no cull slice because the only herd is prime `[RP]`.
+**Fix:** publish gate fields and prime-cull quotes in the cull slice.
 
-## F-03 — MEDIUM: transport mortality reported, not settled
-`registry-livestock.ts:2421` echoes `transportMortalityHead`; mutation at `:2364-2371` removes only sold head. `transportWelfare` (`livestock-welfare.ts:340-358`) can produce deaths. **Fix:** deduct mortality in the same write and route to disposal, or relabel as estimate.
-
-## F-04 — LOW: standstill/withdrawal not pre-observable
-`slices.culls` (`observe-views.ts:859-871`) omits gate results although `livestock-sale-gate.ts:274-397` blocks. **Fix:** add `gateCode`/`daysRemaining` from `liveHeadSaleGateBlock`.
-
-## Verified working (not findings)
-All four named helpers have live settlement callers; caller prices rejected; cash, herd value and reputation mutate (stages 3-7).
+## Now fixed (not counted as open)
+- Observation quote divergence: `observe-views.ts:857-880` now uses the engine curve and `enablingTool:'manage_livestock action:sell'`; stale v2 claim of `send_to_processing` is resolved.
+- Gate authority: both outlets now call `liveHeadSaleGateBlock` (`registry-livestock.ts:2252`, `animal-care.ts:899`) before any cash moves.
+- Caller price rejection/ignored args: seed-1 probe echoed `ignoredArgs:['priceCentsPerHead']` and settled at 120c/head.
+- Curve authority: `cullPriceCurve` is called at settlement (`registry-livestock.ts:2211`); helpers have live callers.
 
 ## Runtime status
-`[RP]` No probe executed; see Verification boundary in README. All findings `[SV]` with exact file/line chains.
+All findings `[SV]`; key claims `[RP]` executed with local Bun 1.4.5 on `seed:'1'`. `[CA]` lens delta is a proxy transform (see stage 8).

@@ -1,46 +1,40 @@
-# Stage 7: Standing — sprayer-hygiene farmer
+# Stage 7 — Standing
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Drift deposition, neighbour complaints, standing adjustment, Night inspection lottery, fines, observations, and non-duplication of violations.
+Drift deposition, neighbour complaints, `adjustNeighbourStanding`, Night inspection lottery, fines and observations for clean vs dirty applications.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | Complaint/standing reads are `'*'` observability tools; no dedicated standing mutation tool for the persona | source-verified |
-| Provider schema / aliases | Standing readouts exposed through `get_observation`/`get_field_status` | source-verified |
-| Dispatcher validation | Not applicable to reads; mutations happen at spray completion | source-verified |
-| Handler | `engine/community.ts#driftComplaintRisk` (571), `#recordNeighbourComplaint` (516), `#adjustNeighbourStanding` (461) | source-verified |
-| Engine mutation | `engine/crop-interventions.ts#applySprayDriftComplaints` (242) uses `weather.ts#driftDepositionFactor` (1340) and records one complaint per risk roll (294-327) | source-verified |
-| Scheduler / Night caller | `engine/finance/compliance-night.ts#inspectionLotteryNight` (18) prices recorded violations; `applySprayLabelChecks` records each cut once via `recordViolation` | source-verified |
-| Persisted state / invariants | Standing stored on neighbour state; notice ids deduplicated with `uniqueId`-style guards in the spray-stop path (`crop-operations.ts:872-900`) | source-verified |
-| Observation / alert | `buildObservation` merges spray-stop breach notices with enabling tools | source-verified |
-| Ledger / NAV / scoring | Standing and compliance fines are consumed by scoring through `engine/scoring.ts#scoreFarmRun` and NAV adjustments | source-verified |
+| Exposed | complaint/standing notices surfaced via observation tools. | source-verified |
+| Reachable | complaint risk derived from persisted drift factors. | source-verified |
+| Executed | `applySprayDriftComplaints` and Night inspection lottery run. | source-verified |
+| Effective | standing/fines change from persisted application truth. | source-verified |
+| Observable/recoverable | notices deduped by id; mitigation changes future drift. | source-verified |
+| Settled/durable | fines posted once; standing persists across tick. | source-verified |
+| Repeatable/economical | guard paths fail safely; no duplicate complaint. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** read-side standing/notices; no direct agent mutation of standing.
+- **Handler:** `crop-interventions.ts#applySprayDriftComplaints`.
+- **Engine mutation:** `community.ts#recordNeighbourComplaint` / `#adjustNeighbourStanding`.
+- **Scheduler/Night caller:** `finance/compliance-night.ts#inspectionLotteryNight`.
+- **Persisted state/invariants:** community state invariants bound standing.
+- **Observation/alert:** drift/outage alerts via `observe.ts#buildObservation`.
+- **Ledger/NAV:** fines posted to ledger once.
+- Exact symbols: src/farmbench/engine/weather.ts#driftDepositionFactor; src/farmbench/engine/community.ts#driftComplaintRisk / #recordNeighbourComplaint / #adjustNeighbourStanding; src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints; src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight.
 
 ## Positive path
-
-A clean, in-label spray with a valid buffer produces no new violation; a drift-risk pass records a single complaint, adjusts neighbour standing and exposes a priced consequence at Night inspection.
+Clean application; assert no complaint and standing unchanged.
 
 ## Negative / guard path
+High-drift application; assert one complaint, one fine, and standing drop; repeat to assert no duplicate.
 
-Rejection at booking returns pristine state (`registry-work-orders.ts:1474-1480,1654-1664`), so no violation or complaint is recorded for an order that never ran; spray-stop breach posts an idempotent single notice keyed by order id (`crop-operations.ts:873`).
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/weather.ts#driftDepositionFactor`
-- `src/farmbench/engine/community.ts#driftComplaintRisk`, `#recordNeighbourComplaint`, `#adjustNeighbourStanding`
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`
-- `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No new source-verified defect at this stage; the standing chain has live callers end to end. Mitigation values and fine amounts are source constants, not probed outcomes.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

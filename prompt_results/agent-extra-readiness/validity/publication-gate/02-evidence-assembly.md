@@ -1,13 +1,19 @@
 # Stage 2 — Evidence assembly
 
-**Verdict: FAIL.** A `--seed 1` season does not by itself produce the artifacts the gates consume; most sections must be supplied externally.
+A `--seed 1` season should produce the artifacts the gates consume.
 
-**Doc intent.** `lat.md/validity.md`: "A missing gate section is rendered as a failing gate, not skipped"; `lat.md/validity-evidence.md#Automated evidence assembly`: "Evidence is assembled from existing artifacts and marked complete only when every section is present."
+## What works
 
-**Source-verified.** `buildValidityEvidence` (`src/farmbench/validity/evidence.ts:58-78`) copies only supplied fields; absent sections are simply omitted. `collectAutomatedValidityEvidence` auto-fills V6 (exploits), V7 (dominance) and V9 (tool boundary); V1–V5 and V8 remain opt-in, as the doc itself says. `evidenceFromInput` (`publish-gate.ts:68-76`) adds V10 only from an optional `--board` file. `scripts/validity-gates.ts --collect` accepts `--base` for externally derived sections (`scripts/validity-gates.ts:360-385`).
+`collectAutomatedValidityEvidence` (`validity/evidence.ts:123-151`) auto-fills V6/V7/V9 from live harnesses and the measured tool boundary; `collectArchiveEvidence` (`:162-203`) verifies archive manifests; `scripts/validity-gates.ts:280-326` emits a nested `evidence` object with `v1…v9` keys. `buildValidityEvidence` (`:52-87`) maps a **flat** `ValidityEvidenceInput` onto the same keys, and missing sections stay absent.
 
-**Runtime-probed.** A complete hand-built evidence object produced `publishable:true, count:9`; omitting any single section fails the corresponding gate (source-verified from `gates.ts:193-243` `missing()` branches). No seed-1 dispatcher run was possible (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The farmer cannot "assemble the validity evidence" as part of play; evidence is an operator artifact, so a missing verifier can only be probed by editing a JSON file, not by acting in the world.
+`bun run farmbench publish <collector output>` passes the nested object into `evidenceFromInput` (`publish-gate.ts:77-85`), which calls `buildValidityEvidence` on it. Because the nested object has no flat keys (`committedSeedSetHash`, `models`, `outcomes`, …), every section is dropped and all ten gates report "required evidence was not supplied". `[runtime-probed]` nested file → all V1–V10 fail; flat file → V2,V4–V9 pass.
 
-**Fix.** Automate V1/V2/V5 derivation from run artifacts (`F-01-02`), keeping verifier hooks independent.
+## How to fix it
+
+Normalize both shapes: in `evidenceFromInput`, spread any `v1…v10` keys from the parsed object into the `ValidityEvidence` result (with shape validation), or add an explicit `fromValidityEvidence()` adapter used by the CLI. Keep unknown keys rejected so an agent cannot fabricate a passing report.
+
+## Evidence
+
+[runtime-probed] publish CLI probes in probe log. [source-verified] `publish-gate.ts:32-45,77-85`; `evidence.ts:30-87`; `validity-gates.ts:280-326`.

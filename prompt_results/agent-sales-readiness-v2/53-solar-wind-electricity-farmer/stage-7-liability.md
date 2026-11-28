@@ -1,16 +1,20 @@
-# Stage 7: Liability
+# Stage 7: Liability — The solar-wind-electricity farmer
 
-Status: **Decommission debits cash on explicit retire, not automatically.**
+**Stage verdict: works-with-gap.** Decommission really debits cash, but only when the agent explicitly retires the energy enterprise; there is no automatic end-of-life sweep.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/land-water.md#Farm utilities` says on-farm energy assets carry decommission liability. The prompt requires a real debit, not an advisory note.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `retire_enterprise {enterpriseId:"energy"}` -> OK, cash -90,000, `releasedDecommissionLiabilityCents:90000`, `decommissionCashPaidCents:90000`, `unpaidDecommissionCents:0`.
+- **source-verified:** `src/farmbench/tools/registry/diversification.ts:675-747` pays `min(liability, accounts_payable, cash)` and removes the site structures and `energyUse` markers; `src/farmbench/engine/diversified-enterprises.ts:397` computes `diversifiedDecommissionLiabilityCents`.
+- **source-verified:** no nightly driver calls the retire path automatically — the liability is real but agent-triggered, recorded as Low severity F-03.
 
-## What the source shows
-- Capital records `accounts_payable` (`src/farmbench/engine/diversified-enterprises.ts:616-632`); status reports total (`diversification.ts:610-611`).
-- `retire_enterprise` (`diversification.ts:675-745`) debits payable/credits cash (`:699-716`) bounded by balances (`:682-696`); no due-day sweep and `enterpriseId` ignored. Verdict: **works only on explicit call**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens53b.ts`
+- Seed: `1`
+- Observed ledger delta: cash -90,000 at explicit retirement
+- Source symbols inspected: `src/farmbench/tools/registry/diversification.ts#retire_enterprise`, `src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

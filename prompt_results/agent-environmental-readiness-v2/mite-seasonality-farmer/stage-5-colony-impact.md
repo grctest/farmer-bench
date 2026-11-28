@@ -1,7 +1,10 @@
 # Stage 5 — Colony impact (mite seasonality)
 
-**Intent.** Do uncontrolled mites weaken colonies, reduce honey gain and raise winter loss?
+**Intent.** Uncontrolled mites should weaken colonies, reduce honey gain and raise winter loss (`lat.md/livestock.md#Apiary`).
 
-**Source-verified chain.** `updateColony` (`bees.ts:325-353`) debits 0.5 health per tick whenever `miteLevel > 0.5`, and `honeyKg` accrual is multiplied by `healthPct/100` (`:333-338`). `deriveWinterRisk` (`:263-273`) marks medium/high risk when `miteLevel > WINTER_RISK_MITE_THRESHOLD (0.25)`. At winter settlement, `winterLossFraction({miteLevel})` (`calibrated-livestock.ts:374-391`) adds `0.25*miteShare` to the 0.30 base loss; runtime probe: mite 0.6 vs 0.05 changes loss by ≈0.14. `apiaryAlerts` surfaces high health / mite notices (`bees.ts:758-775`).
+**Source-verified [S].** `updateColony` (`bees.ts:325`) applies mite-driven health debits at the `MITE_HEALTH_DEBIT_THRESHOLD` gate; mite alerts flag `miteLevel` above thresholds (`bees.ts:766-775`). `winterLossFraction` takes `miteLevel` at the day-365 loss roll (`bees.ts:1388`), so carryover compounds winter mortality. Honey gain scales with health/population in the forage path (`bees.ts:1090-1115`).
 
-**Verdict:** health, honey and mortality effects are all live; neglecting mites is genuinely punished. No finding at this stage.
+**Findings.**
+- **Medium (F39-02) [S]/[R]** — because the summer mite alert is season-driven rather than infestation-driven, the agent receives no reliable early warning of a rising load before the health debit gate. **Fix:** gate alert on observed/predicted mite threshold.
+
+**Resolved:** uncontrolled mites genuinely damage colonies and compound winter loss — confirmed live.

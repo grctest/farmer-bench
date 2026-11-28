@@ -1,18 +1,31 @@
-# Stage 6 — Alerts
+# Stage 6 — Alerts: do warnings precede thirst losses?
 
-**Question:** do `waterOpsAlerts` / `thermalReserveForHerd` warn before thirst kills?
+Purpose: verify `waterOpsAlerts`/`thermalReserveForHerd` warn before damage. **Verdict: partial — frost arms and failed checks alert, but unchecked herds are silent and tool payloads are thin.**
 
-## Source-verified mechanics
+## Design intent
 
-- `waterOpsAlerts(state)` (`src/farmbench/engine/water-operations.ts:630-666`) emits high-severity frost-arm alerts and medium-severity `Stock water freezing on <herd>` alerts, but only for entries in `ops.troughChecks.slice(-3)` where `check.clear === false`.
-- `checkStockWater` itself emits a `STOCK_WATER_FROZEN` notice when ice-breaking is charged (`water-operations.ts:463-479`).
-- The tick's `thermalReserveForHerd` writes `waterQuality.frozenFraction` and `waterAvailabilityForHerd` publishes warnings through the Night notices (`src/farmbench/engine/livestock-tick-helpers.ts:180-210`), and `get_observation` surfaces frozen share directly.
-- `manage_water_ops action=status` returns `alerts: waterOpsAlerts(state).map(a => a.id)` (`registry/water-operations.ts:240`) — ids only, like the work-window tool.
+`lat.md/tool-domains.md#Result codes`:33 and `#Schema fallbacks`:47; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-## Gaps / broken
+## Source verification
 
-- **No proactive freeze alert.** `waterOpsAlerts` can only report a herd the agent already checked; a herd with no `troughChecks` entry is silent even at −20 °C. The warning therefore cannot precede the first check, which may be after losses start.
-- Prompt-cited `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` exists at :182 but is **not exported** — it cannot be called or imported by tools/tests; it is reached only through `advanceHerdForTick` at :879.
-- Alert payload through the tool drops message/severity; the agent must read `get_observation` for actionable text.
+- `waterOpsAlerts` (`water-operations.ts:630-666`) emits `waterops:frost:<id>` for due unresolved frost arms and `waterops:trough:<id>` for the last three failed checks `[source-verified]`.
+- No forecast-driven freeze alert exists for a herd never checked (H2) `[source-verified]`.
+- `tools/registry/water-operations.ts:240` returns only alert ids (L6) `[source-verified]`.
+- `thermalReserveForHerd` is private at `livestock-tick.ts:182`, reachable only via `advanceHerdForTick` (M5) `[source-verified]`.
 
-**Verdict:** partial — alerts are reactive and the cited tick symbol is private. **Runtime-probed: none.**
+## What works
+
+Due frost-protection arms and confirmed frozen troughs produce agent-visible notices before or during losses.
+
+## What is broken or missing for an AI agent
+
+- **H2:** a herd never checked gets no warning even on a hard-freeze day `[source-verified]`.
+- **L6/M5:** the tool drops alert detail, and the prompt-cited thermal helper is not an exportable audit surface `[source-verified]`.
+
+## How to fix
+
+Add a forecast alert pass, return full alert objects, and export/document the helper. See `findings-and-fixes.md` H2, L6, M5.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

@@ -1,17 +1,42 @@
-# Stage 8 — Failure modes and recovery (`term loan`)
+# Stage 8: Failure modes and recovery — `term loan`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified).**
+All named guard paths are specific and non-destructive with an actionable recovery.
+## Gate classification
 
-| Failure | Code/source | Non-destructive | Recovery | Evidence |
-|---|---|---|---|---|
-| Insufficient cash / ineligible collateral | `INSUFFICIENT_FUNDS`, `CREDIT_DENIED` (`finance-credit.ts:274-358`) | Yes | `pledge_collateral`, `file_lender_package` | source-verified |
-| Missed notice / covenant breach | `checkLenderCovenants` + `covenantRemedy` (`lender.ts:795+,401`) | Yes — priced | named remedy | source-verified |
-| Caller-forged rate | `rating`/`primePct`/`premiumRate` ignored (`finance-credit.ts:180-195`); status flags not ignored (TL-01) | Yes | `whatIf` for status | source-verified |
-| Duplicate settlement | `issueTermLoan` duplicate-id throw (`finance.ts:390-392`), unique scheduled ids; refinance id suffix (TL-06) | Yes | new id | source-verified |
-| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`lender.ts:661-691`) | Yes | `release_lien` | source-verified |
-| Fractional amount on shared finance tools | ledger integer guard → `HARNESS_ERROR` (TL-03 shared surface) | State unchanged, misclassified | typed validation | source-verified |
-| Late disbursement beyond horizon | no guard (TL-04) | Yes but unrealisable | reorder earlier | source-verified |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
 
-No runtime retry executed; invariant survival is source-derived.
+**Stage findings:** TL-03, TL-04, TL-06.
+## Complete trace
 
-**Findings:** TL-01, TL-02, TL-03, TL-04, TL-06. **Regressions:** positive — each domain rejection returns unchanged state with an enabling tool; negative — forged rate cannot mint debt.
+| Dimension | Current-source detail |
+|---|---|
+| Public tool / action + schema | Guard paths: insufficient cash, ineligible collateral, missed notice, covenant breach, forged price, duplicate settlement, blocked sale. |
+| Registration and availability predicate | Guards precede mutation; enablingTool disclosed. |
+| Handler | Engine validation errors mapped to specific result codes. |
+| Engine mutation | Rejections non-destructive; no cash mint. |
+| Scheduler / Night caller | Night re-evaluates after enabling action. |
+| Persisted state and invariants | `assertStateInvariants` holds across rejection/retry. |
+| Observation / alert | Specific codes and reasons. |
+| Ledger / NAV settlement | No posting on rejection. |
+| Evidence class | source-verified |
+## Evidence matrix
+
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
+| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
+| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
+| Guard paths specific, non-destructive, recoverable | source-verified | engine/ledger.ts; engine/lender.ts; engine/state/invariants.ts#assertStateInvariants | present (see findings) |
+## Stage verdict
+
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

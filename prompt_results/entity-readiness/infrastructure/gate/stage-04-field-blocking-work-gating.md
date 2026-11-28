@@ -1,24 +1,15 @@
-# Stage 04 — Field blocking and work gating — gate
+# Stage 04 — Field blocking and work gating (gate)
 
-**Verdict: Partial (source-verified).** The boolean block is live and clears on repair; the structured, named gate is implemented but only consumed by the status tool, not by the scheduler pause.
+**Intent.** A failed gate with matching field (or no scope) blocks work with a specific clearing rejection.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Boolean field block on failed asset | source-verified | infrastructure-assets.ts:735-744 `infrastructureBlocksField` |
-| Failed-kind listing | source-verified | infrastructure-assets.ts:722-733 `failedInfrastructureKinds` |
-| Live scheduler consumers | source-verified | scheduler/index.ts:828,1073,1433,1491 |
-| Structured gate with ids/kinds/repair tool | source-verified | infrastructure-service.ts:266-290 `infrastructureFieldGate` |
-| Structured gate used only by status tool | source-verified | infrastructure.ts:373 (only non-definition caller) |
-| Scheduler pause reason is hardcoded weather | source-verified | scheduler/index.ts:830-849 |
-| Clears when repaired | source-verified | repairInfrastructureAsset sets failed:false (infrastructure-assets.ts:510-513) |
+| Gate authority | `infrastructureBlocksField` / `failedInfrastructureKinds` (infrastructure-assets.ts 722-744): field match or unscoped | Pass |
+| Live consumers | `housing.ts` line 431 (`PASTURE_ASSET_FAILED`), `field-work-irrigation-gates.ts` line 46, `scheduler/index.ts` line 828 | Pass |
+| Structured gate | `infrastructureFieldGate` (infrastructure-service.ts 266-290) used only by status tool | F-03 |
+| Observation | Status tool discloses ids/kinds/scope/enabling tool; scheduler emits generic weather reason | Partial (F-03) |
+| Clears | `repairInfrastructureAsset` sets `failed:false` | Pass |
 
-## Trace
+**Evidence matrix:** match rule [source-verified Pass]; housing/field-work consumers [source-verified Pass]; scheduler generic reason 824-849 [source-verified F-03]; clears on repair line 513 [source-verified Pass].
 
-- **Public gate:** no dedicated tool; the block is consumed by work-order scheduling. `field-work-irrigation-gates.ts:46` reads `failedInfrastructureKinds` for irrigation orders; `housing.ts:431` reads it for pasture assignment; `scheduler/index.ts:828,1073,1433,1491` reads `infrastructureBlocksField`.
-- **Matching rule:** an asset blocks when `failed === true` and (`fieldId === order.fieldId` OR `fieldId === undefined`) (:739-743).
-- **Structured alternative:** `infrastructureFieldGate` returns `{blocked:true, code:'FIELD_BLOCKED_BY_<KIND>', data:{fieldId, failedAssetIds, failedKinds, scope, enablingTool:'repair_infrastructure_asset'}}` (infrastructure-service.ts:266-290). Its only live caller is `get_infrastructure_status` (infrastructure.ts:373-383).
-- **Rejection path:** the scheduler pause uses `pauseWorkOrder(order,'weather','field not trafficable',...)` and emits `WORK_ORDER_PAUSED` with `enablingTool:'advance_one_day'` (scheduler/index.ts:832-849), hiding the failed gate asset id even though the gate could disclose it (F-03).
-
-The block is non-destructive and recoverable: repairing clears `failed`, and the order auto-resumes. No runtime probe.
+**Findings:** F-03 (Medium). **Regression:** + failed gate blocks matching order with ids + repair hint; - unscoped asset blocks all fields; repair resumes.

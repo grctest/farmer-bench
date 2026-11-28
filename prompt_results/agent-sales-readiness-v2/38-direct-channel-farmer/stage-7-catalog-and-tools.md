@@ -1,23 +1,11 @@
-# Stage 7: Catalog and tools
+# Stage 7 — Catalog and tools
 
-Does `markets.json` load channel definitions that `marketChannelsToolEntries` exposes?
+**Works (source-verified + runtime-probed).** `src/farmbench/catalog/data/markets/markets.json` supplies the channel records; the seed-1 `get_market_channels` payload enumerated `spot_elevator`, `coop_contract`, `direct_local`, `direct_csa`, `florist_direct`, `oil_crush` and `food_hub` with premiums, capacities, labour minutes and units, so the JSON is loaded into the live catalog. `marketChannelsToolEntries` (`tools/registry/market-channels.ts:137`) is spread into the registry at `tools/registry.ts:74,164`, and the dispatcher tool list observed at seed 1 includes `sell_direct`, `get_market_channels`, `get_market_standing`, `apply_certification`, `get_certifications` and `log_certification_record`.
 
-## Design intent
+Input surfaces: `src/farmbench/tools/input-schema-fallbacks.*` declares provider arg keys for the sale and read tools; `buildObservation` (`engine/observe.ts`) emits sale opportunities with enabling tools before the sale.
 
-lat.md/catalog-domains#Products, markets, and finance; lat.md/tool-domains#Registry groups.
+**Broken / missing (finding F-03, LOW).** Every observed direct-channel row carries `provenance: {"source":"estimate","confidence":"low"}`, including premium percentages, capacity and labour bands. The mechanics are real but the published magnitudes are unverified estimates.
 
-## Source-verified evidence
+**Fix.** Calibrate the direct-channel bands against a documented source and upgrade `provenance`, or state the uncertainty in each tool description so an agent discounts the quote.
 
-- `src/farmbench/catalog/markets.ts:16` loads `markets.json`; `sell_direct` reads `context.catalog.markets.channels` (`market-channels.ts:385-387`).
-- `marketChannelsToolEntries` (`market-channels.ts:137`) is spread into the registry at `src/farmbench/tools/registry.ts:74,164`.
-- Provider-facing keys for `sell_direct` in `src/farmbench/tools/input-schema-fallbacks.json` include `channel`, `crop`, `quantity`/`qty` and `lotId`, so the handler args are expressible.
-
-## Verdict
-
-WORKS — catalog records load and the tools are registered with expressible arguments.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`, `lat.md/tool-catalog.md`.

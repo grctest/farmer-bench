@@ -1,32 +1,32 @@
-# Stage 6 — Observation and alerts — `seed-* / variety ids`
+# Stage — Observation and alerts (seed-* / variety ids)
 
-Observations disclose seed lots, shortages and enabling tools; variety/population are not published in the briefing.
+`get_seed_population` discloses band, planted and final-stand counts with `enablingTool: 'plant_field'`; stand target plants are disclosed for replant alerts.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| inputMarketObservation | source-verified | PASS | input-market.ts:1443 |
-| Shortage alert enables order_input | source-verified | PASS | input-market.ts:1421; REFUGE_ENABLING_TOOL at 1084 |
-| Population/variety briefing | source-verified | FAIL (partial) | no population field in observation |
+| Population read tool | registry/w3-read-tools.ts:380-392 | source-verified | present |
+| Replant alert | observe-alerts.ts:1017-1025; observe-views.ts:2079 | source-verified | present |
+| Opportunities | `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts). | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
-- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
-- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `get_seed_population`, `get_field_status`, `get_replant_advice`.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578) is the single registry; `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Read-only tools.
+- **Engine mutation:** None.
+- **Scheduler/Night:** n/a
+- **Persisted state/invariants:** Stand target read from state.
+- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
+- **Ledger/NAV:** None.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Partially functional** — inventory is observable; population claim is not (F-02).
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

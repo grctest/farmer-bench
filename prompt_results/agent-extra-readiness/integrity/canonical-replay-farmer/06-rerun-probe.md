@@ -1,18 +1,9 @@
 # Stage 6 — Re-run probe
 
-**Design claim.** Running the same fixed seed twice should produce byte-identical hashes, frames and manifests.
+Running the same fixed seed twice, do hashes/frames/manifests match byte-for-byte?
 
-**Source-verified determinism machinery (no runtime execution claimed).**
-- `core/canonical.ts#canonicalHash` (`:37-45`) is pure over state bytes with a versioned domain prefix and strict serialization (`:63-163`); key order is UTF-16 (`:165-181`), so locale/insertion order cannot change a digest.
-- `core/rng.ts` draws are stateless functions of seed, stream, day, phase and index (`lat.md/core-primitives.md:53`), and `core/money.ts`/`numerics.ts` use bigint/half-even math to avoid drift.
-- `engine/nightly-harness.ts:188` compares `stateHash(firstRun.state) !== stateHash(secondRun.state)` and `:206` checks `snapshot(firstRun).stateHash === stateHash(firstRun.state)`; this is the in-repo deterministic re-run assertion.
-- `README.md:3-5` publishes `docs/reference/scripted-year-baseline.json` with `bun run reference:check` re-verifying NAVs, lot counts, profitability flags and hashes; fixed seeds 1-3 are the reference result.
-- `tests/unit/persistence/integrity.test.ts:185-241` and `run-store.test.ts:319` source-specify hash reproducibility across reopen.
+**What works (`source-verified` / `committed-artifact`).** `src/farmbench/core/canonical.ts#canonicalHash` gives an insertion-order-independent digest; `writeSnapshotImpl` reuses an existing `(run_id, tick, state_hash)` row (`snapshot-storage.ts:77-82`) so reflection retries cannot duplicate frames; `writeRunManifest` seals `canonicalHash(state)` plus catalog/provenance (`run-manifest.ts:53-74`). `src/farmbench/validity/nightly-harness.ts` source-specifies equal terminal hashes for two runs of the same driver seed (`lat.md/validity.md#Nightly harness`, `committed-artifact`).
 
-**What works (as a source claim).** Every input to the hash is seeded or state-derived; no wall-clock value enters a scored hash (`provenance-integrity.md:7`, `run-manifest.ts:63` createdAt excluded from verification).
+**What is broken/missing.** The persona cannot perform or observe the byte comparison from inside a season (F2). No `runtime-probed` result: `bun` is unavailable here (Node 26 only).
 
-**What is broken/missing.** **No runtime probe was executed** — the `bun` runtime is not installed in the audit shell, so this audit did not actually run `--seed 1` twice, compare hashes, or execute `bun test`. Any statement about observed equality would be unverified. The persona also has no tool to perform the comparison in-session (Stage 1).
-
-**Fix.** Run `bun run farmbench run --driver scripted_farm_year --seed 1` twice and `bun run reference:check` in an environment with Bun, then record the observed hashes; add `get_state_integrity` to let the agent compare in-session.
-
-**Evidence class:** source-verified only. No runtime probe run (explicitly).
+**Fix.** Expose `stateHash`/`frameHash` through a tool (F2); re-run the fixed-seed probe with `bun` available to upgrade this stage.

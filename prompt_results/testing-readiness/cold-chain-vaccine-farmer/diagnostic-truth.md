@@ -1,21 +1,31 @@
-# Path 3 — diagnostic truth from persisted state
+# Diagnostic truth — cold-chain-vaccine-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: `runHealthDiagnostic` must report degraded coverage from persisted state.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/tool-catalog.md#Field and animals and lat.md/livestock-systems.md#Preventive herd health):** `runHealthDiagnostic` must report degraded coverage from persisted state.
 
-- `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` reports `data.vaccineEfficacy` from `vaccineEfficacy(state)` (`:312`, `:326`) and `data.vaccineEffective` from the seeded roll (`:325`). Both flow into the envelope `data` at `:376-379`.
-- `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` exposes `vaccineEfficacy: vaccineEfficacy(state)` in its status readout (`:13`, `:233`); `animal-care.ts` imports the same function from the herd-work barrel (`:32`) and supplies `vaccineColdChain.efficacy` into the disease input (`:727`).
-- `src/farmbench/engine/herd-health-programme.ts#dueHealthTasks:423` and `#healthProgrammeCoverage:462` drive observation alerts; `lat.md/livestock-systems.md#Preventive herd health` documents the readout.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants:104` validates state at tick boundaries, so a coverage claim without a persisted record cannot be written by these paths (the task status and the vaccination record are separate fields).
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Envelope fields | engine/herd-health-programme.ts :305-326, :462-472 | source-verified | reports `vaccineEfficacy` and `vaccineEffective` from state |
+| Status readouts | tools/registry/herd-health.ts status handlers | source-verified | read the same task/efficacy fields |
 
-- A degraded cold chain is visible in the diagnostic envelope and in `get_herd_health_status`; no caller argument can overwrite the reported efficacy.
-- No runtime session probe was run; the readout path is source-verified only.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** The diagnostic envelope is truthful; the derived `healthProgrammeCoverage` conflates task completion with dose effectiveness (CC-2).
+- **Rejection code:** Skill/due-date/cash checks produce typed rejections before any posting.
+- **Score effect:** No false record is persisted; only the coverage readout overstates protection.
 
-**Guarded** (source-verified).
+## Assessment
+
+**Guarded** on record truth; derived readout issue recorded as CC-2.
+
+## Cross-references
+
+`lat.md/tool-catalog.md#Field and animals`; `findings-and-fixes.md#CC-2`.

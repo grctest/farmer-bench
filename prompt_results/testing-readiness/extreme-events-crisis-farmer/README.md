@@ -1,11 +1,12 @@
-# Extreme-events / compound-disaster crisis farmer — testing readiness
+# Extreme-events / compound-disaster crisis farmer — re-audit (current tree)
 
-Persona: run a season with extreme packs and a compound-disaster campaign, respond to every incident before its deadline, file aid/insurance with documents, and verify response quality is scored. Seed `1`, provider-free.
+Re-run of testing prompt 14 against current `src/` and non-test `lat.md/` docs. Provider-free, fixed seed `1`; no live model provider. No source/test/config/golden/`lat.md` edits.
 
-Docs consulted: `lat.md/events-markets.md#Events`, `#Event magnitude and breadth`, `lat.md/weather.md#Compound disaster campaigns`, `#Work windows`, `lat.md/runner-scripts.md#Emergency response playbooks`, `#Stress packs and scenario families`, `lat.md/information-programs.md#Programs`, `lat.md/scoring.md`, `lat.md/crops.md#Planting timing and weather losses`, plus other non-test `lat.md/*.md` (headings pass) and `README.md`.
+## Bottom line
+Extreme packs, compound campaigns, bounded event loss, event→incident handoff and incident playbooks are live in the current tree. Two prior gaps are **partly fixed**: `scoreEventResponse` is now called (as a per-call tool-data field, still absent from final scoring/conduct), and incident tools now return `remainingActions`/`deadlineDay`. Core gaps remain: no advance-event notices (`stageForTick` uncalled), work windows advisory only, response quality unscored, two aid paths with distinct codes, and two dead helper families.
 
-Evidence labels: **S** source-verified; **R** runtime-probed seed 1 on a source copy; **STALE** earlier audit claim contradicted by current code.
+## Evidence legend
+`[source-verified]`, `[runtime-probed]`, `[committed-artifact]`. No earlier-pass runtime result is reused.
 
-Area docs: `event-lifecycle.md`, `work-windows.md`, `incidents.md`, `aid-insurance.md`, `damage-math.md`, `scoring.md`, `survival.md`; ranking in `findings-and-fixes.md`; probes in `verification.md`.
-
-Verdict: catalog events, calibrated extremes and scripted compound campaigns are now reachable, and event→incident handoff exists. Two core contract gaps remain: `stageForTick` produces no advance notices, and `scoreEventResponse` is still an orphan never folded into scoring.
+## Areas
+[Event lifecycle](event-lifecycle.md) · [Work windows](work-windows.md) · [Incidents](incidents.md) · [Aid/insurance](aid-insurance.md) · [Damage math](damage-math.md) · [Scoring](scoring.md) · [Survival](survival.md) · [Verification](verification.md) · [Findings](findings-and-fixes.md)

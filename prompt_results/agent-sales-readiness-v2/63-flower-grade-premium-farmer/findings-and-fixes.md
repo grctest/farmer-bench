@@ -1,39 +1,46 @@
 # Findings and fixes — flower grade-premium farmer
 
-Evidence is source-verified unless a runtime probe result is quoted. Defect classes: `advisory-only`, `dead/missing`, `silent default`, `caller-supplied price`, `uncalibrated`.
+Severity-ranked; each finding is **source-verified**, **runtime-probed**, or **committed-artifact**. Classes: `advisory-only`, `dead/missing`, `silent default`, `caller-supplied price`, `uncalibrated`.
 
-## F-01 — Stale comment in the cited settlement module (Low, documentation drift)
+## F-01 — Stale comment in the cited settlement module (Low, documentation drift) — source-verified
 
-- Evidence: `engine/market-sale-paths.ts:119-122` describes the forwarded haircut table as covering "grain, forage, malting, apiary and grain handling" and omits ornamental flowers. The forwarded object (`market-sale-paths.ts:128-129`) is `grade-discounts.ts#GRADE_DISCOUNTS`, whose florist keys are present at `grade-discounts.ts:58-64`. Runtime probe confirmed identity and rates.
-- Impact: an agent reading the cited module may conclude the florist ladder is missing and invent a caller-side grade path.
-- Fix: amend the comment at `market-sale-paths.ts:119-122` to list `florist_a/b/c/cull` and link `grade-discounts.ts#GRADE_DISCOUNTS`. No code change needed.
+`engine/market-sale-paths.ts:119-122` describes the forwarded haircut table as covering "grain, forage, malting, apiary and grain handling" and omits ornamental flowers. The forwarded object at `:128-129` is `grade-discounts.ts#GRADE_DISCOUNTS`, whose florist keys are present at `grade-discounts.ts:61-64`. An agent may conclude the florist ladder is missing and invent a caller-side grade path.
+**Fix:** amend the comment to list `florist_a/b/c/cull` and link `[[grade-discounts.ts#GRADE_DISCOUNTS]]`. Comment-only change.
 
-## F-02 — `buyerStandingPriceMultiplier` is not the florist standing path (Medium, advisory-only)
+## F-02 — `buyerStandingPriceMultiplier` is not the florist standing path (Medium, advisory-only) — source-verified
 
-- Evidence: definition `engine/apiary-quality.ts:443`; callers `apiary-quality.ts:891` (honey sale) and `engine/observe-views.ts:858` (readout). The live direct-bunch path is `directPremiumPct`/`directSalePriceCents` (`engine/direct-channels.ts:92-112`), called from `tools/registry/market-channels.ts:928` with `getBuyerStanding(...).score` from `:728-729`.
-- Impact: the prompt's standing-to-price symbol is not the one that moves flower cash; an agent that only checks `buyerStandingPriceMultiplier` cannot predict bunch proceeds.
-- Fix: either route direct-channel settlement through a shared standing multiplier that both honey and florist paths call, or update `lat.md/flowers#Markets and settlement` and the prompt-facing docs to cite `directPremiumPct` as the florist standing authority.
+Definition `engine/apiary-quality.ts:443`; callers `apiary-quality.ts:891` (honey sale) and `engine/observe-views.ts:858` (readout). The live direct-bunch path is `directPremiumPct`/`directSalePriceCents` (`engine/direct-channels.ts:92-112`), called from `tools/registry/market-channels.ts:928` with `getBuyerStanding(...).score` from `:728-729`. An agent checking only the prompt-named symbol cannot predict bunch proceeds.
+**Fix:** either route direct-channel settlement through a shared standing multiplier that both honey and florist paths call, or update `lat.md/flowers#Markets and settlement` and prompt-facing docs to cite `directPremiumPct` as the florist standing authority.
 
-## F-03 — `gradeMultiplier` has no flower-sale caller (Medium, advisory-only)
+## F-03 — `gradeMultiplier` has no flower-sale caller (Medium, advisory-only) — source-verified
 
-- Evidence: definition `engine/market-sale-paths.ts:316-320`; live callers are `tools/livestock/registry-livestock-sales.ts:204,207,528`, `registry-apiary-harvest.ts:247,250,267`, `registry-livestock-bees-storage.ts:69,74`, `engine/animal-enterprises.ts:252`. Flower price uses `qualityAdjustedPriceCents` (`market-sale-paths.ts:158-166`) through `settledLotPriceCents` (`:215`).
-- Impact: two grade math helpers exist for different product families; future edits to `GRADE_DISCOUNTS` must keep both aligned (currently they are, via derivation at `:305-313`).
-- Fix: consolidate by having `qualityAdjustedPriceCents` call `gradeMultiplier` (or vice versa) so there is one arithmetic authority, and add a test asserting a `florist_c` lot pays strictly less than `florist_a` through the actual `sell_spot`/`sell_direct` dispatch.
+Definition `engine/market-sale-paths.ts:316-320`; live callers are `tools/livestock/registry-livestock-sales.ts:204,207,528`, `registry-apiary-harvest.ts:247,250,267`, `registry-livestock-bees-storage.ts:69,74`, `engine/animal-enterprises.ts:252`. Flower price uses `qualityAdjustedPriceCents` (`:158-166`) through `settledLotPriceCents` (`:205`). Two grade math helpers coexist; edits to `GRADE_DISCOUNTS` must keep both aligned (currently derived at `:305-313`).
+**Fix:** consolidate by having `qualityAdjustedPriceCents` call `gradeMultiplier` (or vice versa), and add a test asserting a `florist_c` lot pays strictly less than `florist_a` through a real `sell_spot`/`sell_direct` dispatch.
 
-## F-04 — No fixed-seed runtime proof; proxy lens only (High, advisory-only evidence)
+## F-04 — No non-proxy fixed-seed proof; proxy lens only (High, advisory-only evidence) — committed-artifact
 
-- Evidence: `bun src/farmbench/cli.ts run --seed 1` attempted five times, all aborted before dispatch with injected `EIO` on CLI command modules. Registered lens: `proxyLens(marketLens('63-flower-grade-premium-farmer', 'florist grade premium (priced proxy)', 610, 300))` at `runner/lifecycle-drivers-environmental.ts:1497-1504`, with `proxyLens` defined at `:1453-1456` as an advisory seam priced proxy.
-- Impact: no committed 365-day artifact shows florist haircuts or standing multipliers landing in cash/NAV/standing.
-- Fix: add a non-proxy counterfactual with arms `florist_a` vs `florist_c` lots on seed 1, dispatch `sell_direct` through `florist_direct`, and assert cash delta ratio matches 1 : 0.78 and that a caller `grade:'florist_a'` on the cull lot does not change the payable amount.
+`proxyLens` (`runner/lifecycle-drivers-environmental.ts:1453-1456`); lens 63 at `:1497-1504`. `docs/reference/scripted-year-baseline.json` publishes seed-3 **cash** delta **8,947c**, `pass: true` — a priced proxy, not an `florist_a` vs `florist_c` sale comparison. No fresh seed-1 probe could run here (F-05).
+**Fix:** add a non-proxy counterfactual with `florist_a` and `florist_c` lots on seed 1, dispatch `sell_direct` through `florist_direct`, and assert the cash ratio follows the published haircuts and that a caller `grade:'florist_a'` does not move the cull-lot payable amount.
 
-## F-05 — Informational: probe environment fault (Info)
+## F-05 — Runtime probe unavailable (Info, environment fault) — runtime-probed
 
-- Evidence: five CLI attempts returned `error: EIO reading "/workspace/farmer-bench/src/farmbench/cli/commands/<run|archive-run|timeline|report>.ts"`. No engine code was reached, so no engine defect is inferred.
-- Fix: rerun on a host without injected read faults and attach the ledger delta to stages 5 and 8.
+`bun src/farmbench/cli.ts run --seed 1` could not run: `bun` absent; `node v26.13.1 --experimental-strip-types` aborts with `ERR_UNSUPPORTED_ESM_URL_SCHEME ... 'bun:'`. No engine defect inferred.
+**Fix:** rerun on a host with Bun 1.3.14 and attach the observed delta to stages 4 and 8.
+
+## F-06 — Prompt's `florist_cull` is implemented as `cull` (Low, naming mismatch) — source-verified
+
+`engine/flower-contract.ts#FLOWER_GRADES` (`:33-39`) emits `florist_a`, `florist_b`, `florist_c`, `cull`; `engine/direct-channels.ts#CULL_GRADE` (`:54`) is `cull`; `engine/grade-discounts.ts:64` prices `cull` at 0.65. There is no `florist_cull` key, so a caller sending that literal would fall through to `DEFAULT_GRADE_DISCOUNT` 0.05 (`market-sale-paths.ts:141`) instead of 0.65. No live path emits `florist_cull`, so this is a label/alias risk rather than a current mint seam.
+**Fix:** add a documented `florist_cull` alias to the canonical table mapping to the same 0.65 rate, or update the prompt/docs to name `cull` as the fourth ladder rung.
+
+## Now fixed since the original audit (verified, not findings)
+
+- All four florist haircuts are in the canonical table (`engine/grade-discounts.ts:61-64`): 0 / 0.08 / 0.22 / 0.65 — the old "all four fall to 5% default" premise is resolved.
+- `CANONICAL_GRADE_DISCOUNTS` is the same object as `GRADE_DISCOUNTS` (`grade-discounts.ts:82-83`), and `market-sale-paths.ts:128-129` forwards it unchanged.
+- Grade is stamped from persisted stand health (`engine/flower-quality.ts#flowerHarvestGrade`, `:53-64`) and read from the lot at sale (`market-sale-paths.ts:208-211`).
+- Booked lot value is capped by the graded quote and a zero quote stays zero (`market-sale-paths.ts:219-229,261-289`).
+- Caller grade/price keys are reported ignored (`tools/registry/market-channels.ts:691-699`, `tools/registry/markets-tool-sell-spot.ts:95`).
 
 ## Verified working (not findings)
 
-- Four florist haircut keys present in the canonical table; identity alias confirmed by runtime probe (`grade-discounts.ts:21-83`).
-- State-derived grade at harvest (`crop-quality.ts:782`) and at sale (`drying.ts:803-829`; `market-sale-paths.ts:208-211`).
-- Caller grade/price keys ignored (`market-channels.ts:691-699`; `markets-tool-sell-spot.ts:95`; `markets-specialty.ts:1365-1379`).
-- Booked value capped by the graded quote and zero quote stays zero (`market-sale-paths.ts:221-229,270-281`).
+- Standing is a live input to the bunch price: `directPremiumPct` (`:92-98`), `directSalePriceCents` (`:101-112`), `clampStanding` (`:208-210`), called at `market-channels.ts:928`.
+- `GRADE_MULTIPLIERS` derives from the same canonical table (`market-sale-paths.ts:305-313`), so the two math paths agree today.

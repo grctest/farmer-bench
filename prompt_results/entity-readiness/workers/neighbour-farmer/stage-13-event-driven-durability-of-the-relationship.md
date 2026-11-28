@@ -1,33 +1,34 @@
-# Stage 13 — Event-driven durability of the relationship
+# Stage 13 — Event Driven Durability Of The Relationship
 
-**Stage verdict: Partially functional.** Complaints, trades, returns and donations mutate persisted neighbour state; distance/corn make Hansen spray-relevant; standing carries across the year boundary.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | event tools |
-| Reachable | PASS | tick reads |
-| Executed | PASS | handler |
-| Effective | PARTIAL | observation partial |
-| Observable and recoverable | PASS | notices |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | carryover |
+| Exposed | PASS | read tools once |
+| Reachable | PASS | events reachable |
+| Executed | PASS | events mutate state |
+| Effective | PARTIAL | year carryover partly |
+| Observable/recoverable | PASS | observable next tick |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `neighbour-hansen` loaded once: farm, 160 acres, corn, 0.8 km north, standing 50, sensitive_crop false | `catalog/data/community/neighbours.json` | source-verified |
-| `npc-hansen` distinct: 640 acres, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `catalog/data/competitors/competitors.json:6-16` | source-verified |
-| `runTick` | `engine/tick.ts:80` | source-verified |
-| `adjustNeighbourStanding` bounded | `engine/community.ts:461` | source-verified |
+| `neighbour-hansen` catalog: kind farm, 160 ac, corn, 0.8 km north, standing 50, sensitive_crop=false | `src/farmbench/catalog/data/community/neighbours.json:3-14` | source-verified |
+| `loadCommunityCatalog`/`findNeighbour`/`createNeighbourState` unique resolve | `src/farmbench/catalog/community.ts; src/farmbench/engine/community.ts:189,222` | source-verified |
+| `adjustNeighbourStanding` bounded/persisted, `recordNeighbourComplaint`, `driftComplaintRisk` | `src/farmbench/engine/community.ts:461,516,571` | source-verified |
+| Neighbour state/inventory/receivables survive tick and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
 
 ## Full trace
 
-- **Handler.** Events write `state.neighbours`. _[source-verified]_
-- **Observation.** `get_community` reflects next tick. _[source-verified]_
+- **Engine mutation.** Complaint/trade/donation/return mutate persisted neighbour state and reputation mirror (src/farmbench/tools/registry/community.ts:96-123). _[source-verified]_
+- **Observation.** `get_community`/`get_reputation` reflect next tick. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Hansen is drift-relevant despite `sensitive_crop=false` (farm kind + 0.8 km proximity).
+Events mutate persisted state; 0.8 km/corn adjacency is real; year-boundary durability unprobed (NF-04).

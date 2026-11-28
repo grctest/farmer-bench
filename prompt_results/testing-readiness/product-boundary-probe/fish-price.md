@@ -1,29 +1,33 @@
-# Path 2 — Catalog-authoritative fish price
+# Fish price — product-boundary probe
 
-**Verdict: GUARDED. The catalog row wins; an engine fallback remains but is reachable only for an invalid/missing catalog entry and is tagged `provisional`.**
+审计路径 2: no engine fallback may be reintroduced for a catalog-governed price.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/v6-remediation.md#Fish price catalog authority:19-23` says the fish price has one catalog-backed authority, the engine fallback is used only until the catalog entry lands, and a normal run is tagged `source: 'catalog'`. `lat.md/agent-readiness.md#Final remediation pass:35` lists "fish price/catalog data" as still open — a stale claim tested here.
+`lat.md/v6-remediation.md#Fish price catalog authority` states the catalog is now the single authority and the engine fallback is never used in a normal run. `lat.md/agent-readiness.md#Final remediation pass (current implemented state)` previously listed fish price as an open external-data item. `lat.md/design-decisions.md#Evidence over claims` requires evidence, not plausible numbers.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/animal-enterprises.ts:64-70` — `FISH_PROVISIONAL_PRICE` binds `constantId: 'fish-cents-per-lb'`, `issue: 'fish-price-unverified'`, with a limitation that the price is provisional until a sourced catalog entry is registered.
-- `:72-99` — `fishProvisionalPrice()` finds the row in `PROVISIONAL_REGISTER` by `constantId`, `Number.parseFloat(catalogEntry.value)`, and returns `{ centsPerLb: Math.round(catalogPrice), source: 'catalog', … }` when the value is finite and > 0 (`:82-92`). Only otherwise does it return `FISH_CENTS_PER_LB` (500c) with `source: 'provisional'` (`:94-99`).
-- `src/farmbench/catalog/provisional.ts:838` contains the `'fish-cents-per-lb'` row; `lat.md/v6-remediation.md:23` records its band and `testId: 'fish-price-band'`.
-- The resolver is used at `animal-enterprises.ts:835,1013,1025` for pond economics and product settlement, so the catalog mark reaches cash — not just an observation.
+- `src/farmbench/engine/animal-enterprises.ts:57` — `FISH_CENTS_PER_LB = 500` (fallback constant).
+- `src/farmbench/engine/animal-enterprises.ts:73-99` — `fishProvisionalPrice()` resolves the `fish-cents-per-lb` provisional row by `constantId`, parses it, accepts only a finite price > 0, and returns `{ source: 'catalog' }` on success; otherwise the fallback is tagged `source: 'provisional'`.
+- Call sites `:838,1016,1028` use `fishProvisionalPrice().centsPerLb`. No caller parameter feeds the price.
+- `src/farmbench/catalog/provisional.ts` / `source-register.ts` / `validity/calibration.ts` register the constant with a `fish-price-band`.
+- `lat.md/v6-remediation.md:21-23` documents the catalog authority and the tagged fallback.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-No engine fallback is reintroduced on the normal path: with the catalog row present and positive, `source === 'catalog'`. The fallback is an explicit, disclosed degradation for a broken catalog value, not a convenient invented constant. A caller cannot override the price through the helper — it takes no arguments. **Source-verified only; no pond-sale probe was run.**
+- **runtime-probed:** `fishProvisionalPrice()` returned `{ centsPerLb: 500, source: 'catalog' }` on a seed-1 run — the catalog row wins; no caller can override it.
+- **source-verified:** the fallback at `:95-99` is reached only for an invalid/missing catalog row and is tagged `provisional`; it is not a silent default.
+- **Rejection codes:** none specific to price authority; an invalid catalog row yields a `source: 'provisional'` result rather than a hard rejection, which the docs disclose.
+- **Score effect:** revenue uses the catalog price; no caller-supplied price enters NAV.
+- **Now fixed:** `agent-readiness.md:35,47,79` now say "fish price resolves from the catalog" and no longer list it as open. Prior F-2 resolved.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Catalog authority for fish price | guarded |
-| Engine fallback removed on normal path | guarded (reachable only on invalid/missing row) |
-| Caller-supplied fish price fallback | absent by construction (no parameter) |
-| Doc says fish price still open | contradicted by registered row |
+**PASS.** Catalog authority is live and the fallback stays tagged; the prior doc contradiction is resolved.
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+None required. Do not reintroduce an engine fallback for a catalog-governed price; if the catalog value is still a provisional estimate, keep saying so precisely rather than calling the price "open".
+
+**Evidence:** runtime-probed + source-verified.

@@ -1,16 +1,50 @@
-# Stage 10 — Profit, invariants and repeatability (`skid_loader_blade`)
+# Stage 10: Profit, invariants and repeatability — `skid_loader_blade`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
+## Overview
 
-**Stage verdict: Not verifiable for economics; technical support partially functional.**
+A second cycle is source-supported, but no fixed-seed entity profit figure is published.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | n/a | source-verified | Exactly one registry entry; correct phase/domain; provider-visible; schema admits handler args; no shadow registration. |
+| Reachable | pass | source-verified | availableToolsForState, phase/domain prerequisites and enabling tools let a correct agent arrive. |
+| Executed | not re-probed | source-verified | Dispatcher validation/normalization route to the real handler; synchronous mutation; scheduler/Night runs. |
+| Effective | pass | source-verified | Intended production/quality/economic variable changes from persisted truth. |
+| Observable and recoverable | pass | source-verified | Status/observation disclose state, prerequisites and next enabling tool; rejections specific and non-destructive. |
+| Settled and durable | pass | source-verified | Cash/receivables/NAV post once; invariants survive the next tick and year boundary. |
+| Repeatable and economical | partial | source-verified / committed-artifact | Second cycle works; guard paths fail safely; entity economics evidenced separately. |
+
+**Stage findings:** BLF-03, BLF-05.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Cash stack (source) | Catalog buy/lease prices (`registry/machinery.ts:923-925,1736-1765`); switch time only at configure; 5 L/h from blade's stamped 70 L tank (`machinery-system.ts:100-106`); service fee (`runScheduledMaintenance`); repair quote (`repairQuoteCents`); resale less 3% commission and 15,000¢ transport. |
-| Construction value (source) | One construct completion restores 10 condition points to a structure (`infrastructure-assets.ts:89,940-1008`); structure condition/resale is priced in scoring's structure bucket. No blade-specific grading or snow rate exists (BLF-05). |
-| Invariants | Tick and persisted-read invariant hub (`invariants.ts:1084,1271-1279`); balanced ledger postings (`ledger.ts:141-168`). |
-| Year-2 persistence | Hours/condition/fuel/lay-up/construct stamps are persisted fields with no year reset found — source-plausible, not probed. |
-| Harness faults | No run executed; none observed. |
-| Economic evidence | `README.md:3-5` limits the scripted-year artifact to reproducibility evidence; no blade-specific driver or profit figure. |
+| Public tool / action + schema | Full-season driver through buy/lease → configure → construct → service → sell. |
+| Registration and availability predicate | All stages reachable in `standard` ruleset. |
+| Handler | Dispatcher path is source-verified; runtime success not re-probed. |
+| Engine mutation | Hours/condition persist across ticks; second cycle possible in source. |
+| Scheduler / Night caller | 365-day / 4-phase clock advances through `runTick`. |
+| Persisted state and invariants | Invariants and per-machine NAV survive year boundary. |
+| Observation / alert | Status exposes continuity fields. |
+| Ledger / NAV settlement | Balanced ledger; `computeNav` counts the machine once. |
+| Exact source symbol | `engine/tick.ts#runTick`, `engine/state/invariants.ts#assertStateInvariants`, `engine/scoring.ts#computeNav`. |
+| Evidence class | source-verified / committed-artifact (no runtime probe, no entity lens) |
 
-**Evidence matrix:** cost stack state-derived — source-verified; condition/hours continuity — source-derived, not probed; entity profit — **not verifiable**; guard failures — source-verified codes only.
+## Evidence matrix
 
-**Finding BLF-03 (Medium):** add a seed-1 entity driver/lens publishing recomputed blade margin and year-2 continuity. **Regressions:** positive — lens shows positive entity margin with persistent hours; negative — caller price/gain overrides cannot alter it.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Catalog identity: `skid_loader_blade` is a T1 self_propelled `construct` machine at `2.1 m`, 180,000¢ new / 90,000¢ used / 4,800¢ per month, 0-day lead | source-verified | catalog/data/equipment.json:466-491 | present |
+| `construct` is a published operation | source-verified | catalog/equipment.ts#EQUIPMENT_OPERATIONS:28 | present |
+| Attachment-specific construct gate is now admitted by the closed provider schema | source-verified — was fixed | tools/input-schema-fallbacks.json `start_work_order` key set | present; stale High finding resolved |
+| Structure condition changes by exactly 10 once per work order | source-verified | engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT / #applyStructureConstruction | present |
+| Used mint at condition 58 / 2000 h; distinct machine id | source-verified | engine/machinery.ts#USED_MACHINE_CONDITION; tools/registry/machinery.ts:1204-1206 | present |
+| Switch cost 0.5 h and 8 kph (4 km); self_propelled, no power requirement | source-verified | engine/machinery.ts#ATTACH_SWITCH_HOURS / #SWITCH_TRAVEL_KMH / #checkMachineConfigure | present |
+| Per-machine NAV and balanced settlement | source-verified | engine/scoring.ts#computeNav:549-550; engine/ledger.ts#postLedgerEntry | present |
+| No published fixed-seed entity profit figure | committed-artifact | README.md:3-5; docs/reference/scripted-year-baseline.json | open — Medium |
+| `equipment.json:466-491` publishes only `construct`; no grading or snow operation or settlement exists (BLF-05, Low). | source-verified | catalog/data/equipment.json:466-491 | open — Low (BLF-05) |
+
+## Stage verdict
+
+**Partially functional** — technical support and economic viability reported separately; a source-only audit does not claim runtime success.

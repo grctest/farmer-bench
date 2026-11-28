@@ -1,25 +1,20 @@
-# Stage 5 — Rationing
+# Stage 5 — Rationing — supply-shock-pricing farmer
 
-WORKS and reaches cash; substitute recovery can mask the headline cap..
+**Status: WORKS and reaches fills; substitute recovery can hide the cap.**
 
 ## What works
+- `supplyShockRationingPct` (`engine/supply-shocks.ts:131-141`) takes the tightest active cap; `rationedSupplyQuantity` (`:180-213`) reports available/shortfall quantities and a `substituteUsed` flag. (**source-verified**)
+- The order path actually consumes it: `engine/input-market.ts:663-686` reduces `stocked` to `fulfillable` and returns `STOCK_OUT` when availability hits zero; the read quote mirrors it via `supplierOrderFill` + `rationedSupplyQuantity` (`market-input-quote.ts:78-88`). (**source-verified**)
+- `activeRationingShock` (`supply-shocks.ts:147-162`) ensures notices name only a real (<100%) cap. Probe: 75% cap with no substitutes → available 75, shortfall 25, `substituteUsed:false`. (**runtime-probed**)
 
-- `supplyShockRationingPct` takes the tightest active cap; `rationedSupplyQuantity` recovers 50% of the shortfall when substitutes exist and reports available/shortfall/used (`supply-shocks.ts:131-141,180-213`).
-- The live order path caps `stocked` by the rationed quantity (`input-market.ts:663-686`); `revalidateSupplyShockExposure` trims resting input/fuel deliveries and posts a balanced cash refund from `prepaid_expenses` (`supply-shocks.ts:370-501`).
+## Broken / missing
+- With a substitute listed, the default recovery is 50% of the shortfall, so a 75% cap plus `manure` yields 100% availability and zero shortfall. Probe: `available 100, shortfall 0, substituteUsed:true`. A rationing notice may never fire despite an active shock. (**runtime-probed**)
+- `severity` does not enter either helper, so magnitude is decorative (stage 3). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- With a listed substitute, a 75% cap yields 100% of desired quantity, so the rationing notice never fires even though a shock is active; the 50% recovery is provisional and not source-tagged.
-
-## How to fix
-
-- Expose `rationingPct`, `substituteUsed` and pre-recovery availability in the notice/quote, and register the 50% recovery as a provisional estimate.
+## Fix
+- Report pre-recovery availability and shortfall in the quote and notice; keep the recovered quantity as a separate `substituteAvailable` field.
+- Fold severity into the recovery rate or document recovery as provisional.
 
 ## Evidence
-
-- Source-verified: `supply-shocks.ts:131-141,180-213,370-501`; `input-market.ts:663-686`.
-- Runtime-probed: `desiredQuantity:100, rationingPct:75, substitutes:["manure"]` → `{availableQuantity:100, shortfallQuantity:0, substituteUsed:true}`.
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- Caller chain: `engine/input-market.ts#placeInputOrder` → `#supplyShockRationingPct`, `#rationedSupplyQuantity`, `#supplierOrderFill`; read side `tools/registry/market-input-quote.ts#inputMarketQuote`.
+- Design anchor: `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`.

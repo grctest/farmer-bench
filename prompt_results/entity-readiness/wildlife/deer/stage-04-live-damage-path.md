@@ -2,51 +2,41 @@
 
 ## Auditor stance
 
-Persona recorded for this entity: seed `farmbench-audit-049-deer` (analysis seed only, not executed), ruleset `standard`, opening scenario = planted host crop with positive cash and no existing wildlife seam, horizon = 365 days / M-A-E-N phases. The animal is treated as pressure and damage state, not a strategy.
-
-**Stage verdict: Functional.** Evidence class for all rows below: source-verified unless noted. Runtime behavior was not re-probed.
+Seed `farmbench-audit-049-deer`, ruleset `standard`, planted host field, 365-day horizon. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Seam absence | wildlifeFieldFactor (wildlife.ts:435-437) | source-verified | returns exactly 1 when field.wildlife undefined or not planted |
-| Damage math | wildlife.ts:438-461 | source-verified | per vulnerable species: pressure x damagePerAnimalDay x remaining efficacy; sum capped at 0.18; returns round((1-capped)*1000)/1000 |
-| Control suppression | wildlifeDamageRemainingForSpecies (wildlife.ts:357-376) | source-verified | best single efficacy only; returns 1 for non-target/expired controls |
-| Quality wiring | fieldPestQuality (agronomy.ts:558,571,589-590) and call at :1171 | source-verified | wildlifeFactor is a validated optional trailing factor multiplied into pest quality |
-| Persistence to lot | advanceFieldCrop({pestQuality:pestQ}) agronomy.ts:1516; phenology.ts:788-904 | source-verified | damage reaches persisted stand quality consumed by grade accumulation, not merely a scouting note |
-| Hidden truth | wildlifeObservation (wildlife.ts:226-259) | source-verified | adds clamped noise to published values; all-zero truth stays zero; hidden draw not published |
+| Seam-absent identity | `wildlifeFieldFactor` (`wildlife.ts:435-437`) | source-verified | returns exactly 1 when `field.wildlife === undefined` or unplanted |
+| Seam-present damage | `wildlife.ts:438-461` | source-verified | per-species pressure × 0.045 × remaining efficacy, summed, capped at 0.18, rounded to 3 dp |
+| Control suppression | `wildlifeDamageRemainingForSpecies` (`wildlife.ts:357-376`) | source-verified | `min(1 − efficacy)` over active targeting controls; never stacks below best efficacy |
+| Vulnerability gate | `wildlifeVulnerableOnDay` (`wildlife.ts:412-424`) | source-verified | run-day window + planted stand |
+| Agronomy feed | `agronomy.ts:126,571,590,1141,1171,1516` | source-verified | optional trailing factor into `fieldPestQuality`, persisted as `pestQuality` |
+| Observation privacy | `wildlifeObservation` (`wildlife.ts:227-259`) | source-verified | noisy clamped values; hidden draw never published |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `wildlifeToolEntries` (src/farmbench/tools/registry/wildlife.ts:24) declares exactly three entries: `scout_wildlife` (order 91.1, domain `field_work`, phase `M/A/E`, action `scout_wildlife`), `install_wildlife_control` (91.2, `field_work`, `M/A/E`), `get_wildlife_status` (91.3, `field_work`, phase `*`, `readOnly`). Imported at src/farmbench/tools/registry.ts:99 and spread at :147; `TOOL_REGISTRY` (:578) sorts and asserts unique names (:635-644). `providerVisibleTools` (:736) hides only `placeholder === true`; none of the three are placeholders. `exportToolSchemas` (:802) publishes their schemas. No duplicate or shadow registration found. |
-| Reachable | `availableToolsForState` (src/farmbench/tools/registry.ts:714) filters by phase then `available`/`prerequisite` and the `LIVESTOCK_ONLY_TOOLS` set (:701); the wildlife tools declare none of these, so `scout_wildlife`/`install_wildlife_control` are callable in M/A/E and `get_wildlife_status` in all phases. Aliases `noiseMultiplier`/`noise_multiplier` are declared at src/farmbench/tools/input-schema-fallbacks.ts:95-96; `normalizeToolArgKeys` is src/farmbench/tools/registry-types.ts:325. Only real prerequisites are cash for the two paid tools and a valid field id. |
-| Executed | Dispatcher path src/farmbench/runner/dispatcher.ts:832 (`invokeTool`), :857 (`invokeToolInternal`), :915 (`invokeToolCore`); argument validation src/farmbench/runner/tool-validation.ts:39. Handlers are inline in src/farmbench/tools/registry/wildlife.ts:34 (scout), :110 (install), :149 (status) and call engine functions directly — no work orders or Night calls are needed for install/scout. |
-| Effective | Scout mutates `field.wildlife.observations` via `recordWildlifeObservation` (wildlife.ts:668) and posts a debit `crop_protection`/credit `cash` entry (:73-85). Install mutates `field.wildlife.controls` and posts a debit/credit pair (wildlife.ts:619-651). Damage reaches persisted crop state through `wildlifeFieldFactor` (wildlife.ts:430) -> `fieldPestQuality(..., wildlifeFactor, ...)` (agronomy.ts:571,589-590,1171) -> `advanceFieldCrop({ pestQuality: pestQ })` (agronomy.ts:1516) -> phenology quality accumulation (phenology.ts:788-904). |
-| Observable/recoverable | `get_wildlife_status` (registry/wildlife.ts:149) publishes observed pressure, age, staleness, last values and each control's efficacy/threshold/net benefit. `wildlifeAlerts` (wildlife.ts:710) emits species, pressure, severity and an enabling tool; top-level catalogue is at observe.ts:550-561 and :597. Rejections are specific codes: `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD` (only when the caller opts in). |
-| Settled/durable | Both paid tools use `postLedgerEntry` (ledger.ts) and derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')`. `field.wildlife` is a persisted seam (field-state.ts:223, 345-363). `src/farmbench/engine/tick.ts` contains no wildlife-specific mutation, so no tick path was found that clears the seam (source-verified non-interference); runtime survival across a tick was NOT probed. |
-| Repeatable/economical | Pressure is seeded by `rngPhaseCoordinate(...,'wildlife',...)` and `uniform(seed,'wildlife',day,phase,index)` (wildlife.ts:203-221); controls decay by day (`:262-281`). Repeat-season determinism follows from source; a fixed-seed 365-day run was NOT executed (no operator authorization). |
-| Evidence class | Every statement above is **source-verified** by direct file read. **No runtime probe was run.** Earlier audit folders are **historical** and were not used to establish status. |
-
-## Findings that apply to this stage
-
-See `findings-and-fixes.md` for IDs, exact fixes and regression scenarios; stage-local items are listed below.
-
+| Exposed | `wildlifeFieldFactor` is an engine helper with a live caller in `agronomy.ts:1171`; not itself a tool. |
+| Reachable | The seam is created by a real tool call: `recordWildlifeObservation` (`wildlife.ts:668-707`) or `installWildlifeControl` (`:632-639`). |
+| Executed | Agronomy settlement calls `wildlifeFieldFactor(field, completedClock, seed)` (`agronomy.ts:1171`) inside `fieldPestQuality`, which validates `0 ≤ wildlifeFactor ≤ 1` (`:578-580`) and multiplies quality (`:590`). |
+| Effective | `pestQuality: pestQ` is written into `advanceFieldCrop` (`agronomy.ts:1516`), so damage reaches persisted crop quality — not merely a scouting note. |
+| Observable/recoverable | Quality effects appear through crop/harvest reads; observations stay noisy and stale observations do not restore damage (hidden pressure remains authoritative, `wildlife.ts:426-429`). |
+| Settled/durable | Damage is recomputed from persisted seam + clock at settlement; no duplicated damage field. Runtime tick survival not probed. |
+| Repeatable/economical | Deterministic given seed/state; an unprotected planted host field at peak can take damage; unscouted fields stay bit-identical (factor 1). |
 
 ## Stage-specific trace
 
-With a `deer` seam and a planted host crop, pressure on a vulnerable day above the ~0.053 floor produces a factor below 1 when no effective control targets `deer`. The factor multiplies pest quality in fieldPestQuality, persisted on the crop stand and consumed by phenology quality accumulation. No runtime value was computed.
+For deer at a peak-season day with pressure `p ≥ 0.053` and no control: `damage = p × 0.045 × 1`, capped at 0.18. With an active `deer_fence` (efficacy 0.78, no habituation), `remaining = 0.22`, so `damage = p × 0.045 × 0.22`. With `repellent`, remaining rises as `0.62 − elapsed × 0.009` rounded to 3 dp (`controlEfficacy`, `wildlife.ts:262-281`), and reaches 0 after persistence expiry (30 days). A stale sighting (`>30` days) does not zero the damage: `freshWildlifeObservation` only governs *agent-facing* pressure (`wildlife.ts:465-480`).
 
 ## Stage findings and fixes
 
-- WLD-deer-01 (Medium): cap is 0.18, not the prompt's 0.4; maximum single-factor damage is 18 percent.
-- WLD-deer-04 (Medium): disclosed threshold differs from applied floor; a scouting readout can imply no treatment is needed while damage still accrues.
+No engine defect at this stage; the WLD-deer-01 cap and WLD-deer-03 threshold findings concern published constants/advisories. See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: a planted host field with the published seed yields the expected species-pressure and control behavior recorded above.
-- Negative: an unplanted or non-host field returns wildlife factor 1 and an all-zero observation; a blocked install leaves cash and ledger unchanged.
-- Probe status: **not run** (no public-dispatcher authorization); all conclusions are source-derived.
+- Positive: a scouted planted corn field at day 210 with pressure 0.60 yields factor `1 − min(0.18, 0.6×0.045) = 0.973` and persists reduced `pestQuality`.
+- Negative: an unscouted field, or a scouted fallow field, yields factor exactly 1 and unchanged quality.
+- Probe status: **not run**.

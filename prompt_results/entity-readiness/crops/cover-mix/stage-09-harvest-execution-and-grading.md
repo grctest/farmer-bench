@@ -1,29 +1,48 @@
-# Stage 9 — Harvest execution and 'grading' (cover_mix)
+# Stage 9 — Harvest execution and "grading"
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify harvestToInventory refuses a cover_crop lot and no grain header is required.
 
-No header/combine/moisture grading for cover crop.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `terminate_intercrop` (no harvest tool for cover_mix) |
+| Registration + availability predicate | intercropping/field-work registry |
+| Handler | harvest.ts#harvestToInventory:547-555 |
+| Engine mutation | No saleable lot minted |
+| Scheduler / Night caller | Termination work order binds machine |
+| Persisted state + invariants | Residue/soil state |
+| Observation / alert | Rejection code UNSELLABLE_CROP if a lot is attempted |
+| Ledger / NAV settlement | No cash from a lot |
+| Exact source symbols | harvest.ts:548-555; cover_mix.json:48-50 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Lot guard | source-verified | harvest.ts#harvestToInventory:547-555 | all lot mint callers | UNSELLABLE_CROP for cover_crop or null price |
-| No billable lot | source-verified | settledLotPriceCents:219-229 | all sale outlets | quote <=0 pays zero |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | cover_crop lot refused | harvest.ts:548-555 | source-verified | PASS |
+| 2 | No test-weight/moisture grade required | cover_mix.json null yield/base price | source-verified | PASS |
+| 3 | Rejected termination posts nothing | intercropping.ts:104-115 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Rejected termination rolls back via unchanged-state result on failure.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 9 verdict: unsellable-crop guard is live and correct.

@@ -1,9 +1,24 @@
 # Findings and fixes — certified-organic + ecosystem-services farmer
 
-Severity-ranked, re-derived from current source. Regression scenarios are proposed, not executed; no runtime probe is claimed. Prior audit findings about the unwired night audit and auto-log were re-checked and are now fixed; they are recorded only in verification.md as historical.
+Severity-ranked, fully re-derived from current source on 2026-11-28. Regression scenarios are **proposed, not executed**. All material claims are **source-verified** unless labelled otherwise.
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
+| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
 |---|---|---|---|---|---|---|---|
-| F09-01 | Medium | 2,7 | Catalog `organic` declares `transition_years: 3` and 18% premium; `certificationUnreachableThisRun` returns `1095 > 365 - day`, so it never certifies in a 365-day run. Only `organic_transitional` (0y, 9%) and channel-gated `local_csa` (0y, 12%) are reachable in-season. | `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun`, `#certificationDaysRemaining`; `catalog/data/certifications/certifications.json` | Add a one-season organic profile with an explicit reduced premium to the certification catalog (or lower `transition_years` for a designated entry profile), keeping `unreachableThisRun` disclosure for the multi-year tier. | Apply the reachable organic profile and assert a non-zero premium on a covered certified sale inside 365 days. | Apply multi-year `organic` and assert `unreachableThisRun:true`, zero premium, no crash. |
-| F09-02 | Low | 3 | `executeCommand` emits non-agent operations-log entries but has no live caller, so the command-driven entry path is dead; auto-logging now comes only from `recordCompletedWorkOrder`/`withAutoRecordedWorkOrders`. | `src/farmbench/engine/commands.ts#executeCommand` | Either wire it from the work-order command path that builds `FileLogInput`, or remove it and document `recordCompletedWorkOrder` as the sole machine-entry authority. | Execute a recorded command and assert one `filedByAgent:false` entry appended. | Execute it twice with the same id and assert no duplicate and stable log hash. |
-| F09-03 | Low | 1,2,3 | Design docs still describe `auditCertificationsNight` and ordinary work-order auto-logging as unwired; current source wires `auditCertificationsNight` from `finance/lending-night.ts:132` and `recordCompletedWorkOrder` from `scheduler/index.ts:2077`. | `lat.md/agent-readiness.md#Certified and ecosystem-services farmer`; `lat.md/remediation-state.md`; current `src/farmbench/engine/finance/lending-night.ts:132`, `src/farmbench/engine/scheduler/index.ts:2077` | Update the design docs to state the current live callers (documentation change outside this audit's write scope). | Docs and source agree that nightly audit and auto-log fire on a seeded failing/completed draw. | A future re-audit finds the doc still claiming the hooks are dead. |
+| F09-01 | Medium | 2,7 | Catalog `organic` declares `transition_years:3` and `premium_pct:18`; `certificationUnreachableThisRun` returns `3*365 > 365 - day`, true for every day of year 0, so the 18% premium cannot be earned in a 365-day run. Reachable in-season profiles are `organic_transitional` (0y/9%) and `pollinator_friendly` (0y/6%, changed in `d65e9624`); `local_csa` is channel-gated. | `src/farmbench/engine/certifications.ts#certificationUnreachable:176`, `#certificationDaysRemaining:133`; `src/farmbench/catalog/data/certifications/certifications.json` | Add a one-season organic profile with an explicit reduced premium (or a designated entry tier) while keeping `unreachableThisRun` disclosure for the multi-year tier. | Apply a reachable organic profile and assert a non-zero premium on a covered certified sale inside 365 days. | Apply multi-year `organic` and assert `unreachableThisRun:true`, zero premium, no crash. |
+
+## Now-fixed / resolved since prior audit
+
+| Prior item | Current status | Evidence |
+|---|---|---|
+| `auditCertificationsNight` unwired | **Fixed** | Called by `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight:105` (source-verified). |
+| `withAutoRecordedWorkOrders` / machine-filed entries unwired | **Fixed** | `recordCompletedWorkOrder` called by `src/farmbench/engine/scheduler/index.ts:2077` (source-verified). |
+| `executeCommand` dead auto-log path | **Resolved as intentional** | `src/farmbench/engine/commands.ts#executeCommand:69` carries `@intentional-unwired` (line 1) and `lat.md/agent-readiness.md:99` documents it; not an advertised agent loop. |
+| Design docs claiming the hooks are dead | **Fixed** | `lat.md/agent-readiness.md:99` now names both live callers (committed-artifact). |
+| `pollinator_friendly` 2-year transition | **Recently changed** | Catalog now `transition_years:0`, premium 6% (commit `d65e9624`, source-verified). |
+
+## Checked non-findings
+
+- `resolveCertificationSale` is called by every crop sale outlet; caller prices cannot override the catalog premium.
+- `verifyEcosystemCreditsFromState` and `ecosystemCreditPaymentCents` are live; the shape-only helper risk is tracked under F101-03 (narrower credit-stacking lens), not as a certified-sale defect.
+- `file_acreage_report`/`postFsaArcPlc` day-137 check is state-derived, not caller-forged.
+- Records are deduplicated and inspector-visible; machine and agent entries are not double-counted.

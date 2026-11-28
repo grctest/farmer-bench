@@ -1,9 +1,11 @@
-# Stage 1 — Orientation (beekeeper coordination)
+# Stage 1 — Orientation (beekeeper coordination / bloom spray)
 
-**Intent.** See spray windows, pollinator restrictions, hive adjacency and standing before a bloom spray (`lat.md/compliance-trade.md#Application label checks`, `lat.md/community-welfare.md#Community standing`).
+**Intent.** The agent must see spray windows, pollinator restrictions, hive adjacency and standing before spraying (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`, `lat.md/precision-agronomy.md`).
 
-**Source-verified.** `get_apiary_quality` (`tools/registry/foundation.ts#apiaryQuality:563`, registered at `registry/foundation.ts:136,849`) reports colony health/population, placement and `winterRisk`; `get_bee_treatment_guard` is registered (`tools/livestock/bees.ts:23`). `get_bee_spray_status` is registered (`tools/registry/...` per input fallbacks) and `notifyPollinators` status is available through `manage_sprayer action:status` (`tools/registry/sprayer-hygiene.ts:28`). Standing is published via neighbour/community observations; `nearestSensitiveNeighbour` (`community.ts:612`) is used by the siting assessment in `bees.ts:979-987`. Work-window spray status (`SMOKE_RESTRICTED`/`LIGHTNING_WINDOW`) is in `observe.ts:1917-1921`.
+**Source-verified [S].** `get_bee_spray_status` and `get_apiary_quality` are registered tools. `get_apiary_quality` (`foundation.ts#apiaryQuality:609-663`) reports `placement`, grade, health, population and buyer standing. Observation carries spray-hazard and coordination alerts with `requires`/`enablingTool` hints (`bees.ts:766-785`, `observe.ts#buildObservation`).
 
-**Finding (Medium).** `apiaryQuality` does not publish `sitingHazardFactor`, `driftExposureFactor` or beekeeper standing detail; those live only in `ApiaryObservation` (`observe.ts:948`). An agent using only `get_apiary_quality` cannot see whether its hives are on a sprayer route. **Fix:** add siting/drift fields to the quality row.
+**Findings.**
+- **Medium (F36-02) [S]** — the placement label (`yard`/`near_bloom`/`spray_adjacent`) is what the agent sees, but it does not reflect actual hive-to-field geometry, so orientation can mislead the agent about drift risk. **Fix:** expose a geometry-derived exposure factor in the quality row.
+- **Low (F36-04) [S]** — the notice action prerequisite (`hygieneFor` registration) is not surfaced by `get_bee_spray_status`. **Fix:** surface enabling hint.
 
-**Verdict:** enough read surface to orient, with a split-perception caveat; no blocker.
+**Resolved:** spray-status and apiary-quality tools are registered and reachable before harm.

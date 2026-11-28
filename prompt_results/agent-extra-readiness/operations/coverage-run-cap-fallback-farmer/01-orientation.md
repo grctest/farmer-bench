@@ -4,18 +4,15 @@
 Does the agent see the coverage-encoding and cell-addressing contracts before creating orders?
 
 ## Documented intent
-Docs: `lat.md/scheduler.md#Coverage encoding and zone commits`; `lat.md/spatial-internals.md#Cell addressing and hashing`.
+`lat.md/scheduler.md#Coverage encoding and zone commits` and `lat.md/spatial-internals.md#Cell addressing and hashing`: RLE runs, bounded cells and permille fallback.
 
 ## Source-verified trace
-Published constants `WORK_ORDER_MASK_RUN_CAP`/`CELL_CAP`/`FALLBACK_NOTE` and `MAX_COVERAGE_COLS` (`work-orders.ts`:762-768); geometry authority `gridGeometryFor`/`cellRngIndex` (`spatial/grid.ts`). Tool schemas for coverage orders are in `tools/input-schema-fallbacks.*`.
-
-## Runtime probe
-Not probed.
+`src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP:764 = 512`, `#WORK_ORDER_MASK_CELL_CAP:762 = 100_000`, `#MAX_COVERAGE_COLS:766 = 100_000`, `#WORK_ORDER_MASK_FALLBACK_NOTE:768-769` (committed constants). Geometry authority is `src/farmbench/engine/spatial/grid.ts#createGridRef`/`#encodeMaskRuns`. Tool argument keys for coverage orders come from `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema` (`zones`, `zoneIds`, `zoneAcres`, `cellM`). No agent-facing read reports current run/cell counts or which cap applies (grep of `observe.ts` and `registry*`: no `coverageEncoding`).
 
 ## Verdict
-**PARTIAL:** constants are in source and docs; no agent-facing read of current run/cell counts or which cap applies was found.
+**PARTIAL (Low).** Constants are published in source/docs; no live readout of encoding state.
 
-## Finding and fix
-Expose `coverageEncoding` (cellM, cells, runs, cap state) in the order/status view.
+## Fix
+Expose `coverageEncoding` (cellM, cells, runs, cap state) in the work-order/status view.
 
-**Fix:** Low
+**Evidence:** source-verified (`work-orders.ts:762-769`, `input-schema-fallbacks.ts#toolArgSchema`, `observe.ts#buildObservation`).

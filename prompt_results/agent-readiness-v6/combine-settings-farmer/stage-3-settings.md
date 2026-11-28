@@ -1,41 +1,29 @@
-# Stage 3: Settings
+# Stage 3 — Settings (combine-settings farmer)
 
-Pass cylinderConcaveMm, fanRpm, groundSpeedKph, rotorSpeedRpm and sieveOpeningMm to harvest_field; prove which helper live settlement consumes.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`harvest_field` (field-work.ts:343-350, `field_work/*`); handler `createHarvestWorkOrder` (registry-work-order-harvest.ts:93).
+The five settings reach persisted effect data, rotor loss, cracked grain and downstream dockage through a live completion caller; exported schema parity is missing (V32-01).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | field-work.ts:343-350 | source-verified | Partial — no inputSchema (V32-01) |
-| Executed | registry-work-order-harvest.ts:312-345; crop-completion.ts:1873 | source-verified | Pass |
-| Effective | crop-completion.ts:1886-1896 | source-verified | Pass |
-| No double count | crop-completion.ts:2217; machinery-system.ts:1236 | source-verified | Pass |
-| Observable | settings echoed on order | source-verified | Pass |
-| Settled/durable | lot value dockage | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `harvest_field` settings args | `field-work.ts:382-390`; `registry-work-order-harvest.ts:354-395` | source-verified |
+| `combineLossFromSettings` | `harvest.ts:248`; `crop-completion.ts:1873` | source-verified |
+| Rotor/cracked helpers | `machinery.ts#combineRotorLossPct:1374/#crackedGrainDockPct:1403` | source-verified |
+| Double-count guard | `crop-completion.ts:2217`; `machinery-system.ts:1277` | source-verified |
+| Schema gate | `tool-validation.ts#validateToolArgs` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `harvest_field` (`*`) accepts the five settings plus snake aliases.
-- **Registration and availability predicate:** Phase `*` with mature crop; work-order activation prerequisites.
-- **Handler / dispatcher validation & normalization:** Dispatcher `validateToolArgs` returns ok when schema is undefined (tool-validation.ts:54-57); handler bounds-checks concave 0-30, fan 400-1500, ground speed 2-12 (registry-work-order-harvest.ts:354-395).
-- **Engine mutation:** `combineLossFromSettings` supplies rotorLossPct and dockageCentsPerBu; `combineRotorLossPct`/`crackedGrainDockPct` in machinery-system.ts apply only to unflagged lots.
-- **Scheduler / Night caller:** Completion then fleet Night pass; flagged lots skipped.
-- **Persisted state and invariants:** `combineLossApplied` flag prevents a second haircut.
-- **Observation / alert / recovery:** Bad settings reflected in loss fields on the order/lot.
-- **Ledger / NAV settlement:** Dockage reaches lot value and sale cash.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** settings described but no `inputSchema` on `harvest_field` (V32-01); handler bounds-checks concave/fan/ground speed.
+- **Registration & availability:** `field-work.ts#fieldWorkToolEntries`, `phase:'*'`.
+- **Handler:** `createHarvestWorkOrder` stores settings in effectData; `combineLossFromSettings` runs at completion (source-verified live caller).
+- **Engine mutation:** loss-adjusted yield and cracked-grain dock persist on the lot.
+- **Scheduler/Night caller:** Night `combineRotorLossPct`/`crackedGrainDockPct` skip flagged lots (V32-02 verified guard).
+- **Persisted state/invariants:** `combineLossApplied:true` on lot; no double charge.
+- **Observation/alert:** cracked-grain report in sale/observation.
+- **Ledger/NAV settlement:** dockage reaches cash once.
+- **Exact source symbols:** `harvest.ts#combineLossFromSettings`, `crop-completion.ts:1873`, `machinery.ts#combineRotorLossPct/#crackedGrainDockPct`.
 
-## Findings raised here
-
-- V32-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-- V32-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V32-01 (Low) — add typed input schema. The live completion caller proves which calculator settlement consumes; no cosmetic-only behavior.

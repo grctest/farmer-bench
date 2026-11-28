@@ -1,15 +1,31 @@
-# Stage 11 — Observation and the next enabling tool
+# Stage 11: Observation and the next enabling tool
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **observation and the next enabling tool** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Observation | `buildObservation` contractor slice `engine/observe-views.ts:3180-3408` (bookings + 8-week quotes for spraying/harvest/till/drill); typed at `engine/observe.ts:2078-2146`; alerts `engine/observe-alerts.ts:1612-1697` cover till/bale/plant only | source-verified |
+| Seed defect | Booking `remainingCapacityPct` uses hardcoded `'farmbench'` (OBSSEED) | source-verified |
+| Alerts | No service-specific alert for this service; `observe-alerts.ts:1612-1697` covers till/bale/plant only, but the compact booking slice partially compensates | source-verified |
+
+## Gate assessment
+
+Gate failure(s): TD-OBSSEED, TD-Q9 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Quotes / share / crew days / week/field / cost / drainage state / blowout-outlet status / external labour | `machinery.ts:531-581,1982-1999,2879,3038-3039`; `observe.ts:2443`; `observe-views.ts` drainage block | source-verified | Partial |
-| Alerts name next action (book, meet quote, complete `till`, repair blowout, service outlet, cancel) | `observe-alerts.ts:1613-1691` (`till` alert for `productId==='till'`, not `tiling`); `agronomy-field-weather.ts:150-154` blowout notice; `water-operations.ts:540-625` | source-verified | No tiling-specific booking alert |
 
-## Trace
-The hire response discloses `tileInstalled` and `tileWaterloggingRelief` (`machinery.ts:3038-3039`), and the Night notice reports relief (`coop-system.ts:1190`). Blowout notices and outlet state are emitted by the drainage systems (`agronomy-field-weather.ts:150-154`; `water-operations.ts:540-625`). However, the `tillBookingAlerts` helper filters `item.productId === 'till'` (`observe-alerts.ts:1616`), so a `tiling` booking gets no compact-observation alert naming `cancel_contractor_booking` or the next repair step. `buildObservation` publishes only `allowExternalLabor` and counts (`observe.ts:2443-2455`) (TD-05).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Observation | `buildObservation` | source-verified |
+| Seed defect | `remainingCapacityPct` | source-verified |
+| Alerts | `observe-alerts.ts:1612-1697` | source-verified |
 
-## Verdict
-**Partially functional** — tool responses disclose drainage state; compact observation lacks a tiling booking alert.
+## Findings raised by this stage
+
+TD-OBSSEED, TD-Q9

@@ -1,33 +1,39 @@
 # Verification — ecosystem-credit stacking farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench`, copied during this audit.
-- **committed-artifact** — `lat.md/` design docs (marketing-channels#Ecosystem markets, entity-readiness-implementation, enterprise-economics, agent-readiness) and root README/CHANGELOG; design intent only.
-- **historical** — prior audit folders, not consulted as authority.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher probe or live model.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `marketing-channels.md#Ecosystem markets`, `agent-readiness.md#Certified and ecosystem-services farmer`, `entity-readiness-implementation.md#Finance, certification and program authority fixes`, `enterprise-economics.md#Ancillary income`, `agent-readiness.md#Counterfactual lens coverage`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-| Cited symbol | Current owner and line | Status |
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F101-01/02/03 and the resolved-status re-checks. |
+| committed-artifact | `lat.md` program-authority claims; catalog practices in `programs.json`. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
+
+## Recorded persona parameters
+
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+
+## Direct source chain establishing F101-01
+
+1. `programs.json` defines three practices: `cover_crop`, `nutrient_management`, `habitat_strip`.
+2. `ecosystemPracticeEligible:89` keeps them distinct **at enrollment** (`program.practice === practice`).
+3. `requiredActionsForPractice:203-208` returns `['plant']` for all three at **verification**.
+4. `ecosystemFieldPracticeEligible:211` calls `evaluatePracticeEvidence` with those required actions and any agent-filed `plant` entry on the field.
+5. `verifyEcosystemCreditsFromState:336-388` has no cross-program/per-year distinction beyond `lastVerificationYearIndex`. Therefore one filed action can verify all three programs. This is a source-level authority collapse, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
 |---|---|---|
-| `ecosystemPracticeEligible` | `engine/ecosystem-markets.ts:89` | present |
-| `ecosystemEvidenceValid` | `engine/ecosystem-markets.ts:174` | present |
-| `verifyEcosystemCreditsForYear` | `engine/ecosystem-markets.ts:300` | present |
-| `ecosystemCreditPaymentCents` | `engine/ecosystem-markets.ts:563` | present |
-| `ecosystemCreditsNavCents` | `engine/ecosystem-markets.ts:391` | present |
-| `programsToolEntries` | `tools/registry/programs.ts:248` | present |
-
-No cited symbol was stale or absent. Additional wiring verified live: `verifyEcosystemCreditsFromState` called at `advanced-systems.ts:1557`; `ecosystemCreditsNavCents` called at `scoring.ts:154,677,1041`; `ecosystemPendingClawbackCents` at `advanced-systems.ts:254`; `expireEcosystemRecordsForState` at `compliance.ts:250`; `ecosystemEnrollmentRecordForSeason` at `programs.ts:829`.
-
-## Source-derived facts
-
-- Catalog `programs.json` has exactly three programs with distinct `practice` strings (`cover_crop`, `nutrient_management`, `habitat_strip`) and distinct prices (1800/900/2200 cents per credit).
-- `requiredActionsForPractice` (`verification.ts:203`) returns `['plant']` for all three practice tokens — the stacking gap is source-verified arithmetic, not a runtime observation.
-- `PracticeEvidenceRecord` (`verification.ts:561`) has no year/day field; `evaluatePracticeEvidence` has no clock parameter — stale-evidence reuse is a source-verified structural gap.
-- Settlement is one-time (`note: 'credits settled'` guard at `advanced-systems.ts:1611`) and posts `debit cash / credit other_income`, so cash increases (`ledger.ts#accountBalanceCents`).
-- `verifyEcosystemCreditsForYear` dedupes on `lastVerificationYearIndex === yearIndex`.
+| One action → three credits | **Open as F101-01** | mapping comparison (source-verified). |
+| Stale evidence | **Open as F101-02** | `PracticeEvidenceRecord:563` (source-verified). |
+| Shape-only helper | **Open as F101-03** | `verifyEcosystemCreditsForYear:303` (source-verified). |
+| Program authority fixes | **Resolved** | `entity-readiness-implementation.md` + current source (source + committed-artifact). |
 
 ## Limits
 
-No dispatcher path was executed, and no fixed-seed 365-day season was run. Source-only reasoning establishes the two integrity defects and the single-payment/permanence wiring, but cannot prove runtime success or persona profitability.
+Source reasoning establishes the integrity defects and the wired payment/permanence mechanics; it cannot prove a dispatcher path succeeds, that credits settle, or that the stack is profitable. Economic verdict: **Not verifiable**.

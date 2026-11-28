@@ -1,38 +1,28 @@
-# Stage 4: Shelf life and spoilage — freezing
+# Stage 04 — Shelf life and spoilage — freezing line
 
-**Verdict: Fully functional.**
+**Stage verdict:** Partially functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+`advanceProcessingNight` ages batches and applies one 0.6 haircut past 180 days with a cash-neutral write-down; observation discloses no age/days-to-expiry (VF2).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Shelf-life haircut 0.6 applied once past the dated life | `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE:283, #advanceProcessingNight:824-895` | source-verified | CF5 |
-| Night caller | `src/farmbench/engine/labor-system.ts:691 (`advanceProcessingNight`)` | source-verified | — |
-| Cash-neutral ledger write-down posted | `src/farmbench/engine/value-added-processing.ts:842-869` | source-verified | CF5 |
-| Spoiled flag prevents a second write-down | `src/farmbench/engine/value-added-processing.ts:831-836, 888-892` | source-verified | CF5 |
+| Nightly caller | `engine/labor-system.ts:691` | source-verified | PASS — `advanceProcessingNight(next, clock)` on the shared night path. |
+| Shelf-life haircut | `engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE:283 / #advanceProcessingNight:825-831` | source-verified | PASS — 0.6 once when `now >= produced + shelfLifeDays`. |
+| Ledger write-down | `engine/value-added-processing.ts#advanceProcessingNight:836-863` | source-verified | PASS — one `losses`/`inventory` posting; `batch.spoiled` guard prevents a second. |
+| Age disclosure | `engine/observe-alerts.ts#valueAddedObservation:1435-1445 / #valueAddedAlerts:1419-1432` | source-verified | FAIL-ish — counts only; no `ageDays`/`daysToExpiry` (VF2). |
+| In-horizon expiry | `engine/value-added-processing.ts#PROCESSING_LINES:freezing` | source-verified | PASS — shelf life is in-horizon. |
 
 ## Complete trace
 
-- **Scheduler / Night:** labor-system.ts:691 runs `advanceProcessingNight` in the canonical night slot.
-- **Engine mutation:** Expired batch output lots reduced to 40% of value; `batch.spoiled=true`.
-- **Ledger / NAV:** `losses` debit / `inventory` credit for the haircut; NAV inventory bucket falls by the same amount.
-- **Observation:** `valueAddedAlerts` (observe-alerts.ts:1413) and status expose spoiled batches.
+1. Public tool/action: none for the night pass; the observable surface is `get_value_added_status` (`phase '*'`) and the observation tail.
+2. Registration/availability: `advanceProcessingNight` is an engine helper, not a tool; runs from the shared Night/labour path on any farm that has `valueAdded.batches`.
+3. Handler/engine mutation: filter `!spoiled && now >= produced + shelfLifeDays`; reduce each expired lot's `valueCents` by `SHELF_LIFE_SPOILAGE_SHARE`; set `batch.spoiled = true`; post one cash-neutral `losses`/`inventory` entry.
+4. Scheduler/Night: `labor-system.ts:691`. Persisted state/invariants: one write-down per batch; `computeNav` inventory bucket falls by the same amount.
+5. Observation/alert: `value_added:spoilage` alert names `get_value_added_status`; compact `valueAddedObservation` publishes counts only; the status tool exposes raw `producedYearIndex/producedDay/shelfLifeDays` from which age is derivable but not published (VF2).
+6. Ledger/NAV: write-down posted once; no cash movement. Repeat nights on a spoiled batch post nothing.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF5
-- CF7
-
-## Regression proposals
-
-- **Positive:** Crossing the shelf-life boundary posts one write-down and visibly lowers lot value and NAV.
-- **Negative:** A second night on the same spoiled batch posts no further entry and value is unchanged.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

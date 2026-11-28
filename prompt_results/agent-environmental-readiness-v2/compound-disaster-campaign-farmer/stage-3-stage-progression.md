@@ -1,18 +1,29 @@
-# Stage 3 — Stage progression
+# Stage 3 — Stage progression: do hazards fire in sequence and become visible incidents?
 
-**Question:** does each hazard fire in sequence, and are active campaigns visible to the agent?
+Purpose: trace each stage into an active, agent-visible incident. **Verdict: stages fire as events; only flood/outage auto-open playbooks.**
 
-## Source-verified mechanics
+## Design intent
 
-- `activeCompoundDisasters(campaignId, startDay, day)` (`weather-compound-disasters.ts:199-210`) filters the schedule to `[startDay, endDay]`; `get_disaster_campaign` publishes both full schedule and active stages (`registry/events.ts:168-195`).
-- `createEventSystem` (`src/farmbench/engine/events.ts:289-405`) rolls catalog hazards per phase, then at Night iterates `activeCompoundDisasters`; a step fires only when `step.startDay === clock.day`, creating an `EventState` with `campaignId`, severity band and `durationDays * 4` ticks (`:376-403`).
-- Duplicate suppression uses the deterministic id `EV-<year>-campaign-<id>-<kind>-<startDay>` (`events.ts:383-384`), so re-running a night cannot duplicate a stage.
-- `CAMPAIGN_STEP_EVENT_IDS` (`events.ts:275-287`) maps each step kind to a catalog event id (e.g. `hail→hail`, `replant_squeeze→replant_squeeze`), so stages reach the same event system that prices losses.
-- Stage visibility is available via `get_disaster_campaign.activeStages`, `get_events` summaries, and `externalities.activeHazardCount` in the observation.
+`lat.md/events-markets.md#Events`:25 and `#Event magnitude and breadth`:39; `lat.md/compliance-trade.md#Records and logbooks`:73 for claim records.
 
-## Gaps / broken
+## Source verification
 
-- `activeCompoundDisasters` is evaluated at `clock.day` from `state.clock`, but `createEventSystem` uses `context.completedClock` for the roll (`events.ts:295`); the two clocks are aligned by `runTick`'s advance-first rule, but this is an assumption, not an enforced invariant.
-- Overlapping steps at the same `startDay` both fire (dedup by kind), so the campaign genuinely stacks — but `get_disaster_campaign.activeHazardCount` adds `active.length` to already-active events (`registry/events.ts:177-182`), which can double-count a campaign step that also appears in `state.events`.
+- `events.ts:383-403` creates a real `EventState` for each fired campaign step and emits a `COMPOUND_EVENT_FACTOR` notice when hazards overlap `[source-verified]`.
+- `events.ts:552-581` auto-opens incidents only for `flood` and `power_outage`/storm-outage ids; hail, wind and replant_squeeze stages are skipped (M3) `[source-verified]`.
+- `emergency-response.ts:29-140` defines per-kind incident loss profiles and deadlines that would apply once opened `[source-verified]`.
 
-**Verdict:** sequence progression is real and visible; hazard counting can double-count. **Runtime-probed: none.**
+## What works
+
+Scheduled stages become real events with notices, and overlap produces an agent-visible compound-factor notice before losses.
+
+## What is broken or missing for an AI agent
+
+- **M3:** three of the four prompted stages never produce a playbook incident automatically, so the agent must know to call `open_incident` manually `[source-verified]`.
+
+## How to fix
+
+Extend the event→incident mapping to hail/wind/replant_squeeze. See `findings-and-fixes.md` M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

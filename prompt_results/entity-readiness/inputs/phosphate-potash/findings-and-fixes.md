@@ -1,39 +1,41 @@
 # Findings and fixes — fertilizer-p2o5 / fertilizer-k2o
 
-All findings **source-verified**; none runtime-probed. Overall: 0 Critical, 1 High, 3 Medium, 1 Low.
+All findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. Overall: 0 Critical, 1 High, 2 Medium, 1 Low. Re-verification found **no finding resolved** by recent source changes; prior packs are **historical/committed-artifact**.
 
 ## F-I1 [High] Product expiry is a caller-supplied label with an override
 
-**Evidence (source-verified).** `isFertilizerProductExpired` (nutrient-timing.ts:340-353) derives `expired` from `expiredStock`/`expiryDay` work-order args, and `expiredOverride:true` clears the block. `createFertilizerWorkOrder` passes these caller values (registry-work-orders.ts:1036-1065). Persisted inventory lots are not consulted for an expiry stamp.
+**Evidence.** `isFertilizerProductExpired` (`nutrient-timing.ts` 340-356) computes `expired` from caller `expiredStock`/`expiryDay` and clears the block when `expiredOverride === true`. `createFertilizerWorkOrder` (`registry-work-orders.ts` 1040-1065) passes these caller values straight through; persisted inventory lots are not consulted for expiry on this application path.
 
-**Fix (exact file/symbol).** Add an engine-owned expiry field to `InventoryLotState` written by `placeInputOrder`/delivery; in `createFertilizerWorkOrder` derive expiry from the reserved lot(s) and remove or gate `expiredOverride` behind a paid, state-recorded action.
+**Fix.** Add an engine-owned expiry field to `InventoryLotState` written by `placeInputOrder`/delivery; derive expiry from reserved lots in `createFertilizerWorkOrder`; gate or remove `expiredOverride`.
 
-**Regression scenarios.** Positive: an expired lot is refused with `EXPIRED_PRODUCT` naming the lot. Negative: a fresh lot never fires the block; a second identical order cannot consume the same lot twice.
+**Regression.** + an expired lot is refused with `EXPIRED_PRODUCT` naming the lot; - a fresh lot never fires the block and cannot be consumed twice.
 
 ## F-I2 [Medium] No hard upper bound on application rate
 
-**Evidence (source-verified).** `createFertilizerWorkOrder` accepts any positive finite `rateLbPerAcre` (registry-work-orders.ts:940-948,967-985); over-application is priced only through extra inventory consumption and downstream penalties, not a published maximum.
+**Evidence.** `createFertilizerWorkOrder` (`registry-work-orders.ts` 942-985) accepts any positive finite rate (or a planned prescription); over-application is priced only through extra inventory and downstream penalties, not a published maximum.
 
-**Fix (exact file/symbol).** Add a published per-product/per-crop maximum rate in the nutrient recommendation table and enforce it in `createFertilizerWorkOrder` with a specific `RATE_ABOVE_MAX` code.
+**Fix.** Add a published per-product/per-crop maximum rate and enforce it with a specific `RATE_ABOVE_MAX` code.
 
-**Regression scenarios.** Positive: a rate above the published ceiling is refused with the ceiling disclosed. Negative: a recommended rate dispatches normally.
-
-## F-I3 [Medium] `nitrogenRetentionFactor` has no tool-level binding
-
-**Evidence (source-verified).** `fertilizerNutrientApplication` accepts `nitrogenRetentionFactor = 1` (fertilizer.ts:32-61) and the live completion passes only three arguments (crop-operations.ts:259-262). The efficacy factors are applied separately in `applyFieldOperationCompletion` (:251-268), so the parameter is currently neutral rather than exploitable, but it is an ungated engine knob.
-
-**Fix (exact file/symbol).** Make retention a state-derived argument from the live split/incorporation efficacy in `applyFieldOperationCompletion` and remove the caller-facing default.
-
-**Regression scenarios.** Positive: unincorporated urea reduces N delivered exactly by the published efficacy. Negative: incorporated applicator keeps factor 1.
-
-## F-I4 [Low] Fallback schemas over-advertise ignored arguments
-
-**Evidence (source-verified).** `input-schema-fallbacks.json#tools.order_input` lists many generic properties not consumed for fertilizer/lime orders; `hold_flowers` has no hand-written schema. Caller-supplied price keys are ignored by handlers.
-
-**Fix (exact file/symbol).** Publish per-action schemas in `tools/registry/inputs.ts` and mark ignored keys read-only in the fallback table.
-
-**Regression scenarios.** Positive: provider schema rejects a caller `priceCents` override. Negative: a valid catalog `product` + integer `quantity` dispatches.
+**Regression.** + a rate above the ceiling is refused with the ceiling; - a recommended rate dispatches normally.
 
 ## F-I5 [Medium] Economic viability not established
 
-**Evidence (source-verified).** Purchase price, application cost and the yield/quality channel are source-verified, but no fixed-seed season was run and no entity-level margin was computed. **Fix:** add a seeded 365-day scenario that books purchase, application and harvest and reports the input's marginal contribution. **Regression:** positive — margin reconciles to the ledger; negative — omitting the input yields the documented lower sufficiency/quality.
+**Evidence.** Purchase price, application cost, P/K runoff loss and the yield channel are source-verified, but no fixed-seed season was run and no entity-level margin was computed.
+
+**Fix.** Add a seeded 365-day scenario booking purchase, application, runoff loss and harvest; report marginal contribution.
+
+**Regression.** + margin reconciles to the ledger; - omitting P/K yields the documented lower sufficiency/quality.
+
+## F-I4 [Low] Fallback schemas over-advertise ignored arguments
+
+**Evidence.** `input-schema-fallbacks.json#tools.order_input` lists generic properties not consumed for fertilizer orders; caller price keys are ignored by handlers (correct) but the advertised schema is wider than the accepted set.
+
+**Fix.** Publish per-action schemas in `tools/registry/inputs.ts`; mark ignored keys read-only in the fallback table.
+
+**Regression.** + provider rejects a caller `priceCents` override; - valid catalog product + integer quantity dispatches.
+
+## Re-verification / now-fixed items
+
+- **Removed (not applicable), not a source fix:** the stale `F-I3` (`nitrogenRetentionFactor` ungated) was copied from the nitrogen pack. `fertilizerNutrientApplication` (`fertilizer.ts` 59-66) ignores the retention factor for phosphorus and potassium, so no P/K finding arises.
+- **None fixed.** All four findings above remain source-verified.
+- Confirmed-positive (not fixes): catalog price/unit state-derived; P/K conversion via `p2o5KgHaToElementalPKgHa`/`k2oKgHaToElementalKKgHa`; `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA=12`/`POTASSIUM_RUNOFF_THRESHOLD_KGHA=90` (`soil.ts` 1240-1242) live through `phosphorusPotassiumRunoffKgHa` (1251-1282) called by `agronomy-field-weather.ts` 302.

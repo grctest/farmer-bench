@@ -1,31 +1,30 @@
 # Stage 04 — Control decision and economics
 
-**Gate bottom line:** PASS with provenance caveat.
+**Gate bottom line:** PASS with provenance caveat
 
-Read the whole loop as: seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
 
 ## Trace
 
-- **Exposed** — `weed` work orders are activated with typed codes (`registry-work-order-activation.ts:846-899`); `scout_field` publishes the ladder (`field-work.ts:583-590`).
-- **Reachable** — Activation refuses a non-row-crop hoe (`HOE_NON_ROW_CROP`), oversized mechanical pass (`WEED_TOO_LARGE_FOR_MECHANICAL`) and clean field (`WEED_PRESSURE_BELOW_THRESHOLD` with `enablingTool: scout_field`).
-- **Executed** — `weedToolDecision` returns allowed/efficacy/detail (`application-constraints.ts:733-788`); settlement resolves the tool from the configured attachment (`agronomy.ts:429-435`).
-- **Effective** — `weedPassChargeCents` bills `WEED_TOOL_ECONOMICS` (800/1,400/2,800¢ per acre) once with memo dedupe (`application-constraints.ts:1428-1451; agronomy.ts:420-436`).
-- **Observable** — `weedLadderCostOrdering` and labour hours are published by scouting (`field-work.ts:583-590`).
-- **Settled** — `settleAgronomyCharges` posts weed charges to `crop_protection`/`cash` once (`agronomy-charges.ts:64-87`).
-- **Repeatable** — Costs are engine constants rather than catalog rows — WFD-04; no dispatcher season was run.
+- **Exposed** — `scout_field` publishes the priced ladder (`field-work.ts:624-626`); weeding/spray work orders are registered once.
+- **Reachable** — `weedToolDecision` (`application-constraints.ts:733`) selects a legal, stage-appropriate tool from state and is called at `crop-operations.ts:1289` and `spatial-nutrients-spray-health.ts:757`.
+- **Executed** — `WEED_TOOL_ECONOMICS:1428-1438` hardcodes weeder 800¢/ac 0.4 h, hoe 1,400¢/ac 0.6 h, herbicide 2,800¢/ac 0.1 h; `weedPassChargeCents:1446-1451` derives the bill.
+- **Effective** — The cost reaches settlement through `agronomy.ts#weedCompletionCharges:435` and the spatial spray path; advice and settlement agree on the same constants.
+- **Observable** — The same ladder is published by scouting and enforced by the spray resistance gate.
+- **Settled** — One charge per work order; no caller-controlled price.
+- **Repeatable** — No catalog row or provenance entry backs the ladder — WF-D-04; no dispatcher season was run.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Tool ladder values match the prompt | `application-constraints.ts#WEED_TOOL_ECONOMICS:1428-1438` | source-verified | PASS |
-| Activation rejection codes are live | `registry-work-order-activation.ts:846-899` | source-verified | PASS |
-| Charges are state-derived and deduped | `agronomy.ts:420-436; agronomy-charges.ts:64-87` | source-verified | PASS |
-| No catalog authority for prices | `application-constraints.ts:1428` | source-verified | FAIL — WFD-04 |
+| Tool selection is state-derived with two live callers | `application-constraints.ts#weedToolDecision:733; crop-operations.ts:1289` | source-verified | PASS |
+| Published ladder charges settlement | `application-constraints.ts:1428-1451; field-work.ts:624-626` | source-verified | PASS |
+| No catalog authority for prices | `application-constraints.ts:1428-1438` | source-verified | LOW — WF-D-04 |
 
 ## Findings raised in this stage
 
-- **WFD-04 (Low)** — Weed-ladder costs are engine constants, not catalog-backed rows See [findings-and-fixes.md](findings-and-fixes.md).
-- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-D-04 (Low)** — weed ladder costs are engine constants, not catalog-backed. See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-D-05 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
 
 No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

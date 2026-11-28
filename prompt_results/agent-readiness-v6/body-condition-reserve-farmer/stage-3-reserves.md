@@ -1,43 +1,38 @@
-# Stage 3: Reserves — body-condition-reserve-farmer
+# Stage 3: Reserves — body-condition and reserve farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-`manage_livestock action=reserves`, feed and water top-ups, quality reports, freeze effects and nominal stored-feed valuation.
+`manage_livestock action=reserves`, feed/water top-ups, quality reports, freeze effects and nominal stored-feed valuation.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `manage_livestock` multi-action entry routes feed/water/reserves actions | source-verified |
-| Coverage math | `reserveCoverageDays` and `reserveCoverageDaysForHerd` divide persisted reserves by per-head needs | source-verified |
-| Quality | `reserveQualityReport` and `NOMINAL_FEED_VALUE_CENTS_PER_KG` value stored feed | source-verified |
-| Freeze | `waterFreezeFraction` reduces available water in winter | source-verified |
-| Allocation | `allocateSequentialShares` distributes feed/water deterministically | source-verified |
-| Alerts | `reserveAlerts`/`nutritionShareAlerts` name `manage_livestock`/`manage_water` | source-verified |
-| Ledger / NAV | Top-ups post cash once; feed value is carried in herd/reserve NAV | source-verified |
-| Invariants | Livestock invariants bound reserve quantities | source-verified |
+| Exposed | `manage_livestock` reserve actions are registrations | source-verified |
+| Reachable | Herd and cash prerequisites | source-verified |
+| Executed | Reserve mutations post cash/ledger | source-verified |
+| Effective | `reserveCoverageDays`, `reserveQualityReport`, `waterFreezeFraction`, `NOMINAL_FEED_VALUE_CENTS_PER_KG` | source-verified |
+| Observable | Reserve days and quality in status/alerts | source-verified |
+| Settled | `postLedgerEntry` for purchased feed/water | source-verified |
+| Repeatable | Repeat top-ups bounded by reserves | source-verified |
 
 ## Positive path
 
-A top-up raises persisted feed/water, extends cover days and improves the quality report on the next read.
+A timed top-up raises reserve cover days and quality before a freeze.
 
 ## Negative / guard path
 
-A frozen water source reduces usable water; the alert now points to the real tool. No new defect at this stage.
+Insufficient cash or invalid quantities refused with unchanged state.
 
 ## Exact source citations
 
-- src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
-- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays#reserveCoverageDaysForHerd#reserveQualityReport#NOMINAL_FEED_VALUE_CENTS_PER_KG#allocateSequentialShares#waterFreezeFraction
+- src/farmbench/tools/registry/foundation.ts#manageLivestock; src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
+- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDaysForHerd#reserveQualityReport#NOMINAL_FEED_VALUE_CENTS_PER_KG#waterFreezeFraction
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage; prior BC-01 is closed.
+**source-verified** throughout; no **runtime-probed** claim.

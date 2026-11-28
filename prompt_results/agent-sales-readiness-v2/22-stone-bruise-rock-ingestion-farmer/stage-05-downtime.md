@@ -1,24 +1,27 @@
-# Stage 5: Downtime
+# Stage — Downtime
 
-**Auditor question.** Verify the resulting downtime consumes field-work days and blocks work orders.
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-A damaged combine should be unavailable for subsequent orders.
+Does the downtime consume field-work days and block work orders?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/harvest.ts#applyHarvestDowntime` (`:437+`) sets `readyTick`, `outOfService:true` and `partsStatus:'ordered'` on the machine; `crop-completion.ts:1905-1911` calls it with `rockOutcome.downtimeDays`. `engine/observe-views.ts:1530-1538` reports the machine as `grounded` while `outOfService` or condition <40. The machinery Night repair path clears the seam once `readyTick` elapses (doc comment at `harvest.ts:432-436`).
+`src/farmbench/engine/crop-completion.ts#applyHarvestDowntime`; `scheduler/work-orders.ts`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Source-verified caller chain; not dispatcher-observed in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS — downtime is applied to machine state and consumed by the scheduler.
 
-**WORKS (source-verified) — downtime is a real machine-state mutation, not a notice.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Add a seeded work-order probe that a second harvest order is refused while `outOfService` is true.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

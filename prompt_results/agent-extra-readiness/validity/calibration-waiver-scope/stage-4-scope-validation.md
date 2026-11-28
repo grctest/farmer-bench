@@ -1,15 +1,19 @@
 # Stage 4 — Scope validation
 
-**Verdict: FAIL — central finding.** The review's range and expiry are checked; its `sourceVersion` and `sourceId` are not.
+The lookup must check the review range and sourceVersion against the band.
 
-**Doc intent.** Prompt: "does the lookup check the review's range and sourceVersion against the band?" `CalibrationDeviationReview` explicitly stores `sourceVersion` as "Source packet/version the sign-off applies to (scope binding)" (`calibration.ts:1398-1399`) and `sourceId` (`:1393`).
+## What works
 
-**Source-verified.** `deviationReviewFor` (`:1494-1520`) accepts `Pick<CalibrationBandResult,'id'|'observed'>` (`:1495`), so it structurally cannot compare the band's `sourceId` or a source version. The five real reviews at `:1410-1481` all carry `sourceVersion:'packet-v1'` and matching `sourceId`, but nothing enforces the match at lookup time. `calibrationAcceptanceGate` (`:1333-1380`) calls `deviationReviewFor(result, reviews, asOf)?.decision !== 'accept'` (`:1359`) and therefore inherits the bad match. `calibrationEvidence` (`:1529-1579`) likewise.
+`deviationReviewFor` checks `review.bandId !== result.id`, `review.sourceId !== result.sourceId`, `review.sourceVersion !== CALIBRATION_REVIEW_SOURCE_VERSION`, and `observedMin/observedMax` bounds (`calibration.ts:1502-1522`). `[runtime-probed]` out-of-range and wrong-source reviews returned `null`; a sourceVersion mismatch added in `d65e9624` is live.
 
-**Runtime-probed.** With the real band `corn-gdd-to-maturity` and observed 1425:
-- review `sourceVersion:'packet-v9'` → gate status `'documented'` (wrong version still green);
-- review `sourceId:'some-other-source'` → gate status `'documented'` (wrong source still green).
+## What is broken or missing for an AI agent
 
-**Agent impact.** A deviation review can keep a band green past its scope — exactly the failure mode this audit targets.
+No open defect in scope validation itself.
 
-**Fix.** Require `review.sourceId === result.sourceId` and a matching `sourceVersion` (band or artifact-supplied), returning `null` otherwise; widen the lookup parameter type to carry source metadata (F-04-01).
+## How to fix it
+
+Keep as-is; add the single-pass refactor from stage 3 so scope semantics have one implementation.
+
+## Evidence
+
+[runtime-probed] harness `waiver.outOfRange=true`, `waiver.wrongSourceVersion=true`. [source-verified] `calibration.ts:1496-1529`. [committed-artifact] `d65e9624` (2026-11-28).

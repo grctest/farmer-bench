@@ -1,13 +1,19 @@
 # Stage 6 — Release report
 
-**Verdict: PASS.** The aggregate report sets `publishable` only when every returned gate passes and names the failed ids in its evidence strings.
+The aggregate release report must deny publication when a required verifier is absent.
 
-**Doc intent.** `lat.md/validity.md#Publication gates`: `validityReleaseReport` turns results into a publish/no-publish decision "setting `publishable` only when every gate passes"; each result carries its own evidence string.
+## What works
 
-**Source-verified.** `validityReleaseReport(evidence, verifiers)` (`src/farmbench/validity/gates.ts:250-259`) calls `evaluateValidityGates(evidence, verifiers)` and returns `{ publishable: results.every(r => r.pass), results }`. `ValidityReleaseReport` type at `:169-172`. Downstream, `evaluatePublicationGate` (`publish-gate.ts:47-57`) combines with `productionVerifiersSatisfied` and formats a `reason` listing failed gate ids. `validityEvidenceComplete` (`evidence.ts:83-87`) also requires `results.length >= 9`. `scripts/validity-gates.ts` prints the report and exits 0 only when `report.publishable && verifiersSatisfied` (`:117-136`), and its self-check/collect paths do the same (`:213-222`, `:373-374`).
+`validityReleaseReport` (`gates.ts:253-262`) returns `{publishable: results.every(pass), results}`; every result carries an `evidence` string naming the observed numbers (`:31-36`). `evaluatePublicationGate` (`publish-gate.ts:49-65`) combines it with `verifiersSatisfied` and `evidenceComplete`, and returns a reason such as `verifier results were null or mismatched`.
 
-**Runtime-probed.** `publishable` flipped exactly with gate results: `false` for `{}`/null verifiers, `true` for the real pair; result count 9. No report was emitted through the CLI (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The decision logic is trustworthy; its input evidence and agent reachability are the weak seams.
+The nested-evidence shape bug (stage 2) makes the report deny for the wrong reason: sections are silently absent rather than verifier-backed failures. The operator cannot distinguish "no evidence supplied" from "evidence supplied but verifier missing" without reshaping by hand.
 
-**Fix.** None to the aggregate logic.
+## How to fix it
+
+Normalize the evidence input (stage 2 fix), then make the reason string distinguish absent sections from verifier failures explicitly.
+
+## Evidence
+
+[runtime-probed] publish CLI reasons for both shapes. [source-verified] `gates.ts:253-262`; `publish-gate.ts:49-73`.

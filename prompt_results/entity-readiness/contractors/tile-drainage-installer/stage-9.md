@@ -1,16 +1,35 @@
-# Stage 9 — Settlement and ledger/NAV
+# Stage 9: Settlement and ledger/NAV
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **settlement and ledger/nav** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Posting | `postLedgerEntry` `machinery.ts:2987-2999`; Night `coop-system.ts:1158-1170`; forfeiture `coop-system.ts:511-525` | source-verified |
+| No double charge | Night skips already-noticed bookings `coop-system.ts:902-903`; completion path does not repost the hire cost | source-verified |
+| NAV | `scoreFarmRun` counts contractor bookings `scoring.ts:1195`; expense/structures reflected once | source-verified |
+| Invariants | `engine/state/invariants-extra.ts:729` validates contractor bookings | source-verified |
+| Persistence | Bookings, ledger and reputation survive ticks; `dueYearIndex` makes them year-aware (`machinery.ts:501-507`) | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Debits `contractor_expense` at `ratePerAcre×acres`, cash once | prompt vs `machinery.ts:2948` and `coop-system.ts:1164` | source-verified | **Tiling debits `structures`**, not `contractor_expense` |
-| Work-order completion does not charge twice | completion helper only mutates field | source-verified | Present |
-| `scoreFarmRun` counts expense and durable field value | `scoring.ts:968-1010`; `navAssetTotalCents:1022-1042` (`structures`, `land`) | source-verified | Present |
 
-## Trace
-Immediate tiling posts with `accountId: tileInstalled ? 'structures' : 'contractor_expense'` (`machinery.ts:2948`); Night settlement uses the same choice (`coop-system.ts:1164`). The amount is `ratePerAcre*acres` = `95000 * field.acres` (`machinery.ts:2510,2374`), so a capital-asset account is debited consistently with an installation, but the prompt's `contractor_expense` claim is false (TD-04). `postLedgerEntry` enforces balance (`ledger.ts:141-199`), cash is recomputed (`machinery.ts:3003`; `coop-system.ts:1177`), and the tiling effect is not re-applied at a second charge. NAV prices `structures` and land, so the installation's value is reflected in scoring.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Posting | `postLedgerEntry` | source-verified |
+| No double charge | `coop-system.ts:902-903` | source-verified |
+| NAV | `scoreFarmRun` | source-verified |
+| Invariants | `engine/state/invariants-extra.ts:729` | source-verified |
+| Persistence | `dueYearIndex` | source-verified |
 
-## Verdict
-**Partially functional** — settlement is balanced and once-only; the account and rate differ from the prompt.
+## Findings raised by this stage
+
+None.

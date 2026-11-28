@@ -2,38 +2,38 @@
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run).
 
 ## Scope
 
-Comparing tiled, neglected, blocked-outlet and repaired fields through workable days, yield, crop sale gates, maintenance/repair cash, capital value and NAV.
+Compare tiled, neglected, blocked-outlet and repaired fields through workable days, yield, crop sale gates, maintenance/repair cash, capital value and NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Capital cost | `installTile` posts catalog-derived cost to `structures` | source-verified |
-| Ongoing cost | `drainageNightEffects` computes annual maintenance and condition decay with a live Night caller | source-verified |
-| Repair cost | `tileBlowoutRepairCostCents` derived from drainage state | source-verified |
-| Benefit channel | Trafficability, yield and sediment effects reach settlement | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `computeDetailedNav`, `scoreFarmRun` are posting/valuation authorities | source-verified |
-| Persona counterfactual | No tiled-vs-neglected lens published; reference baseline is dated and seed 1 is unprofitable | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
+| Exposed | Install/repair costs and drainage capital published | source-verified |
+| Reachable | Cash/install/repair paths live | source-verified |
+| Executed | Costs post and soil-water effects wired | source-verified |
+| Effective | Workability/yield and NAV consume persisted drainage state | source-verified |
+| Observable | Status/observation disclose drainage | source-verified |
+| Settled | `postLedgerEntry`, `computeDetailedNav`, invariants live | source-verified |
+| Repeatable | Bounded state; no measured season | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-A paired tiled-vs-control run would show positive workable-days and NAV delta on a profitable seed.
+A tiled arm shows a positive workable-days/NAV delta over a neglected control on a profitable fixed seed.
 
 ## Negative / guard path
 
-A blocked-outlet arm should show non-positive delta. Neither arm was run; generic reference profitability does not prove this persona's margin.
+**M-63-1** leaves auto repairs incomplete; **M-63-2** leaves economics unmeasured. Reference baseline is **committed-artifact** only and seed 1 is unprofitable.
 
 ## Exact source citations
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#computeDetailedNav#scoreFarmRun
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeDetailedNav
+- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState
+- docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.

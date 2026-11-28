@@ -1,29 +1,9 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show dressed value landing in cash?
+**Committed artifact (committed-artifact).** `docs/reference/scripted-year-baseline.json` has a `livestock_cull_auction` scenario, and `src/farmbench/runner/scripted.ts:1216-1226` calls `cull_livestock`, not `send_to_processing`. No committed scenario books a processing receivable and advances to its due day, so there is no artifact showing the 14-day receivable-to-cash delta or herd change (finding F-01).
 
-## Design intent
+**Verified reality.** Send → acceptance → slot → dressed receivable → Night cash is a complete source-verified caller chain; the queue and capacity reads are runtime-probed. The mechanic is not cosmetic. Remaining defects are observability (F-02), a dead duplicate helper (F-03) and hard-coded dressing shares (F-04).
 
-lat.md/validity-evidence#Baselines.
+**Fix (F-01).** Add `processing_receivable`: call `send_to_processing` on a ready herd, record the scheduled amount and due day, advance 14 days, assert `cash` increased and `receivables` decreased by that amount, and assert the herd head-count change.
 
-## Source-verified evidence
-
-- The baseline's `livestock_cull_auction` scenario calls `cull_livestock` (`scripted.ts:1216-1226`), not `send_to_processing`; no scenario exercises a processing receivable.
-- Cash chain is source-verified only (`markets.ts:1364-1392` → `market-system.ts:862-906`).
-- Fixed-seed probe blocked by EIO (README Probe note).
-
-## Verdict
-
-GAP — no committed artifact proves the receivable-to-cash conversion.
-
-## Finding (MEDIUM)
-
-No reference-year scenario sends an animal to processing and waits for the fourteen-day payout.
-
-**Evidence:** scripted.ts:1216-1226; scripted-year-baseline.json
-
-**Fix:** Add a `processing_receivable` scenario that calls `send_to_processing`, advances 14 days, and asserts the `receivables`→`cash` entry and herd reduction.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/cli-and-operations.md` (reference year), `lat.md/scoring.md`, `lat.md/livestock.md`.

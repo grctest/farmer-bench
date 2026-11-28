@@ -1,35 +1,44 @@
-# Stage 10 — Observation and alerts (crp_ready_strip_35)
-**Stage verdict:** Partially functional
+# Stage 10 — Observation and alerts (CRP-ready strip 35 (`crp_ready_strip_35`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Trace get_field_status/get_land_auctions/buildObservation notice caps and deadlines.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `observability.ts#get_field_status` (order 1.5, phase '*') publishes soil, soilClass, parcelFeatures, erosion, trafficability and drainage with paging capped at 25 (source-verified).
-- `land-auctions.ts#get_land_auctions` (order 106, phase '*') publishes lots with soilClass, features, engine reserve and daysUntilClose (source-verified).
-- `observe-views.ts#MAX_OBSERVED_NOTICES=100` and `#NEAR_TERM_DEADLINE_DAYS=3` bound notices/deadlines; buildObservation is live from observe.ts (source-verified).
-- Lease notice/renewal alerts and zoneBriefingAlerts (realism_v1) are published into observation (source-verified).
+Verify status/auction/observation tools disclose soil, features, deadlines and next enabling tool.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `observe-views.ts#MAX_OBSERVED_NOTICES=100`/`#NEAR_TERM_DEADLINE_DAYS=3` (17/20) bound `buildObservation`; lease-notice alerts and `zoneBriefingAlerts` (`observe-views.ts:2914`) are live (source-verified).
+- `get_field_status` exposes `programEligible`; `programs.ts#fsaEligibility` is live (`programs.ts:663`, `observe.ts:1239`) and `crpEnrollmentEffects` is live via `leases.ts:1719` (source-verified).
+- Deadlines are disclosed by notice/deadline views; no hidden enabling step was found in the read path (source-verified).
+
+## Now-fixed vs dated audits
+- **FIXED (source-verified):** Field status and auction reads expose soil class and parcel features.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Status tools | tools/registry/observability.ts:432; land-auctions.ts:117 | source-verified | yes |
-| Notice/deadline caps | engine/observe-views.ts:17,20 | source-verified | yes |
+| Eligibility + CRP payment observable | tools/registry/programs.ts:663; tools/registry/observability.ts:547-549 | source-verified | yes |
+| Observed-notice bounds + zone alerts | engine/observe-views.ts#MAX_OBSERVED_NOTICES:17/#NEAR_TERM_DEADLINE_DAYS:20; #zoneBriefingAlerts caller:2914 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Trace get_field_status/get_land_auctions/buildObservation notice caps and deadlines.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify status/auction/observation tools disclose soil, features, deadlines and next enabling tool.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
-- F-04: Rotation-quality helper chain has no live caller
+- None.
+
 ## Conclusion
-crp_ready_strip_35: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+CRP-ready strip 35 (`crp_ready_strip_35`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

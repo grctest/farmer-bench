@@ -1,38 +1,42 @@
-# Findings and fixes — mud-trafficability machine-wear farmer
+# Findings and fixes — mud-trafficability machine-wear farmer (re-run)
 
-Severity order: Critical / High / Medium / Low. Probe labels used only where a probe was run.
+Severity order: Critical / High / Medium / Low. All findings re-verified this pass.
 
 ## F-01 — High — Profit lens is a 1-day compaction/condition proxy, not a trafficability season
 
-**Evidence:** `lifecycle-drivers-environmental.ts#fieldLens` (`:425-439`) backs id `mud-trafficability-machine-wear-farmer` (`:965-971`) with `compaction` + `SOUND`/`WORN` patches (`:674-685`), no scheduler/soil/wear step. `scenario-library.ts#runLensCounterfactual` (`:788`) uses `days = 1`; `runAllLensCounterfactuals` (`:830-838`) omits it.
+**Evidence (source-verified):** `fieldLens` (`lifecycle-drivers-environmental.ts:425-439`) backs id `mud-trafficability-machine-wear-farmer` (`:965-971`) with `compaction` + `SOUND`/`WORN` patches; no scheduler/soil/wear step. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`); `runAllLensCounterfactuals` (`:830-838`) omits it.
 **Fix:** add a 365-day `trafficability` driver comparing respect-pause vs forced-work arms on completed work, fuel, repairs, downtime and NAV.
 
 ## F-02 — Medium — Scheduler gates on a persisted boolean, not live soil truth
 
-**Evidence:** `scheduler/index.ts:824-849` checks `!field.trafficable && !trafficOverrideFor(order)`; `field.trafficable` is written by `agronomy.ts:1050-1058` and defaults true in `scenario.ts:501`. `soil.ts#isTrafficable` (`:630-632`) is not called by `runScheduler`.
-**Fix:** recompute `soilTrafficabilityReason(field.soil)` + flood + drainage reopen at activation; use the boolean only as a cache.
+**Evidence (source-verified):** `scheduler/index.ts:827,1072,1432,1490` check `!field.trafficable && !trafficOverrideFor(order)`. `field.trafficable` is written by the agronomy soil update and defaults true in `scenario.ts`; `soil.ts#soilTrafficabilityReason` (`:630-632` via the shared helper at `:462`) is **not** called by `runScheduler`. A separate frozen check exists only in `machinery-system.ts:262` for a distinct pause.
+**Fix:** recompute `soilTrafficabilityReason(field.soil)` plus flood/drainage reopen at order activation; use the boolean as a cache only.
 
 ## F-03 — Medium — Work windows close only `outdoor`, not spray/harvest, for trafficability
 
-**Evidence:** `work-windows.ts#assessWorkWindow` (`:122-175`) computes spray/harvest from lightning/smoke alone (`:136-153`) and adds `TRAFFICABILITY` only to `outdoor` (`:141-147,157-174`). `observe-views.ts:1435-1438` aggregates with `fields.some(field => field.trafficable)`.
-**Fix:** pass field trafficability to all three verdicts and publish per-field blocked field ids.
+**Evidence (source-verified):** `work-windows.ts#assessWorkWindow` (`:122-175`) computes spray/harvest from lightning/smoke alone (`:136-153`) and adds `TRAFFICABILITY` only to `outdoor` (`:141-147,157-174`).
+**Fix:** pass field trafficability to all three verdicts and publish blocked field ids.
 
 ## F-04 — Medium — `machineFuelBurnL` has no weather term
 
-**Evidence:** `machinery.ts#machineFuelBurnL` (`:1280-1304`) accepts only calibration/terrain uplift; the weather term is `terrainFuelUplift` (`:178-197`) applied by `machinery-system.ts:332-351`. Runtime-probed: muddy uplift `0.15`, frozen `0.05`, forced `+0.1`.
+**Evidence (source-verified):** `machinery.ts#machineFuelBurnL` (`:1280-1304`) accepts only `calibrationUplift`/`terrainUplift` arguments; the weather uplift is `terrainFuelUplift` (`:178-197`) applied externally by `machinery-system.ts:333`. **Runtime-probed:** muddy uplift 0.15, frozen 0.05, forced +0.1.
 **Fix:** add a weather-aware wrapper that folds `terrainFuelUplift` internally and publish the applied uplift in results.
 
 ## F-05 — Low — Docs/source mismatch on the wet threshold and hidden `trafficOverride`
 
-**Evidence:** `lat.md/weather.md#Work windows` says "~95% field-capacity wet threshold"; source uses `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` and `TRAFFICABILITY_MAX_WFPS = 0.75` (`soil.ts:400,408`). `trafficOverride` is read via a cast in `agronomy.ts:969-970`, not a tool argument.
-**Fix:** align docs and expose a priced `trafficOverride` argument on work-order tools.
+**Evidence (source-verified):** `lat.md/weather.md` describes a ~95% field-capacity wet threshold; source uses `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` (`soil.ts:400`) and `TRAFFICABILITY_MAX_WFPS = 0.75` (`:408`). `trafficOverride` is read via a cast (`machinery-system.ts:305-309`), not a priced tool argument.
+**Fix:** align docs with the two published constants and expose a priced `trafficOverride` argument on work-order tools.
 
 ## Confirmed working (not findings)
 
-- Reason-specific block (`frozen`/`saturated`/`trafficable`) from `soil.ts:462-472`, shared with contractor bookings (`coop-system.ts:789,1019-1026`).
-- Real order pauses with `WORK_ORDER_PAUSED` + `advance_one_day` enabling tool and auto-resume (`scheduler/index.ts:824-849,1328+`).
-- Muddy/frozen wear 2.5×/1.6× and forced ×1.5 (`machinery.ts:152-175`), real condition/resale writes via `withRecomputedResale` (`:244`).
-- `mudWorkHours` observation + enabling alert (`observe.ts:1947`; `observe-alerts.ts:1120-1126`).
+- Reason-specific block `frozen`/`saturated`/`trafficable` (`soil.ts:462-472`), shared with contractor bookings (source-verified).
+- Real order pauses with enabling tool and auto-resume (`scheduler/index.ts:749-849`) (source-verified).
+- Muddy/frozen wear 2.5×/1.6× and forced ×1.5, with real resale writes (source-verified + **runtime-probed**).
+- `mudWorkHours` observation + enabling alert (source-verified).
+
+## Previously-reported items that no longer reproduce
+
+None; all five prior findings still reproduce. Note: `machinery-system.ts:262` now calls `soilTrafficabilityReason` for a frozen pause, but this does not reach `runScheduler`, so F-02 stands.
 
 ## Recommended fix order
 

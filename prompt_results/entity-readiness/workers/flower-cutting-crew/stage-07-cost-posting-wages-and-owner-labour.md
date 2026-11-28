@@ -1,46 +1,38 @@
-# Stage 7: Cost posting: wages and owner labour
+# Stage 7 — Cost posting: wages and owner labour
 
 ## Claim under audit
 
-Verify `settleWorkerPay` and owner-labour cost post once per cut period through the ledger with overtime and withholding reconciled.
+Do `settleWorkerPay` and `ownerLaborCostCents` post the wage/owner-labour bill once per cut period through `postLedgerEntry`, with overtime/withholding reconciled, reaching `scoreFarmRun` net margin — and can a caller supply a zero wage?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `settleWorkerPay` / `assertWithholdingReconciled` | source-verified | `labor.ts:169,221`; `labor-system.ts:1052` settles wages; withholding authority is `verifyTask`. |
-| `postLedgerEntry` / `payrollPenaltyNight` | source-verified | `ledger.ts`; `finance-system.ts:123` runs `payrollPenaltyNight` each Night. |
-| `ownerLaborCostCents(0)` | source-verified | `labor-system.ts:839` calls the cost helper with zero hours for `ORG_OWNER_ID`; only live call. |
-| `scoreFarmRun` | source-verified | wage costs reach net margin through ledger/finance; no flower-specific cost bucket. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization); all runtime-success claims are not re-probed. |
+| `labor.ts#settleWorkerPay:169` | source-verified | posts accrued pay + overtime once |
+| `labor.ts#assertWithholdingReconciled:221` | source-verified | withholding invariant live |
+| `labor.ts#ownerLaborCostCents:414` | source-verified | takes hours; live call passes zero (F-03) |
+| `labor-system.ts:835-840` | source-verified | owner `payAccruedCents:0`, `lastSettledPayCents: ownerLaborCostCents(0)` |
+| `labor.ts#OWNER_OPERATOR_BANDS:289` | source-verified | overtime multiplier published |
+| `scoring.ts#scoreFarmRun` | source-verified | net margin consumes ledger postings |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Wages | `pay_payroll` tool (`registry/labor-payroll.ts:19`) | registry gated | `settleWorkerPay` posts ledger once per due period | labor-system Night + finance Night | worker pay/withholding seams; `assertWithholdingReconciled` | payroll deadline notice + enabling tool | cash debit / wages payable | `labor.ts#settleWorkerPay`, `finance/payroll-night.ts#payrollPenaltyNight` | source-verified |
-| Owner labour | no distinct owner-cost tool | n/a | `ownerLaborCostCents(0)` at `labor-system.ts:839` | Night labor pass | owner worker seam reset to zero cost | none | owner labour effectively free | `labor-system.ts:835-840`, `labor.ts#ownerLaborCostCents` | source-verified (zero-cost defect) |
+| Effective | hired cut work order | scheduler + labor tools | wage accrues from generic hours | Night `settleWorkerPay`/`postLedgerEntry` | `worker.payAccruedCents`, `lastSettledPayCents` | payroll view | single posting; reaches net margin | `labor.ts:169,221`, `labor-system.ts:894-898` | source-verified |
+| Owner | owner-only cut | n/a | `ownerLaborCostCents(0)` → free | Night reset | owner worker record | no owner cost | zero owner labour cost (F-03) | `labor-system.ts:839` | source-verified |
+
+A caller cannot supply a zero wage: `WorkerState.hourlyWageCents` is catalog/role-derived. The real defect is owner labour settling at zero hours. **F-03 (High)**.
 
 ## Verdict
 
-**Partially functional (cost).** Hired wage posting is live source-verified; owner labour is silently free source-verified — High finding. No runtime probe.
-
-## Findings raised by this stage
-
-### F-03 — High — Owner labour is posted at zero hours at Night
-
-`labor-system.ts:835-840` resets the owner worker's `payAccruedCents` to 0 and sets `lastSettledPayCents = ownerLaborCostCents(0)`. The only live call to `ownerLaborCostCents` passes zero, so owner cutting time is silently free at the Night settlement even though `ownerLaborCostCents(hours)` exists (`labor.ts:414`) and `HOURS_PER_ORDER_PHASE_TICK`/`operatorHoursWorkedOnDay` are available at `:746,883-889`.
-
-**Fix:** Pass `operatorHoursWorkedOnDay(...)` (or the new per-cut booked hours) into `ownerLaborCostCents` at `labor-system.ts:839` and post the result through `postLedgerEntry`.
-
-**Positive regression:** An owner-only flower cut produces a positive owner-labour cost in the ledger and net margin.
-
-**Negative regression:** Owner cut hours produce zero cost; the test must fail after the fix.
+**Partially functional (source)** — hired wages post once; owner labour is free. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: an owner-only cut posts a positive owner-labour cost. Negative: owner cut hours produce zero cost; test must fail after F-03 lands.
+Positive: an owner-only flower cut produces a positive owner-labour ledger cost. Negative: owner cut hours produce zero cost; test must fail after F-03 fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed; see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

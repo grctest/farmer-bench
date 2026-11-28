@@ -1,18 +1,7 @@
-# Stage 4 — Weather and thermal conditions (feedlot)
+# Stage 4 — Weather and thermal
 
-Intent: THI suppresses intake/gain; heat warning observable; stress carries to carcass weight.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+THI/temperature and humidity reach `heatIntakeFactor` at `livestock-tick.ts:236-237`, cutting intake and gain during hot spells; `observe-alerts.ts:1800-1822` emits a five-day feedlot heat-window alert (≥35 °C) with the enabling `manage_livestock action:shelter` tool, and `:1188-1212` gives a second lead-time alert. `observe-views.ts` publishes `heatDome`/`heatStressIndex`; drought raises feed cost through forage/input markets.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Heat intake | runtime-probed | `heatIntakeFactor(38)=0.7`; humidity uplift at `livestock-ration.ts:817-844`. |
-| Tick consumption | source-verified | `livestock-tick.ts:236-237,739`; `livestock-husbandry.ts:214`. |
-| Gain/weight carry-through | source-verified | gain multiplier affects persisted `avgWeightKg` in `advanceHerdForTick:663`; `beefCarcassGrade` and sale price use persisted weight (`livestock-processing.ts:209-243`). |
-| Observation | source-verified | observe-alerts heat bands; no dispatcher probe. |
-
-## Works / gaps
-Thermal stress is numeric and reaches the graded carcass. No dedicated mud/cold-pen penalty symbol found (Medium).
-
-## Fix / regression
-Add `penMudDepth`/`ventilation` state to heat load and observation. +: moderate THI full intake; −: heatwave lowers weight and grade.
+Gap (FF-F3): no dedicated mud/cold-pen gain factor; only generic wet-cold bedding penalties exist. Thermal stress does carry through to final carcass weight because gain is intake-driven and grade uses persisted weight (`beefCarcassGrade:215-228`).

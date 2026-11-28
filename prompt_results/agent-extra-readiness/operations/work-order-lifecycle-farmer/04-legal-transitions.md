@@ -1,21 +1,24 @@
 # 4. Legal transitions
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Work orders` — each documented operation moves an order along a permitted edge.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:457-476` — every permitted edge is enumerated.
-- `reserveWorkOrder` (610-623), `activateWorkOrder` (625-644), `queueWorkOrder` (646-660), `pauseWorkOrder` (667-690), `resumeWorkOrder` (692-718), `cancelWorkOrder` (720-733), `completeWorkOrder` (1200-1214) all call the gate or an explicit status check.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts#ALLOWED:457-476` defines legal edges: `proposed → reserved/queued/cancelled`, `reserved → active/queued/cancelled`, `active → queued/paused_*/complete/cancelled/failed`, paused states → active/cancelled/failed, terminal states → `[]`.
+- **source-verified** — `#reserveWorkOrder:616`, `#activateWorkOrder:630`, `#queueWorkOrder:651`, `#pauseWorkOrder:667`, `#cancelWorkOrder:721`, `#completeWorkOrder:1201` each call `assertTransition` to enforce the edge.
 
 ## What works
 
-- Documented operations follow permitted edges and release bindings on terminal transitions.
+Every legal status change goes through one comparator; terminal immutability is encoded in the empty lists.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No legal-transition defect.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

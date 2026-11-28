@@ -1,13 +1,9 @@
 # Stage 1 — Orientation
 
-**Question.** Does `buildObservation` surface deadstock, disposal deadlines and live culls distinctly? **Verdict: WORKS.**
+The agent can distinguish deadstock from live culls in `buildObservation`, but the disposal hint points at a tool that does not perform disposal.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `buildSalesObservationSlices` (`engine/observe-views.ts:885-916`) scans herd `movements` for `kind:'death'`, pairs them with `care.recentTasks` entries `task:'dispose'`, derives severity via `deadStockConditionSeverity`, and publishes `herdId`, `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath` and an enabling tool. Cull candidates are a separate slice (`:850-882`). The two are never conflated by a value helper.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Broken `[SV]`.** The disposal slice sets `enablingTool:'manage_livestock'` (`:911`), but the live disposal action is `husbandry_task` with `task:'dispose'` (`tools/registry/animal-care.ts:301,584`). Seed-1 opening state has no deaths, so the slice is absent `[RP]`; after a mortality event the agent would be sent to the wrong tool.
 
-- `[SV]` `src/farmbench/engine/observe-views.ts:874-905` builds `slices.disposal` from death movements paired with `dispose` care tasks; each row reports `herdId`, `deathDay`, `deadlineHours: deadStockDeadlineHours(severity)` (`:886-894`), `disposed`, `daysSinceDeath` and `enablingTool: 'manage_livestock'`.
-- `[SV]` `slices.culls` is a separate view (`:849-872`) for live herds with non-prime cull class. No dead animal appears there because culling reads live herd attributes (`cullClassForHerd`, `livestock-cohorts.ts:1383`).
-- `[SV]` `lat.md/environmental-systems.md#Waste handling` frames disposal as a timed duty; observation surfaces both the clock and the enabling action.
-
-No defect.
+**Fix.** Change the hint to `husbandry_task task:dispose` and add `method` guidance (`renderer`/`compost`).

@@ -1,23 +1,22 @@
-# Worker-safety and PPE farmer — agent readiness v6
+# worker-safety and PPE farmer — agent readiness v6
 
-## Overall verdict
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC) after commits `d65e9624` and `b22a8a34`. The prior v6 folder was committed at `265dcc16`; all deliverables here were fully rewritten. Prior audit text is retained only as **historical** leads.
 
-**Partially functional.** Certification, PPE purchase, heat/ergonomic injury rolls, bin-entry gates, employment filings and workers-comp are all live through the public surface. Most dated findings are closed in current source: safety-inspection tools are registered, PPE/certification now reduce injury rolls, and `get_safety_status` exposes PPE stock, heat factor and per-worker strain. Residual debt is discovery (no safety opportunity lever), a stale symbol citation, and the absence of a persona counterfactual. Economic viability is **not verifiable**.
+## Overall verdict: Partially functional
 
-- Technical support: Partial — protection mechanics are live and gated; discovery is thin.
-- Economic result: Not verifiable — no runtime probe and no safety/PPE counterfactual lane.
+Technical support: Certification, PPE, heat/ergonomic strain, bin-entry parity and employment filing/payroll are exposed with live Night callers and state-derived gates. The remaining gaps are economic visibility: no fixed-seed injury-prevention lane and no safety/PPE enabling opportunity.
+
+Economic viability: Not verifiable from source alone. No fixed-seed protected-vs-unprotected lane exists; injuries are priced in Night rolls but persona profitability is unmeasured. Neither seed 1 nor the generic reference establishes zero-harm profitability.
+
+## Persona parameters and evidence policy
+
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
 
-Injury-prevention manager certifying operators, stocking PPE, managing heat and ergonomic exposure, gating bin entries and filing employment paperwork over 365 days. Out of scope: agronomy, trade, expansion, skill-building depth (prompt section 5).
-
-## Method and evidence
-
-Read the prompt in full, non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then current source; traced registry → schemas → dispatcher → handlers → engine → Night → observation → ledger/scoring → invariants. Dated reports in this folder preserved finding IDs only. **No tests, check chain, CLI run, dispatcher probe or live provider was executed**; runtime behavior is **not re-probed**.
-
-Recorded context (not probed): seed example `1`; ruleset `standard` (and `realism_v1` noted); default opening scenario; horizon 365 days / 1,460 ticks.
-
-Evidence labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none in this audit).
+Crew certification, PPE stock, heat and ergonomic exposure, confined-space bin entry and employment paperwork. Out of scope: skill training depth, hiring-market depth, agronomy and marketing (prompt section 5).
 
 ## Severity counts
 
@@ -26,33 +25,31 @@ Evidence labels: **source-verified**, **committed-artifact**, **historical**, **
 | Critical | 0 |
 | High | 1 |
 | Medium | 0 |
-| Low | 2 |
+| Low | 1 |
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Fully functional (technical) | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Certification | Fully functional (technical) | [stage-2-certification.md](stage-2-certification.md) |
-| 3 PPE | Fully functional (technical) | [stage-3-ppe.md](stage-3-ppe.md) |
-| 4 Heat and ergonomics | Partially functional | [stage-4-heat-ergonomics.md](stage-4-heat-ergonomics.md) |
-| 5 Bin entry | Fully functional (technical) | [stage-5-bin-entry.md](stage-5-bin-entry.md) |
-| 6 Employment | Fully functional (technical) | [stage-6-employment.md](stage-6-employment.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Certification | Fully functional by source | [stage-2-certification.md](stage-2-certification.md) |
+| 3 | PPE | Fully functional by source | [stage-3-ppe.md](stage-3-ppe.md) |
+| 4 | Heat and ergonomics | Fully functional by source | [stage-4-heat-ergonomics.md](stage-4-heat-ergonomics.md) |
+| 5 | Bin entry | Fully functional by source | [stage-5-bin-entry.md](stage-5-bin-entry.md) |
+| 6 | Employment | Fully functional by source | [stage-6-employment.md](stage-6-employment.md) |
+| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **WSP-5 (High, design):** no fixed-seed counterfactual lane prices injury prevention; `V6_PERSONA_LENSES` contains no safety/PPE lane and `profit-opportunities.ts` has no safety opportunity.
-- **WSP-7 (Low):** no safety/PPE entry in the opportunity catalog, so no enabling opportunity points an agent at certification or PPE levers.
-- **WSP-8 (Low, stale citation):** prompt cites `advanceOwnerWellbeingTick`; current owner tick is `advanceOwnerWellbeing` (`src/farmbench/engine/wellbeing-system.ts:71`).
+1. **WSP-5 (High, design):** no fixed-seed lane prices injury prevention; `V6_PERSONA_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1589`) has no safety/PPE entry and the committed reference leaves seed 1 unprofitable.
+2. **WSP-7 (Low):** no safety/PPE opportunity in `src/farmbench/engine/profit-opportunities.ts`, so observation never points an agent at certification or PPE levers.
 
-## Closed since the dated prior report (source-verified)
+## Now-fixed / re-verified items
 
-- WSP-2: `schedule_safety_inspection` and `complete_safety_inspection` are registered at `src/farmbench/tools/registry/labor.ts:2083,2161`.
-- WSP-4: `rollInjury` now uses `isSafetyCertified` and passes `ppeFactor` and certification into `ergonomicInjuryRate` (`src/farmbench/engine/labor-system.ts:190-200`).
-- WSP-6: `get_safety_status` now reports `ppeStock`, `heatFactor`, per-worker `strainExposure` and `enablingTool` (`src/farmbench/tools/registry/observe.ts:1359-1387`).
-- Bin-entry parity: `bin_entry` (`operations.ts:591`) and `manage_storage action=enter_bin` (`storage.ts:1288,1516`) share state-derived authority.
+- **WSP-8 — RESOLVED (re-verified, source-verified).** The stale 'absent' claim is false: a private `advanceOwnerWellbeingTick` exists at `src/farmbench/engine/labor-system.ts:386` with callers at `:760` and `:1254`, wrapping exported `advanceOwnerWellbeing` (`wellbeing-system.ts:73`). Residual drift is path-only.
+- **WSP-2 — FIXED (re-verified, source-verified).** `schedule_safety_inspection`/`complete_safety_inspection` are registered at `src/farmbench/tools/registry/labor.ts:2083,2161`.
+- **WSP-4 — FIXED (re-verified, source-verified).** `rollInjury` folds PPE and certification into incident rolls (`labor-system.ts:194-220`) and owner exposure (`labor-system.ts:360`); `engine/safety.ts` now also exports `SAFETY_INCIDENT_COST_CENTS`.
+- **WSP-6 — FIXED (re-verified, source-verified).** `get_safety_status` discloses `ppeStock`, `heatFactor`, `strainExposure` and `enablingTool` through `buildObservation`.
+- **Bin-entry parity — FIXED (re-verified, source-verified).** `bin_entry` (`registry/operations.ts`) and `manage_storage action=enter_bin` (`registry/storage.ts:549`) both call `engine/bin-entry.ts#performBinEntry:160`.
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

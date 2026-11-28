@@ -1,26 +1,32 @@
-# Audit index — calibration-waiver-scope farmer (validity/04)
+# 04 — Calibration-waiver-scope farmer: re-run against current source
 
-**Verdict: FAIL.** Deviation reviews correctly reject expired and out-of-range waivers, but `deviationReviewFor` never checks `sourceId` or `sourceVersion`, so a wrong-source or wrong-version review still keeps a band green — and V8 evidence marks it `waived:true`, letting the gate pass.
+Audit lens: deviation reviews cannot keep a band green outside their scope. Re-run 2026-11-28; stale deliverables replaced wholesale.
 
-**Lens.** Whether deviation reviews can keep a band green past their scope — not general profitability.
+Design basis: `lat.md/validity.md#Calibration and performance`, `lat.md/design-decisions.md#Evidence over claims`, `README.md`.
 
-**Method.** Non-test `lat.md` docs + `README.md` read first; source chains traced. Runtime probes executed with Node 26 (`/tmp/opencode/fb-probe-calibration.mjs`). `bun` absent: no `bun run calibration:report` or season probe claimed.
+## Verdict
 
-## Documents
+**SCOPE ENFORCEMENT WORKS.** The suspected seam — expired/out-of-range/wrong-sourceVersion waivers accepted — is **fixed and runtime-probed** (commit `d65e9624`). Open findings: 3 (2 low, 1 medium): no in-run tool surface for band evaluation, expiry pinned to a fixed `asOf`, and the current calibration report is blocked.
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Pass — bands/ranges/rules documented |
-| 2. Band evaluation | [stage-2-band-evaluation.md](stage-2-band-evaluation.md) | Pass — all bands evaluated |
-| 3. Deviation lookup | [stage-3-deviation-lookup.md](stage-3-deviation-lookup.md) | Fail — ignores source scope |
-| 4. Scope validation | [stage-4-scope-validation.md](stage-4-scope-validation.md) | **Fail — wrong version/id accepted** |
-| 5. Expiry check | [stage-5-expiry-check.md](stage-5-expiry-check.md) | Pass — expired review blocked |
-| 6. Waiver probe | [stage-6-waiver-probe.md](stage-6-waiver-probe.md) | Fail — out-of-range blocks, wrong-version passes |
-| 7. Acceptance gate | [stage-7-acceptance-gate.md](stage-7-acceptance-gate.md) | Fail — V8 waived on bad review |
-| 8. Evidence/settlement | [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fail |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 4 findings |
-| Raw probe output | [evidence/probe-log.md](evidence/probe-log.md) | Node 26 outputs |
+## Stage index
 
-## Key anchors
+1. [Orientation](stage-1-orientation.md) · 2. [Band evaluation](stage-2-band-evaluation.md) · 3. [Deviation lookup](stage-3-deviation-lookup.md) · 4. [Scope validation](stage-4-scope-validation.md) · 5. [Expiry check](stage-5-expiry-check.md) · 6. [Waiver probe](stage-6-waiver-probe.md) · 7. [Acceptance gate](stage-7-acceptance-gate.md) · 8. [Evidence and settlement](stage-8-evidence-and-settlement.md) · 9. [Findings and fixes](findings-and-fixes.md)
 
-`lat.md/validity.md#Calibration and performance`; `src/farmbench/validity/calibration.ts:309` `CALIBRATION_BANDS`, `:1333` `calibrationAcceptanceGate`, `:1410` `CALIBRATION_DEVIATION_REVIEWS`, `:1494` `deviationReviewFor`, `:1529` `calibrationEvidence`.
+## Evidence files
+
+Fresh probe outputs are in `evidence/` (replacing stale artifacts from the previous run).
+
+## Probe log (re-run 2026-11-28 against current source)
+
+| Command / harness | Observed result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`) |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`; 4 phase ticks; stateHash `e4f7b0d0…58e8a56` |
+| `bun run farmbench publish <nested v1..v10 evidence>` | exit 2; **all** V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat ValidityEvidenceInput>` | exit 2; V1,V3,V10 fail (no verifier/board); V2,V4–V9 pass |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | empty report 9/9 fail; all-null knobs V1 fail; pinned knobs V1 pass with verifier, fail without; V3 fails with missing/null verifier; waiver expired/out-of-range/wrong-sourceVersion all rejected |
+| `bun run reference:check` | **FAILS** — seed-2 `finalHash`, `terminalNavCents` (8632619 != 8626432), `profitCents` (-26548381 != -26554568) drift; README.md + lat.md/validity-evidence.md prose drift |
+| `bun run calibration:report -- --report-only` | `status: blocked`; 560 blockers; bands 91 total / 82 pass / 7 documented / 2 missing; gate blocked; 5 accepted, 2 rejected deviations |
+| git blame | replay-base fix `d65e9624` (2026-11-28), waiver sourceVersion fix `d65e9624`, V1/V3 fail-closed `285efe96`/`d65e9624`, numeric drift fields `e52d9538` |
+
+Evidence labels: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed; `[committed-artifact]` = checked-in artifact or git blame. No source, test, config, lat.md, prompt or reference artifact was modified.

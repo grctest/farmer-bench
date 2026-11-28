@@ -4,18 +4,15 @@
 Do observations surface deadlines and any active three-strike locks before the agent acts?
 
 ## Documented intent
-Docs: `lat.md/tools.md#Observations` — deadlines and phase-lock rejections report `lockedUntilPhase`; `lat.md/error-model.md#Tool result codes`.
+`lat.md/tools.md#Observations`: deadlines are projected; `lat.md/error-model.md#Tool result codes`: lock refusals report `lockedUntilPhase`.
 
 ## Source-verified trace
-`engine/observe.ts#buildObservation` projects deadlines, notices and work orders; grep of `observe*.ts` for `lockedCalls`/`lockedUntilPhase`/`failureCounts` returned **no matches**. Locks live only in `session.lockedCalls` (`dispatcher.ts`:285,438).
-
-## Runtime probe
-Runtime-probed (`--seed 1`, day 1): `buildObservation` returned 6 deadlines; no lock field present (fresh session had none).
+`src/farmbench/engine/observe.ts#buildObservation` projects `deadlines` (`:2210`, `:2435`, `:2768`, `:2830`) and notices/work orders. A grep of `observe.ts` for `lockedCalls`, `lockedUntilPhase`, `failureCounts`, `activeLocks` returned no matches. Locks live only in `src/farmbench/runner/dispatcher.ts#ToolSession:286-287` (`failureCounts`, `lockedCalls`), which is not an input to `buildObservation`.
 
 ## Verdict
-**GAP (Medium):** deadlines are visible, but an active three-strike lock is only discoverable by re-invoking the tool; the agent cannot see it in the briefing before acting.
+**GAP (Medium).** Deadlines are visible; an active three-strike lock is only discoverable by re-invoking the tool, not from the briefing.
 
-## Finding and fix
-Add an `activeLocks` section to `buildObservation` fed from `session.lockedCalls`.
+## Fix
+Add an `activeLocks` section to `buildObservation` fed from `session.lockedCalls`, and include it in the observation cache key.
 
-**Fix:** Medium
+**Evidence:** source-verified (`observe.ts#buildObservation`, `dispatcher.ts#ToolSession:286-287`). No post-lock observation probe was run for this stage.

@@ -1,18 +1,19 @@
 # Stage 3 — Night tick boundary
 
-## Question
+## Contract
 
-Does the multi-phase Night settlement drive a hub check after its batched mutations?
+Night settlement must run a hub check after batched mutations.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/engine-support.md` and `lat.md/invariants.md#Invariant hub:9-16`: the tick/commit plumbing checks state after batched system mutations.
+`tick.ts#runTick` calls `assertStateInvariants(current)` at `:103` (default `validate`), and `facade.ts#endPhase` calls it at `:307` inside `if (validate)` (`:303-309`). `effects.ts:115`, `scheduler/index.ts:1268` also gate their paths.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/tick.ts#runSystems:90-104` runs `CANONICAL_SYSTEM_ORDER` (`:26-44`) then `assertStateInvariants(current)` at `:103` when `options.validate ?? true`. `src/farmbench/engine/effects.ts#applyEffects:104-115` validates after every effect batch (`:115`). `src/farmbench/engine/scheduler/index.ts:1268` validates after work-order progression.
-- **Runtime-probed:** the invalid cash/ledger state from Stage 2 was rejected with `ledger cash must equal the finance cash balance` when `end_phase` drove the Night tick — proving the Night boundary gate is live.
+- **source-verified:** all four hub call sites plus `facade.ts:303-309`.
 
 ## Verdict
 
-**Works** when validation is enabled (see F3 for the conditional `endPhase` path). No separate finding at this stage.
+**Partial — [F2](findings-and-fixes.md):** the Night path is covered, but `endPhase` validation is conditional for non-Night phases.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

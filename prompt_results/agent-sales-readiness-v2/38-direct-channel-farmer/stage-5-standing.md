@@ -1,23 +1,11 @@
-# Stage 5: Standing
+# Stage 5 — Standing
 
-Does `directStandingDelta` change observable standing and feed the next premium?
+**Works (source-verified).** `directStandingDelta(fulfilled, deliveredOnTime)` (`src/farmbench/engine/direct-channels.ts:147`) returns +2 on-time, -2 late, -8 unfulfilled; `clampStanding` bounds the score to 0..100. The sale tool derives `fulfilled`/`deliveredOnTime` from `directDeliveryOutcome(state, channelId, quantity)` (`market-channels.ts:707-711`) — which reads persisted `delivery_miss:<channelId>` markers and past-due bookings, not caller flags — computes `nextStanding = clampStanding(standing + delta)` (`:999-1005`), and persists it under `marketSalePaths.directSales[channelId]` (`:1006-1014`).
 
-## Design intent
+That stored standing is read back at `:728-729` on the next sale and passed to `directSalePriceCents`, so standing genuinely changes the next realized premium. `get_market_standing` (runtime-probed) exposes the standing view to the agent.
 
-lat.md/marketing-channels#Direct channels: +2 on-time, -2 late, -8 unfulfilled, clamped 0..100.
+**Broken / missing.** No standing-stage defect. The suspected "standing delta never changes realized premium" seam is **resolved**: the helper has a live caller in the sale path and the result is persisted and re-read.
 
-## Source-verified evidence
+**Fix.** None.
 
-- `directStandingDelta` (`direct-channels.ts:147-153`) is called with state-derived `directDeliveryOutcome` (`:167-196`) at `market-channels.ts:831-835` and `:1001-1005`; a caller `deliveredOnTime` cannot manufacture an on-time delivery.
-- `clampStanding` (`:208-210`) bounds the value and the result is persisted into `counterpartyStanding[channelId]` (`:850-854`, `:1020-1024`) and recorded with `recordBuyerSale`.
-- The next sale reads that score via `getBuyerStanding` (`market-channels.ts:728`) and re-prices through `directSalePriceCents` (`:928-932`), closing the feedback loop.
-
-## Verdict
-
-WORKS — standing is persisted, observable and re-prices the next sale.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md#Direct channels`.

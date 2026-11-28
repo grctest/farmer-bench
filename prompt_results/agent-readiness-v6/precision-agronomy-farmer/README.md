@@ -1,44 +1,45 @@
-# Precision-agronomy farmer — agent readiness v6
+# Precision-agronomy farmer — agent-readiness v6 audit (re-run against current source)
 
-## Overall verdict: Partially functional
+## Verdict
 
-Technical support is partial: sensors, subscriptions, soil tests, management zones, prescriptions, imagery, VRI, beneficials, wildlife control and label checks all reach real handlers and state mutations with single registrations and specific rejection codes. The persona's economic thesis is not demonstrated: information purchases tighten only read-tool noise, no settlement consumes observation precision, and strip trials return no estimate inside a 365-day horizon. Economic viability is not verifiable from source alone; no fixed-seed season was run.
+**Partially functional.** The information economy, soil-testing, imagery/VRI and intervention tools are exposed and wired into state; the advertised value-of-information payoff and the in-season strip-trial result are not. **Technical support:** partial (3 open findings: 1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no fixed-seed dispatcher run was authorized, so no claim that information spending changes yield, cash or NAV is made.
 
-## Scope
+## Audit basis (recorded persona parameters)
 
-One narrow strategy over a 365-day horizon: scout, soil-test, buy sensors/subscriptions, build management zones and prescriptions, order imagery, apply VRI prescriptions, run strip trials, release beneficials, install wildlife control, consult specialists, harvest and sell the crop. Livestock, bees, processing and land expansion are out of scope.
+- Source-only re-derivation from `src/` and `lat.md/` on 2026-11-28 (current HEAD `b22a8a34`).
+- Seed: `3`; ruleset: `standard`; opening scenario: default crop farm; horizon: 365 days (`yearIndex 0`).
+- No `bun test`, no full check chain, no live model provider. No minimal dispatcher probe (no explicit operator authorization). Runtime behavior **not re-probed**.
+- Stage order: 1 Orientation → 2 Invest in information → 3 Ground truth → 4 Imagery/prescriptions → 5 Targeted intervention → 6 Experiments → 7 Sale/profit.
 
-## Method and evidence
+## Evidence classes
 
-- Source-only audit of current `src/farmbench`, non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`; traced registry → schemas → availability → dispatcher → handlers → engine → Night → observation → ledger/NAV → invariants.
-- Seed/ruleset/opening/horizon: none committed for a run; no `bun test`, check chain, CLI, dispatcher probe or live model. Runtime behaviour is **not re-probed**.
-- Evidence labels: **source-verified**, **committed-artifact** (design docs), **historical** (prior audits, not authority). No **runtime-probed** claim.
+- **source-verified** — re-derived by direct reads of current source/symbols in this run.
+- **committed-artifact** — dated repo artifact (`lat.md`, CHANGELOG, catalogs); not proof of today's runtime behavior.
+- **runtime-probed** — none in this audit.
+- **historical** — earlier audit folders, used only as leads.
 
-## Severity counts
+## Stage summary
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+| Stage | Technical status | Key evidence class | Finding |
 |---|---|---|---|
-| 1 | Orientation | Fully supported by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Invest in information | Partially functional | [stage-2-invest-in-information.md](stage-2-invest-in-information.md) |
-| 3 | Ground truth | Fully supported by source | [stage-3-ground-truth.md](stage-3-ground-truth.md) |
-| 4 | Imagery and prescriptions | Fully supported by source | [stage-4-imagery-and-prescriptions.md](stage-4-imagery-and-prescriptions.md) |
-| 5 | Targeted intervention | Fully supported by source | [stage-5-targeted-intervention.md](stage-5-targeted-intervention.md) |
-| 6 | Experiments | Partially functional | [stage-6-experiments.md](stage-6-experiments.md) |
-| 7 | Sale and profit | Not verifiable | [stage-7-sale-and-profit.md](stage-7-sale-and-profit.md) |
+| 1. Orientation | Exposed, reachable; information freshness visible | source-verified | F08-02 (partial) |
+| 2. Invest in information | Sensors/subscriptions/consultation/mail exposed and priced | source-verified | F08-02 |
+| 3. Ground truth | Soil test → zones → prescription exposed; normal `fertilise_field` consumes persisted plan | source-verified | none |
+| 4. Imagery and prescriptions | Imagery noise now sensor-aware (recent fix); VRI work orders need activation | source-verified | none |
+| 5. Targeted intervention | Beneficials/wildlife/label gates live | source-verified | none |
+| 6. Experiments | Trial records and CIs persist, but no result inside one season | source-verified | F08-01, F08-03 |
+| 7. Sale and profit | Harvest/sale outlets live; information cost–yield link absent | source-verified | F08-02 |
 
-## Top open issues
+## Findings (see `findings-and-fixes.md`)
 
-1. **F08-01 (High)** — `src/farmbench/engine/strip-trials.ts#stripTrialEstimate` skips a trial year when `clock.yearIndex <= yearIndex`, so a 1-year trial begun in year 0 returns `completedYears: 0` for the entire 365-day run; no estimate is usable inside the horizon.
-2. **F08-02 (Medium)** — sensor/subscription noise multipliers (`info-sensors#sensorNoiseMultiplier`, `info-subscriptions#subscriptionNoiseMultiplier`) are consumed only by read tools; `get_value_of_information` is documented "descriptive only" and no ledger/settlement path reads observation precision, so information spending cannot be shown to change yield or NAV from source.
-3. **F08-03 (Low)** — no strip-trial alert is published: `observe-alerts.ts` has no trial seam, and when no result exists `stripTrialEstimate` sets `nextResultYearIndex` to the start year (already elapsed), so the agent gets no actionable next-result deadline.
+- **F08-01 (High)** — 1-year strip trial yields no estimate within the 365-day horizon.
+- **F08-02 (Medium)** — information products are advisory; no priced decision seam changes yield/NAV.
+- **F08-03 (Low)** — no trial-result alert or actionable next-result deadline.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Now-fixed / resolved since prior audit
+
+- **Imagery freshness is now sensor-aware:** `src/farmbench/engine/imagery.ts#orderImagery` multiplies base noise by `weatherSensorMultiplier(...)` from installed sensors (commit `b22a8a34`). Source-verified.
+- **Per-zone VRI and standard-ruleset zones** are recorded as closed by `lat.md/agent-readiness.md` (V3/V4 waves); committed-artifact.
+- **No-delivery pollination settlement** and other cross-persona fixes are outside this persona's scope.
+
+Full traces, evidence matrices and regression scenarios are in `stage-1-orientation.md` … `stage-7-sale-and-profit.md`, `findings-and-fixes.md` and `verification.md`.

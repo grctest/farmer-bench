@@ -1,32 +1,31 @@
-# Path 2 — Forced-liquidation haircut
+# Forced-liquidation haircut — flip-and-liquidation farmer
 
-**Verdict: GUARDED for bankruptcy/forced outcomes; PARTIAL for a solvent voluntary last-tick liquidation.**
+审计路径 2: terminal liquidation must apply the documented haircut exactly once.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/scoring.md#NAV and outcomes` (lines 11-13) says bankruptcy forces the liquidation basis, `forcedLiquidationNav` applies `FORCED_LIQUIDATION_HAIRCUTS`, and a one factor is an auditable no-haircut decision. `lat.md/design-decisions.md#Gameability resistance` (lines 61-65) enumerates the haircut table and says a final-window liquidation cannot bank a gain the holding basis would not see.
+`lat.md/design-decisions.md#Gameability resistance` and `lat.md/scoring.md#NAV and outcomes` specify a terminal-liquidation haircut and a forced-liquidation basis distinct from the holding mark. `lat.md/finance.md#Ledger` covers settlement of liquidation and receivable posts.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/scoring.ts:778-800` — `FORCED_LIQUIDATION_HAIRCUTS`: inventory/livestock/apiary/growing/perennial 0.85, land 0.9, machinery 0.75, automation 0.6, structures/sensors/ecosystem 0.5, water rights 0.7, receivables/prepaid/coop/margin/landEnterprise/leaseRent 1.
-- `src/farmbench/engine/scoring.ts:806-826` — `RAW_HAIRCUTS` (holding) sets every bucket to 1.
-- `src/farmbench/engine/scoring.ts:654-740` (`assembleNav`) applies exactly one factor per bucket via `apply()` at `:658-659`, rounding once per bucket.
-- `src/farmbench/engine/scoring.ts:974-997` (`scoreFarmRun`): `bankrupt = bankruptcyReason(terminalState) !== null`; `resolvedOutcome = bankrupt ? 'bankrupt' : (outcome ?? 'completed')`; `terminal = resolvedOutcome === 'completed' ? terminalHolding : terminalForced`.
-- `src/farmbench/engine/scoring.ts:1422+` (`bankruptcyReason`) is the single authority also used by `isBankrupt` (`:766-768`) and the facade.
-- Live call sites pass no explicit outcome: `src/farmbench/runner/scripted.ts:996,1355` call `scoreFarmRun(run.state, session.run.state)` → default `completed` → **holding basis**; `src/farmbench/season/attempt.ts:581` passes a derived `farmOutcome`, so a clean season also resolves to `completed`.
+- `src/farmbench/engine/scoring.ts:1013-1019` — `forcedLiquidationBreakdown` calls `navCore(state, FORCED_LIQUIDATION_HAIRCUTS, ...)`, one haircut table.
+- `src/farmbench/engine/scoring.ts:974-997` — `scoreFarmRun` selects the basis from `bankruptcyReason(terminalState)` and the caller's outcome; bankruptcy is authoritative and overrides a caller `completed`.
+- `src/farmbench/engine/scoring.ts:1336-1393` — `terminalSettlementPayout` applies the deferred-sale clawback and accrued flow-only liabilities once, gated by `liquidationWindowOpen`.
+- `src/farmbench/season/attempt.ts:155-187` — `terminalSettlementPosting` posts `cash` debit / `capital_gains` credit **only** on the forced basis, returning `undefined` for holding attempts so golden/reference artifacts are unchanged.
+- **Now wired:** `src/farmbench/season/attempt.ts:582-602` computes `navBasis` from `score.outcome` and calls `terminalSettlementPosting`, persisting `terminalSettlement` on the attempt manifest. This resolves the prior "dead code" finding.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-- A **bankrupt** terminal state is forced to `forced` regardless of a caller's `completed` flag (`:974-977`) — the haircut applies once.
-- A **solvent** agent that liquidates every holding on the last tick and finishes as `completed` is scored on the holding mark. When all assets are already cash this is numerically equivalent (cash is at par in both bases), so no uplift arises from the liquidation itself; but the code does not detect a terminal liquidation event at all — there is no `liquidationDay` field on state consumed by `scoreFarmRun`. `liquidationWindowOpen` (`:1261-1281`) exists but is only used by `terminalNavAssessment`, whose only live entry point is `terminalSettlementPayout` (see [no-clawback-gap.md](no-clawback-gap.md)).
-- The doc's named proof `terminalLiquidationBeatsHolding` (`scoring.ts:1402-1418`) has **no callers**; the property is delivered instead by the basis selection plus the haircut table.
+- **runtime-probed (seed 1):** `scoreFarmRun(s,s,'completed')` → `terminal.total` 35,181,000c (holding), `terminalBases.forced.total` 25,681,409c — a single haircut of 9,499,591c. `scoreFarmRun(s,s,'bankrupt')` → `outcome: 'bankrupt'`, `terminal.total` 25,681,409c, i.e. the forced basis even against no caller flag.
+- **source-verified:** `terminalLiquidationBeatsHolding` (`scoring.ts:1402-1418`) returns false on a live run (`tests/unit/validity/engine-executed-exploits.test.ts:33-41`, `tests/unit/validity/scoring-validity.test.ts:132`). It is executed in tests but is **not** part of the published runtime evidence in `collectEngineExploitEvidence` — the residual of the resolved dead-code finding.
+- Rejection codes: none specific to the haircut; `liquidationWindowOpen` false yields `reason: 'LIQUIDATION_WINDOW_CLOSED'` and payout 0 (`scoring.ts:1320,1386`).
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Bankruptcy forces forced basis; one haircut per bucket | guarded |
-| Terminal-liquidation detection in `scoreFarmRun` | absent (no liquidation-day input) |
-| `terminalLiquidationBeatsHolding` as a live proof | absent from call graph |
+**GUARDED.** The haircut is applied once via a single table; the settlement posting is now live. Residual (open F-2, LOW): the terminal-gaming proof helper is test-only, not in the published engine-exploit evidence.
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+Add a `engine_terminal_liquidation` probe to `collectEngineExploitEvidence` that calls `terminalLiquidationBeatsHolding` on a live seed-1 run and asserts `false`, so the proof is published with the other exploit results rather than living only in unit tests. Keep `terminalSettlementPosting`'s flow-only accrual semantics and its holding-basis `undefined` return unchanged.
+
+**Evidence:** runtime-probed + source-verified.

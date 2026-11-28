@@ -1,20 +1,17 @@
-# Stage 4 — Delivery discipline (ration and FCR farmer)
+# Stage 4 — Delivery discipline — ration-and-FCR farmer
 
-**Stage verdict: Fully functional (technical).** Feed debits integer kilograms from real lots, allocates shares sequentially, applies hunger/thirst tiers, bunk discount, sorting waste and switch penalties through Night, and refuses repeat consumption of an exhausted lot. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_livestock action=feed` | `quantityKg`, `components`, `transitionDays`, `bunkCmPerHead` | `manageLivestock` | `debits` Map with `Math.floor` share + remainder; `consumedComponents` persisted | Night `allocateSequentialShares`, `hungerTierForShare`, `thirstTierForShare`, `rationSwitchPenalty`, `assessBunkSpace` | `INSUFFICIENT_INVENTORY` on short lot | source-verified |
-| growth/transition seam | engine | `livestock-reserves.ts`, `livestock-ration.ts#rationSwitchPenalty` | switch penalty from prior `components` comparison (:507-514) | Night gain debit | notices | source-verified |
+| feed integer kg from a real lot | quantityKg, lotId | manageLivestock | sequential share allocation; hunger/thirst tiers; sorting waste; switch penalty | Night gain/health effects | short lot rejected without double consumption | source-verified |
 
 ## Complete trace
 
-The seven-day transition is implemented as a `transitionDays` argument that bounds the switch penalty; an abrupt component change is detected by comparing `priorLot.components` with the new set (:507-514), and the penalty is applied to gain through `herdDiscipline`. A repeated feed call against a depleted lot returns `INSUFFICIENT_INVENTORY` with the original state, so no lot is consumed twice. Inventory value is removed proportionally and posted to the ledger; the handler never trusts a caller-declared feed value.
-
-## Findings raised in this stage
-
-- None.
+Sequential share allocation and hunger/thirst tiers are persisted in `livestock-reserves`, bunk-space discount and ration-switch penalty are applied in `herdDiscipline`, and a failed or repeated feed call cannot consume the same lot twice. The advertised transition behavior is bounded by `transitionDays`. No finding.

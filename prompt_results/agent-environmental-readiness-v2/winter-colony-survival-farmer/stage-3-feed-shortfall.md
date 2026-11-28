@@ -1,11 +1,10 @@
-# Stage 3 — Feed shortfall (winter-colony-survival)
+# Stage 3 — Feed shortfall (winter colony survival)
 
-**Intent.** Does the day-60 ration penalty / feed-tick countdown really weaken colonies?
+**Intent.** Running out of feed should weaken/kill colonies (`lat.md/nutrient-herd-detail.md`).
 
-**Source-verified chain.** `bees.ts:924-926` computes `calibratedRationKg = winterFeedRationKg(rules.winter_feed_target_kg=15)`. Outside the nectar season, each tick consumes `rationKg/winterPhaseCount` from honey then syrup and accumulates `winterFeedDeficitKg` (`:1240-1264`). `bees-winter-storage.ts#settleApiaryWinterAndStorage:14` then:
-- assesses the deficit at `day === 365 && night` (autumn) and `day === nectarSeasonStartDay (60) && night` (spring), subtracting `shortfallFraction*100` health and proportionally population (`:56-70`);
-- computes `feedEtaTicks` via `beeFeedTicksRemaining(colony.honeyKg + syrupReserveKg, dailyRationKg)` (`:72-76`) and applies `starvationHealthPerTick=0.25` plus a 0.2 % population decline once ETA ≤0, up to 28 grace ticks (`:77-88`).
+**Source-verified [S].** `beeFeedTicksRemaining(reserveKg, dailyFeedKg)` (`operational-rule-helpers.ts:78`) feeds the ETA at `bees.ts:1320`. Day-365 settlement divides `calibratedRationKg` across winter phases (`:1241`), consumes honey then syrup and accumulates `winterFeedDeficitKg` (`:1242-1263`). `starvationTicks` debits health with grace/limits (`:1263-1321`) and starvation alerts fire (`:803-826`). `winterLossFraction` takes `feedDeficitKg` at loss (`:1383-1387`).
 
-`operational-rule-helpers.ts#beeFeedTicksRemaining:78` is a real floor-division countdown (infinite when daily feed is 0). `apiaryAlerts` warns when ETA < 56 ticks (`bees.ts:802-812`). `manage_bees action:feed` (`registry-livestock-bees-actions.ts:361-389`) books syrup and writes the ETA.
+**Findings.**
+- **Low (F37-04) [S]** — reserve/deficit/starvation quantities are absent from `get_apiary_quality`; the agent sees only an ETA. **Fix:** add `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks`.
 
-**Verdict:** real state mutation and settlement, not a notice. No finding at this stage.
+**Resolved:** feed-tick countdown genuinely drives starvation loss — confirmed live; previously reported as fixed, no regression.

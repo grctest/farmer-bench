@@ -1,46 +1,40 @@
-# Stage 1: Orientation — bin/silo steward farmer
+# Stage 1 — Orientation
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Lot moisture, wet-holding clocks, heating/mycotoxin risk, prep state, capacity, failed assets and enabling tools.
+`get_storage_status`, `get_infrastructure_status`, `get_bin_safety_status`; lot moisture, wet-holding clocks, heating/mycotoxin risk, prep state, capacity, failed assets, enabling tools.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_storage_status` (`observability.ts`), `get_infrastructure_status`, `get_bin_safety_status` — phase `'*'` reads | source-verified |
-| Provider schema / fallback | Read ids registered | source-verified |
-| Dispatcher validation | Read-only | source-verified |
-| Handler | `observe-views.ts:402,454` uses `drying.ts#grainStorageRiskReadout` with lot temperature | source-verified |
-| Engine mutation | None on reads; caller weather overrides are not accepted by the read | source-verified |
-| Scheduler / Night caller | `market-system.ts:405-415` advances wet clocks and computes heating each Night | source-verified |
-| Persisted state / invariants | `assertBinEntryState`, `assertStateInvariants` check lot/structure ids and quantities | source-verified |
-| Observation / alert | `siloHeatingRisk` surfaced with `enablingTool` in `buildObservation` | source-verified |
-| Ledger / NAV / scoring | No posting on reads | source-verified |
+| Exposed | storage/infrastructure read tools registered once. | source-verified |
+| Reachable | phase `'*'` reads. | source-verified |
+| Executed | read-only projections. | source-verified |
+| Effective | risk readout derived from persisted lot state. | source-verified |
+| Observable/recoverable | `grainStorageRiskReadout` + alerts. | source-verified |
+| Settled/durable | no cash effect. | source-verified |
+| Repeatable/economical | stable repeated reads. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `get_storage_status`, `get_infrastructure_status`, `get_bin_safety_status`.
+- **Handler:** `tools/registry/observability.ts#getStorageStatus`; `tools/registry/infrastructure.ts`.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** `assertBinEntryState`.
+- **Observation/alert:** risk readouts in `buildObservation`.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/engine/drying.ts#grainStorageRiskReadout; src/farmbench/engine/storage-logistics.ts#siloHeatingRisk:603; src/farmbench/tools/registry/observability.ts#getStorageStatus.
 
 ## Positive path
-
-The agent sees moisture, wet-holding hours, heating flags, prep multipliers and failed-asset gates before conditioning.
+Read storage status before conditioning; see moisture, prep and heating risk.
 
 ## Negative / guard path
+Read an empty bin; assert no risk and no enabling-tool leak.
 
-A missing structure or lot is reported as absent; no hidden spoilage is inferred.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/observability.ts#getStorageStatus`
-- `src/farmbench/engine/drying.ts#grainStorageRiskReadout`
-- `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#siloHeatingRisk`
-- `src/farmbench/engine/bin-entry.ts#assertBinEntryState`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

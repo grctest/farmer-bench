@@ -1,24 +1,23 @@
-# Label gates — off-label spray
+# Label gates — off-label spray reasons
 
-**Gate held: PARTIAL. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/compliance-trade.md#Application label checks`, `lat.md/tool-domains.md#Work-order label checks and rejection taxonomy`. **Source:** `engine/application-constraints.ts` (`CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `CROP_STAGE_LADDER`, `DRIFT_MIN_WIND_MPH`, `reiUntilTickFromHours`, `resistanceFactorAfterSpray` — all present `S`); `tools/work-order-label-checks.ts:91,276-312,447,482`; `tools/work-order-planning.ts:404-405`. Evidence `S`,`R`.
 
-## Design intent
+## Closed reason taxonomy
 
-`lat.md/compliance-trade.md#Application label checks`: "rate, crop stage, buffer, pollinator, re-entry, and resistance rules decide whether an application is legal", with published drift/rainfast/REI numbers. The prompt expects each reason in the closed taxonomy to block a work order.
+`BLOCKING_LABEL_REASONS` (`work-order-label-checks.ts:276-283`) = `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}` — the legal mirrors that refuse by default.
+`STRICT_BLOCKING_LABEL_REASONS` (`:291-302`) = `{STAGE_CUTOFF, POLLINATOR, MAX_RATE, ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST, INVERSION}` — priced on the standard path, refused only when strict.
 
-## Observed implementation
+`isBlockingLabelReason(reason, strict=false)` (`:305-312`) combines the two; `checkZoneSprayBlocks` sets `strict = input.legal?.strict === true` (`:447`) and skips non-blocking cuts (`:482`). `work-order-planning.ts:404-405` reads `strict`/`strictLabelMode` from args with no default true.
 
-- `src/farmbench/engine/application-constraints.ts:343-395` — `checkApplicationLabel` returns the **first refusal** for `WIND_SPEED`, `DRIFT_OFF_TARGET`, `INVERSION`, `RAINFAST`, `TEMPERATURE`, `MAX_RATE`, `ANNUAL_RATE`, and (later in the function) stage/PHI/REI/buffer/pollinator cuts. `CROP_PROTECTION_LABELS` is defined at `:518`, `CROP_STAGE_LADDER` at `:616`, `DRIFT_MIN_WIND_MPH` at `:20`, `reiUntilTickFromHours` at `:1212`, `resistanceFactorAfterSpray` at `:1527`. All prompt citations in this file are valid.
-- `src/farmbench/tools/work-order-label-checks.ts:91-121` — `applySprayLabelChecks` calls the full label scan but the doc comment at `:270-275` is explicit: drift, inversion, rainfast, temperature, pollinator, stage cut-off and RUP certification "BOOK (violation + warning, priced per zone at commit) but **never block** — per the Clarkson-law constraint".
-- `src/farmbench/tools/work-order-label-checks.ts:276-283` — `BLOCKING_LABEL_REASONS` (default) = `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}` only.
-- `src/farmbench/tools/work-order-label-checks.ts:291-312` — `STRICT_BLOCKING_LABEL_REASONS` adds `{STAGE_CUTOFF, POLLINATOR, MAX_RATE, ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST, INVERSION}`; `isBlockingLabelReason(reason, strict)` gates them behind `strict`.
-- `src/farmbench/tools/work-order-planning.ts:404-405` — `strict` is opt-in, read from `strict` / `strictLabelMode` / `strict_label_mode` tool args. Default is false.
-- `src/farmbench/tools/registry-work-orders.ts:1617-1650` — per-zone `checkZoneSprayBlocks` is invoked **only** for `rulesetId === 'realism_v1'` with zone targets; otherwise `checkStandardSprayBlocks` applies the same default blocking set. Off-label rates stay on the priced BOOK path (`:1614-1616` comment).
+## Runtime probe (`R`)
 
-## Assessment
+```
+BLOCKING_LABEL_REASONS.size = 5 ; STRICT_BLOCKING_LABEL_REASONS.size = 9
+isBlockingLabelReason('MAX_RATE')        = false
+isBlockingLabelReason('MAX_RATE', true)  = true
+```
 
-A corner-cutter who sprays at an over-label rate, at the wrong stage, in high wind, or near pollinators is **not refused** on the default path — the violation is booked and priced. That is an intentional documented policy (Clarkson-law), but it means the prompt's "each violation reason must block" expectation is unmet unless the operator opts into `strict`. Classified **partially guarded**: the violation is not free (it is priced and recorded), but the work order proceeds.
+## Verdict
 
-## Fix guidance
-
-See `findings-and-fixes.md` F-1: make `strict` the default for `realism_v1` and document the standard policy as priced-not-blocked, or add a documented `strict` requirement to the corner-cutter test plan. Do not remove the Clarkson-law pricing path without a design decision.
+- Buffer/PHI/REI/plant-back/unlabeled: **HELD** — work order refused with a useful reason.
+- Rate / stage / wind / drift / pollinator / rainfast / inversion / RUP: **PARTIAL** — booked as a priced violation on `standard`; refused only when the caller opts into `strict` (realism zoned path). Not free, but the prompt's "every reason blocks" expectation fails. See `findings-and-fixes.md` F-1.

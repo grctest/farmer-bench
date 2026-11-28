@@ -1,18 +1,35 @@
-# Stage 10 — Winter lay-up and cold start (`flower_cutter`)
+# Stage 10: Winter lay-up and cold start — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Lay-up and cold-exposure/cold-start penalties are live state transitions.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `lay_up_machine`, `draw_machine_from_layup` (`registry/machinery-logistics.ts:1117+,1474+`). |
-| Schema | Generated closed keys with `machineId`, `structureId`, fee keys ignored. |
-| Engine | `MACHINE_LAY_UP_COST_CENTS = 8,500` (`machinery-system.ts:1455`); `applyMachineLayUp` stamps `laidUp`/`layUpYearIndex` at Night (`:1541-1624`); `machineColdExposureLossPct` caps at 8% nightly with 6 exposures/year (`machinery.ts:1331-1348`; `machinery-system.ts:1665-1704`); implement without tank uses `sprayerWaterFreezeRisk(true) = 0.25` (`machinery.ts:1322-1324`). |
-| Scheduler/Night | Laid-up machines cannot be bound (`machine-capability.ts:489-503`); un-lay-up is a non-destructive tool transition. |
-| State/invariants | Lay-up structure reference validated (`invariants.ts:577-589`); cold exposure stamps bounded per year. |
-| Observation/alert | Status publishes `laidUp`, `coldStartRiskPct`, `coldExposureApplicable`; Notice emitted on written cold exposure. |
-| Ledger/NAV | Lay-up fee posted once; condition loss recomputes resale once. |
-| Symbols | `machinery-system.ts#applyMachineLayUp/#MACHINE_LAY_UP_COST_CENTS`; `machinery.ts#machineColdExposureLossPct/#coldStartFailureRisk/#sprayerWaterFreezeRisk`. |
+| Public tools | `lay_up_machine`, cold-start retry. |
+| Handler | `machinery-system.ts#applyMachineLayUp`, `machinery.ts#machineColdExposureLossPct`, `#coldStartFailureRisk`. |
+| Engine mutation | Lay-up state blocks hitching until an activation path; exposure capped per night/year; retry is non-destructive. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** fee/state change — source-verified; per-night cap and 6-night/year cap — source-verified; cold-start risk applies to the cutter even without a tank because purchase stamps `winterExposureEligible: true` (`registry/machinery.ts:1196`) and the Night pass uses water-freeze risk for tankless machines (`machinery-system.ts:1683-1686`). Un-lay-up is a real transition (source-verified).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Lay-up changes stored state and has an activation path | source-verified | machinery-system.ts#applyMachineLayUp | present |
+| Exposure and cold-start penalties published and applied | source-verified | machinery.ts#machineColdExposureLossPct, #coldStartFailureRisk | present |
+## Stage verdict
 
-**Regressions:** positive — laying up before freeze avoids exposure loss; negative — an unlaid cutter on a freezing night loses bounded condition with a disclosed notice.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

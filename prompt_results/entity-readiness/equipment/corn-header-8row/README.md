@@ -1,46 +1,40 @@
-# Corn header (8-row) — individual-entity readiness audit
+# Corn header (8-row) — individual-entity readiness audit (re-run vs current source)
 
-Entity: `corn_header_8row` — a combine-mounted 6.1 m header scoped to corn, corn_early, sorghum and sunflower; catalog condition 60 / 700000¢ resale (`catalog/data/equipment.json:802-827,1025-1028`).
+Entity: `corn_header_8row` — combine-mounted 6.1 m header scoped to corn, corn_early, sorghum, sunflower; catalog prices 2,200,000¢ new / 1,155,000¢ used / 49,500¢ per month, 7-day lead (`catalog/data/equipment.json:802-827`). Re-audited against current `src/` on 2026-11-28; all claims re-derived from source.
 
 ## Verdicts
-
-- **Overall: Partially functional.** the header loop is live end to end; published constants and anchors are not all persisted truth.
-
-- **Technical support: Partial — acquisition, scope, combine-only mount, priced settings/mismatch loss, wear, repair, storm/cold/flood, sale and invariants are live; constant windows, weather-derived lodging and doc/anchor drift remain.**
-
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
-
+- **Overall: Partially functional.** The header loop is live, but published figures diverge from source authorities and the `corn_early` alias expectation is only satisfied by a priced mismatch, not alias expansion.
+- **Technical support: Partial** — identity/acquisition, mount/crop scope, 1 h switch, priced settings and 18% soybean mismatch, wear/hazard/grounding, repair, storm/cold/flood, graded sale and invariants are live. Residual gaps: frozen window constant vs looser gate, weather-derived lodging input, haircut cash basis, `null` catalog speed, and alias documentation.
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized.
 
 ## Persona / evidence basis (all stages)
 | Item | Value |
 |---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds are committed artifacts only. |
+| Ruleset | `standard` (default); `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard`. |
+| Horizon | 365 days, 4 phases, 1460 ticks. |
+| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
 
 ## Stage documents
-
 | Stage | File | Bottom line |
 |---|---|---|
-| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct entry and lead queue; cash-resale basis differs from anchor. |
-| Capability and compatibility | `stage-2-capability-compatibility.md` | Scope live; speed rating inferred from a constant. |
-| Best and worst conditions | `stage-3-best-worst-conditions.md` | Loss responds to weather-derived lodging, not persisted stand state. |
-| Settings and calibration | `stage-4-settings-calibration.md` | Priced once; window is a constant, gate looser. |
-| Operation and capacity | `stage-5-operation-capacity.md` | Orders bind/queue; capacity speed from a constant; test weight persisted. |
-| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Wear, hazard, grounding and deadlines live. |
-| Repair and parts | `stage-7-repair-parts.md` | Cited structure slice is documentation-only. |
-| Winter, cold, storm | `stage-8-winter-storm.md` | Storm, cold and flood damage and protection live. |
-| Crops, livestock, storage | `stage-9-crops-storage.md` | Mismatch is a real priced loss; lots gated by bin/moisture. |
-| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale; published anchor overstates cash. |
-| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific codes live; setting window gate looser. |
-| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
+| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct entry, three prices, dated lead queue live; cash basis differs (CH-04). |
+| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | Four-crop scope, combine-only mount, 1 h switch live; speed inferred (CH-02); `corn_early` literal (CH-06). |
+| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Weather/lodging reach loss; pre-commit alert now present; stand condition weather-derived (CH-03). |
+| 4 Settings, calibration | `stage-4-settings-calibration.md` | Loss priced once; constant window vs looser gate (CH-01). |
+| 5 Operation, capacity | `stage-5-operation-capacity.md` | Orders bind/queue; integer bushels and 56 lb/bu test weight where required. |
+| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Wear, hazard, grounding, deadlines live. |
+| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_machine` live; cited structure slice is an alias (CH-05). |
+| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Storm/cold damage and flood protection live; cold path checks shed condition. |
+| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | 18% soybean mismatch priced and stamped; moisture/bin gates live. |
+| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; anchor overstates cash (CH-04). |
+| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections live; gate looser than published window (CH-01). |
+| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; profitability not verifiable from source-only. |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- `verification.md` — what was checked, evidence classes and explicit non-probes.
-
+- `findings-and-fixes.md` — ranked findings with exact fixes and regression scenarios.
+- `verification.md` — checks, evidence classes, non-probes and now-fixed items.
 
 ## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.
+No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders untouched. No `bun test`, check chain, live provider or dispatcher probe was run. Prior reports consulted only after source findings were formed.

@@ -1,11 +1,8 @@
 # Stage 6 — Flag effect
 
-**Question:** does `knowledgeFlagReduction` change a real risk rate or decision, or is it export-only?
+`knowledgeFlagReduction` has a live caller, but it changes advice fidelity rather than a physical risk rate. **Partial — finding F3.** [source-verified]
 
-**Source-verified — export-only as a *named* risk; live only as a generic multiplier.** `src/farmbench/engine/info-network.ts` defines the private `KNOWLEDGE_FLAG_REDUCTION` table (lines 513-519: 0.15 resistance workshop, 0.25 grain rescue, 0.10 pesticide licence, 0.05 CDL renewal, 0.12 financial course). `#knowledgeFlagReduction` (lines 522-528) returns one of these; `#adjustedRiskRate` (lines 531-542) multiplies a base rate by `∏(1 − reduction)` for held flags.
-
-**Caller trace:** `knowledgeFlagReduction` has no live production caller outside `info-network.ts` (only re-exports in `public/engine-misc.ts`/`public/engine.ts`). `adjustedRiskRate` has exactly one live caller: `src/farmbench/tools/registry/info-advice.ts:452`, where it is invoked as `adjustedRiskRate(1, info.knowledgeFlags ?? [])` and folded into `fidelityMultiplier`.
-
-**Consequence:** the per-flag numbers do change `get_advice` fidelity, but they are **not applied to the risk they name**. A `resistance_management_workshop` flag does not touch pest resistance (`application-constraints.ts#resistanceFactorAfterSpray`); `grain_rescue_training` does not touch grain loss; `pesticide_licence` does not relax a label gate. Any held flag tightens every advice topic equally. So the documented "prices what better information removes" contract is only partly realized.
-
-**Verdict:** the helper is not dead, but its effect is semantically wrong. **Fix:** wire each flag into its named authority (e.g. `adjustedRiskRate` on the resistance/labour-risk base in the purchase/sale path) or, at minimum, restrict each flag's multiplier to its matching advice topic instead of applying all flags to every read.
+- `KNOWLEDGE_FLAG_REDUCTION` map 0.05–0.25 and `knowledgeFlagReduction` (`src/farmbench/engine/info-network.ts:512-528`); `adjustedRiskRate` multiplies a base rate by `(1 - reduction)` for each held flag (`:530-542`).
+- Live caller chain: `info-advice.ts:445-454` computes `fidelityMultiplier` including `adjustedRiskRate(1, info.knowledgeFlags ?? [])`; that multiplier scales the advice `noise` (`:465-481`) and narrows `errorBand` via `adviceObservation` (`:482-487`). No other caller of `adjustedRiskRate` exists in `src/farmbench`.
+- Therefore the "risk reduction" does **not** reach a pest, injury, yield or work-order rate. It is an advice-confidence bonus, not an export-only helper — the suspected dead seam is half-resolved.
+- Design intent: `lat.md/information-programs.md#Advice and rumours` says `knowledgeFlagReduction` "prices what better information removes". [committed-artifact]

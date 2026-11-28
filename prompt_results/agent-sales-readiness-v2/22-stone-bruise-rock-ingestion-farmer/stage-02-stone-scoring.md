@@ -1,24 +1,27 @@
-# Stage 2: Stone scoring
+# Stage — Stone scoring
 
-**Auditor question.** Trace stoneBruiseDockagePct; is a stony field's dockage computed and stored on the lot?
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-Dockage should be a computed, state-derived share that reaches the harvested lot.
+Is a stony field's dockage computed and stored on the lot?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/soil-grading.ts#stoneBruiseDockagePct` (`:240-243`) returns `load * 0.04` for load 0..3; it is called at `soil-grading.ts:166`, `:293`, `engine/soil.ts:1412` and live at harvest in `engine/crop-completion.ts#completeCropWorkOrder:1735-1740` (only for `isStoneSensitiveCrop`). The result multiplies `harvestedQuantity` at `crop-completion.ts:2214` and is echoed in the work-order result at `:1751`.
+`src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct:240`; `crop-completion.ts:127,1739`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Pure-helper probe: `stoneBruiseDockagePct(0/1/2/3) = 0 / 0.04 / 0.08 / 0.12`. This is a runtime-probed pure helper, not a dispatcher-observed harvest.
+## Verified result
 
-## Verdict
+PARTIAL — `stoneBruiseDockagePct(stoneLoad)` is computed at harvest, but no `stoneBruiseDockagePct` lot field is written.
 
-**WORKS — dockage is computed from persisted field stone load and applied at harvest.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-None for computation; see stage 3 for the evidence surface.
+## Fix pointer
 
+Stamp the computed share on the harvested lot.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

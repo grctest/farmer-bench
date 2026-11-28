@@ -1,28 +1,29 @@
 # Stage 11 — Byproducts and hive value
 
-**Verdict: Mostly functional.** Splits create real new colony records; no manure stream is fabricated. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `deriveSplitReady` gates population/health/withdrawal/syrup | `src/farmbench/engine/bees.ts:252-260` | source-verified |
-| Split creates a new colony record | `tools/livestock/registry-livestock-bees-actions.ts` (`manageBeesSplit`), `bees.ts:236-240` | source-verified |
-| No manure stream for bees | `animals.json:161` (`daily_manure_kg_per_head:0`) | source-verified |
-| Non-negative/duplicate hive invariants | `src/farmbench/engine/state/invariants-livestock.ts:514` | source-verified |
+| Honey/pollination products; 25000 hive value + split increase residual asset | `catalog/data/apiary/apiary.json:10`, `engine/bees.ts:252` | source-verified |
+| Splits create real new hive record with own pop/health/mites | `engine/bees.ts:325`, `deriveSplitReady` `:252` | source-verified |
+| `deriveSplitReady` prevents splitting an unready colony | `engine/bees.ts:252` | source-verified |
+| No manure-style stream for bees; invariant catches negative/duplicate hives/value | `state/invariants.ts:104`, `state/invariants-livestock.ts:514` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_bees action=split` with no caller population override.
-- **Handler / engine mutation.** Split divides population/syrup and appends a colony with its own id, health, mites; split gate refuses unready colonies.
-- **Night caller.** Apiary night tick advances both colonies.
-- **State + invariants.** Colony ids unique, capped at 30; value 25000 at acquisition only.
-- **Observation / alert.** Split-ready band published.
-- **Ledger / NAV.** No repeated hive-sale credit; no manure lot minted.
-- **Exact source symbols.** `deriveSplitReady` `bees.ts:252`; `SPLIT_MIN_POPULATION` `:237`; `SPLIT_MIN_SYRUP_KG` `:240`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_bees action=split`; hive value read in status.
+- **Registration/availability:** split requires ready colony; no manure tool for bees.
+- **Handler:** `deriveSplitReady` gates split; new colony record created with independent state.
+- **Engine mutation:** new hive in `apiary.json`; value discounted by health/pop/siting.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** hive records/value; `assertApiaryContracts`.
+- **Observation/alert:** hive value/split readiness in `buildObservation`.
+- **Ledger/NAV:** hive value counted once as asset; no double count on split.
+- **Exact symbols:** `deriveSplitReady` `bees.ts:252`; `updateColony` `:325`; `assertApiaryContracts` `invariants-livestock.ts:514`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- No fabricated manure stream for bees. Pass.
-- Duplicate hive ids / negative hives caught by apiary invariants. Pass.
+Splits create real hives with readiness gate (pass). No fabricated manure stream (pass). No negative/duplicate hive value (pass at source).

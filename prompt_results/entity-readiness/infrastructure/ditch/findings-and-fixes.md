@@ -1,55 +1,60 @@
 # Findings and fixes — ditch
 
-## INF-01 — Live storm damage never reaches infrastructure assets
+Severity: **Critical** (core-loop blocker / state corruption / mint / harness crash), **High** (advertised capability dead, materially misleading, exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-**Severity: High. Class: source-verified.**
+All 5 findings were re-derived from current source on 2026-11-28. None were resolved by the recent commits; see verification.md.
 
-`applyStructureWeatherDamage` (`engine/infrastructure-assets.ts:751-866`) can damage infrastructure assets but only when `input.assetIds` is provided: at `811-818` an undefined `assetIds` with undefined `fieldId` returns each asset unchanged. The only live caller, `engine/events.ts#createEventSystem` at `611-616`, passes `{eventId, severity, clock, seed}` — no `assetIds`, no `fieldId`. Consequently a derecho/hail/storm/wind event damages `state.structures` and machines but never a ditch's `conditionPct`, `stormDamagePct` or NAV bucket. The published `STRUCTURE_DAMAGE_EVENT_IDS` (`infrastructure-assets.ts:92-98`) has no caller; the live set is a private `STORM_DAMAGE_EVENT_IDS` (`events.ts:74-77`) that differs (`wind`/`storm` vs `fire`).
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| INF-01 | High | source-verified | open | Live storm events never damage infrastructure assets |
+| INF-02 | Medium | source-verified | open | `protect_flood_assets` rejects asset ids |
+| INF-03 | Medium | source-verified | open | Drainage consequence only on tiled fields |
+| INF-04 | Medium | source-verified | open | Due-inspection notice repeats nightly |
+| INF-05 | Low | source-verified | open | Two divergent infrastructure NAV pricers |
 
-- **Exact fix**: at `events.ts:611-616`, add `assetIds: base.extendedSystems?.infrastructure?.assets.filter(a => field match or unscoped).map(a => a.id)` (or all ids when no field scoping), and import/use `STRUCTURE_DAMAGE_EVENT_IDS` as the published authority instead of the private set.
-- **Positive regression**: a seeded derecho on a field with a ditch lowers its `conditionPct` by the capped damage %, writes `lastStormDamageEventId`, and reduces the infrastructure NAV sub-bucket once.
-- **Negative regression**: an asset on an unrelated field is unchanged when `fieldId` is supplied; a second event with the same id cannot double-charge (`infrastructure-assets.ts:821`).
+## Finding detail
+### INF-01 — Live storm damage never reaches infrastructure assets
 
-## INF-02 — Flood protection tool rejects infrastructure asset ids
+**Severity: High. Status: open. Class: source-verified.**
 
-**Severity: Medium. Class: source-verified.**
+`applyStructureWeatherDamage` (`infrastructure-assets.ts:751-866`) damages infrastructure assets only when `input.assetIds` (or a matching `fieldId`) is supplied — at `:811-818` an undefined `assetIds` with undefined `fieldId` returns each asset unchanged. Its only live caller, `events.ts:623`, passes `eventId, severity, clock, seed` and nothing else. The published `STRUCTURE_DAMAGE_EVENT_IDS` (`:92`) has no caller; the live private `STORM_DAMAGE_EVENT_IDS` (`events.ts:75`) differs. A `ditch` therefore never loses condition, records no `lastStormDamageEventId`, and takes no storm NAV write-down.
 
-`tools/registry/infrastructure.ts#protect_flood_assets` builds `knownIds` from `state.structures` and `state.machinery.machines` only (`745-756`). `protectAssetsFromFlood` (`infrastructure-assets.ts:1070-1135`) supports infrastructure asset ids, and `applyFloodAssetExposure` (`1142-1290`) damages unprotected assets, but a ditch id passed to the tool returns `UNKNOWN_ASSET` before `protectAssetsFromFlood` is called (`802`).
+- **Exact fix**: at `events.ts:623`, pass `assetIds` (all `ditch` ids when unscoped, or field-matching ids) into `applyStructureWeatherDamage`, and import `STRUCTURE_DAMAGE_EVENT_IDS` as the event authority.
+- **Positive regression**: a seeded storm lowers `ditch` `conditionPct` by the 40%-capped damage, stamps `lastStormDamageEventId`, and reduces the infrastructure NAV bucket once.
+- **Negative regression**: an unrelated-field asset is unchanged with `fieldId` scoping; a repeated event id cannot double-charge (`:821`).
+### INF-02 — Flood protection tool rejects ditch ids
 
-- **Exact fix**: extend `knownIds` at `infrastructure.ts:745-748` with `...(state.extendedSystems?.infrastructure?.assets.map(a => a.id) ?? [])`, and echo `protectedInfrastructureAssetIds` in the tool result (`803-811`).
-- **Positive regression**: with an active flood, `protect_flood_assets {assetId:'ditch-1'}` sets `floodProtected:true` and the exposure night leaves its condition unchanged.
-- **Negative regression**: an unknown id still returns `UNKNOWN_ASSET`; a protection stamp is consumed by one exposure night.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-## INF-03 — Drainage service consequence exists only on tiled fields
+`tools/registry/infrastructure.ts:745-748` builds `knownIds` from `state.structures` and `state.machinery.machines` only. `protectAssetsFromFlood` (`infrastructure-assets.ts:1070-1135`) can stamp `ditch` assets, but the tool rejects the id with `UNKNOWN_ASSET` at `:749-756` before that function is called (`:802`).
 
-**Severity: Medium. Class: source-verified.**
+- **Exact fix**: extend `knownIds` with `...((state.extendedSystems?.infrastructure?.assets ?? []).map(a => a.id))` and echo `protectedInfrastructureAssetIds` in the result.
+- **Positive regression**: with an active flood, `protect_flood_assets {assetId:'ditch-1'}` stamps `floodProtected:true` and exposure night leaves condition unchanged.
+- **Negative regression**: an unknown id still returns `UNKNOWN_ASSET`; the protection stamp is consumed by one exposure night.
+### INF-03 — Drainage service consequence exists only on tiled fields
 
-`applyInfrastructureServiceDerates` (`infrastructure-service.ts:219-235`) writes `field.drainage.assetServiceFactor` only when `field.drainage !== undefined` (`224-226`). A ditch registered against a field with no tile drainage (allowed: `state/invariants.ts` only checks `fieldId` exists) therefore has no persisted service effect; `infrastructureKindFactor` is otherwise read only by `get_infrastructure_status` and fence/gate security paths.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-- **Exact fix**: add a general `field.infrastructureServiceFactor` seam written by `applyInfrastructureServiceDerates` and consumed by `engine/soil.ts#isTrafficable`/`agronomy` field-access reads; alternatively require a tiled field at `register_infrastructure_asset` (`infrastructure.ts:123-165`).
-- **Positive regression**: a failed ditch on an untilled-but-tiled field derates drainage to 45%; on a no-tile field it produces a visible service factor in status.
-- **Negative regression**: no matching asset leaves every field's factor at 1.
+`applyInfrastructureServiceDerates` (`infrastructure-service.ts:219-235`) writes `field.drainage.assetServiceFactor` only when `field.drainage !== undefined` (`:225`). A `ditch` registered against a field with no tile drainage has no persisted service effect. No general `field.infrastructureServiceFactor` seam exists. The `0.45` derate is otherwise consumed by `tile-drainage.ts:178-196`.
 
-## INF-04 — Due-inspection notice repeats nightly
+- **Exact fix**: add a general `field.infrastructureServiceFactor` written by `applyInfrastructureServiceDerates` and consumed by field-access/trafficability reads, or require a tiled field at `register_infrastructure_asset`.
+- **Positive regression**: a failed `ditch` on a tiled field derates drainage to 0.45; repair restores 1.
+- **Negative regression**: no matching asset leaves every field factor at 1.
+### INF-04 — Due-inspection notice repeats nightly
 
-**Severity: Medium. Class: source-verified.**
+**Severity: Medium. Status: open. Class: source-verified.**
 
-`advanceInfrastructureNight` reflags due-but-uninspected assets every night (`infrastructure-assets.ts:1431-1436`) and `uniqueNoticeId` gives each emission a fresh day-based id (`1459-1462`). An agent sees a daily `INFRASTRUCTURE_INSPECTION_DUE` notice from day 90 until it inspects, which is material friction and crowds higher-severity alerts.
+`advanceInfrastructureNight` reflags due-but-uninspected assets every night (`infrastructure-assets.ts:1431-1436`) and `uniqueNoticeId` (`:1460`) gives each emission a fresh day-based id. An agent sees a daily `INFRASTRUCTURE_INSPECTION_DUE` notice from day 90 until inspection.
 
-- **Exact fix**: add `lastDueNoticeYearIndex?: number` to `InfrastructureAssetState` (`infrastructure-assets.ts:153-178`) and suppress the due-only notice when it equals `clock.yearIndex`; clear it on inspection.
+- **Exact fix**: add `lastDueNoticeYearIndex?: number` to `InfrastructureAssetState`, suppress the due-only notice when it equals `clock.yearIndex`, and clear it on inspection.
 - **Positive regression**: one due notice per year per asset; failure notices still fire.
 - **Negative regression**: an asset inspected on day 90 is never re-notified that year.
+### INF-05 — Two divergent infrastructure NAV pricers
 
-## INF-05 — Two divergent infrastructure NAV pricers
+**Severity: Low. Status: open. Class: source-verified.**
 
-**Severity: Low. Class: source-verified.**
+`infrastructure-service.ts:299-305` `infrastructureAssetNavCents` sets condition to 0 when failed; `scoring-nav-helpers.ts:35-48` `infrastructureAssetNavValueCents` prices condition x basis minus `repairCostCents`. Only the latter is called by `scoring.ts:557`; the former is re-exported with no live consumer.
 
-`infrastructure-service.ts#infrastructureAssetNavCents:299-305` sets condition to 0 when failed; `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` uses condition × basis minus `repairCostCents`. Only the latter is called by `scoring.ts:557`; the former is re-exported (`infrastructure-assets.ts:13,30`) with no live consumer.
-
-- **Exact fix**: make `infrastructureAssetNavCents` delegate to `infrastructureAssetNavValueCents` for a single asset, or remove it and update re-exports.
+- **Exact fix**: make `infrastructureAssetNavCents` delegate to `infrastructureAssetNavValueCents` for one asset, or delete it and update re-exports.
 - **Positive regression**: both helpers return the same value for healthy, worn and failed assets.
 - **Negative regression**: an absent seam contributes zero in both NAV bases.
-
-## Verified capabilities (no finding)
-
-`ditch` kind with due day 90 (`infrastructure-service.ts:36-45`), engine-only registration basis with caller `dueDay` ignored (`infrastructure.ts:167-171`), bounded/unique assets (`infrastructure-assets.ts:1293-1352`), exact inspection risk and seeded stream (`410-461`), Night `min(0.9, ...)` risk and `condition-15` loss (`1394-1428`), four scheduler field-block call sites, cash and construct repair paths, full status rows, and a single NAV bucket (`scoring.ts:557-565`). All **source-verified**, not runtime-probed.

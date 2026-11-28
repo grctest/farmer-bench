@@ -1,38 +1,27 @@
-# Stage 7: Observation and alerts — freezing
+# Stage 07 — Observation and alerts — freezing line
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Capacity/batches/spoilage and register price are observable, but age and days-to-expiry are not published in the alert or compact observation (VF2).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Status publishes lines, batches, profiles and priced finished lots | `reg-value-added-processing.ts:98-130` | source-verified | CF4 |
-| Spoilage alert with mapped enabling tool | `src/farmbench/engine/observe-alerts.ts:1413-1426, #salesAlertEnablingTool:2327` | source-verified | CF7 |
-| Compact value-added observation | `src/farmbench/engine/observe-alerts.ts#valueAddedObservation:1429-1440` | source-verified | CF7 |
+| Status payload | `tools/registry/value-added-processing.ts#get_value_added_status:98-130` | source-verified | PASS — lines, batches, profiles and finished lots with price/revenue hint. |
+| Spoilage alert | `engine/observe-alerts.ts#valueAddedAlerts:1419-1432` | source-verified | PASS-ish — count and `get_value_added_status` enabling tool, no age (VF2). |
+| Compact observation | `engine/observe.ts:2755 / #valueAddedObservation:1435-1445` | source-verified | PASS-ish — counts only (VF2). |
+| Enabling tool mapping | `engine/observe-alerts.ts:2335` | source-verified | PASS — `value_added:` alerts map to `get_value_added_status`. |
 
 ## Complete trace
 
-- **Public tool:** `get_value_added_status` (readOnly, phase '*'); `get_observation`.
-- **Handler:** Status reads persisted lines/batches/inventory only; no mutation.
-- **Disclosure:** Capacity, batches, produced day, shelf life, engine price and expected revenue present; explicit age/days-to-expiry absent (CF7).
-- **Enabling tool:** Alert id prefix `value_added:` maps to `get_value_added_status`.
+1. Public tool/action: `get_value_added_status` (read-only, no args) plus `buildObservation` whose tail includes `valueAdded`.
+2. Registration/availability: status tool is phase `*` and ungated; observations are assembled in `observe-views.ts`/`observe.ts` for every farm.
+3. Handler/engine mutation: none (read-only projections of `extendedSystems.valueAdded` and `inventory`).
+4. Scheduler/Night: `advanceProcessingNight` creates the spoiled state the alerts read.
+5. Persisted state/invariants: `batch.producedYearIndex/producedDay/shelfLifeDays/spoiled` are the only age truth; nothing is synthesized.
+6. Observation/alert: disclosure includes counts, register price and the next enabling tool (`process_value_added_batch` on flower lots, `sell_direct` redirect on produce lines, `get_value_added_status` on spoilage). Missing `ageDays`/`daysToExpiry` is VF2.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF4
-- CF7
-- CF6
-
-## Regression proposals
-
-- **Positive:** An agent can read capacity, batch age, shelf life and the next tool before deciding to process or sell.
-- **Negative:** A non-spoiled batch emits no spoilage alert; a spoiled batch emits exactly one alert with the mapped enabling tool.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

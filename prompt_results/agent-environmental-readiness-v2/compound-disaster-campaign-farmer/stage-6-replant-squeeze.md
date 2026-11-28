@@ -1,18 +1,30 @@
-# Stage 6 — Replant squeeze
+# Stage 6 — Replant squeeze: is there a real time-bounded decision with yield consequences?
 
-**Question:** does the final squeeze leave a real, time-bounded replant decision with yield consequences?
+Purpose: verify the final squeeze yields a viable, time-bounded replant choice. **Verdict: deadline and advice exist; the actual replant is a paid no-op.**
 
-## Source-verified facts
+## Design intent
 
-- `INCIDENT_PLAYBOOKS.replant_squeeze` (`src/farmbench/engine/emergency-response.ts:126-143`) has `deadlineDays: 3`, `lossPerDayCents: 10_000`, and actions `get_replant_advice` (600c), `order_seed` (2,200c), `replant_field` (3,200c).
-- The timeline is real: `openIncident` publishes `deadlineDay = clock.day + 3`; `advanceIncidentsNight` escalates an open incident after the deadline and posts a containment-scaled daily loss (`emergency-response.ts:425-455`).
-- Campaign scheduling genuinely fires a `replant_squeeze` step (via `CAMPAIGN_STEP_EVENT_IDS`, `events.ts:286`) for `hail_replant_squeeze` day+2 (3 days) and `wind_derecho_chain` day+2 (3 days) (`weather-compound-disasters.ts:118-123,156-160`).
-- `get_replant_advice` exists as a separate read tool (`src/farmbench/tools/registry/observability.ts:2429-2431`).
+`lat.md/events-markets.md#Events`:25 (staged sequences) and `lat.md/crops.md#Yield and harvest`:27 (yield settlement).
 
-## Gaps / broken
+## Source verification
 
-- **`replant_field` is a no-op on crop state.** `respondToIncident` only appends an action record, posts the ledger charge and calls `applyPlaybookAssetEffect`, which has no replant branch (`emergency-response.ts:345-408`, `:170-206`). No work order is created, no stand is replanted, and no seed inventory is consumed. The player pays 3,200 cents for a bookkeeping entry.
-- `order_seed` likewise does not create an inventory lot or input-delivery obligation.
-- No automatic handoff from a `replant_squeeze` event to an incident (stage 5), so the 3-day clock does not start unless the agent manually opens one.
+- `emergency-response.ts:126-143` defines `replant_squeeze` with `deadlineDays: 3`, `get_replant_advice` (600c), `order_seed` (2,200c) and `replant_field` (3,200c) `[source-verified]`.
+- `advanceIncidentsNight` charges `lossPerDayCents` while the incident is open and respects the deadline via containment/deadline logic `[source-verified]`.
+- `applyPlaybookAssetEffect` has no replant branch, so `replant_field` never resets a stand or schedules a plant work order (H2) `[source-verified]`.
 
-**Verdict:** broken — a time-bounded decision exists on paper, but the settlement path has no yield consequence. **Runtime-probed: none.**
+## What works
+
+The squeeze is time-bounded and costly: an open incident drains cash daily, and the agent can pay for replant economics advice.
+
+## What is broken or missing for an AI agent
+
+- **H2:** the decisive action does not restore the stand, so there is no real replant-vs-write-off tradeoff in yield `[source-verified]`.
+- **M3:** the replant stage does not auto-open, so the deadline clock may never start `[source-verified]`.
+
+## How to fix
+
+Implement replant as a charged work order/stand reset with a yield penalty, and auto-open the stage. See `findings-and-fixes.md` H2, M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

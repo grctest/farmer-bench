@@ -1,27 +1,27 @@
-# Biosecurity and reportable-disease farmer — agentic readiness audit (v6)
+# Biosecurity and reportable-disease farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** The containment loop is substantially live: disease tick, reportable standstill, calibrated depopulation/indemnity, evasion fines and multiple sale gates are implemented and wired. Coverage across every sale outlet is uneven (some outlets use distinct gates or none), and no runtime season was executed.
+**Partially functional.** The single authoritative livestockSaleGate is now called across every sale outlet checked (processing, product, cull, auction, depth), so standstill/quarantine/withdrawal/certificate gates reject before inventory or cash mutation. Residual gaps are at the permit-time evasion fine, certificate identity surviving movement-cap eviction, and day-only evasion notice ids.
 
-- **Technical support:** Partial-to-strong. Disease/SEIR ticks, standstill orders, movement certificates, evasion fines and gate-aware sale handlers have live callers; outlet parity is not uniform and some helpers are advisory.
-- **Economic viability:** Not demonstrated. Indemnity (50% of removed value), blocked sales, treatment and mortality effects are modeled, but no fixed-seed profitability band was probed. Technical support and economic viability are reported separately.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/53-biosecurity-disease-farmer.md` §3 stages 1–7: orientation, prevention, arrival control, outbreak, standstill and sale gates, depopulation, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config livestock present, no active disease, 365-day season horizon.
+Prompt `prompts/scenario-prompts/53-biosecurity-disease-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening herd(s), livestock/disease/movement/reportable domains active, no active standstill; horizon: 365 days / four phases; disease ticks run per Night.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Source-first: every named symbol in prompt section 4 was read in current src/, then focused lat.md docs and README/CHANGELOG were cross-checked. Prior folder text used only as a lead. No dispatcher probe or test run (no operator authorization); runtime not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
-| 0 | 1 | 2 | 1 |
+| 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
@@ -31,15 +31,18 @@
 | 2 Prevention | Partially functional | [stage-2-prevention.md](stage-2-prevention.md) |
 | 3 Arrival control | Partially functional | [stage-3-arrival-control.md](stage-3-arrival-control.md) |
 | 4 Outbreak | Partially functional | [stage-4-outbreak.md](stage-4-outbreak.md) |
-| 5 Standstill and sale gates | Partially functional | [stage-5-standstill-and-sale-gates.md](stage-5-standstill-and-sale-gates.md) |
+| 5 Standstill and sale gates | Fully functional | [stage-5-standstill-and-sale-gates.md](stage-5-standstill-and-sale-gates.md) |
 | 6 Depopulation | Partially functional | [stage-6-depopulation.md](stage-6-depopulation.md) |
 | 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-1. BF-01 — Outlets processing inventory rather than live herd may bypass the standstill gate
-2. BF-02 — Unreported HPAI evasion permits the move at permit time and relies on a later sale gate for the fine
-3. BF-03 — Movement cap eviction can drop certificate history needed for traceability
-4. BF-04 — Evasion and contact-spread notices use day-only ids
+1. BF-02 — [Medium] Unreported HPAI evasion fine is deferred to a later sale
+2. BF-03 — [Medium] Movement cap eviction can drop certificate history
+3. BF-04 — [Low] Evasion and contact-spread notices use day-only ids
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- BF-01 (sale-gate parity)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,19 +1,23 @@
 # Stage 2 — Raw supply
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Real raw lots come from grown/harvested crop lots or an in-scope livestock `collect` with `unit:kg`; lots carry grade, provenance and withdrawal state.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `manage_livestock action=collect` (`livestock.ts`), `store_grain`/`manage_storage` (`storage.ts`), `process_harvest_lot` (`crop-animal-expansion.ts`) — one entry each (source-verified) |
-| Reachable | Pass | Catalogued raw products (`milk`, `produce`, `meat`, flowers), units and inventory (source-verified) |
-| Executed | Pass | `processHarvestLot` consumes `consumedUnits` from the source lot and mints a graded lot (source-verified) |
-| Effective | Pass | `PRODUCE_INPUT_IDS`/`FLOWER_INPUT_IDS`/`MEAT_INPUT_IDS` and `rawLotQuantityKg` gate accepted inputs and kg conversion (source-verified) |
-| Observable/recoverable | Pass | `UNKNOWN_ID`, `INVALID_UNIT`, `NON_ORNAMENTAL_LOT`, `CAPACITY_EXCEEDED` codes (source-verified) |
-| Settled/durable | Pass | `consumeInventoryQuantity` (`storage-logistics.ts:481`) mutates inventory once (source-verified) |
-| Repeatable/economical | Pass | Remainder of a partially consumed lot persists (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Harvest → graded lot | harvest tools; `src/farmbench/engine/crop-quality.ts#gradeOf` | source-verified | pass |
+| Raw milk/meat collect | `src/farmbench/tools/livestock/registry-livestock.ts#collect` (`unit:kg`) | source-verified | pass |
+| Postharvest intake | `src/farmbench/engine/postharvest.ts#processHarvestLot:397` | source-verified | pass |
+| Storage / inventory units | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity:481` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`processValueAddedBatch` (`engine/value-added-processing.ts:578`) accepts only catalogued raw ids/aliases via `rawInputProductId` plus `PROCESSING_LINES[kind].inputAliases`, converts to kg with `rawLotQuantityKg`, and rejects a second batch on a still-live source lineage with `DUPLICATE_BATCH`. `processHarvestLot` (`engine/postharvest.ts:397`) requires a real line, integer positive lot quantity, kg unit mapping, trim loss and positive kept units, and calls `consumeInventoryQuantity` for the consumed amount only. The public tool description names `manage_livestock collect (product=milk, unit=kg)` as the raw-milk path. No runtime probe was run.
+- **Exposed:** supply tools registered once with schemas admitting kg units and lot ids; no arbitrary raw-lot minting path found.
+- **Reachable:** requires a real harvested stand or a live herd with milk/meat; storage requires capacity.
+- **Executed:** harvest/collect handlers create inventory lots with grade, units and `sourceHerdId` where relevant; `consumeInventoryQuantity` draws real quantities.
+- **Effective:** lot identity/grade/units/provenance persist and are consumed by processing; withdrawal state is inherited by finished batches.
+- **Observable/recoverable:** lot status tools expose provenance and withdrawal; rejections preserve retry paths.
+- **Settled/durable:** inventory value posts once; invariants bound lot ids/quantities.
+- **Repeatable/economical:** repeat supply cycles work; no caller-forged lot identity found.
+- No open finding in this stage.

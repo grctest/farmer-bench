@@ -1,17 +1,22 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-Question: does a fixed-seed 365-day year show ordered passes and fail-closed review in the settled ledger and score?
+**Audit lens:** night labour finance close farmer  
+**Stage verdict:** Gap — no review telemetry in seeded year  
+**Evidence:** runtime-probed
 
-## Probe [runtime-probed]
+## What the design promises
 
-`bun run farmbench run --seed 1` → 1460 steps, NAV 12,083,605 cents, hash `26d5020f7abf0caa62da1f36b2cfd9dcd1f8d08f30ae40147633cbe1999dcdbf`. `bun run farmbench smoke --seed 1` advanced four phases. The no-op driver creates no task assignments, so the season contains no delegation review events; the run result carries no pass-order or verification fields.
+Prompt section 3.8 requires ordered passes and fail-closed review visible in the settled ledger and score.
+
+## What I checked against current source
+
+- Runtime probe re-run: `bun run farmbench run --seed 1` → 1460 steps, NAV 12,083,605, hash `26d5020f…` (runtime-probed).
+- The noop driver assigns zero tasks, so no delegation review occurs; run result has no verification telemetry (runtime-probed).
 
 ## Verdict
 
-- **Proven [source-verified]:** the fixed pass order exists in `CANONICAL_SYSTEM_ORDER`, `runNightDomainPasses` and `createFinanceSystem`; labour/delegation/performance precede finance; every finance posting is Night-only.
-- **Proven [runtime-probed]:** a full seeded season completes with those systems wired.
-- **Not proven:** fail-closed review in a settled ledger/score. No task was created or reviewed in the probe, and the run summary reports no `UNVERIFIED_DELEGATED_WORK` telemetry. The ledger itself is double-entry and hash-ordered (`ledger.ts#postLedgerEntry`, `finance.md#Ledger`), so a reorder would change the hash, but the agent cannot see the order in the result.
+Gap — no review telemetry in seeded year.
 
-## Fix
+## Related findings
 
-Include `verification` telemetry (`reviewed`, `reviewedBad`, `unreviewed`, `criticalUnreviewed`) and the pass-order digest in the run result, and add a scripted seeded driver that delegates one critical task, leaves it unreviewed, and asserts the withheld-pay notice plus ranking exclusion. That would turn the fail-closed guarantee into settled evidence rather than source intent.
+F5

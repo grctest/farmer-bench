@@ -1,21 +1,38 @@
-# Findings and fixes — immutability discipline
+# Findings and fixes — immutability discipline (current source)
 
-Severity-ranked, proposals only. No repository file was changed.
+Severity-ranked proposals only. No repository file was changed. Resolved items are listed at the end.
 
-## F1 — LOW — `snapshot()` does not cache the whole snapshot as documented
+## I1 — MEDIUM — stale test expects in-place session mutation of `run.state`
 
-**Evidence (source-verified):** `lat.md/design-decisions.md:29-33` says "`snapshot` caches by state identity" and links `[[src/farmbench/engine/facade.ts#snapshot]]`. Current `facade.ts:385-393` caches only NAV via `navSnapshot` (`NAV_CACHE`, `:42,372-383`) and recomputes `stateHash(run.state)` on every call. `stateHash` (`:397-399`) uses `canonicalHashCached`, which delegates to the non-cached `canonicalHash` (`core/canonical.ts:53-55`).
+**Evidence (runtime-probed + source-verified):** `tests/unit/p0-canonical-persistence.test.ts:43-48` calls `createSession(run)` and asserts `stateHash(run.state)` changed:
+```
+const before = stateHash(run.state);
+createSession(run);
+expect(stateHash(run.state)).not.toBe(before);
+```
+It fails with both sides equal to `e79a6f4c…`. `src/farmbench/runner/dispatcher.ts:378-389` now builds an immutable copy of the state with `marketRhythm: {appliedReports: []}` added, so `run.state` is deliberately unchanged; `lat.md/design-decisions.md:33` documents this as an immutable copy. The test encodes the old bug.
 
-**Exact fix:** rewrite `lat.md/design-decisions.md:31-33` to say: "NAV is cached by state identity in `NAV_CACHE`; `snapshot()` recomputes `stateHash` via the non-cached canonical hash so an in-place mutation cannot report a stale digest. The dispatcher's `snapshotCached` caches the full snapshot by state identity." Optionally rename `canonicalHashCached` to `canonicalHashUncached` (with a re-export alias) so the name stops implying a cache; that is an API-surface change requiring `api:check` revalidation.
+**Exact fix:** replace the assertion with two checks:
+```
+const session = createSession(run);
+expect(stateHash(run.state)).toBe(before);
+expect(stateHash(session.run.state)).not.toBe(before);
+```
+This keeps hash-freshness coverage while asserting the immutable-copy contract. Do not change `createSession` to mutate `run.state` to satisfy the old test.
 
-## F2 — MEDIUM — dispatcher envelope hash cache relies on unenforced nested immutability
+## I2 — MEDIUM — envelope hash cache relies on an unenforced nested-immutability contract
 
-**Evidence (source-verified):** `src/farmbench/runner/dispatcher.ts:580-584` computes `envelopeStateHash` with `canonicalStringifyCached` (identity-keyed subtree WeakMap at `core/canonical.ts:15-27,98-99,158`). `snapshotCached` (`:587-612`) keys the whole cached snapshot only on `session.run.state` identity. If any tool handler mutated a nested object in place under the same root state, subsequent envelopes would reuse the old subtree strings and report a stale `stateHash`. Step-1 scan found **0** direct `state.<field>.push/splice` sites and `state-immutability.test.ts` passed (runtime-probed), so this is a latent invariant, not an observed failure. `facade.ts#stateHash` deliberately avoids the same risk.
+**Evidence (source-verified):** `src/farmbench/runner/dispatcher.ts:583-585` computes `envelopeStateHash` through `canonicalStringifyCached` (identity-keyed subtree WeakMap at `core/canonical.ts:25-27`), and `snapshotCached` (`:590-612`) keys the cached snapshot only on `session.run.state` identity. If any handler mutated a nested object under the same root in place, subsequent envelopes would reuse stale subtree strings. Step 1 found 0 current in-place state writes, so this is a latent invariant; no regression test exercises it.
 
-**Exact fix:** in `src/farmbench/runner/dispatcher.ts`, change `envelopeStateHash` to use `canonicalStringify` (non-cached) instead of `canonicalStringifyCached`, accepting the extra serialization cost on the envelope path. Alternatively, add a regression test at `tests/unit/runner/envelope-cache.test.ts` that mutates a nested field on a cloned state and asserts the envelope hash changes, then keep the cache only if the test passes. Do not change canonical bytes, field order or tool result codes.
+**Exact fix:** either (a) change `envelopeStateHash` to use non-cached `canonicalStringify` (cost: extra serialization on the envelope path), or (b) add `tests/unit/runner/envelope-cache.test.ts` that clones a state, mutates a nested field, and asserts `stateHash`/envelope hash changes, then keep the cache only if the test passes. Do not change canonical bytes, field order, or tool result codes.
 
-## F3 — LOW — guardrail: conditional key omission must survive future refactors
+## I3 — LOW — no current mutation sites or canonical-shape violations
 
-**Evidence (source-verified + runtime-probed):** `core/canonical.ts:139-157` omits absent keys; `dispatcher.ts:638-647` and `session-snapshot.ts:93-98` use conditional spreads; `bun run golden` EXIT=0. No current violation.
+**Evidence (runtime-probed + source-verified):** 0 direct `state.<field>.push/splice/...` sites and 0 direct field writes in `src/farmbench/engine/**`; conditional spreads at `dispatcher.ts:638-647` and `session-snapshot.ts:93-98` omit absent keys; the fixed-seed replay probe matched 13/13 dated rows. `bun run golden` is red only at the catalog-hash assertion, not at a state-shape assertion.
 
-**Exact fix:** none now. When implementing F2 or any spread rewrite, preserve `{ ...state, ...(cond ? { key: value } : {}) }` form and re-run `bun run golden` + `bun run reference:check`. Never replace an absent key with `undefined`.
+**Exact fix:** none now. Preserve `{...state, ...(cond ? {key: value} : {})}` in future rewrites and re-run golden + reference checks. Never write an absent key as `undefined`.
+
+## Resolved since the previous audit
+
+- **LOW — `snapshot()` does not cache the whole snapshot as documented:** **resolved**. `lat.md/design-decisions.md:31-33` now states that only NAV is cached by identity in `NAV_CACHE`, and that `stateHash` recomputes through the identity-keyed subtree cache in `canonicalHashCached`. The documentation no longer claims a whole-snapshot cache.
+- **LOW — conditional key omission guardrail:** confirmed healthy; no violation, no change required.

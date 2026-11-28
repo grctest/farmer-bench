@@ -1,18 +1,19 @@
 # Stage 5 — Dual-path probe
 
-## Question
+## Contract
 
-Hitting both paths on one verified record, how many cash credits and ledger postings occur?
+Both paths on one verified record must produce exactly one credit.
 
-## Runtime-probed results (seed 1, two orders)
+## Implementation and live-caller chain
 
-| Order | Step 1 | Step 2 | Step 3 | Total credits |
-|---|---|---|---|---|
-| Explicit first | `settle_ecosystem_credits` → +180,000¢, 1 posting, note set | repeat → `ALREADY_SETTLED`, 0/0 | Night sweep → 0/0, status `expired` | **1** |
-| Night first | Night sweep → +10,000¢ (stored quote), 1 posting, note set, status `expired` | explicit tool → `NOT_VERIFIED`, 0/0 | second sweep + `advanceFinancialLifecycles` → 0/0 | **1** |
+Seed-1 probe with a synthetic expired verified record and real catalog program `eco-carbon-cover`: first `expireEcosystemRecordsForState` sweep → 1 posting, +123456¢ cash, marker set; second sweep → 0 postings, 0 cash. `advanceFinancialLifecycles` on a fresh copy → 1 posting, record settled.
 
-Both orders produced exactly one `other_income` posting and one cash debit. The amounts differ because the two orders used different payment sources (catalog price vs stored quote) — see F2.
+## Evidence
+
+- **runtime-probed:** see [probe-log.md](probe-log.md).
 
 ## Verdict
 
-**Passes the at-most-once check** in both orders. No double-credit finding.
+**Works.** No double credit observed.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -6,22 +6,28 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: outage reporters | `engine/power-system.ts#reportGridOutage:167, #stormOutageDays:293, #advancePowerNight:232` |
-| source-verified: availability gate on settlement | `engine/power-system.ts#settlePowerExport:490` |
-| source-verified: storm caller | `engine/events.ts:666` |
+| source-verified: `reportGridOutage` sets `gridUp=false` with bounded days | `engine/power-system.ts:167-196` |
+| source-verified: `powerAvailable` derives from grid/generator/load | `engine/power-system.ts:155-164` |
+| source-verified: settlement refuses export while grid down, meter intact | `engine/power-system.ts:490-500` |
+| source-verified: storm outage path calls `reportGridOutage`; Night calls `advancePowerNight` | `engine/power-system.ts:293-318,232`; `engine/automation.ts:640` |
+| source-verified: outage tool publishes `powerAvailable` and notices | `tools/registry/operations.ts:979-986` |
 
 ## Full implementation trace
 
-**Public tool.** `report_grid_outage` (`tools/registry/operations.ts:969`) and `get_power_status`.
+**Public tool/action.** `report_grid_outage` (`operations.ts:979`) and the storm event path (`engine/events.ts:678`) mark the grid down; `get_power_status` discloses availability.
 
-**Engine mutation.** `reportStormGridOutage` calls `reportGridOutage` with a bounded cause-stamped outage; `advancePowerNight` decrements nights and burns generator fuel.
+**Registration/availability.** Outage reporting is handler-validated (`MAX_OUTAGE_DAYS`, integer days); export settlement remains callable but fails closed.
 
-**Export gate.** `settlePowerExport` refuses `GRID_DOWN` while `powerAvailable` is false; the meter balance stays intact.
+**Handler → engine mutation.** `reportGridOutage` sets `gridUp:false` and `outageDaysRemaining`; `powerAvailable` returns generator-derived availability only when the grid is down. `settlePowerExport` returns `GRID_DOWN` with the intact meter balance and `get_power_status` as enabling tool before any ledger write. `advancePowerNight` burns generator fuel and decrements outage days; `stormOutageDays` maps a storm event to a bounded outage.
 
-**Observation.** `lowGeneratorReserveAlert` and power notices disclose the outage and `refuel_generator`.
+**Scheduler/Night.** Outage recovery runs at Night through the power/automation systems.
+
+**Persisted state/invariants.** Meter balance is preserved during an outage — no cash is minted from a grid-down meter.
+
+**Observation/alert.** `get_power_status` publishes availability, generator fields and low-reserve alert; settlement rejection names the status tool.
+
+**Ledger/NAV/settlement.** No posting while grid down; the same kWh can settle once the grid returns.
 
 ## Conclusion
 
-Outages gate export cash rather than only publishing a notice. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Outages gate export rather than merely publishing a notice. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

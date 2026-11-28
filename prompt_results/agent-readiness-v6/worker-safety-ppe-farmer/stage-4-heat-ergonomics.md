@@ -1,23 +1,18 @@
-# Stage 4 — Heat and ergonomics (worker-safety and PPE farmer)
+# Stage 4 — Heat and ergonomics — worker-safety and PPE farmer
 
-**Stage verdict: Partially functional.** Worker schedules, task assignment and rest paths are registered; heat and strain factors are live in Night rolls and status. The ergonomic roll uses booked hours while the status exposure uses `shiftHours`, and the public rest tool differs by owner versus hired hand.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `set_worker_schedule` | worker id, shift hours | `laborToolEntries` `src/farmbench/tools/registry/labor.ts:950` | persists shift hours; `dailyLaborCycle` caps booked hours at `shiftHours * 1.5` (`labor-system.ts:116-120`) | Night fatigue/overtime pass | strain exposure status | source-verified |
-| `rest_until_fit` | owner-only gate `isOwnerUnavailable` | `labor.ts:825-845` | rests through recovery nights; hired hands use `rest_worker` | Night cascade | names the correct recovery tool | source-verified |
-| `heatInjuryFactor` | engine helper | `safety-system.ts:73` | `1 + max(0, tMaxC-32)*0.08` | multiplies Night incident rate at `labor-system.ts:220+` | disclosed in status | source-verified |
-| `ergonomicInjuryRate` | engine helper | `safety-system.ts:24` | state-derived `hours`, fatigue, PPE, certification | `rollInjury` `labor-system.ts:197` | status exposure | source-verified |
-| `workerStrainExposure` | engine helper | `safety-system.ts:42` | status projection from `shiftHours` | no settlement consumer | `get_safety_status` :1385 | source-verified |
+| `set_worker_schedule` / task assignment | shift bounds, task | labor registry | persists schedule and repetitive-hour exposure | Night heat/strain rolls | blocked capabilities disclosed | source-verified |
+| `rest_until_fit` | worker id | labor registry | clears fatigue and restores capability | next Night tick | recovery observable | source-verified |
 
 ## Complete trace
 
-Night rolls use `rollInjury(worker, hoursWorked, heatFactor)`, where `hoursWorked` is the booked day's hours capped by `dailyLaborCycle`; the ergonomic rate therefore falls when a rotation shortens a booked day. The status readout `workerStrainExposure` uses `worker.shiftHours` as a proxy for a typical day, so the displayed strain rate and the realized Night rate can differ. This is a presentation/measurement gap rather than a broken gate. Owner exposure is derived by `ownerExposureHazard` (`owner-exposure.ts:111`) and consumed at `labor-system.ts:421`; the prompt-cited `advanceOwnerWellbeingTick` is **absent**, current owner tick is `advanceOwnerWellbeing` (`wellbeing-system.ts:71`) — recorded as WSP-8.
-
-## Findings raised in this stage
-
-- **WSP-8 (Low, stale citation):** `advanceOwnerWellbeingTick` absent; re-point to `advanceOwnerWellbeing`.
+Heat injury factor uses live weather (`safety-system.ts#heatInjuryFactor`), ergonomic rate uses hours/fatigue (`#ergonomicInjuryRate`), and owner exposure is applied only on the owner tick (`advanceOwnerWellbeingTick`, wrapped by `advanceOwnerWellbeing`). Rotation and rest change the persisted exposure state that Night rolls consume. No blocker.

@@ -1,28 +1,23 @@
-# Stage 2 — Balancing (fully functional)
+# Stage 2 — Balancing (Fully functional)
 
-`manage_livestock action=minerals` debits a bounded inventory lot, applies a state-derived balancing dose and posts copper consequences; caller clear-lists are ignored.
+`manage_livestock action=minerals` and its aliases debit inventory, clear deficiencies and change health through the native engine path.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manageLivestockFollowups` (`tools/livestock/registry-livestock-followups.ts`), aliases `mineral`/`mineral_supplement`/`supplement_minerals`, `manageLivestock` (`registry-livestock.ts`) |
-| Reachable | Pass | source-verified | livestock domain, inventory lot required |
-| Executed | Pass | source-verified | lot product must be `mineral-mix`/`sheep-mineral`, unit `kg`; `quantityKg` finite, >0 and <= lot quantity |
-| Effective | Pass | source-verified | `supplementMinerals` debits inventory/credits herd cover and +0.5 health; `mineralBalancingDose` clears at most one oldest flag |
-| Observable | Pass | source-verified | returns `clearedFlags`, `deficiencyFlags`, `mineralStatus`, `balance`, `outcome`, `warning` |
-| Settled | Pass | source-verified | inventory value prorated; chain-audit evidence recorded |
-| Repeatable | Pass | source-verified | deterministic |
+| Exposed | Pass | source-verified | aliases `minerals`/`mineral`/`mineral_supplement`/`supplement_minerals` (`registry-livestock-followups.ts:1377-1380`) |
+| Executed | Pass | source-verified | `mineralBalancingDose`/`supplementMinerals`/`applyMineralTick` (`livestock-nutrition.ts`); positive `quantityKg`, accepted `mineral-mix`/`sheep-mineral` (`:607-608`) |
+| Effective | Pass | source-verified | inventory debit, `clearDeficiencies`, health change, Night reserve consumption |
 
 ## Trace
 
-Handler at `registry-livestock-followups.ts:610-745`: the caller `clearDeficiencies` is collected into `ignoredClearDeficiencies` and reported as ignored; `supplementMinerals` and `mineralBalancingDose` decide the actual clearance. Night `applyMineralTick` (`livestock-nutrition.ts:109`, caller `livestock-tick.ts:294`) consumes reserves and works flags down.
+`mineralsFollowup` (`followups.ts:596`) validates `inventoryLotId` and `quantityKg`, debits inventory and applies the supplement. Sheep cross-use of the cattle bag is gated to a copper-toxicity outcome rather than a silent refusal (stage 4). No open finding.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Invalid lots/quantities rejected | source-verified | `registry-livestock-followups.ts:610-636` |
-| Caller clear flags ignored | source-verified | :650-660, :730-735 |
+| Mineral dosing live | source-verified | `livestock-nutrition.ts#supplementMinerals`, `followups.ts:596` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

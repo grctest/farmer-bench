@@ -1,23 +1,14 @@
-# Stage 4: Labour
+# Stage 4 — Labour
 
-Is `directLabourCostCents` deducted as a real cash cost of packing and delivery?
+**Works (source-verified).** `directLabourCostCents(labourMinutes, quantity)` (`src/farmbench/engine/direct-channels.ts:129`) converts packing/delivery minutes at `DIRECT_LABOUR_CENTS_PER_HOUR` (1,800c/h) into a cash charge. The sale tool:
 
-## Design intent
+- Checks affordability before posting (`market-channels.ts:948-956` for produce, `:747-755` for livestock products) returning `INSUFFICIENT_FUNDS` with `labourCents`.
+- Posts a balanced entry `debit labor / credit cash` for the computed amount after the sale (`:972-998`), then refreshes `finance.cashCents` from the ledger (`:990-997`).
 
-lat.md/marketing-channels#Direct channels: labour charged at 1,800 cents/hour times minutes/60.
+So gross cash from `sellSpotLot` is reduced by a real cost, not a display adjustment.
 
-## Source-verified evidence
+**Broken / missing.** No labour-stage defect. The helper has live callers and the ledger post is balanced. Note that `labour_minutes_per_unit` is catalog-supplied and every observed direct row is provisional estimate/low (F-03), so the *magnitude* is uncalibrated even though the posting is real.
 
-- `directLabourCostCents` (`direct-channels.ts:129-144`, `DIRECT_LABOUR_CENTS_PER_HOUR` at `:12`) is called at `market-channels.ts:748` and `:949`.
-- Both branches post a `labor` debit / `cash` credit ledger entry (`:802-828`, `:972-998`) and require `labourCents <= cash` before selling (`:749-755`, `:950-956`).
-- Net revenue is reported as `channelRevenue - labourCents` (`:876`) or `sale.revenueCents` after the posting (`:1058`).
+**Fix.** Calibrate the labour-minute bands with the channel premium (F-03); no code change needed for the posting seam.
 
-## Verdict
-
-WORKS — labour is a real cash debit, not a memo.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md#Direct channels` ($18/h packed labour), `lat.md/finance.md`.

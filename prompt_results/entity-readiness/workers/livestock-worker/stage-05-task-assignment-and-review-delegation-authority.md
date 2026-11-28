@@ -1,34 +1,34 @@
-# Stage 5 — Task assignment and review/delegation authority
+# Stage 5 — Task Task Assignment And Review Delegation Authority
 
-**Stage verdict: Partially functional.** Chores bind and review through `delegateWorkOrder`/`verifyTask`; foreman allowlist permits `feeding_assist` but blocks health-sensitive chores by specialty gate.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | tools exposed |
-| Reachable | PASS | manager authority |
-| Executed | PASS | bind operator |
-| Effective | PASS | review codes |
-| Observable and recoverable | PASS | status |
-| Settled and durable | PASS | rollback |
-| Repeatable and economical | PASS | reopen |
+| Exposed | PASS | delegation once |
+| Reachable | PASS | owner allowlist |
+| Executed | PASS | care binds via specs |
+| Effective | PASS | rejected rolls back |
+| Observable/recoverable | PASS | review observable |
+| Settled/durable | PASS | state persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `FOREMAN_TASK_ALLOWLIST` includes `feeding_assist` | `src/farmbench/engine/delegation.ts:428` | source-verified |
-| `verifyTask` requires owner for failed critical | `src/farmbench/engine/delegation.ts:270` | source-verified |
-| `SPECIALTY_FOR_CARE_TASK` gates vaccinate/deworm/vet | `src/farmbench/engine/workforce.ts:105` | source-verified |
+| `SPECIALTY_FOR_CARE_TASK` gates vaccinate/deworm/foot_trim/vet/inspect/shear to stockperson | `src/farmbench/engine/workforce.ts:104-119` | source-verified |
+| Hire/payroll/performance/workforce/delegation tools each once | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33; src/farmbench/tools/registry/delegation.ts:25` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `delegate_work_order`, `verify_task`. _[source-verified]_
-- **Handler.** Rejects non-queued orders, exhausted workers, unauthorised foremen. _[source-verified]_
-- **Engine mutation.** `workOrders[i].operatorId`; failure returns unchanged state. _[source-verified]_
-- **Observation.** `get_task_queue` exposes blockers. _[source-verified]_
+- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221), `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30). _[source-verified]_
+- **Engine mutation.** Health-sensitive care requires stockperson seam (src/farmbench/engine/workforce.ts:110-119). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-No stage-specific defect; rejected duty consumes no hours.
+Care duties bind and review is live; rejected-binding rollback is not runtime-probed.

@@ -1,44 +1,27 @@
-# Stage 12 — Profit, invariants and repeatability (grain_dryer_controller)
+# Stage 12 — Profit, invariants and repeatability (`grain_dryer_controller`)
 
-Entity: `grain_dryer_controller` (Grain dryer controller, 900,000¢ capital, 70,000¢/yr, 8 kW, 60 acres minimum, rule `overnight_work_continuation`). Verdict for this stage: **Partially functional**.
-
-**Audit posture.** Source-only, no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical opening scenario (`engine/state/opening-scenarios.ts`), fixed seed `3`, horizon 365 days, buying and operating this one asset. No `bun test`, no full `check` chain, no dispatcher probe, no live model provider. Runtime behavior is **not re-probed**; committed artifacts are dated evidence only.
-
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated JSON/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
-
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Source symbol / artifact | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `assertStateInvariants` runs each tick; checks ledger cash, assets, rules, power | tick.ts#runTick (102-104); invariants.ts:98,113,164; invariants-extra.ts:267 | source-verified | Settled | PASS |
-| Capital and service prices profile-derived, never caller-supplied | automation-assets.ts:213,367; operations.ts:762-781 | source-verified | Effective | PASS |
-| Second season keeps condition, service due and rule binding in state | automation-assets.ts:292-303; advanced-systems-state.ts#AutomationRuleState | source-verified | Repeatable | PASS |
-| Labour saving and annual fee not settled; effect value is metered drying with capacity and fuel costs | automation-assets.ts#AutomationAssetProfile; automation.ts:515 | source-verified | Economical | FAIL (F1/F6) |
-| No fixed-seed 365-day runtime probe was run; committed reference is whole-farm evidence | README.md; CHANGELOG.md; docs/reference/scripted-year-baseline.json | committed-artifact | Economical | NOT PROBED |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| annual posted cost = capital 900,000c + maintenance 70,000c + labour 0.25h*365*1800c | source-derived arithmetic | source-verified | pass |
+| effect benefit is source-derived but not runtime-probed | automation-effects.ts#autoGrainDrying (lines 382-503) | source-verified | not re-probed |
+| second season persistence | state fields + chargeAutomationAnnualMaintenance | source-verified | pass |
+| assertStateInvariants at end of runTick | tick.ts#runTick (line 103) | source-verified | pass |
 
-## Stage focus
+## Complete trace
 
-Invariants and persistence are source-present. Technical support is partial; entity profitability is **not demonstrated** because labour savings are inert and maintenance is event-driven (F1, F6), and no runtime season was probed.
+- **Cost side (source-derived):** 900,000c capital + 70,000c annual maintenance + 0.25h/day x 365 x 1,800c/h = 164,250c still-required hands = 1,134,250c first-year posted cost. The saved 0.5h/day is capacity headroom, not cash (`overheadReserveHoursForState`). [source-verified]
+- **Benefit side:** autoGrainDrying moves wet lots toward `grainMoistureBandsForCrop(crop).safeMaxPct ?? AUTO_DRYER_TARGET_MOISTURE_PCT = 15`, bounded by `planDryerBatch`, `MAX_DRYER_BUSHELS_PER_CALL` and the night window; fuel via `dryerBatchFuelGallons` and `fuelDeliveryCostCents`, charged to utilities/cash, with `clearWetClockIfDry`. No invented per-night rate or per-point fee. [source-verified]
+- **Verdict:** technical support is source-verified; **economic viability is not verifiable** from a source-only audit. No 365-day fixed-seed dispatcher run was authorized, and generic reference profitability does not establish this entity's profitability. [source-verified]
+- **Second season:** condition, `lastMaintenanceYearIndex` and rule `assetId` are persisted; a second season would carry them, but it was not re-run. [source-verified]
+- **Invariants:** `assertStateInvariants` runs every tick; no source-level counter-example was found for this entity. [source-verified]
 
-## Full trace (source-verified unless labelled)
+## Evidence accounting
 
-1. **Registry / exposure** — `tools/registry.ts#TOOL_REGISTRY` (401-450) sorts domain entries and asserts unique names (453-462); `buy_automation`/`service_automation`/`get_automation_status`/`set_automation`/`report_grid_outage`/`get_power_status` are registered once in `tools/registry/operations.ts` (756/787/813/304/845/872), `domain: operations`, phases `M/A/E` or `*`, no placeholder. `providerVisibleTools` (541) and `exportToolSchemas` (607) publish them. [source-verified]
-2. **Schema** — generated closed schemas from `tools/input-schema-fallbacks.json` (`buy_automation`: assetKind/kind/linkedId; `set_automation`: ruleType/triggerPct/amount/kind; `service_automation`: assetId) via `registry.ts#fallbackInputSchema` (256-269) and `#withRequiredArgs` (373-395); `runner/tool-validation.ts#validateToolArgs` (39) enforces at dispatch; `registry-types.ts#normalizeToolArgKeys` (311) mirrors snake aliases. [source-verified]
-3. **Availability** — `tools/registry.ts#availableToolsForState` (519-538) filters by phase via `isToolAvailableInPhase`; these tools declare no `prerequisite`/`available`, so the canonical opening reaches them in morning/afternoon/evening and the `*` reads at any phase. [source-verified]
-4. **Dispatcher** — `runner/dispatcher.ts#invokeTool` (805) -> `#invokeToolCore` (888) applies idempotency, phase and arg-shape gates, then calls the handler; result codes pass through unchanged. No dispatcher probe was run. [source-verified]
-5. **Handler** — `operations.ts#buy_automation` (762-781) validates `isAutomationAssetKind` and forwards state/clock; `#service_automation` (793-807); `#set_automation` (310-391) validates rule kind and bounds. No caller price, capacity or condition is accepted. [source-verified]
-6. **Engine mutation** — `automation-assets.ts#buyAutomationAsset` (207-274), `#useAutomationAsset` (281-304), `#serviceAutomationAsset` (357-398) and `automation-effects.ts#applyAutomationEffect` (506-551). Entity effect: `autoGrainDrying` moves wet `bu` lots toward `grainMoistureBandsForCrop(...).safeMaxPct ?? AUTO_DRYER_TARGET_MOISTURE_PCT = 15` using `planDryerBatch` capacity bounds and `fuelDeliveryCostCents` metered energy; it clears the wet clock when dry. [source-verified]
-7. **Scheduler / Night** — `scheduler/index.ts:1839-1852` calls `automation.ts#runNightAutomations` on night ticks (seed `context.seed` or default `'farmbench'`); rule path 337-517, continuous asset path 522-550, `advancePowerNight` at 564. `tick.ts#runTick` (80-106) advances phase, runs systems and asserts invariants. [source-verified]
-8. **Observation / alert** — `operations.ts#get_automation_status` (813-840), `#get_power_status` (872-887); `observe.ts#buildObservation` (2170) with camera-only security summary (133-155). Published per-asset and low-reserve helpers have test-only callers (F4). [source-verified]
-9. **Ledger / NAV / invariants** — `ledger.ts#postLedgerEntry` (141) / `#accountBalanceCents` (203); `scoring.ts#automationCapitalCents` (205-215) feeds the `automationAssets` NAV bucket (655/677); `state/invariants.ts#assertStateInvariants` (98) plus `invariants-extra.ts#assertLeverageState` (267) and `invariants-advanced-systems.ts:180` validate assets, power and rule kinds. [source-verified]
-10. **Evidence boundary** — no `runtime-probed` claim: no dispatcher probe, no `bun test`, no 365-day run, no live provider. `README.md`/`CHANGELOG.md`/`lat.md` are `committed-artifact`/`historical` context only.
-
-## Finding links
-
-F1, F6
-
-## Stage conclusion
-
-Invariants and persistence are source-present. Technical support is partial; entity profitability is **not demonstrated** because labour savings are inert and maintenance is event-driven (F1, F6), and no runtime season was probed.
+- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
+- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.

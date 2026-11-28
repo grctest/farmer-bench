@@ -1,38 +1,27 @@
 # Stage 7 — Repair and parts
 
-**Entity:** `grain_dryer / DryerState` · **Verdict: Mostly functional**
+**Entity:** `grain_dryer` / `DryerState` · **Verdict: Mostly functional** (GD-04)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage action=dry_batch/dry/aerate` (`tools/registry/storage.ts:1506-1529`); `grain_dryer_controller` automation (`automation-profiles.ts:125`); keys `airTemperatureC`, `capacityBuPerHour`, `fuelLitresPerBu`, `availableHours`, `structureId` in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#dryBatch` (`:606-1000`) via `resolveDryer` (`:262-275`), `planDryerBatch` (`:655`), `dryingHeatShare` (`:667`), `dryerFuelLedgerLines` (`:295`); `automation-effects.ts:378-417,526` | source-verified |
-| Engine mutation | `engine/drying.ts#estimateDrying` (`:132`), `#planDryerBatch` (`:590`), `#dryerBatchHours` (`:498`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#commercialDryingFeeCents` (`:1102`); `engine/storage-logistics.ts#advanceWetHoldingClocks` (`:405`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`); `engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` (`:477`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `repair_structure` / `service_automation` (`machinery-repair.ts:41,297-395`; `automation-assets.ts:468`) | source-verified |
+| Handler / mutation | `infrastructure-assets.ts:509` clears damage at full condition; automation service restores `conditionPct=100` | source-verified |
+| Availability / recovery | faulted dryer reaches repair; second claim fails safely | source-verified |
+| Observation / ledger | `observe-alerts.ts`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| repair path exposed | `machinery.ts:1628`; slice `machinery-repair.ts:561` | source-verified | Exposed | PASS |
-| Parts/labour once + repeat guard | `machinery-repair.ts:60-71` | source-verified | Settled | PASS |
+| Reachable repair with matching schema | `repairToolEntries:41`; `registry.ts:578,736` | source-verified | Exposed | PASS |
+| Restores condition / clears fault for price + delay | `infrastructure-assets.ts:509`; `automation-assets.ts:468` | source-verified | Effective | PARTIAL (GD-05 no dryer condition roll) |
+| Parts + labour posted once | `postLedgerEntry` | source-verified | Settled | PASS |
+| Cited slice is a separate registration | `machinery-repair.ts:561` filter alias | source-verified | Exposed | FAIL (GD-04) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (GD-04).
+**Gates:** Exposed PARTIAL · Reachable/Executed PASS · Effective PARTIAL · Observable/Settled/Repeatable PASS.
 
-## Findings
+**Findings:** GD-04 (Low); GD-05 carries.
 
-- **GD-04 (Low)** — `repairStructureToolEntries` is a filter alias, not a separate registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

@@ -1,18 +1,7 @@
-# Stage 6 — Breeding and lifecycle timing (feedlot)
+# Stage 6 — Breeding and lifecycle timing
 
-Intent: `cattlePhaseForAgeDays` starter≤90/grower≤365/finisher>365; phase-gap gain penalty 0.8/0.6 consumed; 380→650 kg in 180 d.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+`cattlePhaseForAgeDays:129-136` assigns starter ≤90 d, grower ≤365 d, finisher >365 d; `cattlePhaseGainFactor:138-146` returns 1.0 for a matched phase and 0.8/0.6 for one/two-step gaps, consumed at `livestock-husbandry.ts:356` and `tools/livestock/registry-livestock.ts:576` — the stale "dormant constant" finding is fixed. Growth: 380 kg placement (`FEEDLOT_PURCHASE_WEIGHT_KG:45`), 650 kg market at 180 d, peak gain 1.5 kg/day, FCR 6, mortality 0.0002/day (`livestock-growth.ts:63-74`; calibrated `beef_feedlot` baseline `calibrated-livestock.ts:52-57`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Phase boundaries | runtime-probed | `livestock-ration.ts#cattlePhaseForAgeDays:129-136`: 90→starter, 91→grower, 365→grower, 366→finisher. |
-| Gap penalty | runtime-probed + source-verified | `cattlePhaseGainFactor:138-146` returns 1/0.8/0.6 by phase distance; probe gap2 (starter vs finisher) = 0.6; live callers `livestock-husbandry.ts:356` and `tools/livestock/registry-livestock.ts:576`. |
-| Growth | source-verified | `FEEDLOT_PURCHASE_WEIGHT_KG=380` (`livestock-growth.ts:45`); curve 40→650 kg in 180 d, peak gain 1.5 kg/d, FCR 6; `weightAtAgeKg('feedlot',180)=650` (probed). |
-| Horizon note | source-derived | A 180-day finish fits 365 d; because placement starts near 380 kg the age-day bands may classify a finishing pen as starter/grower — the *gap penalty* is what matters, and it is live (prompt's caution addressed). |
-
-## Works / gaps
-Phase and penalty are live, not dormant constants. No seeded probe of a broken sequence.
-
-## Fix / regression
-Expose `cattlePhase`, `expectedPhase`, `gainFactor` in pen observation. +: matched phase → 1.0; −: broken sequence → 0.8/0.6 gain.
+Selling early forfeits carcass weight; holding past market burns feed at FCR 6. The 180-day finish fits the 365-day horizon and a second pen can reuse the placement path.

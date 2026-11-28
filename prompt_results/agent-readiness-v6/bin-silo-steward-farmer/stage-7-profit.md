@@ -1,44 +1,40 @@
-# Stage 7: Profit — bin/silo steward farmer
+# Stage 7 — Profit
 
-## Stage verdict
-
-Not verifiable (source-only); technical support partial.
+Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
 
 ## Scope
-
-`sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct paths; shrink, drying credit, dockage, inspection, queue cost, inventory removal, cash and NAV across repeated storage cycles.
+Compare `sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct sales; shrink, drying credit, dockage, queue cost, inventory removal, cash and NAV across repeated storage cycles.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `markets.ts`, `logistics.ts`, `market-channels.ts` sale tools | source-verified |
-| Dispatcher validation | Caller prices ignored/echoed; `haul_load` requires same-day booking | source-verified |
-| Engine mutation | `elevator.ts#inspectionDefectReveal`, `#elevatorMoistureDisposition`, `market-sale-paths.ts#settledLotPriceCents` | source-verified |
-| Scheduler / Night caller | `market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing` settle due items once | source-verified |
-| Persisted state / invariants | Inventory removed once; `assertStateInvariants` | source-verified |
-| Observation / alert | Grade/dockage disclosed before settlement through status reads | source-verified |
-| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | sale tools registered once across outlets. | source-verified |
+| Reachable | outlet gates + lot lineage. | source-verified |
+| Executed | sale settlement runs once per outlet. | source-verified |
+| Effective | caller-price rejection; shrink/grade applied. | source-verified |
+| Observable/recoverable | specific rejection codes. | source-verified |
+| Settled/durable | cash/receivables once; `assertStateInvariants`. | source-verified |
+| Repeatable/economical | conditioned vs neglected arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
 
-## Positive path (source-derived, not probed)
+## Complete trace
+- **Tool/action and schema:** `sell_spot`, `schedule_delivery`, `haul_load`, `settle_elevator`, direct sales.
+- **Handler:** `tools/registry/logistics.ts#logisticsToolEntries`; `tools/registry/markets.ts`.
+- **Engine mutation:** `elevator.ts#elevatorMoistureDisposition` / `#inspectionDefectReveal`; `market-sale-paths.ts#settledLotPriceCents`.
+- **Scheduler/Night caller:** Night shrink/aging feed grade.
+- **Persisted state/invariants:** unique lot ids; inventory removal once.
+- **Observation/alert:** sale notices.
+- **Ledger/NAV:** balanced cash posting; `scoreFarmRun`.
+- Exact symbols: src/farmbench/engine/elevator.ts#elevatorMoistureDisposition / #inspectionDefectReveal; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun.
 
-Conditioned grain retains grade and avoids shrink, so sale cash and NAV exceed a neglected control.
+## Positive path
+A fixed-seed conditioned-storage season yields higher NAV than neglect.
 
-## Negative / guard path (source-derived)
+## Negative / guard path
+Seed-1 reference loss is not attributed to this persona (proposed probe required).
 
-Heating, failed structures and mixing dockage degrade grade; H-42-1 lets a caller distort fan cost, weakening the economic comparison.
+## Findings raised in this stage
+E-42-1 (economic, not verifiable). No runtime success claimed.
 
-## Exact source citations
-
-- `src/farmbench/engine/elevator.ts#inspectionDefectReveal`, `#elevatorMoistureDisposition`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing`
-- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
-
-## Evidence labels
-
-**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
-
-## Stage-specific findings
-
-- **E-42-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and storage-conditioning counterfactual remain unmeasured.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

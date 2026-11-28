@@ -1,36 +1,43 @@
-# Soil-lab-latency farmer — readiness audit index
+# Soil-lab-latency farmer — audit deliverables
 
-Audited the narrow lens: **is soil-test value genuinely delayed, noisy, and decision-relevant through the public tool surface?** Persona: an agent running a fixed-seed (`--seed 1`) 365-day season via tool calls only. No live model provider was invoked. Scope excludes broad profitability, MRTN math, lime, home life, and succession.
+**Lens:** soil-test turnaround, sampling-condition uncertainty, nitrate credit, and information dating must deliver delayed, noisy, decision-relevant value rather than instant ground truth.
 
-## Method and evidence labels
+**Overall verdict:** **PARTIAL** — the lab delay, gate, noise and explicit sampling-condition args are live and correct; the available nitrate credit never settles into soil/cash and never reaches a real `fertilise_field` rate.
 
-- **Source-verified** = live-caller chain traced in current `src/` (line numbers from files read this session).
-- **Runtime-probed** = I executed the probes below against the current tree; outputs are in `/tmp/opencode/fb-probes/` (not audit artifacts).
-- Probe commands actually run:
-  - `export PATH="/workspace/.bun/bin:$PATH"; FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-info bun /tmp/opencode/fb-probes/probe-info.ts` → `out-info.json` (dispatcher `createRun({seed:'1'})` → `createSession` → `invokeTool`).
-  - `bun /tmp/opencode/fb-probes/probe-wild-engine.ts` (engine-level, used for pressure/noise in the sibling audit).
-- Blocker: `get_corn_mrtn_n_rate_band` probe was rejected with `VALIDATION_ERROR field=previous_crop` because the tool requires `previousCropId` (`observe.ts:661-671`); the credit-adjustment branch is therefore cited source-first, not as an observed rate. The shipped probe at `.../hidden-pressure-threshold-farmer/probes/probe-main.ts` has broken relative imports (`../../../../src/...` is one level short) — recorded, not used.
+This folder is a current-source re-audit. Every claim below was re-verified against `src/` and `lat.md`; gaps resolved by recent source changes are listed as **now-fixed** rather than reported as open findings.
 
-## Stage documents
+## Stage index
 
-1. [Sampling](01-sampling.md) — composite cost and sampling conditions.
-2. [Turnaround](02-turnaround.md) — bounded, seed-addressed draw and business-day availability.
-3. [Availability gate](03-availability-gate.md) — pending/complete gating.
-4. [Noisy reading](04-noisy-reading.md) — condition uncertainty and IDW raster.
-5. [Credit timing](05-credit-timing.md) — when the nitrate credit is applied.
-6. [Dating](06-dating.md) — staleness disclosure vs enforcement.
-7. [Decision](07-decision.md) — credit into a real N decision.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — what reaches soil/cash/NAV.
+| Stage | Document |
+|---|---|
+| 1 | [Sampling](01-sampling.md) |
+| 2 | [Turnaround](02-turnaround.md) |
+| 3 | [Availability gate](03-availability-gate.md) |
+| 4 | [Noisy reading](04-noisy-reading.md) |
+| 5 | [Credit timing](05-credit-timing.md) |
+| 6 | [Dating](06-dating.md) |
+| 7 | [Decision](07-decision.md) |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) |
+| — | [README.md](README.md) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Verdict
+## Findings at a glance
 
-**PARTIAL / defects found.** Turnaround, availability gating, and the credit-withholding fix are live and correct. The three central promises of the lens fail: the agent cannot vary sampling conditions, the waterlogging gate is unreachable, and the delayed credit never reaches settlement (it is only a read-surface adjustment). See [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Sev | One-line |
+|---|---|---|
+| S1 | High | Available credit never settles; `appliedNitrateCreditKgHa` stays 0 |
+| S2 | Medium | Credit adjusts advisory MRTN band only, not `createFertilizerWorkOrder` |
+| S3 | Medium | `scout_field_visit` still does not feed `soilTestSamplingConditions` |
+| S4 | Medium | Soil dates bypass `info-state.ts`; staleness reported, not enforced |
+| S5 | Low | IDW raster diagnostic-only; absent for standard sampling |
+| S6 | Low | `get_soil_status` is a fragile module-level alias |
 
-Top three findings:
-1. **High** — `scout_field_visit`/`samplingConditions` cannot change the reading (`field-work.ts#soil_test`, `field-work-advisory.ts#soilTestSamplingConditions`).
-2. **Medium** — no post-availability settlement consumes the stored credit; a full season differs by only the fee.
-3. **Medium** — waterlogging warning compares `waterMm/1000` to a dimensionless saturation fraction, so it is dead in production wiring.
+## Now-fixed (were open in the prior audit)
 
-## Documentation grounding
+- **F1 (stale) — agent-supplied sampling conditions dead:** fixed. `soil_test` now validates `samplingConditions` in `field-work.ts:110-142,747-782` (schema at `:659-687`) and passes it to `createSoilTestRecord` → `assessSoilTestSamplingConditions` → `measureComposite`. Runtime-probed: `waterFilledPoreSpace:0.97` produced a `waterlogging` warning and `uncertaintyMultiplier:2` vs baseline `[]`/`1`.
+- **F2 (stale) — waterlogging gate unreachable:** fixed via the explicit `waterFilledPoreSpace` arg (`soil-test.ts:70-71,270-288`); runtime-probed above. The state-derived fallback still uses `waterMm/1000` (`field-work-advisory.ts:247`).
+- **Stale probe blocker — `get_corn_mrtn_n_rate_band` rejected `previous_crop`:** fixed; `observe.ts:662-666` accepts `previousCropId` or `previous_crop`. Runtime probe returned `OK`.
 
-All non-test `lat.md/*.md` plus root `README.md` were read. Primary anchors: `lat.md/precision-agronomy.md#Soil testing:17-24`, `lat.md/information-programs.md#Information dating:47-54`, `lat.md/tool-domains.md`, `lat.md/core-primitives.md#Calendar`, `lat.md/navigation`.
+## Evidence convention
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.

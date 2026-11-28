@@ -1,29 +1,25 @@
-# Stage 5 — Vet interplay (partially functional)
+# Stage 5 — Vet interplay (Fully functional)
 
-`call_vet`, `pregnancy_check`, `assist_birth` and `treat` are actions on the same `manage_livestock` tool and share withdrawal and ledger truth with routine complications; routine procedures are not scheduled programmes.
+Routine complications and vet/birth actions share withdrawal and ledger truth through `recordTreatment`/`checkLivestockSaleAllowed`.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | action table `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1657-1661` (`call_vet`, `pregnancy_check`, `assist_birth`, `treat`) |
-| Reachable | Pass | source-verified | same herd/tool prerequisites as routine work |
-| Executed | Pass | source-verified | `lat.md/livestock-systems.md#Routine procedures` states fee postings derive `finance.cashCents` from freshly posted ledger |
-| Effective | Pass | source-verified | `recordTreatment` (`src/farmbench/engine/livestock-health.ts#recordTreatment`) shared by `applyRoutineProcedure` (`routine-husbandry.ts:255`) and SCC/mastitis (`herd-health-programme.ts:~285`) |
-| Observable | Partial | source-verified | routine treatment id `proc-${day}-${procedureId}` omits year/herd; no dedicated routine-follow-up alert |
-| Settled | Pass | source-verified | veterinary/cash ledger pairs recompute cash |
-| Repeatable | Pass | source-verified | withdrawal gate reads persisted treatment rows |
+| Exposed | Pass | source-verified | `call_vet`, `pregnancy_check`, `assist_birth`, `treat` actions registered via husbandry/followup tables |
+| Executed | Pass | source-verified | `recordTreatment` (`livestock-health.ts`) writes withdrawal ticks; `assessTreatmentPrecision` (`livestock-husbandry.ts`) used on treatments |
+| Effective | Pass | source-verified | `checkLivestockSaleAllowed` consumes the same treatment ledger; routine complications add treatments |
+| Observable | Pass | source-verified | `get_herd_status` projects active withdrawal/treatments (`foundation.ts:329-338`) |
 
 ## Trace
 
-A complication stamps `recordTreatment(herdId, 'routine:<procId>', clock.ticks, 56, undefined, 'proc-<day>-<procId>')`; 56 ticks = `COMPLICATION_WITHDRAWAL_DAYS (14) * 4`. The same `livestockSaleGate` withdrawal branch (`saleGateForHerd(herd, herd.treatments ?? [], currentTick, animalIds)`) consumes it at `livestock-sale-gate.ts#livestockSaleGate`. Vet actions remain unchanged by the routine path except for the ledger-derived cash fix (design doc, source-verified at `lat.md/livestock-systems.md#Routine procedures`).
+Both routine complication records and explicit vet actions call `recordTreatment`, so withdrawal is one shared seam. On a complication, `applyRoutineProcedure` adds a treatment with bounded withdrawal days; `livestockSaleGate` reads the same state. The only blemish is RP-03's duplicate species code in the handler, not a vet-loop defect.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Shared withdrawal truth | source-verified | `routine-husbandry.ts:255`; `livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger-derived cash after vet fees | source-verified | `lat.md/livestock-systems.md#Routine procedures` |
-| Routine treatment id lacks year/herd | source-verified | `routine-husbandry.ts:259` |
+| Shared withdrawal truth | source-verified | `engine/livestock-health.ts#recordTreatment`, `#checkLivestockSaleAllowed` |
+| Withdrawal observable | source-verified | `foundation.ts#get_herd_status` withdrawal projection |
 
-Finding: RP-02 (dead follow-up deadline); low ID-uniqueness risk noted under RP-03. No runtime probe.
+No new finding. No runtime probe.

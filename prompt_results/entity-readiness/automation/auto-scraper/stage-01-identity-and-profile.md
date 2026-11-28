@@ -1,41 +1,26 @@
-# Stage 01: Identity and profile
+# Stage 1 — Identity and profile (`auto_scraper`)
 
-Entity: `auto_scraper` (Auto scraper). Verify that the profile loads the asset with published capital/maintenance/kW/labour/scale values and that `get_automation_status` exposes condition, service due and load.
-
-Overall verdict for this audit: **Partially functional** (technical support partial; economics not verifiable by source-only audit). Runtime probes: **none executed** — all claims below are source-verified from the current tree.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Asset kind is published | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` / `#AUTOMATION_ASSET_PROFILES` | PASS — present with label/capital/maintenance/kW/hours/minScale/ruleKind |
-| Published numbers match the prompt | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` | PASS for capital, maintenance, kW, saved/still hours, minScale and ruleKind as recorded in README |
-| `MAX_AUTOMATION_ASSETS = 20` | source-verified | `automation-assets.ts#MAX_AUTOMATION_ASSETS` | PASS |
-| Scale counted from persisted state, not caller | source-verified | `automation-assets.ts#scaleFor`, `#scaleForAsset` | PASS — reduces `state.livestock[].head` or `state.fields[].acres` |
-| Status exposes condition/service/load | source-verified | `operations.ts#get_automation_status` | PASS — `assets`, `service`, `conditionAlerts`, `totalLoadKw`, `loadWithinBackup` |
-| Exported schema admits the status/read args | source-verified | `registry.ts#toolViewFor`, `#exportToolSchemas` | FAIL — F-01 (empty closed schema) |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| id=auto_scraper, capital 4,000,000c, maint 240,000c, 2 kW, saved 1h, still 0.25h | automation-profiles.ts#AUTOMATION_ASSET_PROFILES | source-verified | pass |
+| MAX_AUTOMATION_ASSETS = 20 | automation-assets.ts#MAX_AUTOMATION_ASSETS | source-verified | pass |
+| scaleFor counts persisted head/acres with filters | automation-assets.ts#scaleFor / #scaleForAsset | source-verified | pass |
+| get_automation_status exposes condition, service, load | operations.ts#get_automation_status (lines 922-964) | source-verified | pass |
 
-## Complete trace (public surface → persisted truth)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, all in the `operations` domain, phase `M/A/E` (reads `*`). Schema status: see F-01 — exported schemas are empty closed objects though handlers read named keys.
-- **Registration & availability:** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles `operationsToolEntries` once; `providerVisibleTools()` includes them (`placeholder` is not set); `availableToolsForState` applies phase, `available`/`prerequisite` and the livestock-only set. No duplicate registration was found for any of these names.
-- **Handler:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`buy_automation` at order 76, `service_automation` 77, `get_automation_status` 78, `report_grid_outage` 79, `get_power_status` 80, `set_automation` 59.5).
-- **Scheduler/Night caller:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` calls `src/farmbench/engine/automation.ts#runNightAutomations` at Night, which calls `executeAutomationAsset` → `applyAutomationEffect` and `advancePowerNight`.
-- **Persisted state & invariants:** `ExtendedSystemsState.automationAssets` (`automation-assets.ts#AutomationAssetStateCollection`); `assertLeverageState` in `src/farmbench/engine/state/invariants-extra.ts` caps the collection at `MAX_AUTOMATION_ASSETS = 20` and validates `conditionPct ∈ [0,100]`. `runTick` (`src/farmbench/engine/tick.ts#runTick`) carries the state forward to the next phase/year.
-- **Ledger/NAV settlement:** capital debits `equipment`/credits `cash` once (`buyAutomationAsset`); annual maintenance debits `utilities`/credits `cash` once per year (`chargeAutomationAnnualMaintenance`); service debits `equipment`/credits `cash` (`serviceAutomationAsset`); `src/farmbench/engine/scoring.ts#automationCapitalCents` marks capital to condition in the separate `automationAssets` NAV bucket.
+- **Profile:** `auto_scraper` loads with capital 4,000,000c, annual maintenance 240,000c, power 2 kW, hoursSavedPerDay 1, labourHoursStillRequiredPerDay 0.25, minScale 60 head (head), ruleKind `overnight_work_continuation`. [source-verified]
+- **Scale authority:** `scaleFor` reduces `state.livestock[].head` or `state.fields[].acres` with non-negative floors and optional species/pivot/linked-id filters; `scaleForAsset` supplies those filters from the profile. No caller value reaches the gate. [source-verified]
+- **Availability:** `get_automation_status` has phase `*` and no `available` predicate; `availableToolsForState` admits it in every phase. [source-verified]
+- **Observation/persistence:** assets live at `extendedSystems.automationAssets.assets`; condition and `lastMaintenanceYearIndex` persist across ticks. `assertStateInvariants` runs at the end of every `runTick`. [source-verified]
 
-## Asset-specific mutation
+## Evidence accounting
 
-multiplies every targeted herd's `manureKg` by 0.6 (floored at 0). Note code: `AUTOMATION_SCRAPING_DONE`. 
-
-## Economics reconciliation
-
-4,000,000c capital + 240,000c/yr service + power vs 1 h/day saved (booked only as 0.25 h/day still-required cost; net 0.75 h/day feeds capacity reserve, not cash) and a 40% manure removal.
-
-## Findings referenced
-
-F-01,F-02,F-03,F-04. See `findings-and-fixes.md` for exact fix and regression scenarios.
-
-## Conclusion
-
-The profile is profile-derived, bounded and readable. The only identity-layer gap is the exported-schema defect (F-01); the published numbers themselves agree with the prompt, and no caller-supplied economics enter the profile.
+- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
+- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.

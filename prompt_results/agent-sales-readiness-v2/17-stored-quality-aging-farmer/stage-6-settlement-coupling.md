@@ -1,19 +1,7 @@
 # Stage 6 — Settlement coupling
 
-Check: Does the elevator price use the regraded value, not the original harvest grade?
+Design intent: the elevator price must use the regraded value, not the original harvest grade.
 
-## What works
+Current source: nightly writers mutate `lot.grade` (`crop-quality.ts:1198,1224`; `market-system.ts:129,454,461`). At sale, `effectiveGradeForLot` (`drying.ts:803-831`) reads the current lot grade (plus mycotoxin override), `spotQuoteForLot` (`markets.ts:742-779`) resolves the price via `settledLotPriceCents` (`market-sale-paths.ts:205-290`), whose `qualityAdjustedPriceCents` call at `:215` applies `GRADE_DISCOUNTS`. `sell_spot` re-derives the same price at settlement (`markets-tool-sell-spot.ts:522-557`; `markets.ts:838`).
 
-Yes: `sell_spot` passes `lot.grade` (the current, regraded label) into `settledLotPriceCents` (`markets-tool-sell-spot.ts:551-553`), which calls `qualityAdjustedPriceCents` (`market-sale-paths.ts:215-218`). `spotQuoteForLot` independently reads `effectiveGradeForLot(lot)` (`markets.ts:742,777`), and `sellSpotLot` uses that quote as settlement authority (`:838-856`). [[lat.md/enterprise-economics#Chains and sale paths]]
-
-## What is broken or missing for an AI agent
-
-The lot's `valueCents` is also rescaled by nightly shrink (`market-system.ts:448-451`) and the payable price is `min(bookedValue, gradedQuote)` (`market-sale-paths.ts:270-281`), so aging moves cash through two channels that are not separated on the receipt.
-
-## How to fix
-
-Add named receipt lines for `gradeHaircutCents` and `storageShrinkCents` so the agent can attribute a price change correctly.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Regraded lots pay the regraded haircut; caller prices are rejected (`markets-tool-sell-spot.ts:187-199`). [source-verified]

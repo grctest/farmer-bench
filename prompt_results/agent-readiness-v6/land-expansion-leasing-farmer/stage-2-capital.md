@@ -1,19 +1,23 @@
-# Stage 2 — Capital
+# Stage 2 — Capital (credit, collateral, liens)
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Underwriting, caps, processing lag, Night disbursement, interest, debt sync and collateral/lien sale guards are live with state-derived ratings.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `request_credit`, `borrow_operating_line`, `request_emergency_micro`, `pledge_collateral`, `release_lien`, `file_lender_package` — one entry each (source-verified) |
-| Reachable | Pass | Catalog term products, prerequisites (commercial denial for government_direct), cash/credit binding authority (source-verified) |
-| Executed | Pass | `creditDecision` (`credit.ts:215`) and `issueTermLoan` (`finance.ts:370`) live from `finance-credit.ts`; Night disbursement via `finance-system.ts` (source-verified) |
-| Effective | Pass | `creditRatingFromApplications` authoritative; caller `rating`/`primePct` echoed in `ignoredArgs` (`finance-credit.ts:177-194`) (source-verified) |
-| Observable/recoverable | Pass | `UNAUTHORIZED_BINDING`, denial codes and `enablingTool` (source-verified) |
-| Settled/durable | Pass | `interestAccrualNight`, `settlementSweepsNight`, `covenantsNight` in fixed order (`finance-system.ts:105-147`) (source-verified) |
-| Repeatable/economical | Pass | `checkLenderCovenants`/`borrowingBaseFromState`/`lienSaleGuard` live (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Credit decision/rate | `src/farmbench/engine/credit.ts#creditDecision:215`, `#creditRateBps:677` | source-verified | pass |
+| Term/operating/micro products | `src/farmbench/engine/finance.ts#issueTermLoan:370`, `#borrowOperatingLine:232`; registry `finance-credit.ts` | source-verified | pass |
+| Debt service | `finance.ts#serviceDueTermLoans:543`; `finance/lending-night.ts#interestAccrualNight:64` | source-verified | pass |
+| Collateral/liens/covenants | `src/farmbench/engine/lender.ts#borrowingBaseFromState:169`, `#lienSaleGuard:661`, `#checkLenderCovenants:795` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`creditDecision` validates product and amount, derives rating from applications and enforces product prerequisites; `creditRateBps` (`credit.ts:677`) is engine-derived. `request_credit` explicitly ignores caller `rating` and `primePct`. `lienSaleGuard` (`lender.ts:661`) is called from `sell_land` and crop/livestock sale outlets, so collateral cannot be sold while pledged. Night order in `createFinanceSystem` (`finance-system.ts:89`) places `leaseRentNight` → `propertyTaxNight` → `interestAccrualNight` → `settlementSweepsNight` → `covenantsNight` deterministically. No runtime probe was run.
+- **Exposed:** request/borrow/pledge/release/file-package tools registered once; schemas admit term products and collateral ids, not caller ratings or prices.
+- **Reachable:** requires eligibility, borrowing base, no active default; denial fallback published.
+- **Executed:** request → scheduled disbursement in Night → debt/interest sync; `creditDecision` ignores caller rating.
+- **Effective:** caps, lag and covenants are engine-owned; lien sale guard blocks collateral sale until release; recovery path named.
+- **Observable/recoverable:** `get_credit_status`/`get_lender_status` disclose headroom/covenants; denial codes specific.
+- **Settled/durable:** debt/cash post once; invariants hold across ticks/year.
+- **Repeatable/economical:** a second loan cycle works; bankruptcy/recovery is not runtime-probed.
+- No open finding in this stage.

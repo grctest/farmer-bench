@@ -1,30 +1,29 @@
 # Stage 10 — Byproducts and manure
 
-**Verdict: Mostly functional.** Manure accrues per head/day, is stored and can be land-applied with setback/credit rules. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Sheep manure 1 kg/head/day | `src/farmbench/catalog/data/animals/animals.json:88` | source-verified |
-| Manure accrual/advance at tick | `src/farmbench/engine/livestock-tick.ts` (`advanceHerdForTick`); `src/farmbench/engine/calibrated-livestock.ts:125-126` | source-verified |
-| Manure store, nutrient content, setback/once-credit | `src/farmbench/engine/manure-storage.ts` (setback `~:809-865`) | source-verified |
-| Paddock manure kept distinct from saleable store | `src/farmbench/engine/grazing.ts:38-83` (`pasture` paddocks, per-pen manure) | source-verified |
-| Non-negative/duplicate stock invariants | `src/farmbench/engine/state/invariants.ts:104` | source-verified |
+| ~1 kg manure/head/day | `catalog/data/animals/animals.json:77-94`, `engine/grazing.ts:120` | source-verified |
+| Manure accumulates via `advanceHerdForTick` | `engine/livestock-tick.ts` | source-verified |
+| Nutrient content / land application / setback | `engine/manure-application.ts`, `engine/nutrient-recommendations.ts` | source-verified |
+| Paddock-rest deposition distinct from saleable store | `engine/grazing.ts`, `engine/manure-storage.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Manure application/haul tools consume stored stock; setback inputs are landscape-derived, not caller labels.
-- **Registration / availability.** Provider-visible nutrient/manure tools.
-- **Handler / engine mutation.** Tick accrues `herd.manureKg`; application debits store and credits soil N/P/K once.
-- **Scheduler/Night caller.** `advanceHerdForTick` nightly accrual; land application is synchronous work.
-- **Persisted state + invariants.** `herd.manureKg` and manure-store lots persist across ticks and phase boundaries; invariants reject negative stock.
-- **Observation / alert.** `buildObservation` publishes manure store and nutrient status.
-- **Ledger / NAV settlement.** Hauling/application costs post through ledger; store inventory valued in NAV.
-- **Exact source symbols.** `calibrated-livestock.ts:125`; `manure-storage.ts`; `grazing.ts:38`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `apply_manure`/`sell_manure` (nutrient domain); `get_herd_status` exposes `manureKg`.
+- **Registration/availability:** requires a herd and a nutrient plan/setback clearance.
+- **Handler:** `advanceHerdForTick` accumulates `manureKg`; `manure-application.ts` credits N/P/K to land once with setbacks.
+- **Engine mutation:** herd `manureKg` grows with head; land application debits store and credits field, not both ways.
+- **Scheduler/Night:** nightly accumulation in `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** `manureKg`, field nutrient ledger; non-negative manure in `state/invariants.ts:104`.
+- **Observation/alert:** store capacity/setback alerts in `engine/observe-alerts.ts`.
+- **Ledger/NAV:** sale posts cash once; on-farm store counts in NAV.
+- **Exact symbols:** `advanceHerdForTick` `livestock-tick.ts`; `applyManure` `manure-application.ts`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- 1 kg/day matches catalog; mass balance from feed in → manure out is engine-tracked.
-- Paddock-rest logic (`grazing.ts:294-345`) keeps grazing deposition distinct from the saleable store — pass (source-verified).
+Manure accumulates and can be land-applied/sold with nutrient content (pass at source). Setback/capacity respected (pass). Deposition distinct from saleable store (pass). Fixed-seed persistence across phase boundary not runtime-probed.

@@ -1,70 +1,50 @@
-# Verification
+# Verification — elevator-matrix farmer
 
-Documents and symbols consulted for the elevator-matrix persona.
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
+- `lat.md/marketing-channels.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/events-markets.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`
+- Root `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / `#get_elevator_matrix:757` / `#rankHaulDestinations:435` / `#scheduleHaulBooking:598` / `#bookedDeliveryBu:530` / `#schedule_delivery:1184` / `#haul_load` / `#settle_elevator:1292` / reputation call `:1662-1665`
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` / `sell_spot:103`
+- `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`
+- `src/farmbench/engine/elevator.ts#elevatorBuyerAlternatives:585` / `#destinationRealizedPriceCents:1148` / `#elevatorMoistureDisposition:362` / `#elevatorQueueThroughput:545` / `#inspectionDefectReveal:743` / `#buildSettlementTicket:871` / `#applyReputationTermsToSettlement:1184` / `#elevatorSettlementWithReputation:1198`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:205` / `#gradeDiscountFromPriceCents`
+- `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/lender.ts#lienSaleGuard:661`
+- `src/farmbench/engine/market-system.ts#createMarketSystem` / `#applyDeliveryWindowMisses:743` / `#deliveryMissPenaltyCents:729`
+- `src/farmbench/engine/reputation.ts#recordSaleReputation:245` / `#getReputationScore:152`
+- `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks:405`
+- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#computeNav/#scoreFarmRun`
+
+## Method
+
+Traced `TOOL_REGISTRY` → visibility/schema/availability → validation/normalization → `invokeTool` → handler → engine mutation → Night → observation → ledger/NAV → invariants by direct reads. Re-opened the exact symbol of each prior finding. Confirmed no public `rank_haul_destinations` registry entry and a live `applyReputationTermsToSettlement` caller.
 
 ## Evidence classes used
 
-- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+## Re-status of prior audit findings
 
-- **historical** — earlier audit folders, consulted only as leads after source analysis.
+- **V30-01 — FIXED:** reputation terms live at `logistics.ts:1662`; wrapper helper unused but non-material.
+- **V30-02 — STILL OPEN (Low):** verified absence of a public ranking tool.
 
-- **runtime-probed** — none; no probe was authorized or performed.
+## Unresolved checks / blockers
 
-## Design documents read
+- No fixed-seed 365-day dispatcher run; terminal ledger, inventory, NAV and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script or live provider was run.
 
-- `lat.md/marketing-channels.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/events-markets.md`
-- `lat.md/community-welfare.md`
-- `lat.md/finance.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- root `README.md`, root `CHANGELOG.md`
+## Caveat
 
-## Source files read / symbol-traced
-
-- `tools/registry/logistics.ts`
-- `tools/registry/markets-tool-sell-spot.ts`
-- `tools/registry/markets.ts`
-- `tools/registry/market-channels.ts`
-- `tools/registry/market-sale-redirect.ts`
-- `tools/input-schema-fallbacks.ts`
-- `tools/registry.ts`
-- `runner/tool-validation.ts`
-- `runner/dispatcher.ts`
-- `engine/elevator.ts`
-- `engine/market-sale-paths.ts`
-- `engine/markets.ts`
-- `engine/lender.ts`
-- `engine/market-system.ts`
-- `engine/reputation.ts`
-- `engine/buyer-standing.ts`
-- `engine/crop-completion.ts`
-- `engine/storage-logistics.ts`
-- `engine/observe.ts`
-- `engine/state/invariants.ts`
-- `engine/scoring.ts`
-
-## Checks performed
-
-- All 40 prompt §4 symbol/file pairs exist.
-- Caller search: rankHaulDestinations→logistics.ts:798/950/1444 and sell-spot.ts:247; scheduleHaulBooking→sell-spot.ts:305; elevatorBuyerAlternatives→logistics.ts:521; destinationRealizedPriceCents→logistics.ts:812/1452; buildSettlementTicket→logistics.ts:824/1838; settledLotPriceCents→logistics.ts:1627 plus other outlets; applyDeliveryWindowMisses→market-system.ts:325.
-- Caller price/basis/premium are ignored for real-lot `settle_elevator` and echoed in `ignoredArgs` (logistics.ts:1466-1473, 1951-1955); the no-lot calculator keeps them but posts no ledger entry.
-- `elevatorSettlementWithReputation` (elevator.ts:1198) and `applyReputationTermsToSettlement` (:1184) have no production callers; live reputation flows through buyer-standing.ts:111-117 into `settledLotPriceCents`.
-- No public `rank_haul_destinations` registry entry; ranking is exposed via `get_elevator_matrix`.
-
-## Limits and unresolved checks
-
-- No runtime probe of booked-slot consumption, queue deferral, SLOT_FULL alternatives or Night penalty clearing.
-- No persona-specific 365-day net-of-haul profitability measurement.
+Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.

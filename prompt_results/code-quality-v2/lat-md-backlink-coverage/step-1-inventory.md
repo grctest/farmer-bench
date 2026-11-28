@@ -1,37 +1,27 @@
 # Step 1 — Inventory of exports and backlinks
 
-An AST-backed scan of all 616 non-artifact `.ts` files under `src/farmbench/` (TypeScript 6.0.3, `ts.createSourceFile`) counted exported declarations and looked for an `@lat:` in the comment block contiguous with each declaration.
+All 16 symbols named in prompt §4 were checked directly against current source; every one exists. Backlink adjacency was checked in the five lines preceding each declaration. [source-verified]
 
-## Measured inventory (source-verified)
-
-| Metric | Count |
-|---|---|
-| `.ts` files under `src/farmbench/` | 616 |
-| Exported declarations (functions, classes, consts, types, interfaces, enums) | 7,730 |
-| With an `@lat:` in the immediately preceding comment block | 1,106 |
-| Without an adjacent `@lat:` | 6,624 |
-| `// @lat:` comments in `src/farmbench/` | 740 |
-| Files carrying at least one `@lat:` | 616 |
-
-The raw export count is dominated by catalog schema objects, Zod/TypeBox declarations and config bags that are not architectural anchors; "no backlink" is therefore **not** by itself a defect. `CONTRIBUTING.md:36-42` requires near-100% *descriptive comment* coverage, not a backlink on every export. The contract that matters for this prompt is `lat.md/lat.md:5` — "Source modules carry `// @lat:` comments that link a concrete section … describing their behavior" — applied to symbols the prose actually names.
-
-## Prompt-named anchors (source-verified, current source)
-
-Checked with an AST declaration lookup plus a contiguous-comment scan; `OK + @lat` means an adjacent backlink exists:
-
-| Anchor | Current location | Adjacent `@lat:` |
+| Anchor | Exists | Adjacent `// @lat:` |
 |---|---|---|
-| `facade.ts#createRun` | `engine/facade.ts:96` | yes — `architecture#Module layers`, `#Run lifecycle`, `catalog#Run configuration` (:92-94) |
-| `facade.ts#endPhase` | `engine/facade.ts:268` | yes — `navigation#Simulation and state` (:257) |
-| `facade.ts#snapshot` | `engine/facade.ts:385` | **no** (the :364 link belongs to `navSnapshot`) |
-| `tick.ts#runTick` | `engine/tick.ts:80` | yes — `navigation#Simulation and state` (:71-73) |
-| `registry.ts#TOOL_REGISTRY` | `tools/registry.ts:578` | yes — `tools#Tool registry`, `navigation#Tools and agent behavior` (:575-576) |
-| `dispatcher.ts#invokeTool` | `runner/dispatcher.ts:832` | yes — `architecture#Module layers`, `navigation` (:829-830) |
-| `scoring.ts#scoreFarmRun` | `engine/scoring.ts:968` | yes — `architecture#Run lifecycle`, `design-decisions#Gameability resistance`, `navigation` (:957-960) |
-| `orchestration.ts#orchestrateSeason` | `season/orchestration.ts:177` | **no** (:36-37 links attach to `AttemptManifest`) |
-| `rng.ts#RNG_STREAMS` | `core/rng.ts:7` | yes |
-| `canonical.ts#canonicalHash` | `core/canonical.ts` | yes |
+| `facade.ts#createRun`, `#endPhase`, `#snapshot` | yes | `snapshot` **now present** (`facade.ts:385`); the other two rely on prose links |
+| `tick.ts#runTick` | yes | prose-linked, no declaration comment |
+| `registry.ts#TOOL_REGISTRY`, `dispatcher.ts#invokeTool` | yes | prose-linked |
+| `scoring.ts#scoreFarmRun`, `orchestration.ts#orchestrateSeason` | yes | `orchestrateSeason` has JSDoc only (`orchestration.ts:173-177`), no `@lat:` |
+| `rng.ts#RNG_STREAMS`, `canonical.ts#canonicalHash` | yes | prose-linked |
+| `tick.ts#assertSameSystemSet` | yes | JSDoc only (`tick.ts:109-113`), no `@lat:` |
+| `validity/gates.ts#evaluateValidityGates` | yes | JSDoc only (`gates.ts:189`), no `@lat:` |
+| `dispatcher.ts#invokeToolCore`, `#isSuccessfulEnvelope`, `#isFailedEnvelope` | yes | JSDoc only, no `@lat:` |
+| `tool-codes.ts#canonicalToolCode` | yes | JSDoc only (`tool-codes.ts:893-897`), no `@lat:` |
 
-Additional anchor symbols named by `lat.md/` prose but with no adjacent backlink in the current scan: `tick.ts#assertSameSystemSet` (:113), `dispatcher.ts#invokeToolCore` (:915), `dispatcher.ts#isSuccessfulEnvelope` (:353), `#isFailedEnvelope` (:360), `scoring.ts#terminalLiquidationBeatsHolding` (:1402), `validity/gates.ts#evaluateValidityGates` (:188), `tool-codes.ts#canonicalToolCode` (:897), `systems.ts#createStandardSystems` (:165), `catalog/loader.ts#loadCatalogBundle` (:167).
+## Previously reported, now fixed
 
-Every anchor symbol above **exists** in current source; no stale/absent anchor was invented. The 40 "no `@lat:`" results in the earlier coarse scan were re-checked with the contiguous-comment rule; the list above is the conservative set. All proposed additions are recorded in [findings-and-fixes.md](findings-and-fixes.md); none was applied.
+- **snapshot** — `src/farmbench/engine/facade.ts:385` now carries `// @lat: [[design-decisions#Design decisions#Immutable state]]` immediately above the declaration. The prior L-01 sub-finding no longer reproduces. [source-verified]
+
+## Still open
+
+`orchestrateSeason`, `assertSameSystemSet`, `evaluateValidityGates`, `invokeToolCore`, `isSuccessfulEnvelope`, `isFailedEnvelope`, `canonicalToolCode` remain without an adjacent backlink. See [step-2-section-coverage.md](step-2-section-coverage.md).
+
+## Do-not-mass-add note
+
+`lat.md/` prose names a bounded set of architectural anchors; catalog schema bags are not anchors. The prior recommendation to avoid a bulk backlink sweep is retained. [source-verified]

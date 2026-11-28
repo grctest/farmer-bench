@@ -1,27 +1,26 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `UNKNOWN_NEIGHBOUR`/`INVALID_COUNTERPARTY` codes | `src/farmbench/tools/registry/community.ts:730-742,173-183` | source-verified |
-| `clampStanding`/`clampScore` | `src/farmbench/engine/community.ts:635-642; src/farmbench/engine/reputation.ts:394-400` | source-verified |
-| `buyerStandingBlock` | `src/farmbench/engine/buyer-standing.ts:112-117` | source-verified |
+| Missing neighbour rejected | `src/farmbench/tools/registry/community.ts:731-733` | source-verified |
+| Standing clamped | `src/farmbench/engine/community.ts:635-642` | source-verified |
+| Water setback not enforced by id | `CR-01` (`work-order-planning.ts:453-458`) | source-verified |
+| Kind gate missing | `community.ts:726-756` | source-verified |
 
 ## Complete trace
 
-- Missing key: `findNeighbour` returns undefined and tools return `UNKNOWN_NEIGHBOUR` before mutation.
-- Out-of-range standing: both clamps bound to 0..100; a caller cannot forge a band.
-- Blocked sale: quality/blacklist gates return specific codes with enabling tools.
-- Guard paths were not runtime-probed.
+- Unknown id and out-of-range standing fail safely; complaint rejection codes non-destructive.
+- No id-resolved setback gate means a caller can plan a spray inside the creek buffer without `WATER_SETBACK_VIOLATION` (CR-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Rejections are specific and non-destructive in source.
-- Recovery is through public tools (`record_chain_audit`, `manage_storage`, `end_day`, domain reads).
+- Named failures specific/non-destructive/recoverable — mostly; setback — CR-01.
 
 ## Findings raised here
 
-- NB-01 (Medium)
+- CR-01 (Medium), NB-01 (Medium).

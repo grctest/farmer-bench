@@ -1,21 +1,46 @@
-# Verification — lender-covenant collateral farmer
+# Verification — lender-covenant and collateral farmer
+
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables dated 2026-11-27. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/scoring.md`
+- `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#availableToolsForState` / `#exportToolSchemas`
+- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` / `#fallbackArgKeysFor`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `tools/registry-types.ts#normalizeToolArgKeys`, `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/finance.ts#financeToolEntries` / `#get_lender:1030` (whatIf at `:1036,1095`, guarantee at `:1174`) / `#lenderPackageStatus:294,1099`
+- `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` / `:570` / `:726` / `:813`; `tools/registry/markets.ts#marketsToolEntries`; `tools/registry/machinery.ts#machineryToolEntries`; `tools/registry/logistics.ts#logisticsToolEntries`; `tools/registry/market-channels.ts#marketChannelsToolEntries`
+- `src/farmbench/engine/lender.ts#covenantInputsFromState` / `#covenantResults` / `#covenantRemedy` / `#checkLenderCovenants` / `#eligibleCollateralFromState:141` / `#borrowingBaseFromState:169` / `#recordCollateralPledge` / `#recordLienRelease` / `#lienSaleGuard` / `#lenderPackageStatus:97` / `#operatingLineRollover` / `#rolloverOperatingLine` / `#guaranteePricingCents:1007` / `#lenderReadoutExtras:1081`
+- `src/farmbench/engine/finance/lending-night.ts#covenantsNight` / `#interestAccrualNight`
+- `src/farmbench/engine/credit.ts#creditDecision:215` / `#creditRateBps:677` / `#applyOverdraftDistress` / `#applyRatingEvent` / `#commercialDenialOnRecord`; `engine/calibrated-finance.ts#CALIBRATED_LENDERS`
+- `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun` / `#assertNavBreakdownReconciles`; `engine/state/invariants.ts#assertStateInvariants`
 
 ## Method
 
-Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, Night lending, observation, ledger/NAV and invariants. Prior audit reports were not used as authority.
+Traced schema/availability → dispatcher → handler → engine mutation → Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. `lenderReadoutExtras` and the single `lenderPackageStatus` helper were re-read to confirm the guarantee-fee and duplicate-read fixes.
 
-## Read list (exact paths)
+## Evidence classes used
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/scoring.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
-- `src/farmbench/engine/lender.ts` (`covenantInputsFromState`, `covenantResults`, `covenantRemedy`, `eligibleCollateralFromState`, `borrowingBaseFromState`, `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard`, `lenderPackageStatus`, `rolloverOperatingLine`, `guaranteePricingCents`), `engine/finance/lending-night.ts`, `engine/finance-system.ts`, `engine/finance.ts`, `engine/credit.ts`, `engine/calibrated-finance.ts`, `engine/ledger.ts`, `engine/scoring.ts`
-- `src/farmbench/tools/registry/finance.ts`, `finance-credit.ts`, `markets.ts`, `machinery.ts`, `logistics.ts`, `market-channels.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON
-- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `engine/state/invariants.ts`
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-## Evidence labels and limitations
+## Re-status of prior audit findings
 
-- **source-verified**: cited lines/symbols read in the current tree; Night callers verified (`lending-night.ts:89,164`, `finance-system.ts`).
-- **committed-artifact**: published reference is dated scripted-driver evidence only.
-- **historical**: prior audit IDs not used as authority.
-- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
-- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
-- Concurrent edits produced transient `Input/output error` on some reads/writes; affected files were retried or staged through `/tmp` before inclusion.
+- **M-43-1 — STILL OPEN. M-43-2 — STILL OPEN. M-43-3 — FIXED. L-43-4 — FIXED.**
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script or live provider was run.
+
+## Caveat
+
+Source snapshot only at commit `b22a8a34`. Persona params recorded in every artifact: seed `--seed 1` (not executed), `standard` rulesetId, default opening, 365-day horizon (1460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.

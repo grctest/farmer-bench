@@ -1,13 +1,9 @@
 # Stage 1 — Orientation
 
-**Question.** Does `buildObservation` surface saleable young-stock animals and their catalog product ids? **Verdict: PARTIAL.**
+`buildObservation` publishes sale opportunities generically but no young-stock product ids in the seed-1 opening state.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Observed `[RP]`.** A seed-1 `get_observation` call returned `sales: { energyExport: ... }` only; no `sales.products` or young-stock slice. The opening inventory has no animal-product lots, so there is nothing to surface.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Source `[SV]`.** `buildSalesObservationSlices` (`engine/observe-views.ts`) publishes culls, disposal, auctions and energy slices; it does not enumerate catalog animal-product lots or the `sell_product` enabling tool. `get_inventory` can still reveal lots once minted by `process_livestock`.
 
-- `[SV]` `src/farmbench/engine/observe-views.ts` contains no young-stock-specific sales slice; the sales views are `slices.culls` (`:849-872`), `slices.disposal` (`:874-905`), `slices.auctions` (`:787-847`) and `slices.assetSales` (`:1115-1155`). Inventory lots carry `productId`, which is what `sellLivestockProduct` reads (`registry-livestock-sales.ts:389`).
-- `[SV]` The generic `sell_product` fallback schema admits `product`, `product_id`, `qty`, `quantity`, `channel` (`src/farmbench/tools/input-schema-fallbacks.json`, `sell_product`), so an agent can name `beef-calf` or `piglet`.
-- `[SV]` No observation field distinguishes a `piglet` lot as unsellable; the rejection happens only at the sale call (`registry-livestock-sales.ts:409-418`).
-
-**Finding (LOW).** Observation does not pre-flag catalogued-but-unmapped products. **Fix:** join `speciesIdsForLivestockProduct` (`registry-livestock-sales.ts:132-145`) into the inventory slice and mark `saleable:false` for unmapped ids.
+**Fix.** Add a `youngstock` slice listing `productId`, species, lot id and quantity for `beef-calf`/`piglet` lots, with `enablingTool:'sell_product'`.

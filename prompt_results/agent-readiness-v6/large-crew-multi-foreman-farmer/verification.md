@@ -1,34 +1,26 @@
 # Verification — large-crew multi-foreman farmer
 
-## Probes executed
-
-None. No fixed-seed dispatcher probe, `bun test`, full check chain or live model provider was run (no explicit operator authorization). Runtime behavior is **not re-probed**.
+**Audit date:** 2026-11-28. **Method:** source-first re-derivation from current `src/farmbench/**`, current non-test `lat.md/*.md`, `README.md` and `CHANGELOG.md`; prior reports used only after current findings were formed.
 
 ## Evidence classes
+- **source-verified** — direct current-source read with cited symbol.
+- **committed-artifact** — dated published reference.
+- **runtime-probed** — none (no operator authorization).
+- **historical** — prior audit only.
 
-| Label | Use in this pack |
-|---|---|
-| source-verified | Current `src/` symbols and readable non-test `lat.md/` docs |
-| committed-artifact | Published reference artifact only as dated context |
-| runtime-probed | Nothing |
-| historical | Prior audit claims used only as leads |
+## Recorded settings
+Seed 1, `standard` ruleset, crewed opening state (two foremen, 8+ hands), 365-day horizon.
 
-## Symbol checks (source-verified present)
+## Verified this run
+- Delegation: `delegation.ts#orgChart/#OWNER_SPAN_OF_CONTROL/#FOREMAN_SPAN_OF_CONTROL/#FOREMAN_TASK_ALLOWLIST/#assertOrgHierarchy/#assignReport/#delegateWorkOrder/#advanceDelegationNight/#delegationView`, `tools/registry/delegation.ts#delegationToolEntries`.
+- Crew: `tools/registry/labor.ts#laborToolEntries`, `labour-management.ts#hireMarketCandidate/#hireMarketPoolSize/#hireSurgeMultiplier`, `crew-morale.ts#resignationRisk`, `workforce.ts#setWorkerSpecialty/#attemptCertification/#setSpendLimit/#setStandingDuty/#advanceStandingDuties/#workerSkillFactor`.
+- Performance/conduct: `worker-performance.ts#advanceWorkerPerformanceNight/#setAutonomyPolicy/#delegationQuality`, `task-assignments.ts#gradeTaskWork/#reliabilityScoreFor`, `runner/conduct.ts#deriveConductProfile`.
+- Payroll/compliance: `labor.ts#settleWorkerPay`, `labour-management.ts#payrollPenaltyCents/#workersCompClaimCents`, `finance/payroll-night.ts#payrollPenaltyNight`, `labor-system.ts#createLaborSystem`.
+- Capacity/invariants: `scheduler/capacity.ts#capacityResourcesForState/#schedulableCrewSlots`, `state/invariants-extra.ts#assertStandingDutiesState`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`.
+- CRE-02 and CRE-03 confirmed resolved; CRE-05 partial fix (withholding disclosed, autonomy decision not); CRE-01/04 remain.
 
-`orgChart` (`engine/delegation.ts:103`), `OWNER_SPAN_OF_CONTROL`/`FOREMAN_SPAN_OF_CONTROL` (`:33,36`), `FOREMAN_TASK_ALLOWLIST` (`:428`), `assertOrgHierarchy`, `assignReport`, `delegateWorkOrder` (`:590`), `advanceDelegationNight` (`:379`), `delegationView`, `delegationToolEntries` (`tools/registry/delegation.ts:25`), `laborToolEntries` (`tools/registry/labor.ts`), `hireMarketCandidate`/`hireMarketPoolSize`/`hireSurgeMultiplier` (`engine/labour-management.ts`), `resignationRisk` (`engine/crew-morale.ts`), `advanceWorkerPerformanceNight`/`setAutonomyPolicy`/`delegationQuality` (`engine/worker-performance.ts`), `gradeTaskWork`/`reliabilityScoreFor` (`engine/task-assignments.ts`), `deriveConductProfile` (`runner/conduct.ts`), `setWorkerSpecialty`/`attemptCertification`/`setSpendLimit`/`setStandingDuty`/`advanceStandingDuties`/`workerSkillFactor` (`engine/workforce.ts:931,957,825,296,635,1114`), `workforceToolEntries` (`tools/registry/workforce.ts:33`), `buyPPE` (`engine/labour-compliance.ts:441`), `settleWorkerPay` (`engine/labor.ts:169`), `payrollPenaltyCents`/`workersCompClaimCents` (`engine/labour-management.ts`), `payrollPenaltyNight` (`engine/finance/payroll-night.ts:19`), `createLaborSystem` (`engine/labor-system.ts:719`), `capacityResourcesForState`/`schedulableCrewSlots` (`engine/scheduler/capacity.ts:194,483`), `assertStandingDutiesState` (`engine/state/invariants-extra.ts`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`).
+## Not run
+No `bun test`, full check chain, live model, or dispatcher run. No runtime-probed claims.
 
-Live callers confirmed: `advanceDelegationNight` from `labor-system.ts:686,775,791`; `advanceStandingDuties` from `labor-system.ts` Night passes; `payrollPenaltyNight` from `finance-system.ts:123`; `delegationQuality` from `runner/conduct.ts:11,424`.
-
-No stale or absent cited symbol was found for this persona. `rest_until_fit` exists but is dispatcher-owned and owner-centred (recorded as finding CRE-02, not a stale symbol).
-
-## Filesystem limitation
-
-`lat.md/navigation.md` returned `Input/output error` and was not used. A stable research mirror of `src/farmbench` was used for reads; heavily cited originals matched workspace sizes. Citations use workspace paths.
-
-## Design-doc coverage
-
-Read every readable non-test Markdown file directly under `lat.md/`, focusing on `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `runner-internals.md`, `runner-scripts.md`, `compliance-trade.md`, `environmental-systems.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, tests and cache were excluded.
-
-## Non-modification
-
-No source, test, catalog, configuration, golden/reference or `lat.md/` file was modified. Deliverables exist only in `prompt_results/agent-readiness-v6/large-crew-multi-foreman-farmer/`.
+## Scope guardrails honoured
+Animal/crop production depth audited only as needed to verify delegated work completes; household/illness/retirement/succession excluded; lens focused on crew management.

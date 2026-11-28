@@ -1,23 +1,7 @@
 # Stage 8 — Settlement and evidence
 
-Check: Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Design intent: a fixed-seed 365-day year must show penalty value landing in cash/receivables/NAV.
 
-## What works
+Current source/artifact: `docs/reference/scripted-year-baseline.json` declares `days: 365`, `seeds: ["1","2","3"]`; this lens's row is `{seed: "3", metric: "cash", deltaCents: 28940, pass: true}`. `scripts/check-reference-year.ts` enforces the pass flags. Committed test `tests/unit/observation-completeness-sales.test.ts:53-73` proves the observed quote equals the engine quote, so the downgrade is observable at the price level.
 
-Penalty-to-money chain: violation flags (`crop-completion.ts:1698-1719,2230`; `drying.ts:751`; `food-safety.ts:132`) -> `sample` grade or sale gate -> `qualityAdjustedPriceCents`/`settledLotPriceCents` (`market-sale-paths.ts:158,205`) -> `spotQuoteForLot` (`markets.ts:763`) -> `sell_spot`/`sellLivestockProduct` -> cash/ledger (`markets.ts:857-910`; `registry-livestock-sales.ts:1159-1212`) -> NAV credit buckets (`scoring.ts:316-328`). [[lat.md/scoring#NAV and outcomes]]
-
-## Runtime boundary
-No `--seed 1` dispatcher run was executed, so no observed cash/receivables figure is claimed. Verdicts rest on source-verified caller chains. The horizon is 365 days per `README.md:3-5` and `lat.md/season-workflows.md#Planning`; the published baseline in `docs/reference/scripted-year-baseline.json` is a no-op/scripted reproducibility artifact, not evidence for this lens.
-
-
-## What is broken or missing for an AI agent
-
-No additional stage-specific defect beyond the boundary and receipt gaps described above; see `findings-and-fixes.md` for severity-ranked items.
-
-## How to fix
-
-Publish a seed-1 compliance-lane counterfactual carrying persisted flags through to cash and NAV, recorded under `lat.md/validity-evidence#Counterfactual lens harness`.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **mechanic is live, not cosmetic.** Evidence: **committed-artifact** (seed 3 counterfactual) and **source-verified** chain; helper numbers were **runtime-probed**. No fresh 365-day `--seed 1` dispatcher probe was executed. [committed-artifact + source-verified + runtime-probed]

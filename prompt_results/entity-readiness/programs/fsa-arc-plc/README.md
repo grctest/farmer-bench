@@ -1,37 +1,44 @@
-# `arc_plc` program (FSA ARC/PLC) — entity audit
+# FSA ARC/PLC program — current-source audit
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** — constants, eligibility, election, acreage reporting, payment math, Night posting, once-only marker, spot check and document closure are all wired to live state. Gaps: the program readout recomputes eligibility from the current day, duplicate claims are silent no-ops, and some documented helper/tool boundaries are stale. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; economics are source-derived only. |
+| Technical support | **Partially functional** — eligibility, deadlines, payment computation, Night posting, once-only guard, spot check and document closure are live; three observation/doc gaps remain. |
+| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe authorized. |
 
 ## Frame / evidence labels
 
-- Seed **7**, ruleset `standard`, opening scenario: shipped default farm with base acres for corn/soybean/winter_wheat, horizon 365 days / 1460 ticks; second-season continuity assessed from source. **No dispatcher probe, `bun test`, full check chain or live provider was run.**
-- **source-verified** current `src/farmbench`; **committed-artifact** `lat.md/*.md`, README, CHANGELOG; **runtime-probed** none; **historical** prior audit folders not used for status.
+Seed **7**, ruleset `standard`, default opening (base acres for corn/soybean/winter_wheat, no election), horizon 365 days / 1460 ticks. **source-verified** = direct current `src/farmbench/**` read; **committed-artifact** = `lat.md/information-programs.md`, README, CHANGELOG; **runtime-probed** = none; **historical** = prior reports. No dispatcher, `bun test`, check chain or live provider. Runtime **not re-probed**.
 
-## Verified core loop
+## Live authority (source-verified)
 
-- Constants: `FSA_AGI_CEILING_CENTS = 90_000_000`, `FSA_PAYMENT_LIMIT_CENTS = 12_500_000`, `FSA_BASE_ACRE_FACTOR_PCT = 85`, `ARC_REVENUE_GUARANTEE_PCT = 86`, `ARC_MAX_PAYMENT_PCT = 10`, days 30/137/215 and 5% acreage tolerance — `engine/programs.ts:119–148, 674`.
-- `fsaEligibility` (programs.ts:168) is **live** in `tools/registry/programs.ts#apply_grant:663` and `tools/registry/observe.ts#get_programs:1238` (prompt's "stale docs" note is correct).
-- `apply_grant` enforces the signup window (`fsaSignupOpen`) **or** the legacy day-30 gate (`programs.ts registry:605–621`), validates election/crop/filed acres, and records `arc_plc:ARC|PLC:<crop>` plus day markers.
-- `file_acreage_report` (`tools/registry/finance.ts:1267`) enforces day 137 with `DEADLINE_PASSED`/`ACREAGE_REPORT_LATE`, idempotent re-filing, and reports `deadlineDay`.
-- `arcPaymentCents` (programs.ts:241) computes integer cents from persisted base acres, benchmark and actual revenue with 86%/10%/85% math and the payment limit.
-- `postFsaArcPlc` (programs.ts:1219) runs at Night from `engine/finance/lending-night.ts#settlementSweepsNight:137`, applies late-report, spot-check (`FSA_SPOT_CHECK_CODE`) and document-closure holds, pays once via `fsa_paid:<year>:<crop>`, and posts a balanced cash/gov_payments ledger entry.
-- `crpEnrollmentEffects` is **not** advisory-only: it is called in `tools/registry/leases.ts#enroll_crp:1719` for its advisory readout (stale-prompt finding). `allocateExtendedPrograms` has no production caller (only public-barrel exports).
+`engine/programs.ts`: `fsaEligibility:168-200`, `arcPaymentCents:241-261`, `plcPaymentCents:212-230`, `postFsaArcPlc:1219-1396`, constants `FSA_AGI_CEILING_CENTS=90,000,000` (`:140`), `FSA_PAYMENT_LIMIT_CENTS=12,500,000` (`:138`), `FSA_BASE_ACRE_FACTOR_PCT=85` (`:146`), `ARC_REVENUE_GUARANTEE_PCT=86` (`:142`), `ARC_MAX_PAYMENT_PCT=10` (`:144`), deadlines 30/137/215 (`:119-123`), `FSA_ACREAGE_SPOT_TOLERANCE_PCT=5` (`:674`). Night caller `engine/finance/lending-night.ts:127`. Tool surface `tools/registry/programs.ts#apply_grant:248-772`, `tools/registry/observe.ts#get_programs:1217`, `close_program_documents` (`programs.ts:1019-1131`).
 
 ## Top findings
 
 | ID | Sev | Summary |
 |---|---|---|
-| FP-01 | High | `get_programs` eligibility uses `state.clock.day` instead of the recorded election day |
-| FP-02 | Medium | Duplicate payment claims are silent no-ops, not a rejection code |
-| FP-03 | Medium | `close_program_documents programId=arc_plc` fails without explicit `requiredDocuments` |
-| FP-04 | Low | `crpEnrollmentEffects` has a production caller; prompt's "no caller" premise is stale |
+| FA-01 | Medium | `get_programs` eligibility uses current day, not the recorded election day |
+| FA-02 | Medium | FSA document-closure gate has no published default document set at `close_program_documents` |
+| FA-03 | Low | `signupWindowUnenforced` readout field contradicts its own doc comment |
 
-## Stage documents
+## Now-fixed
 
-Existing per-stage evidence matrices and traces are in `stage-01-identity-terms.md` … `stage-08-profit-invariants-repeatability.md`. **Current-source corrections in `findings-and-fixes.md` override any stale claim in those stage documents** (notably stage-03's day-137 statement: the dedicated `file_acreage_report` tool does enforce day 137; FP-01/FP-03 are the live gaps). Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+`fsaEligibility` is live (in `engine/programs.ts`, called from registry:663 and observe:1234); `crpEnrollmentEffects` **has** a production caller (`leases.ts:1719`) — the prompt's "no caller" premise is resolved; `postFsaArcPlc` runs at Night with a `fsa_paid:` once-guard, spot check and doc-closure gate.
+
+## Stage index
+
+| # | File | Bottom line |
+|---|---|---|
+| 1 | [stage-01-identity-terms.md](stage-01-identity-terms.md) | PASS |
+| 2 | [stage-02-eligibility-enrolment.md](stage-02-eligibility-enrolment.md) | PASS |
+| 3 | [stage-03-acreage-deadlines-records.md](stage-03-acreage-deadlines-records.md) | PASS |
+| 4 | [stage-04-payment-computation.md](stage-04-payment-computation.md) | PASS |
+| 5 | [stage-05-night-posting.md](stage-05-night-posting.md) | PASS |
+| 6 | [stage-06-live-path-advisory.md](stage-06-live-path-advisory.md) | PASS (now-fixed) |
+| 7 | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | PARTIAL (FA-01/03) |
+| 8 | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | NOT VERIFIABLE |
+
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

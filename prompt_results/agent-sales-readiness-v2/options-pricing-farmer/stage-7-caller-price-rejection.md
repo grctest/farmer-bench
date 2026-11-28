@@ -1,23 +1,17 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection — options-pricing farmer
 
-WORKS at handlers; schema allowlist is stale..
+**Status: WORKS at the handlers; one Low allowlist nit.**
 
 ## What works
+- `open_option` derives `underlyingPriceCents` from `marketPrice` and echoes `IGNORED_SALE_PRICE_ARGS` matches in `ignoredArgs` (`advanced-systems.ts:704-722`). (**source-verified**)
+- `settle_option` ignores caller `underlyingPriceCents` and `exercise`, deriving both from engine state, and reports them in `ignoredArgs` (`:883-897`). (**source-verified**)
+- `IGNORED_SALE_PRICE_ARGS` includes `underlyingPriceCents`, `markCents`, `premiumCentsPerUnit` (`engine/markets.ts:118-130`). (**source-verified**)
 
-- `settle_option` accepts `underlyingPriceCents`/`exercise` for compatibility but ignores both and reports `ignoredArgs` (`advanced-systems.ts:883-897`); `open_option` filters `IGNORED_SALE_PRICE_ARGS` and computes premium from engine market (`:704-722`).
+## Broken / missing
+- `PRICE_ARGS_USED_BY_TOOL` (`tools/input-schema-fallbacks.ts:270-281`) still lists `underlyingPriceCents` for `open_option` and `settle_option`, so the provider-facing schema advertises a value the handlers always discard. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `PRICE_ARGS_USED_BY_TOOL` keeps the rejected argument expressible (`input-schema-fallbacks.ts:270-281,881-899`), contradicting the handler description.
-
-## How to fix
-
-- Sync the allowlist to handler reads and add a schema-parity regression.
+## Fix
+- Remove those two allowlist entries (or mark them compatibility-only with a clear description) and regenerate the JSON with a parity gate.
 
 ## Evidence
-
-- Source-verified: `advanced-systems.ts:704-722,883-897`; `input-schema-fallbacks.ts:270-281,881-899`; `markets.ts:113-130`.
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `tools/input-schema-fallbacks.ts#PRICE_ARGS_USED_BY_TOOL` vs `tools/registry/advanced-systems.ts#settleOptionTool` ignoredArgs; `engine/markets.ts#IGNORED_SALE_PRICE_ARGS`.

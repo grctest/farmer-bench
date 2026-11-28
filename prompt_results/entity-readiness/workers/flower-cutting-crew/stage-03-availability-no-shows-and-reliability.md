@@ -1,44 +1,36 @@
-# Stage 3: Availability, no-shows and reliability
+# Stage 3 — Availability, no-shows and reliability
 
 ## Claim under audit
 
-Verify `workerAvailable`, `noShowProbFor` and `reliabilityScoreFor` run on real state and change whether a cut happens.
+Do `workerAvailable`, `noShowProbFor` and `reliabilityScoreFor` run on real state so a no-show or unreliable cutter changes whether the cut happens, with an actionable queue path — and is availability disclosed before committing to a bloom window?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `workerAvailable` | source-verified | `labor.ts` + `workforce.ts` + `scheduler/index.ts` consume the real fatigue cutoff; `registry-work-order-activation.ts` uses it at booking. |
-| `noShowProbFor` / `reliabilityScoreFor` | source-verified | `task-assignments.ts:409-426,493,882,964` — attendance probability is derived from persisted seams and feeds task outcomes. |
-| `crewHint` | source-verified | `buildObservation` names `hire_worker` when no hands are employed (`machinery-labor.md:31`). |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization); all runtime-success claims are not re-probed. |
+| `task-assignments.ts#reliabilityScoreFor:409` | source-verified | derives reliability from persisted attendance/worker state |
+| `task-assignments.ts#noShowProbFor:422` | source-verified | seeded no-show probability from reliability |
+| `workforce.ts#workerAvailable` | source-verified | checks employed/rested state |
+| `labor-system.ts:845-872` | source-verified | injury/time-off handling and Night recovery on real worker state |
+| `scheduler` work-order queue | source-verified | blocked orders queue with activation path (`lat.md/scheduler#Work orders`) |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Availability | work-order activation | registry/domain gated | `workerAvailable` gate before binding | scheduler activation | worker fatigue/reliability seams | crewHint + availability readback | none | `labor.ts#workerAvailable`, `task-assignments.ts#noShowProbFor` | source-verified |
+| Reachable | work-order activation | scheduler tools | `workerAvailable` gate, no-show draw | Night attendance roll | `state.labour.workers` | crew readiness slice | no cut if no-show | `task-assignments.ts:409,422`, `labor-system.ts:845-872` | source-verified |
+
+The mechanics are live, but they are generic: no flower-cut operation consumes the reliability/no-show signal because no cut operation exists (F-02), and availability is not bound to a `stemCutRate`-derived booking (F-01). No new finding beyond F-01/F-02; availability is observable in the generic crew readiness view.
 
 ## Verdict
 
-**Partially functional (availability).** Worker attendance mechanics are live source-verified, but they are not cut-specific and a no-show cannot be observed for a flower cut because no cut task kind exists (F-04). No runtime probe.
-
-## Findings raised by this stage
-
-### F-04 — High — No standing-duty or task kind for a flower cut
-
-`setStandingDuty` accepts only a `CareTask` (`workforce.ts:296-320`), and `TASK_KIND_SPECS` has `forage_cut_check` and generic `harvest_support` but no flower-cut kind (`task-assignments.ts:55-130`). `buildObservation` therefore cannot surface a crewed cutting duty or its next enabling tool as a cut-specific assignment.
-
-**Fix:** Add `flower_cut_round` to the duty/task-kind catalogs and expose it through `manage_workforce action=roster` and `assign_task`.
-
-**Positive regression:** A posted cut duty appears in observation with hours and an enabling tool.
-
-**Negative regression:** A flower cut assignment is invisible to the duty/assignment tools; the test must fail after the fix.
+**Partially functional (source)** — generic mechanics live, cut binding absent. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: an unreliable/no-show cutter blocks the cut with a next activation path. Negative: a no-show cutter still completes the cut; test must fail after F-04 lands.
+Positive: an unreliable cutter's booked cut queues rather than completing free. Negative: a no-show still completes the cut; test must fail after F-01/F-02 fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed; see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

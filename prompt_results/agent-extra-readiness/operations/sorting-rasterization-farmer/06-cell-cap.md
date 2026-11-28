@@ -1,22 +1,24 @@
 # 6. Cell cap — 100,000 cells → permille with note
 
-**Verdict: PASS (runtime-probed)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Coverage and zones` — `coverageGridForOrder` returns null once cells exceed `WORK_ORDER_MASK_CELL_CAP = 100,000` (or columns exceed `MAX_COVERAGE_COLS`), forcing the permille fast path.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:792-805, 1031-1040` — grid null above cap; note when computed cells exceed cap.
-- Runtime-probe: 100-acre `cellM=1` order produced ~404,686 cells, `coverageGridForOrder` returned `null`, and `onNote` received `[work-orders] mask cap exceeded; falling back to permille bands: WO-PROBE (404686 cells over cap)`.
-- Runtime-probe: the same 100 acres at `cellM=10` produced 4,096 cells and no note.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts:762,766,792-803` enforces both caps; `advanceWorkOrder:1036-1038` calls `noteMaskFallback(order.id, 'N cells over cap', onNote)`.
+- **source-verified** — `src/farmbench/engine/scheduler/index.ts:951-966` routes the note into live `effects` as code `WORK_ORDER_MASK_FALLBACK`.
 
 ## What works
 
-- The cell cap is live and emits the documented note; resolution alone does not trigger it when total cells stay under the cap.
+The cell cap is enforced at grid synthesis and logged through the scheduler; progress stays acres-exact on the permille path.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- `cellM=1` can trigger the fallback for large acreages, so "cellM=1 alone does not trigger fallback" needs an area qualifier.
+No cell-cap defect. The note is not projected into the compact observation (SR-02).
 
 ## Fix
 
-- Document the area dependence and apply SR-02 for agent visibility.
-
+See SR-02 in `findings-and-fixes.md` for agent observability of the cap reason.

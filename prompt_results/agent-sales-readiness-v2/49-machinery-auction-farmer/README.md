@@ -1,34 +1,34 @@
-# Machinery-auction farmer — agentic readiness audit (v2)
+# Machinery-auction farmer — agentic readiness audit (v2, re-run on current source)
 
-**Lens.** Hammer from book, condition, hours, age and seeded noise; reserve failure and relist cost. Excludes direct equipment sale and field work except where they change auction value.
+**Lens.** Hammer from book, condition, hours, age and seeded noise; reserve failure and relist cost. Scope is machinery-auction value flow only.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
-
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Evidence legend.** `[SV]` source-verified by direct read and live-caller chain. `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`). `[CA]` committed artifact (`docs/reference/scripted-year-baseline.json`). No live model provider was invoked.
 
 ## Verdict
 
-**Ready with one observability gap (source-verified).** All named helpers have live callers: book/condition/hours/age/noise feed `auctionRealisedGrossCents`, the engine reserve genuinely blocks settlement, `auctionSettlement` posts cash and removes the machine, and the 7,500c failed-sale fee is charged once. The auction tools are reachable via `machineryToolEntries`. The published hammer estimate uses a state-derived seed while settlement uses the invocation-context seed, so the estimate can diverge from the realized hammer.
+**Ready with minor observability gaps.** All four suspected dead helpers are live: `auctionRealisedGrossCents` derives the hammer from book × condition × hours × age × seeded noise, `auctionMeetsReserve` gates settlement, `auctionSettlement` nets commission/transport and posts cash, and `AUCTION_RELIST_COST_CENTS` is charged once on a failed reserve. Seed-1 probes confirmed a failed reserve posts −7,500c, relisting is free, a winning hammer posts +936,473c, and the same seed reproduces gross 980,900c / noise −0.0191 across sessions. Remaining gaps are discovery (no hammer/reserve readout in observation) and silent caller-price ignore.
 
 ## Grounding
 
-Non-test docs: root `README.md`, `lat.md/machinery-labor.md#Acquisition and auctions`, `lat.md/events-markets.md#Events`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/tool-catalog.md#Machinery and labor`, `lat.md/tool-plumbing.md#Machinery and operations tools`, `lat.md/simulation.md#Determinism`.
+Read root `README.md` and the non-test docs, especially `lat.md/machinery-labor.md#Acquisition and auctions`, `lat.md/events-markets.md#Markets and prices`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/tool-catalog.md#Machinery and labor`, `lat.md/agent-readiness.md#Sales and valuation prompts`.
 
 ## Document index
 
 | Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Lots and hammer estimate observable; seed source differs. |
-| 2. Hammer inputs | [stage-2-hammer-inputs.md](stage-2-hammer-inputs.md) | Book/condition/hours/age/noise all move hammer. |
-| 3. Reserve gate | [stage-3-reserve-gate.md](stage-3-reserve-gate.md) | Failed reserve blocks settlement and charges fee. |
-| 4. Settlement | [stage-4-settlement.md](stage-4-settlement.md) | Cash, gain/loss and machine removal live. |
-| 5. Relist cost | [stage-5-relist-cost.md](stage-5-relist-cost.md) | 7,500c charged on failure; relist free and reachable. |
-| 6. Auction tools | [stage-6-auction-tools.md](stage-6-auction-tools.md) | All three tools registered; no caller price. |
-| 7. Determinism | [stage-7-determinism.md](stage-7-determinism.md) | Seeded stream; not probed. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Source-verified; no probe. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | F-01..F-03. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | No auction lots/hammer estimates in the seed-1 sales slice. |
+| 2. Hammer inputs | [stage-2-hammer-inputs.md](stage-2-hammer-inputs.md) | Book, condition, hours, age and seeded noise all live. |
+| 3. Reserve gate | [stage-3-reserve-gate.md](stage-3-reserve-gate.md) | Failed reserve blocks settlement and posts the fee. |
+| 4. Settlement | [stage-4-settlement.md](stage-4-settlement.md) | Hammer nets commission/transport and posts cash/gain/loss. |
+| 5. Relist cost | [stage-5-relist-cost.md](stage-5-relist-cost.md) | 7,500c charged on failure, 0 on relist. |
+| 6. Auction tools | [stage-6-auction-tools.md](stage-6-auction-tools.md) | list/settle/relist all exposed and reachable. |
+| 7. Determinism | [stage-7-determinism.md](stage-7-determinism.md) | Same seed reproduces hammer; same-day relist cannot re-roll. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Probe + proxy lens delta. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01..F-02 (both LOW/MEDIUM). |
 
 ## Cross-cutting source facts
 
-- Helpers at `src/farmbench/engine/machinery.ts`: `AUCTION_RELIST_COST_CENTS:1435`, `AUCTION_MARKET_NOISE_PCT:1432`, `AUCTION_HOURS_SCALE:1438`, `AUCTION_AGE_DEPRECIATION_PER_YEAR:1441`, `machineAgeYearsAt:1465`, `auctionRealisedGrossCents:1560`, `auctionMeetsReserve:1619`, `auctionHammerWithReserve:1639`, `auctionSettlement:1711`.
-- Tools at `src/farmbench/tools/registry/machinery-auction.ts`: `auctionToolEntries:24`, `list_machine_auction:28`, `settle_machine_auction:114`, `relist_machine_auction:369`; spread via `src/farmbench/tools/registry/machinery.ts:1627` into `registry.ts:181`.
+- `auctionToolEntries` (`tools/registry/machinery-auction.ts:24-472`): `list_machine_auction` order 45.5 (`:28`), `settle_machine_auction` order 45.6 (`:114`), `relist_machine_auction` order 45.7 (`:369`), spread into `machineryToolEntries` at `tools/registry/machinery.ts:1639`.
+- Hammer: `engine/machinery.ts#auctionRealisedGrossCents:1560-1616`, `#auctionMeetsReserve:1619-1633`, `#auctionHammerWithReserve:1639-1656`, `#auctionSettlement:1711-1730`, `#AUCTION_RELIST_COST_CENTS:1435`, `#AUCTION_AGE_DEPRECIATION_PER_YEAR:1441`, `#machineAgeYearsAt:1465`.
+- Settlement calls: `machinery-auction.ts:186` (realised), `:202` (reserve gate), `:219-273` (fee branch), `:275-362` (cash post and machine removal). `MACHINE_IN_USE` at `:50,157,412`.
+- `boundMachineIds(state.workOrders)` is the shared work-order binding authority (`engine/scheduler/work-orders.ts`).

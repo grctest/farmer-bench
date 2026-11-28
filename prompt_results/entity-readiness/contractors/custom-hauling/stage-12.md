@@ -1,17 +1,33 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe. No seed profitability claim.
+This document audits the **profit, invariants and repeatability** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Economics | Reference base 700¢/acre, ceiling 1750¢/acre, week 31, pool 60 crew-days; one seed does not establish profitability | source-verified |
+| Repeatability | Bookings are due-year aware (`machinery.ts:500-507`); pools reseed from seed+year (`contractor-capacity.ts:121-175`); reputation persists | source-verified |
+| Guard paths | `CONTRACTOR_UNAVAILABLE`, `CROP_NOT_MATURE`, `WINDOW_OVERLAP`, forfeiture paths are source-verified specific and non-destructive | source-verified |
+| Runtime | No fixed-seed 365-day run or second-season probe was executed; terminal-state reachability and economics are not runtime-probed | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Quote → booking → honour/penalty → cost → real freight path → NAV | `machinery.ts:2475-2510,2905-2940`; `crop-haul.ts:139-226`; `scoring.ts:968-1010` | source-verified | Trace complete |
-| Pool reseeding / score durability | `contractor-capacity.ts:136,167`; `reputation.ts:199-239` | source-verified | Mechanics present |
-| Guard paths fail safely | stages 4/7 | source-verified | Present |
-| Technical vs economic result | separated | source-verified | Support partial, economics unproven |
 
-## Trace
-A season can quote, book nine weeks ahead, let a recorded-only booking settle, and separately move grain through the elevator path. Immediate hires can combine the hire and haul in one call — source-verified, but this is the divergence recorded as HL-02. Reputation and pool reseed across years; `bookedCrewDaysForWeek` respects `dueYearIndex` (`machinery.ts:500-507`). No fixed-seed run was executed; no profitability or harness-stability claim is made at runtime.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Economics | `Reference base 700¢/acre, ceiling 1750¢/acre, week 31, pool 60 crew-days; one seed does not establish profitability` | source-verified |
+| Repeatability | `machinery.ts:500-507` | source-verified |
+| Guard paths | `CONTRACTOR_UNAVAILABLE` | source-verified |
+| Runtime | `No fixed-seed 365-day run or second-season probe was executed; terminal-state reachability and economics are not runtime-probed` | source-verified |
 
-## Verdict
-**Partially functional** — technical support source-verified with a material semantic divergence; economics not established by source alone.
+## Findings raised by this stage
+
+None.

@@ -1,17 +1,15 @@
 # Stage 4 — Dispatcher execution
 
-Does the canonical call reach `invokeTool` and mutate real farm state?
+**Question:** does the canonical call reach `invokeTool` and mutate real farm state?
 
 ## What works
 
-- Live chain: `runProviderDay` (`src/farmbench/providers/session.ts:828-844`) → `invokeBatch(session, canonicalCalls)` → `src/farmbench/runner/dispatcher.ts#invokeTool` → `invokeToolCore` → handler → committed `FarmState`. **[source-verified]**
-- `providerToolsForSession` (`src/farmbench/providers/prompt.ts:734-754`) advertises schemas from `exportToolSchemas()` filtered by `availableTools(session)` (the same phase/state gate the dispatcher uses at `dispatcher.ts:1155-1159`), so renamed names do not create phantom tools. **[source-verified]**
-- `runProviderDay` records `toolNames` from the canonical calls (`session.ts:845`) and hashes `{name, args}` from them (`831-833`), so transcript evidence is canonical, not perturbed. **[source-verified]**
+- After translation, canonical calls reach `invokeBatch` (`session.ts:844`) → `src/farmbench/runner/dispatcher.ts#invokeTool` → real state mutation; transcript names/arg hashes are canonical (`session.ts:831-845`). Provider schemas and dispatcher admission share the same `availableTools(session)` set (`prompt.ts`, `dispatcher.ts`), so a translated name cannot target a tool that is not phase-available. **[source-verified]**
 
 ## What is broken / missing
 
-- No runtime probe was run (`bun` unavailable), so no observed mutation from a `_v2` call is claimed. **[environment-verified]**
+- No residual defect in the canonical execution path. The `renamed` profile's translated calls reach this stage; the `units` profile can be rejected earlier (F1). **[source-verified]**
 
-## Fix
+## How to fix
 
-Add a provider-free test that feeds a synthetic `{name:'buy_seed_v2', args:{...}}` `BatchCall` through `translatePerturbedCall` → `invokeBatch` and asserts a cash delta.
+- None at this stage; keeping translation ahead of validation would also resolve F1's rejection ordering, but the simpler fix is a schema alias (Stage 3).

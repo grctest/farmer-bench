@@ -1,28 +1,29 @@
 # Stage 10 — Interaction with land, finance and events
 
-**Verdict: Mostly functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Opening lease binds a parcel and landlord id | `src/farmbench/engine/scenario.ts:370-386` | source-verified |
-| Lease/field uniqueness invariant | `src/farmbench/engine/state/invariants.ts:1132-1147` | source-verified |
-| Conservation enrollment restriction | `src/farmbench/tools/registry/leases.ts:1700-1706` | source-verified |
-| Market truth in live sale settlement | `src/farmbench/tools/registry/logistics.ts:1461-1469` | source-verified |
+| Lease binds parcel/field | `src/farmbench/engine/lease-engine.ts:159-229` | source-verified |
+| Lease audit allows one active lease per parcel/field | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
+| Renewal on notice day mutates persisted lease | `src/farmbench/engine/lease-engine.ts:1189+` | source-verified |
+| Land events seed from catalog | `src/farmbench/catalog/data/events/events.json`, `engine/events.ts` | source-verified |
+| Crop-share output sale via settlement channel | `src/farmbench/engine/lease-engine.ts:1023+`, `engine/market-sale-paths.ts` | source-verified |
 
 ## Complete trace
 
-- Lease binds `parcelId`/`landlordId`; invariants reject two active leases on one parcel/field.
-- Rent and clawback post to the ledger; NAV prices standing and lease assets.
-- Crop-share output sale uses the shared settlement ticket path with grade/price gates; no caller-supplied price in the live lot path.
+- Lease references `parcelId` and optional `pastureFieldId`; `assertStateInvariants` rejects duplicate active parcel/field leases (`invariants.ts:1147-1163`).
+- Night renewal/notice flow writes new term state (`lease-engine.ts:1189+`, `leases.ts:1463+`).
+- Events mutate persisted state via `applyCommunityComplaintEvents` analogue and Night systems; crop-share settlement uses graded price gates (`market-sale-paths.ts#settledLotPriceCents`).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- A lease binds a real field; conservation set-asides are stored on the agreement.
-- No bypass found where a lease path pays a caller-supplied price.
-- Clawback cash cap remains LD-03.
+- Lease binds real field — yes. Set-asides/conservation persist — yes. Events mutate state — yes.
+- No lease path bypasses grade/price gates — sale path is the shared graded one.
 
 ## Findings raised here
 
-- LD-03 (Medium)
+- LD-03 (Medium) (conservation breach consequence).

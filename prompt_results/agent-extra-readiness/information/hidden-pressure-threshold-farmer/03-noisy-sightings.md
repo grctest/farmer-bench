@@ -1,19 +1,19 @@
 # Stage 3 — Noisy sightings
 
-## Question
+## Contract
 
-Does `wildlifeObservation` add bounded noise without publishing the hidden draw?
+Sightings must be bounded noise and must not reveal the hidden draw.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Vertebrate pests:59-71`: agents see noisy sightings; hidden pressure stays private.
+`wildlifeObservation` (`engine/wildlife.ts:227-259`) adds `(raw-0.5)*0.5*clampedNoise` with noise clamped to `[0.5,2]`, rounds to 0.01, clamps to `[0,1]`, and returns exact zeros when all hidden species are absent. `scout_wildlife` (`tools/registry/wildlife.ts:28-100`) charges the scouting fee and returns only `values`.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/wildlife.ts#wildlifeObservation:227-260` reads `truth = wildlifePressure(...)` at `:233`, applies noise and clamps to `[0,1]`; the comment at `:236` documents the intentional omission of hidden truth. Its only live caller is `tools/registry/wildlife.ts#scout_wildlife:58` plus a bounded history append via `recordWildlifeObservation:668-704`.
-- **Runtime-probed (engine-level, day 180, cropped field):** seed 1 truth `{deer:.15,goose:.25,crow:.09,vole:0,rabbit:0}` → noisy `{deer:0,goose:.5,crow:0,vole:.03,rabbit:0}`; seed 2 truth `{deer:.3,goose:.08,crow:.01,vole:0,rabbit:0}` → noisy `{deer:.1,goose:.19,crow:0,vole:.14,rabbit:0}`. Both observations differ from truth, stay in `[0,1]`, and repeat identically for the same seed/day/field.
-- **Runtime-probed (dispatcher, day 8):** `scout_wildlife` returned per-species values and a 2,500¢ charge; `get_wildlife_status` returned `observedPressure`/`lastObservation` only.
+- **runtime-probed:** seed 1 observation `{deer:0,goose:0.19,crow:0.23,vole:0.21,rabbit:0}` differs from hidden pressure; no species equalled its hidden value.
 
 ## Verdict
 
-**Works.** Sightings are noisy, bounded and deterministic; no hidden values returned. No finding at this stage.
+**Works.** Noise is bounded and the hidden draw is omitted. No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

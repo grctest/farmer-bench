@@ -1,22 +1,26 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: Partial — state durability source-verified; economics not probed.**
+Reconcile a 365-day year and a second year; report technical support and economics separately. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Registration/inspection/repair costs | `infrastructure.ts:124-165` (100,000¢ registration, 15% repair), `infrastructure-assets.ts:523-542` (repairs/cash), `crop-operations.ts:1211-1219` (construct work order) | Balanced postings; no double charge via construct idempotency | S |
-| Benefit prevented | `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-196` (45% derate for failed ditch), `scheduler/index.ts` field block, `farm-security.ts#theftExposureFactor` (fence/gate only) | Real drainage/field-access consequence on tiled fields; no ditch-specific theft/power benefit | S |
-| Second year persists | `registeredYearIndex`/`lastInspectedYearIndex`, `infrastructure-service.ts#infrastructureOverdueDays:89-101` | Condition, due day and failure stamps persist and overdue accrues across year boundary | S |
-| Invariants | `assertStateInvariants:175` → `assertInfrastructureState:1293-1352` | Bounded, unique, dated assets on every validated tick | S |
-| Profitability | none computed for one ditch | No fixed-seed season; economic viability not claimed | S |
+| Tick boundary | runTick calls Night systems including automation.ts:385 | source-verified | live |
+| Invariants | state/invariants.ts `assertStateInvariants` | source-verified | enforced |
+| Persistence | asset state and notices survive tick/year boundary | source-verified | by construction |
+| Economics | no fixed-seed dispatcher run performed | not re-probed | unestablished |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool → handler → engine**: stages 01–10.
-- **Scheduler / Night caller**: `automation.ts:383`, `events.ts:611-644`, `crop-operations.ts:1213`.
-- **Persistence / scoring**: `scoring.ts#computeDetailedNav:557-565`, `scoreFarmRun`.
-- **Technical support verdict**: **Partially functional** (INF-01…05).
-- **Economic viability verdict**: **Not verifiable (source-only)**.
-- **Evidence class**: S; R none.
+- **Exposed**: n/a
+- **Reachable**: n/a
+- **Executed**: source path traced only
+- **Effective**: no runtime confirmation
+- **Observable**: observation fields present
+- **Settled / durable**: source-verified only
+- **Repeatable**: **not verifiable** without authorized fixed-seed run; technical support partial, economics unestablished
+
+## Verdict
+
+Not verifiable at runtime; technical support partial. Finding: open findings above.

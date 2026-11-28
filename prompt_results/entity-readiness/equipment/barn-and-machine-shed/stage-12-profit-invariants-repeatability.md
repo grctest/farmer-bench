@@ -1,39 +1,27 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Entity:** `barn / machine_shed` · **Verdict: Partial**
+**Entity:** `barn` / `machine_shed` · **Verdict: Technical partial / economic not verifiable**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**; no economic claim.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage`/`lay_up_machine` (`tools/registry/machinery-logistics.ts:1117`), `draw_machine_from_layup` (`:1474`), `sell_structure`/`repair_structure` (`structures.ts:135`, `machinery-repair.ts:297`); keys `structureId`, `machineId`, `capacity` in fallbacks | source-verified |
-| Handler | `tools/registry/housing.ts#invoke` stocking gate (`:326-332`); `tools/registry/machinery-logistics.ts:1117-1180` lay-up; `structures.ts:135-260` sale; `machinery-repair.ts:297-395` repair | source-verified |
-| Engine mutation | `engine/infrastructure-assets.ts#barnCapacityLossHead` (`:675`), `#FAILED_BARN_CAPACITY_LOSS_HEAD=20` (`:665`), `#applyStructureWeatherDamage` (`:751`), `#protectAssetsFromFlood` (`:1070`), `#applyMachineStormDamage` (`:870`); `engine/machinery.ts#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#machineGrounded`; `events.ts:611,638` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Season clock / ledger / scoring / observation | `tick.ts:80`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified |
+| Invariants | `invariants.ts` at `tick.ts:103` | source-verified |
+| Cost inputs (source-owned) | construction `scenario.ts:83-99`; repair `infrastructure-assets.ts:509`; storm/flood `:751,1070`; capacity loss `:675`; resale `machinery.ts:477` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition/storm/capacity memory durable | `machinery.ts:433`; `scenario.ts:83-99` | source-verified | Settled | PASS |
-| One-seed profitability | No probe; protection link and anchors remain | source-verified | Repeatable | FAIL |
+| Structures, housed head, stored machines, receivables survive tick/year | `runTick:80` + invariant + `scoreFarmRun` | source-verified | Settled | PASS |
+| Guard paths fail safely (overstock, storm, flood, broken structure) | `housing.ts`, `infrastructure-assets.ts:751,1070`, repair | source-verified | Recoverable | PASS |
+| Second-year condition/storm/capacity-failure memory durable | persisted structure condition + stamps | source-verified | Repeatable | PASS (source-only) |
+| Fixed-seed 365-day run reaches terminal state | not probed | runtime-probed | Repeatable | NOT VERIFIED |
+| Structure profitability | not probed | runtime-probed | Economical | NOT VERIFIED |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Effective PARTIAL (BS-01) · other source gates PASS · Repeatable PASS (source) / not verified (runtime).
 
-## Findings
+**Findings:** BS-01, BS-03 carry. Technical support partial; economic viability **not verifiable** from source-only.
 
-- **BS-01 (Medium)** — Lay-up protection is a `laidUp` stamp, not a live shed-condition check. Exact fix and regression scenarios: `findings-and-fixes.md`.
-- **BS-03 (Medium)** — Published resale anchor is not the cash realisation for the barn/shed. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

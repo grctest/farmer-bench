@@ -1,25 +1,28 @@
-# Stage 05 — Build, repair and condition restoration — fence
+# Stage 05 — Build, repair and condition restoration (fence)
 
-**Verdict: Partial (source-verified).** Direct repair is fully live; the construct-work-order restoration helper exists but cannot be reached through the normal construct order path for this kind.
+**Intent.** A direct repair restores condition to 100 and clears failure; a completed construct work order can also restore condition, idempotently, without minting free condition.
+
+## End-to-end trace
+
+| Gate | Current source (source-verified) | Result |
+|---|---|---|
+| Public tools | `repair_infrastructure_asset` (`tools/registry/infrastructure.ts`, order 59.93) accepts `assetId` plus aliases `work_order_id`/`order_id` | Pass |
+| Guard paths | Unknown id -> `UNKNOWN_ID`; healthy asset -> `NO_REPAIR_NEEDED`; insufficient cash -> `INSUFFICIENT_CASH`; no completed construct order -> `PRECONDITION_FAILED`; all non-destructive | Pass |
+| Direct repair | `engine/infrastructure-assets.ts#repairInfrastructureAsset` sets `conditionPct:100`, `failed:false`, inspection stamps; posts one `repairs`/`cash` pair at stored `repairCostCents` | Pass |
+| Work-order branch | Lines 245-296 find a `complete` `construct` order and call `applyInfrastructureConstruction` (lines 565-651) with `CONSTRUCT_CONDITION_GAIN_PCT = 10`, stamped once on `lastConstructWorkOrderId` | Pass for helper |
+| Work-order reachability | `createOperationWorkOrder` (`tools/registry-work-orders.ts` lines 335-341) requires a real `structureId` for `construct`; `applyFieldOperationCompletion` (`crop-operations.ts` lines 1216-1225) dispatches only `construct_structure`; the repair tool does not verify the order's bound asset matches the fence | F-01 |
+| Linked storage | `clearLinkedStorageFailure` (lines 470-495) restores a linked `grain_bin`/`silo` asset; not applicable to a fence | Pass (N/A) |
+| Idempotency | Replay -> `NO_CONSTRUCT_REMAINING`/`PRECONDITION_FAILED`; a failed job (built.applied false) grants no condition or cash | Pass |
+| Observation / NAV | Condition 100 clears the NAV write-down and service derate via `applyInfrastructureServiceDerates` | Pass |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| repairInfrastructureAsset sets 100 / failed:false | source-verified | infrastructure-assets.ts:498-555 |
-| No-op repair guard in engine and tool | source-verified | infrastructure-assets.ts:509; infrastructure.ts:297-303 |
-| Repair posts cash once | source-verified | infrastructure-assets.ts:523-542 |
-| `clearLinkedStorageFailure` restores linked asset | source-verified | infrastructure-assets.ts:470-495 |
-| `CONSTRUCT_CONDITION_GAIN_PCT = 10` | source-verified | infrastructure-assets.ts:89 |
-| `applyInfrastructureConstruction` exists, idempotent on work order | source-verified | infrastructure-assets.ts:565-651 |
-| Construct order requires an existing `structureId` | source-verified | tools/registry-work-orders.ts:296-337 |
-| Construct completion only calls `applyStructureConstruction` | source-verified | crop-operations.ts:1211-1219 |
+| Claim | Symbol | Evidence | Status |
+|---|---|---|---|
+| Direct restore + cash | `repairInfrastructureAsset` lines 498-555 | source-verified | Pass |
+| Construct gain = 10 | `CONSTRUCT_CONDITION_GAIN_PCT` line 89; `applyInfrastructureConstruction` lines 594-597 | source-verified | Pass |
+| Work-order idempotency | `lastConstructWorkOrderId` check lines 582-586 | source-verified | Pass |
+| Order creation needs structure | `registry-work-orders.ts` lines 335-341 | source-verified | F-01 |
+| Completion dispatch | `crop-operations.ts` lines 1216-1225 | source-verified | F-01 |
 
-## Trace
-
-- **Direct repair tool:** `repair_infrastructure_asset` (infrastructure.ts:227-331) rejects unknown id (`UNKNOWN_ID`), returns `NO_REPAIR_NEEDED` for a healthy asset (:297-303), checks cash (:304-310), calls `repairInfrastructureAsset`. The engine sets `conditionPct:100`, `failed:false`, inspection stamps (:510-520) and posts one `repairs`/`cash` entry (:523-542). A second identical call is a no-op (F-07 from the earlier audit is resolved in current source).
-- **Work-order path:** the tool accepts `work_order_id`/`order_id`, requires a complete `construct` work order (infrastructure.ts:245-264), then calls `applyInfrastructureConstruction` (:265-273), which applies +10 condition (capped 100), stamps `lastConstructWorkOrderId`, and posts no cash (:565-651). It returns `NO_CONSTRUCT_REMAINING` when already applied (:274-284).
-- **Reachability defect (F-01):** `createOperationWorkOrder` requires a `structureId` that exists in `state.structures` (tools/registry-work-orders.ts:296-337), and `applyFieldOperationCompletion` construct arm only calls `applyStructureConstruction` for `construct_structure` effects (crop-operations.ts:1211-1219). Registering a fence asset creates no `state.structures` row, so no legitimate construct work order can target it. The work-order branch of `repair_infrastructure_asset` is only reachable by reusing a completed construct order bound to an unrelated structure (a caller-forged cross-boundary binding).
-- **Linked storage:** `clearLinkedStorageFailure` (infrastructure-assets.ts:470-495) restores the asset whose id equals/contains `structure.infrastructureAssetId ?? structure.id`; it posts no second charge. Relevant only for bin/silo kinds, not fence.
-
-A failed job grants no free condition: the work-order branch requires `status === 'complete'` and the direct branch requires cash.
+**Findings:** F-01 (High). `applyStructureConstruction` (lines 940-1061) also clears a linked asset's failure only for structure-bound orders, not for this fence. **Regression:** positive — direct repair -> condition 100, `failed:false`, one ledger entry; work-order repair (after F-01 fix) -> +10 condition, no cash, one stamp. Negative — replayed order id and an order bound to another asset both fail with no mutation.

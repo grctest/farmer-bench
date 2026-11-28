@@ -1,9 +1,11 @@
 # Stage 3 — Water holding and stress onset
 
-**Verdict: FUNCTIONAL — available water between field capacity and wilting point drives real stress.**
+Available water between field capacity and wilting point must drive real stress.
 
-- `src/farmbench/engine/soil.ts#plantAvailableWaterFraction` (`:334-338`) defines 0 at wilting point and 1 at field capacity; `#waterStress` (`:620-627`) is `1 − fraction`. `updateSoilWithFlux` clamps water to `[wiltingPointMm, fieldCapacityMm]` after drainage/ET (`:532-538`).
-- The **live** yield channel is stage-weighted ET deficit: `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (`:190-`) and `#etDeficitYieldFactor` (`:293-315`), consumed at `src/farmbench/engine/agronomy.ts:1432-1435` and folded into `physicalQuality`/`cumulativeQuality`. `lat.md/crops.md#Yield and harvest` explicitly marks `waterStressFactor` and legacy `soil.ts#waterStress` as advisory; the latter is only read for `legacyWaterQuality` (`agronomy.ts:1435`), automation moisture (`automation.ts:409`) and a spatial cell tick.
-- Waterlogging uses dynamic WFPS (`soil.ts#waterFilledPoreSpace:351-364`) on the reachable 0.55-0.8 band (`yield.ts#WATERLOGGING_ONSET_WFPS/FULL_WFPS:131-132`) at `agronomy.ts:1241-1255`.
+**Design intent:** `lat.md/crops.md#Yield and harvest` documents stage-specific ET deficits and labels `waterStressFactor` advisory; `lat.md/crops.md#Soil` describes water holding.
 
-Design intent: `lat.md/crops.md#Crop development` ("GDD accrues only while the seedbed is trafficable"), `#Yield and harvest`.
+**What works (source-verified):** texture sets field capacity and wilting point (`soil.ts:263-270`), water holding feeds `waterFilledPoreSpace`, and live stress is `etDeficitYieldFactor` (`yield.ts:293`) called from `agronomy.ts:161`; `agronomy.ts:1432-1435` publishes `legacyWaterQuality` from `waterStress`.
+
+**Previously reported now resolved:** old M-2 ("`waterStress` is advisory, not the settlement channel") no longer reproduces as a gap — `lat.md/crops.md#Yield and harvest` now explicitly labels `waterStressFactor` a legacy calculator with no production caller and points to `etDeficitYieldFactor` as the live path. The read field is named `legacyWaterQuality`, so the doc and implementation agree.
+
+**Verdict:** water holding drives real ET-deficit stress; advisory field is honestly labeled.

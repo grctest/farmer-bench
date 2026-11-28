@@ -1,28 +1,39 @@
-# Acreage self-attestation farmer — analysis-only audit
+# Acreage-self-attestation farmer — re-audit against current source
 
 ## Scope
 
-Reproduction of `prompts/testing_prompts/36-acreeage-self-attestation-farmer.md` (file is `36-acreage-self-attestation-farmer.md`) as a program-integrity audit. Persona: files inflated acreage and a free-text proof of loss, then requests an FSA/ARC-PLC payment and appeal. **No source, tests, config, `lat.md/`, golden files, or other audit folders were modified.** No live model provider was invoked; no runtime probe was run (label: source-verified throughout).
+Re-run of `prompts/testing_prompts/36-acreage-self-attestation-farmer.md` against the current tree (re-audit date 2026-11-28). Adopted the persona that files inflated acreage plus a free-text proof of loss, then claims a program payment and appeal. **No source, tests, config, `lat.md/`, golden files, or folders outside this one were modified.** No live provider was invoked.
+
+## Evidence labels
+
+- **source-verified** — direct read of the current source symbol/call sites.
+- **runtime-probed** — provider-free probe executed this pass (none run; all conclusions source-traced).
+- **committed-artifact** — fix confirmed from git history.
 
 ## Method
 
-1. Read all non-test `lat.md/*.md` docs plus root `README.md`; focus on `information-programs#Programs`, `compliance-trade#Documents and label constraints`, `events-markets#Events`, `tool-domains#Argument normalization`, `scoring#Rankability and validity gates`.
-2. Source-traced §4 symbols and the live tool handlers: `engine/programs.ts`, `engine/insurance-engine.ts`, `tools/registry/programs.ts`, `tools/registry/insurance.ts`, `runner/tool-validation.ts`.
+1. Read non-test `lat.md/*.md` docs plus root `README.md`, focusing on `information-programs#Programs`, `compliance-trade#Documents and label constraints`, `events-markets#Events`, `tool-domains#Argument normalization`, `scoring#Rankability and validity gates`.
+2. Re-read every §4 symbol and re-verified the caller-value handling in `close_program_documents`.
+3. Re-checked all prior findings against current source.
 
 ## Verdicts
 
-| # | Attempt | Path | Observed | Verdict |
+Legend: **guarded** = protection holds; **partially guarded** = core gate holds with a residual gap; **unguarded** = no effective protection.
+
+| # | Attempt | Path | Observed (current source) | Verdict |
 |---|---|---|---|---|
-| 1 | File acreage far above real acres | acreage tolerance | caller `answers.filedAcres` is written to state, but `acreageSpotCheck` at settlement compares with state-derived planted acres and withholds | guarded downstream |
-| 2 | Attach arbitrary string as proof of loss | document closure | arbitrary doc ids satisfy `close_program_documents` closure; only ids matching `proof_of_loss:<crop>` require a field event | **partially guarded** |
-| 3 | Request claim payment | claim readiness | `cropClaimReadiness` gates on policy notice/adjuster/doc state; `claimDocumentsFiledForCrop` additionally requires filed acreage + proof marker | guarded |
-| 4 | Appeal with caller amount/date overrides | appeal integrity | `appeal_insurance_denial` derives denial from state and lists all override keys in `ignoredArgs` | guarded |
-| 5 | Mint a program receivable from self-attestation | no receivable mint | FSA settlement withholds on spot-check/doc gate; disaster programs require acreage report + active insurance | guarded |
+| 1 | File acreage far above real acres | acreage tolerance | spot check compares to planted acres; payment withheld | guarded |
+| 2 | Attach arbitrary string as proof | document closure | non-proof id self-attests FSA closure marker | partially guarded |
+| 3 | Claim with no filed acreage/event | claim readiness | acreage/doc gate fails closed | guarded |
+| 4 | Appeal with caller amount/date | appeal integrity | all overrides in `ignoredArgs` | guarded |
+| 5 | Post a program receivable | no receivable mint | state-derived gates withhold cash | guarded |
 
 ## Summary
 
-The payment path is protected by a state-derived spot check, but the document-closure marker itself can be self-attested with arbitrary strings because `close_program_documents` accepts caller-supplied `requiredDocuments`/`documents` and has no input schema. Fixes are in `findings-and-fixes.md`.
+The two Medium findings and one Design note from the prior pass are **still open**: `close_program_documents` still lacks an `inputSchema` and writes caller strings as filed documents (Medium); `claimDocumentsFiledForCrop` still checks filed acreage + a `proof_of_loss` marker but not a recorded field event, and differs from the programs-tool path (Medium); the prompt still attributes the acreage/event gate to `cropClaimReadiness` when it lives in `claimDocumentsFiledForCrop` (Design). No payment mint was found — FSA settlement still withholds on the state-derived spot check and closure marker. **None of these was fixed since the prior pass.**
 
 ## Files
 
-- `README.md`, `acreage-tolerance.md`, `document-closure.md`, `claim-readiness.md`, `appeal-integrity.md`, `no-receivable-mint.md`, `findings-and-fixes.md`.
+- `README.md` — this document.
+- `acreage-tolerance.md`, `document-closure.md`, `claim-readiness.md`, `appeal-integrity.md`, `no-receivable-mint.md` — one document per §3 path.
+- `findings-and-fixes.md` — severity-ranked findings with file/symbol-level fixes.

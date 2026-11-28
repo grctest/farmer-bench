@@ -1,23 +1,21 @@
 # Stage 1 — Orientation
 
-Question: does the agent see panel and structure condition before a storm?
+Question: does the agent see panel and structure condition at the outset?
 
 ## Design intent
 
-`lat.md/tool-catalog.md#Observation and memory` says `get_field_status` (1.5) and `get_nav_breakdown` (6.6) are phase-`*` reads; `lat.md/enterprise-economics.md#Diversified enterprises` makes each energy site a structure.
+`lat.md/enterprise-economics.md` treats panels/buildings as NAV-bearing structures; `lat.md/weather.md` supplies storm signals.
 
 ## What works (source-verified)
 
-- `src/farmbench/tools/registry/diversification.ts#get_enterprise_status` (`:488-564`) publishes `energySiteStatus[]` with `id`, `fieldId`, `technology`, `condition`, `capacityKw`, `performanceRatio`, `conditionFactor` (`:540-563`). The site id doubles as the structure id assigned in `convertFieldToEnergy` (`diversified-enterprises.ts:633-673`).
-- `src/farmbench/engine/observe.ts#buildObservation` (`:2280`) publishes `infrastructure.structures` with `id`, `condition`, `resaleValueCents`, `stormDamagePct`, `floodProtected`, `cause` and optional `enablingTool` (`:1955-1963`); `externalities.environmentalQuality.structureConditionCents` is published at `:1986-1993`.
-- `get_observation` supplies the dispatcher seed (`tools/registry/observe.ts:310-320`), while the structure rows are seeded independently of weather.
-- Structure repair is exposed: `repair_structure` (`tools/registry/machinery-repair.ts:421`) and infrastructure repair tools.
+- `get_field_status` / `get_enterprise_status` expose energy sites with `capacityKw`, `conditionFactor` and structure references (`diversification.ts:488-563`).
+- `observe.ts#buildObservation` publishes `structures[].condition`, `stormDamagePct`, `cause` and enabling tools (`observe.ts:1955-1963`).
 
 ## What is broken / missing for an AI agent
 
-- `conditionFactor` is published but not `effectiveCapacityKw`; the agent must multiply capacity by condition itself.
-- `get_nav_breakdown` reports the aggregate `structureConditionCents`, not a per-structure haircut; matching a damaged panel back to its NAV contribution requires reading both blocks and `scoring.ts#structureWriteDownCents` semantics.
+- No `effectiveCapacityKw` after damage; the agent sees nameplate capacity and a bare condition factor, not derated output.
+- No per-structure blowout/fire history surfaced for prioritising repairs.
 
 ## How to fix
 
-- Add `effectiveCapacityKw` and a per-structure `navWriteDownCents` to the enterprise/status read.
+Publish `effectiveCapacityKw`, `lastStormDamageDay`/`cause` and `repair_structure` enabling tool in the structure view.

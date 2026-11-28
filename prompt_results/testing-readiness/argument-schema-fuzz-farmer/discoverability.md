@@ -1,9 +1,17 @@
 # Discoverability
 
-Rejections are structured and often name an enabling tool, but canonicalisation and `NOT_FOUND` mapping are incomplete.
+Checks that unknown-entity rejections name an enabling tool instead of a bare generic code.
 
-- **R** `get_soil_report {field_id:'F-NOPE'}` → `VALIDATION_ERROR` with `data:{field:'field', reason:'field does not exist'}` (helpful reason, but not `NOT_FOUND` and no enabling tool); `manage_livestock {herd_id:'HERD-NOPE'}` → `UNKNOWN_ID`; `unknown_tool_xyz` → `UNKNOWN_TOOL`. `sell_spot` phase rejection did include `enablingTool`.
-- **S** `src/farmbench/engine/observe.ts#noticeEnablingTool` maps many codes to enabling tools (for example `ENABLING_TOOL_REQUIRED → spray_field`, `CONTRACTOR_UNAVAILABLE → get_contractor_market`), but that mapping is not applied to tool envelopes. `src/farmbench/tools/tool-codes.ts#canonicalToolCode` would map the raw ids to `NOT_FOUND` but is unused by the dispatcher (see `error-stability.md`).
-- **S** `lat.md/tool-domains.md#Result codes` expects canonical, discoverable rejections; finding FS-4 (High) covers both canonicalisation and the `NOT_FOUND` mapping, FS-6 (Medium) covers adding an `enablingTool` hint to unknown-entity rejections where a creation tool exists.
+## Documented intent
+- `lat.md/tool-domains.md`, `lat.md/error-model.md`: rejections should identify the tool that creates the missing entity.
 
-Verdict: rejections are informative but not yet consistently canonical or discoverable.
+## Current source / runtime
+- `[runtime-probed]` `get_soil_report{fieldId:'NOPE'}` → `VALIDATION_ERROR` with reason "field does not exist", no enabling tool. `[source-verified]` (`tools/registry/markets/soil handler`).
+- `[runtime-probed]` `manage_livestock{herdId:'NOPE'}` → `UNKNOWN_ID` (also untidy code per FS-4), no enabling tool. `[source-verified]`.
+- `observe.ts#noticeEnablingTool` exists as a shared enabling-tool map but is not applied to these rejections. `[source-verified]`.
+
+## Finding
+- **FS-6 (still open, Medium):** unknown-entity codes are not mapped to `NOT_FOUND` and lack `enablingTool` hints. `[runtime-probed]`, `[source-verified]`
+
+## Verdict
+Generic rejection: **pass**. Actionable hint: **gap**.

@@ -1,19 +1,37 @@
 # Stage 4: Growth and recovery — pasture and grazing-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Fully functional** — field regrowth and paddock rest/recovery are distinct live paths.
+Technical support: **Fully functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Field regrowth/graze debit | `pastureIntake` `livestock-tick-helpers.ts:126-166` debits `forageKgHa` on grazed field; `pastureGrowthKgHa` `housing-grazing.ts:56` used `livestock.ts:421` | source-verified | pass |
-| Paddock rest growth | `restPaddockGrowth` `grazing.ts:298-349` adds growth, residual +0.3/day, raises ceiling after extra rest | source-verified | pass |
-| Parasite decay | `PARASITE_DECAY_PER_REST_DAY=0.95` `grazing.ts:92`, applied `:342-345` | source-verified | pass |
-| Degraded ceiling recovery | `CEILING_RECOVERY_PER_REST_DAY` at `grazing.ts:328-334` | source-verified | pass |
-| No invented tool | rest only via rotate/establish; no `rest_paddock` tool | source-verified | pass |
+| restPaddockGrowth / parasite decay | `engine/grazing.ts#restPaddockGrowth / #PARASITE_DECAY_PER_REST_DAY` | source-verified | pass |
+| Field regrowth distinct | `engine/housing-grazing.ts#pastureGrowthKgHa` | source-verified | pass |
 
 ## Complete trace
-- **Engine**: two independent seams (field pasture in tick, paddock rest in grazing helpers) — no double counting verified (distinct state fields).
-- **Observation**: `check_rotation` + paddock status expose rest days/residual.
+- **Public tool/schema**: `rotate_pasture` / `graze_paddock`.
+- **Registration/availability**: Paddock rest gates.
+- **Handler**: Handlers → grazing helpers.
+- **Engine mutation**: Rest/ceiling/parasite state persists.
+- **Scheduler/Night caller**: Tick consumes regrowth.
+- **Persisted state/invariants**: No public rest_paddock tool.
+- **Observation/alert**: Rotation visible in status.
+- **Ledger/NAV settlement**: No posting.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective pass.
+
+## Findings
+No open findings. Field-pasture intake/regrowth distinct from paddock `restPaddockGrowth`; `rotate_pasture` rests the vacated paddock, `PARASITE_DECAY_PER_REST_DAY` decays load, degraded ceilings recover. Source-verified.

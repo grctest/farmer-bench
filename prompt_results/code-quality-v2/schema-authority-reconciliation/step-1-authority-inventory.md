@@ -1,17 +1,15 @@
 # Step 1 — Authority inventory
 
-| Contract | Declaring owner (source-verified) | Status |
+Evidence: **[SRC]**.
+
+| Contract | Declaring owner | Notes |
 |---|---|---|
-| Ajv strict options | `src/farmbench/catalog/validate.ts#sharedAjv` — the **only** `new Ajv(...)` in the project (`{ allErrors: true, strict: true }`) | Single owner |
-| Catalog values | `catalog/validate.ts#validateCatalogValue` → `sharedAjv.compile` | Single owner |
-| Tool arguments at dispatch | `runner/tool-validation.ts#validateToolArgs` → `sharedAjv.compile(tool.validationInputSchema ?? tool.inputSchema)` | Compile path shared; schema source split |
-| Provider-visible schemas | `tools/registry.ts#exportToolSchemas` (cached `SCHEMA_CACHE`) | Projection of registry, but closedness differs |
-| Generated argument keys | `tools/registry.ts#VALIDATION_ARG_KEYS` (lines 418-432) + `TOOL_ARG_KEYS_BY_NAME`, `REQUIRED_TOOL_ARGS`, `CONDITIONAL_REQUIRED_TOOL_ARGS`, `REQUIRED_ARG_EXTRAS` | Multiple lists in one file |
-| Fallback argument keys | `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (line 881) | Second key authority |
-| Result codes | `tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES`, `BOUNDARY_RESULT_CODES`, `TOOL_RESULT_CODES`, `LEGACY_TOOL_CODE_ALIASES` | Multiple lists, reconciled by `requireToolResultCode` / `isKnownToolCode` and a passing test |
-| Persisted JSON | `persistence/persisted-json.ts#parsePersistedState` (hand-written record/array/number checks) | Separate from Ajv |
-| State shape | `engine/state/invariants.ts#assertStateInvariants` | Applied by `runTick` and on persisted reads (per `lat.md/code-quality-improvements.md#Error handling and trust boundaries`) |
+| Tool arguments (dispatch) | `src/farmbench/runner/tool-validation.ts#validateToolArgs:54` — compiles schemas from `registry.ts#validationSchemaFor` | Now closed at `registry.ts:614,622` |
+| Tool arguments (provider projection) | `src/farmbench/tools/registry.ts#exportToolSchemas`, `#fallbackInputSchema:256-269` | `additionalProperties: false` |
+| Shared key catalog | `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS:655`, `#fallbackArgKeysFor:881` | Feeds both aggregations |
+| Catalog values | `src/farmbench/catalog/validate.ts#validateCatalogValue` | One `sharedAjv` (`:18`) |
+| Persisted JSON | `src/farmbench/persistence/persisted-json.ts#parsePersistedState:82-139` | Hand-written, unchecked cast (finding 2) |
+| State shape | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | Semantic owner, kept after parse |
+| Result codes | `src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` | Literal-code drift found at runtime (finding 1) |
 
-## Canonical choice
-
-`sharedAjv` is the correct authority for schema validation: it is used by catalog loaders, tool-arg dispatch, and sealed-result validation. The drift is not in Ajv options; it is in *which schema object* each boundary compiles and in the hand-written persisted-state key list.
+The priority finding from the prior audit (dispatch/provider key-set divergence) is closed. [SRC] + [RT]

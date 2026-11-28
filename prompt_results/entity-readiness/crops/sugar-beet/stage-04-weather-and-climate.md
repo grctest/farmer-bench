@@ -1,30 +1,49 @@
-# Stage 4 — Weather and climate (sugar_beet)
+# Stage 4 — Weather and climate: good and bad
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Confirm GDD is Celsius (Fahrenheit scaled ×1.8, never ±32) and that frost/heat affect decisions, not notices.
 
-Celsius GDD, 4 C gate, crusting, waterlogging, frost and bolt/flowering forecast.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_forecast` / `get_field_status` |
+| Registration + availability predicate | info registry, phase * |
+| Handler | phenology.ts#gddForDay / #advanceStandDayWithClimate |
+| Engine mutation | Stand gddAccrued, cumulativeQuality, floweringHotDays mutate |
+| Scheduler / Night caller | Nightly tick advances stand climate daily |
+| Persisted state + invariants | Stand and weather state; clock day/yearIndex |
+| Observation / alert | Forecast and alerts publish frost/heat/crusting |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | engine/weather.ts; engine/phenology.ts#gddForDay / #effectiveGddForDay; engine/timing-curves.ts#CRUSTING_EMERGENCE; engine/yield.ts#WATER_STRESS_KY:89-94 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Celsius GDD convention | source-verified | catalog/crops.ts#assertCanonicalGddUnits:59-89 | parseCropCatalog:93 | ambiguous F keys rejected; F inputs scale by 1.8 in canonical helpers |
-| Crusting and replant | source-verified | engine/timing-curves.ts#CRUSTING_EMERGENCE-related helpers; crop-completion.ts planting completion | work-order replant path | stand loss and replant economics are live |
-| Water and heat stress | source-verified | engine/yield.ts#WATER_STRESS_KY / #waterStressFactor | biologicalYield | ET deficit reaches yield |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | GDD base/upper are Celsius in catalog | sugar_beet.json:4-9 | source-verified | PASS |
+| 2 | waterStressFactor is a bounded ratio helper | yield.ts:88-94 | source-verified | PASS |
+| 3 | Crusting/replant helpers exist with economics | timing-curves.ts#CRUSTING_EMERGENCE / crop-quality.ts#replantEconomics | source-verified | PASS at helper level |
+| 4 | Frost before Nov 15 changes harvest decision | harvest.ts frost gate; scheduler/work-orders.ts:162 | source-verified | PARTIAL — gate exists in work-order effectData; not runtime-probed |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No sugar-beet-specific bolt-heat publication was found under the exact symbol `predictedFloweringDayFor` for this crop; the generic `phenology.ts#predictedFloweringDayFor` is driven by crop stage thresholds.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 4 verdict: weather signals reach stand and harvest gates in source; seed-specific outcomes not probed.

@@ -1,19 +1,20 @@
 # Stage 4 — Scratchpad lifecycle
 
-## Question
+## Contract
 
-Does the scratchpad clear only at the correct day boundary, get snapshotted when stamped, and does `update_memory` alone not count as reflection?
+Scratchpad clears only at the correct boundary, is snapshotted when stamped, and `update_memory` alone is not reflection.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/agent-memory.md#Scratchpad lifecycle:21-26`: clears when a day closes without reflection; snapshots old text into `notes.scratchpad`; writing a note is not reflection.
+`clearScratchpad` (`memory.ts:641-668`) archives the scratchpad when `archivedAt` is supplied; `runner/phase-advance.ts:39-52` passes `state.clock` at clear time. `dispatcher.ts:1483-1490` skips reflection-activity credit for `update_memory`.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/memory.ts#clearScratchpad:641-668` returns state untouched for an empty scratchpad (`:645-647`), archives old text with `reason:'deleted'` only when a stamp is supplied (`:650-660`). Live caller `src/farmbench/runner/phase-advance.ts#clearRunScratchpad:39-52` is invoked in `#advanceSessionPhase:115-117` only when `dayChanged && closesWithoutReflection` (`end_day` trigger, or night close with no `reflectionRequested`/`reflectionEligible`) and in `#persistReflectionResolution:169`.
-- **Source-verified:** `src/farmbench/runner/reflection.ts#recordReflectionActivity` (referenced by `lat.md/agent-memory.md:23-25`) excludes `update_memory` from the activity that sets `reflectionEligible`; dispatcher gates the `reflect` tool to the reflection window (`dispatcher.ts:494-505`).
-- **Runtime-probed:** `update_memory({scratchpad:'temporary note'})` → `OK`, scratchpad set; archive entries stamped with the clock day at the time each patch/clear occurred (`archivedAt.day` advanced 1→64 across the 1,005-patch probe), i.e. clear-time stamps rather than the note's original write day.
+- **runtime-probed:** clearing a drafted scratchpad stamped day 300 left `archivedAt.day=300` regardless of when the note was authored.
+- **source-verified:** reflection exclusion in dispatcher.
 
 ## Verdict
 
-**Lifecycle gates work**, but archived scratchpad stamps reflect clear/overwrite time, not note-creation time (F3). No silent success observed.
+**Partial — [M3](findings-and-fixes.md):** the clear gate is correct; the stamp records overwrite/clear time rather than authoring time.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,13 +1,19 @@
 # Stage 4 — Fairness evidence shape
 
-**Verdict: PASS.** The record pins exact values with an explicit null convention; the gate checks each field.
+The fairness record must enumerate knobs with exact pinned values.
 
-**Doc intent.** `lat.md/design-decisions.md#Evidence over claims`: evidence must be concrete, not asserted.
+## What works
 
-**Source-verified.** `FairnessModelEvidence` (`src/farmbench/validity/gates.ts:44-57`) has eleven required string/number-or-null fields. `evaluateFairness` (`:275-328`): mismatches are any model whose six hashes or five knobs differ from `models[0]` or whose `seedSetHash` differs from the committed hash (`:283-296`); `knobsSet` requires all five non-null (`:304-314`); `pass` additionally requires a non-empty committed hash and at least one model (`:316-321`). Evidence text enumerates pinning status and mismatched model keys (`:324-327`).
+`FairnessModelEvidence` is a typed record (`:45-58`) and V1 compares every field against the first model (`:287-300`), including all five run knobs. `[runtime-probed]` all-null knobs → `runKnobsPinned=false`, gate fail; fully pinned + verifier → V1 pass; pinned without verifier → fail.
 
-**Runtime-probed.** With a complete model, `gate.withVerifiers.publishable = true`; with `perturbation: null`, V1 failed (`runKnobsPinned=false`). Hash mismatches were not separately probed but are source-verified at `:283-296`.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The shape is strong; the missing piece is who fills it (F-02-01) and which knobs it covers (F-02-03).
+The public CLI consumes a flat input shape; the collector emits nested `v1`. Passing the collected fairness section to `publish` drops it entirely (all gates "required evidence was not supplied").
 
-**Fix.** Keep the shape; add a knob registry so new fields cannot be silently omitted.
+## How to fix it
+
+Normalize nested evidence in `publish-gate.ts#evidenceFromInput` (see F-01-01) so a collected fairness section actually reaches `evaluateFairness`.
+
+## Evidence
+
+[runtime-probed] publish probes; harness null/pinned knobs. [source-verified] `gates.ts:45-58,278-339`; `publish-gate.ts:77-85`.

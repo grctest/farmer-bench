@@ -1,31 +1,26 @@
-# Stage 4 — Embryo transfer (partially functional)
+# Stage 4 — Embryo transfer (Partially functional)
 
-Embryo transfer is priced, seeded and writes genetics to both sides, but the provider-facing schema omits the donor/recipient identifiers the handler reads.
+Transfers are priced, seeded and uniquely identified, but the provider schema omits the donor/recipient herd identifiers.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Fail | source-verified | handler `stringArgAny(input,'donorHerdId','donor_id','donorId')` and recipient equivalent (`tools/registry/advanced-reproduction.ts:57-67`); provider fallback keys lack donor/recipient (see AR-01) |
-| Reachable | Pass | source-verified | phase M/A/E, livestock domain |
-| Executed | Pass | source-verified | `transferEmbryo` `engine/advanced-reproduction.ts:314` |
-| Effective | Pass | source-verified | `EMBRYO_TRANSFER_COST_CENTS=250_000`, `EMBRYO_TRANSFER_SUCCESS=0.5` (:65,:68); donor EPDs/inbreeding stamped from persisted genetics via `donorGeneticsStamp` (:~270); recipient gets `embryoDonorGenetics` (design doc) |
-| Observable | Pass | source-verified | transfer records on both herds' `advancedReproduction.transfers` |
-| Settled | Pass | source-verified | balanced fee posting via `pay` |
-| Repeatable | Pass | source-verified | seeded on a dedicated stream; unique transfer IDs from state |
+| Exposed | Fail | source-verified | handler reads `donorHerdId`/`donor_id`/`donorId` and `recipientHerdId`/`recipient_id`/`recipientId` (`advanced-reproduction.ts:53-60`); schema admits only `donorId`/`recipientId` (`input-schema-fallbacks.ts:473-476`) |
+| Executed | Pass | source-verified | `transferEmbryo:314` checks distinct owned compatible open herds, debits cost, seeded `EMBRYO_TRANSFER_SUCCESS=0.5` (`:68,357`) |
+| Effective | Pass | source-verified | records on donor and recipient sides, `BREED-ET-` breeding record (`:405`) |
+| Durable | Pass | source-verified | unique id `ET-${yearIndex}-${day}-${recipientHerdId}-${n}` (`:360`) |
 
 ## Trace
 
-`normalizeToolArgKeys` maps `donor_id → donorId` and `donorId → donorHerdId` in a single pass over the original record, so a snake-only call does not chain through to `donorHerdId`; however the handler itself reads all three spellings via `stringArgAny`, so a permissive dispatcher call still resolves the ids. The strict provider schema remains the blocker (AR-01).
-
-The parturition row written at transfer is `forecastOnly: true` — the recipient's `breeding.daysBred`, advanced by `advanceHerdGestation`, is the real birth authority (`lat.md/livestock-systems.md#Advanced reproduction`).
+`transferEmbryo` returns UNKNOWN_HERD/WRONG_SPECIES/RECIPIENT_NOT_READY codes; success mutates recipient breeding to bred with the seeded draw on the conception stream. The only gap is AR-01's schema omission of the canonical `donorHerdId`/`recipientHerdId` spellings the handler prefers.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Handler accepts three donor/recipient spellings | source-verified | `tools/registry/advanced-reproduction.ts:57-67` |
-| Genetics stamped from persisted ledger | source-verified | `advanced-reproduction.ts#donorGeneticsStamp` :~270 |
-| Provider schema omits ids | source-verified | `input-schema-fallbacks.ts` no per-tool entry |
+| Transfer mechanics live | source-verified | `advanced-reproduction.ts#transferEmbryo:314` |
+| Unique transfer id | source-verified | `:360` |
+| Schema omits herd ids | source-verified | `input-schema-fallbacks.ts:473-476` |
 
-Finding: AR-01. No runtime probe.
+Finding AR-01 (high). No runtime probe.

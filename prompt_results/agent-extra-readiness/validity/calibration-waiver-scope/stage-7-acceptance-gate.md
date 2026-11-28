@@ -1,13 +1,19 @@
 # Stage 7 — Acceptance gate
 
-**Verdict: FAIL downstream.** The aggregate gate and V8 evidence both accept the mis-scoped waiver.
+The aggregate acceptance decision must reject an improperly waived band.
 
-**Doc intent.** Prompt: "trace the aggregate acceptance decision; is any improperly waived band rejected?" Doc: `calibrationAcceptanceGate` "turns band dispositions into a publish decision" and `calibrationEvidence` keeps physics truth (`withinBand`) separate from governance overlay (`waived`).
+## What works
 
-**Source-verified.** `calibrationAcceptanceGate` (`src/farmbench/validity/calibration.ts:1333-1380`) blocks missing/unusable observations (`:1339-1353`) and documented deviations without an `accept` review (`:1354-1370`), but delegates the scope decision entirely to `deviationReviewFor` (`:1359`). `calibrationEvidence` (`:1529-1579`) sets `waived = review?.decision === 'accept'` (`:1548`). `evaluateCalibration` (`gates.ts:476-497`) passes metrics with `waived:true` even when `withinBand:false`. `buildCalibrationRelease` (`scripts/calibration-report.ts:1101-1105,1142-1150`) ANDs the acceptance gate into `ok`.
+`calibrationAcceptanceGate` blocks on missing observations, incompatible units, and any documented deviation without an in-scope `accept` review (`calibration.ts:1338-1379`). `buildCalibrationRelease.ok` ANDs `acceptanceGate.ok` with catalog/coverage gates (`:1142-1150`).
 
-**Runtime-probed.** `probe.wrongSourceVersion` gate status `'documented'` (i.e. accepted with a waiver); `probe.evidenceWaived` emitted `[{"id":"corn-gdd-to-maturity","withinBand":false,"waived":true,"decision":"accept"}]`. So V8 would pass on the bad review.
+## What is broken or missing for an AI agent
 
-**Agent impact.** No layer of the acceptance path independently re-checks scope; fixing only `deviationReviewFor` is necessary and sufficient for both.
+[runtime-probed] `bun run calibration:report -- --report-only` → `status: blocked`, band gate blocked (2 missing observations), 2 rejected deviations (`waterlogging-onset`, `revenue-guardrail-maximum`), 5 accepted. Both release paths agree on blocked. The verdict is CLI-only and the report is currently blocked; an agent cannot see it mid-season, and `bun run check`/`RELEASE_COMMANDS` do not run `calibration:report`.
 
-**Fix.** F-04-01 plus include review scope metadata in V8 metrics (F-04-02).
+## How to fix it
+
+Add the calibration release verdict to V8 evidence and to the operator release report so the blocked state is machine-readable.
+
+## Evidence
+
+[runtime-probed] calibration report probe. [source-verified] `calibration.ts:1333-1380`; `calibration-report.ts:1142-1150`; `release.ts:94-119`.

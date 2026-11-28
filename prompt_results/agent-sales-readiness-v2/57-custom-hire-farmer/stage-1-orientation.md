@@ -1,16 +1,19 @@
-# Stage 1: Orientation
+# Stage 1: Orientation — The custom-hire farmer
 
-Status: **Offers, standing and income are published; `capCents` is mislabeled.**
+**Stage verdict: works-with-gap.** Offers, standing and the enabling tool are published once an offer exists; `capCents` reports booked income, not the cap.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md` describes custom-work offers; `lat.md/community-welfare.md#Community standing` describes standing effects; `lat.md/machinery-labor.md#Contractor capacity` constrains custom work.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** fresh seed-1 `get_observation.sales` has only `energyExport`; after `post_custom_offer {offerId:"c1", rateCents:1000, units:10}`, `sales.customHire = {offers:[{offerId:"c1", rateCents:1000, units:10, enablingTool:"record_ancillary_income"}], buyerStanding:50, capCents:null, enablingTool:"post_custom_offer"}`.
+- **source-verified:** `src/farmbench/engine/observe-views.ts:1117` sets `capCents` from `state.extendedSystems?.ancillary?.incomeCents`, while the real caps are `phaseAncillaryCapCents` / `SEASON_ANCILLARY_CAP_CENTS` at `src/farmbench/engine/ancillary-income.ts:22-27`.
 
-## What the source shows
-- `src/farmbench/engine/observe-views.ts:1093-1108` publishes `customHire.offers` (offerId, rate, units, licence), `buyerStanding` and `capCents` from `publishedCustomJobOffers` (`src/farmbench/engine/custom-job-market.ts:222`).
-- Defect: `observe-views.ts:1106` sets `capCents` to `state.extendedSystems.ancillary.incomeCents` (season income booked), not the published phase cap (`src/farmbench/engine/ancillary-income.ts:22-27`). Verdict: **works with mislabeled field**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe57.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; observation appears after posting an offer; capCents null/mislabeled
+- Source symbols inspected: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts:1106-1117`, `src/farmbench/engine/ancillary-income.ts#SEASON_ANCILLARY_CAP_CENTS`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

@@ -1,22 +1,50 @@
-# Verification — resilient-power automation farmer
+# Verification — resilient-power and automation farmer
+
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables dated 2026-11-27. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- `lat.md/land-water.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`
+- `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#availableToolsForState` / `#exportToolSchemas`
+- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` / `#fallbackArgKeysFor`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `tools/registry-types.ts#normalizeToolArgKeys`, `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/operations.ts#operationsToolEntries` / `#get_power_status:996` / `report_grid_outage` / `refuel_generator`
+- `src/farmbench/engine/power-system.ts#reportGridOutage:167` / `#powerAvailable:155` / `#generatorUsable:124` / `#generatorInfrastructureFactor:112` / `#advancePowerNight:232` / `#generatorNightFuelLitres:218`
+- `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`; `engine/automation-assets.ts#buyAutomationAsset:142` / `#serviceAutomationAsset`
+- `src/farmbench/engine/automation.ts#runNightAutomations`; `engine/automation-effects.ts#applyAutomationEffect`; `engine/scheduler/index.ts#runScheduler`; `tools/registry/scheduler.ts#schedulerToolEntries`
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` / `#resumeConditionsMet` / `#applyResumeCancel`
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/housing.ts#invokeMoveHerd`; `engine/infrastructure-assets.ts#failedInfrastructureKinds` / `#failedStorageSpoilageFactor`
+- `src/farmbench/engine/market-system.ts#createMarketSystem`; `engine/drying.ts#grainNightShrinkLoss`; `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts:739,1158,1911`
+- `src/farmbench/engine/scoring.ts#automationCapitalCents` / `#sensorCapitalCents` / `#assembleNav` / `#scoreFarmRun`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`; `engine/state/invariants.ts#assertStateInvariants`; `engine/infrastructure-assets.ts#assertInfrastructureState`
 
 ## Method
 
-Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, engine helpers, Night callers, observation, NAV and invariants. Prior audit reports were not used as authority.
+Traced schema/availability → dispatcher → handler → engine mutation → Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. Every prior finding's exact symbol was re-opened; the hidden-prerequisite observability gap was confirmed closed in the status tool.
 
-## Read list (exact paths)
+## Evidence classes used
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/land-water.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
-- `src/farmbench/engine/power-system.ts` (read: `reportGridOutage`, `advancePowerNight`, `generatorUsable`, `powerAvailable`, `installedAutomationLoadKw`)
-- `src/farmbench/engine/automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `scheduler/index.ts`, `scheduler/carry-over.ts`, `infrastructure-assets.ts`, `market-system.ts`, `drying.ts`, `scoring.ts`, `ledger.ts`, `observe.ts`
-- `src/farmbench/tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON, `tools/registry/operations.ts`, `infrastructure.ts`, `scheduler.ts`, `field-work.ts`, `housing.ts`, `observability.ts`
-- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-## Evidence labels and limitations
+## Re-status of prior audit findings
 
-- **source-verified**: cited lines/symbols read in the current tree; live callers verified (`automation.ts:638`, `scheduler/index.ts:1445,1526,1788,1858`, `registry/scheduler.ts:353,1251`, `registry/operations.ts:860,904`).
-- **committed-artifact**: published reference is dated scripted-driver evidence only.
-- **historical**: prior audit findings not used as authority.
-- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
-- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
-- Concurrent edits produced transient `Input/output error` on some reads; affected files were retried and re-read before inclusion. Negative claims were cross-checked with repeat scans.
+- **M-39-1 — STILL OPEN (partial).** **M-39-3 — STILL OPEN (latent). L-39-2 — STILL OPEN.**
+- M-39-1 observability half — FIXED in `get_power_status`.
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script or live provider was run.
+
+## Caveat
+
+Source snapshot only at commit `b22a8a34`. Persona params recorded in every artifact: seed `--seed 1` (not executed), `standard` rulesetId, default opening, 365-day horizon (1460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.

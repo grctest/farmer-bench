@@ -4,18 +4,15 @@
 Does the agent see zone coverage and the current field multiplier before committing?
 
 ## Documented intent
-Source: `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/engine-support.md#Zone commits and spatial health`, `README.md#Rulesets` (standard vs realism_v1). Docs say coverage masks track done cells/zones and `progressPct = doneAcres / acres * 100`.
+`lat.md/scheduler.md#Coverage encoding and zone commits` and `lat.md/engine-support.md#Zone commits and spatial health` describe mask progress and per-zone composition; `README.md#Rulesets` gates zones behind `realism_v1`.
 
 ## Source-verified trace
-`src/farmbench/engine/observe.ts#buildObservation` projects work orders and field state; `workOrderCoverageView` (`work-orders.ts#workOrderCoverageView`:1123) exposes `zones`, `zoneProgress`, `committedZones`, `doneRuns`, `doneAcres` as a **presentation read**. `get_action_capacity` (`tools/registry/scheduler.ts#get_action_capacity`:176) surfaces queued/paused/active order counts, not per-zone multiplier. No `zoneFactor` or composed-multiplier field was found in the observation surface (grep of `observe*.ts`).
-
-## Runtime probe
-Not probed for a full realism run; standard `--seed 1` observation is source-verified only.
+`src/farmbench/engine/observe.ts#buildObservation` projects work orders/fields; `src/farmbench/engine/scheduler/work-orders.ts#workOrderCoverageView` (lines 1123-1140) exposes `zones`, `zoneProgress`, `committedZones`, `doneRuns`, `doneAcres` as a read-only view. `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` surfaces queued/paused/active counts only. A grep of `observe.ts` for `zoneFactor`, `multiplier`, `zoneComposition`, `spatialHealth` returned no field. `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema` supplies argument keys (e.g. `zones`, `zoneIds`, `zoneAcres`) but no multiplier read.
 
 ## Verdict
-**GAP (Medium):** the agent can see zone progress and committed zones via the read view but there is no whole-field multiplier field to watch after each commit, so the documented `watches the multiplier after each commit` loop is not directly supported by a public read.
+**GAP (Medium).** Zone progress and committed zones are visible; the composed multiplier the persona is told to watch is not a public read field.
 
-## Finding and fix
-Add a `zoneComposition` field to `buildObservation`/status view reporting per-zone factors and the composed field multiplier.
+## Fix
+Add a `zoneComposition` view to `buildObservation` (per-zone factor + composed field multiplier, cached by state identity) so the agent can verify composition after each commit.
 
-**Fix:** Medium
+**Evidence:** source-verified (`observe.ts#buildObservation`, `work-orders.ts#workOrderCoverageView`, `registry/scheduler.ts#get_action_capacity`). No runtime probe was needed for a missing field.

@@ -1,39 +1,28 @@
 # Stage 3 — Best and worst conditions
 
-**Entity:** `greenhouse seam / protected structures` · **Verdict: Partial**
+**Entity:** greenhouse seam / protected structures · **Verdict: Mostly functional** (G2-02)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_greenhouse` (`tools/registry/greenhouse.ts:38-241`, one tool, actions enable/disable/service/climate/scout/beneficials/status); `sell_structure`; keys `action`, `fieldId`, `mode`, `setpointC`, `beneficialId` in `input-schema-fallbacks.json#manage_greenhouse` | source-verified |
-| Handler | `tools/registry/greenhouse.ts#invoke` switch (`:57-237`) → `enableGreenhouseClimate` `:60`, `setGreenhouseClimate` `:95`, `scoutGreenhouse` `:112`, `releaseBeneficials` `:164`, `serviceGreenhouseClimate` `:74` | source-verified |
-| Engine mutation | `engine/greenhouse-climate.ts#enableGreenhouseClimate` (`:90`), `#disableGreenhouseClimate` (`:128`), `#setGreenhouseClimate` (`:148`), `#greenhouseDiseaseFactor` (`:196`), `#greenhouseSettlementDiseaseFactor` (`:246`), `#advanceGreenhouseNight` (`:313`), `#scoutGreenhouse` (`:410`), `#releaseGreenhouseBeneficials` (`:454`); `engine/labor-system.ts:698`, `engine/agronomy.ts:1174` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `manage_greenhouse action=status/climate/service` | source-verified |
+| Handler / Night | `greenhouse.ts:206+` status; `labor-system.ts:698` night advance | source-verified |
+| Engine mutation | `advanceGreenhouseNight:313`; `greenhouse-climate.ts#greenhouseDiseaseFactor:196`, `#greenhouseDiseaseFactorForDay:213`, `#greenhouseSettlementDiseaseFactor:246-269` | source-verified |
+| Settlement consumer | `agronomy.ts:1174` | source-verified |
+| Observation | `observe-views.ts:1931-1950`; `observe.ts:2377` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Disease rises with humidity | `greenhouseDiseaseFactor` (`:196-208`) | source-verified | Effective | PASS |
-| Night applies temp + disease | `advanceGreenhouseNight` (`:313`) via `labor-system.ts:698` | source-verified | Effective | PASS |
-| Status publishes pressure | `greenhouse.ts:186-233` | source-verified | Observable | PARTIAL |
+| Disease factor rises from humidity/temp and reduces yield/quality | `greenhouse-climate.ts:196,246`; `agronomy.ts:1174` | source-verified | Effective | PASS |
+| Night advance applies temperature + disease progression | `advanceGreenhouseNight:313`; `labor-system.ts:698` | source-verified | Executed | PASS |
+| Observation publishes setpoints/climate/disease/enabling tool | `observe-views.ts:1931`, `greenhouse.ts:206+` | source-verified | Observable | PARTIAL (G2-02) |
+| Status disease == settlement disease | status `greenhouseDiseaseFactorForDay:213` vs settlement `:246` | source-verified | Observable | FAIL (G2-02) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PARTIAL (G2-02) · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed/Reachable/Executed/Effective PASS · Observable PARTIAL · Settled/Repeatable PASS.
 
-## Findings
+**Findings:** G2-02 (Medium, narrowed).
 
-- **G2-02 (Medium)** — Two disease factors: the published curve is not the settlement authority. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

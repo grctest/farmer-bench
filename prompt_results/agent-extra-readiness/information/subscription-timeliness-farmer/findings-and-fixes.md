@@ -1,29 +1,35 @@
-# Findings and fixes — subscription timeliness
+# Findings and fixes — subscription timeliness (current source)
 
-All findings are **source-verified**; no runtime probe was executed (`bun` unavailable).
+Severity-ranked. `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
 
-## MEDIUM-1 — Lag/timeliness has no delivery effect outside market topics
+## F1 — MEDIUM: lag reduction only reaches a delayed signal for market topics
 
-`src/farmbench/tools/registry/info-advice.ts:532-543` stages a pending `PriceSignal` only when `marketTopic = isAdviceTopic(topic)`. Weather and equipment topics get `pending === null`, so `advisedLagDays` changes only `stalenessMultiplier` and `provisionalLabelDay`; no `signalRef`/`dueAt` is issued and `advanceAdviceNight` never delivers them. The response still hardcodes `decisionUsable: false` (line 598) while setting `decisionUsableAt: current` (line 599), an unusable contradiction.
+`advisedLagDays` shortens `dueAt` only when a pending signal exists, and pending signals are created only for `isAdviceTopic` (7 market topics). Weather/equipment reads show a reduced `lagDays`/`provisionalLabelDay` label but receive no later decision-usable signal, so their "timeliness" improvement is metadata-only. [source-verified]
 
-**Fix:** create a pending request for every priced topic and have `advanceAdviceNight` resolve each topic's stored truth, or set `decisionUsable: true` for `pending === null` reads and describe lag as display-only for those topics.
+- Evidence: `src/farmbench/tools/registry/info-advice.ts:296,532` vs `marketTopic = isAdviceTopic(topic)` and `src/farmbench/engine/market-advice.ts:37-45`; lag label at `info-advice.ts:497`. [source-verified]
+- Fix: either create a pending signal for weather/equipment topics too (with an appropriate truth re-grounding at due day), or stop publishing `lagDays`/`provisionalLabelDay` for topics where no delayed signal exists so the metadata is not mistaken for timeliness.
+- Verified fixed? No.
 
-## LOW-2 — Observation advertises `get_advice` but not `subscribe` as the enabling tool
+## F2 — LOW: `get_subscriptions` publishes a noise multiplier that disagrees with per-source fidelity
 
-`buildObservation.infoView` (`src/farmbench/engine/observe.ts:2414`) sets `enablingTool: 'get_advice'`, and `get_subscriptions` (`registry/info-economy.ts:511-527`) publishes the catalog without an enabling-tool hint. An agent that sees a noisy reading is not pointed to the `subscribe` tool that would fix it.
+The status tool shows `subscriptionNoiseMultiplier(records, current)` — the product of **all** active subscriptions — while `get_advice` uses coverage- and kind-scoped `adviceSubscriptionMultiplier`. An agent sees one number that does not apply to any particular source. [source-verified]
 
-**Fix:** add `enablingTool: 'subscribe'` to the subscription block in `infoView` and to `get_subscriptions`.
+- Evidence: `src/farmbench/tools/registry/info-economy.ts:523-524` vs `src/farmbench/engine/info-subscriptions.ts:151-162,245-280` and `info-advice.ts:436-441`. [source-verified]
+- Fix: publish a per-source/kind breakdown (`{[sourceId]: adviceSubscriptionMultiplier(...)}`) in `get_subscriptions`, and label the aggregate as "combined catalog multiplier (not per-source)".
+- Verified fixed? No.
 
-## LOW-3 — Aggregate `noiseMultiplier` can be mistaken for the per-source multiplier
+## F3 — LOW: weather subscription advertises timeliness it cannot deliver
 
-`get_subscriptions` and `buildObservation` publish `subscriptionNoiseMultiplier(...)` — the product of all active subscription multipliers, floored at 0.15 — while `get_advice` uses the coverage-scoped `adviceSubscriptionMultiplier` (1 for an uncovered source). The two numbers differ for every bundle because only some catalog `coveredSourceIds` match a given source.
+`weather_premium.lagReductionDays = 0` and its covered source `paid_weather_service.lagDays = 0`, so the weather bundle's "timeliness" benefit is a no-op; only noise (0.6) and fee waiver land. [source-verified] [committed-artifact]
 
-**Fix:** rename the published field to `aggregateNoiseMultiplier` and add `adviceMultiplierBySource` keyed by `PUBLISHED_ADVICE_SOURCES`, using `adviceSubscriptionMultiplier`.
+- Evidence: `src/farmbench/engine/info-subscriptions.ts:47-58`; `src/farmbench/engine/info-network.ts:125-133`; `lat.md/information-programs.md#Sensors and subscriptions` describes timeliness generally. [committed-artifact]
+- Fix: give `paid_weather_service` a nonzero `lagDays` (e.g., 1) and `weather_premium` a matching `lagReductionDays`, or rewrite the offer description to advertise only fidelity + fee waiver.
+- Verified fixed? No.
 
-## Verified working (no fix needed)
+## Now-fixed items (previous suspected seams resolved against current source)
 
-- `subscRibe` debits cash/owner hours and persists a dated, capped subscription record.
-- `advisedVisitCostCents` waives covered visit fees via a real ledger posting.
-- `advisedLagDays` shortens `dueAt` and tightens the immediate read; `advanceAdviceNight` enforces delivery date.
-- `subscriptionNoiseMultiplier`/`adviceSubscriptionMultiplier` change actual scouting and advice values.
-- A delivered price signal moves `sell_spot` only within `ADVICE_SALE_PRICE_CAP_BPS`.
+- **Subscription is a real prepaid debit:** `payCash` at `info-economy.ts:474-478`; fee waived state-derived at `info-subscriptions.ts:164-175`. [source-verified]
+- **Fidelity tightens the reading:** probe `subscriptionNoiseMultiplier` 1 → 0.65; live in `info-advice.ts:436-454`. [runtime-probed]
+- **Lag is live:** probe `advisedLagDays` 1 → 0; live in `dueAt` via `makePendingAdviceRequest`. [runtime-probed]
+- **Visit cost is settled, not displayed:** probe `advisedVisitCostCents` 50,000 → 0; ledger post at `info-advice.ts:512-531`. [runtime-probed]
+- **Delayed signal drives a decision:** `adviceSaleDecision` at `info-advice.ts:269` and `markets-tool-sell-spot.ts:132`. [source-verified]

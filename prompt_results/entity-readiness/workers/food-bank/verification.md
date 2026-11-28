@@ -1,34 +1,32 @@
-# Verification — The Milltown Food Bank
+# Verification — Milltown Food Bank (source-first re-audit)
 
 ## Evidence classes
 
-- **source-verified**: re-derived from a direct read of current `src/farmbench` file and symbol (line numbers recorded).
-- **committed-artifact / historical**: dated prior reports/golden artifacts; not proof of current behavior.
-- **runtime-probed**: NOT USED. No dispatcher call, seed run, `bun test`, or live model provider was executed.
+- **source-verified**: direct reads of current `src/farmbench` with exact symbols/lines; used for all findings and stage claims.
+- **committed-artifact / historical**: prior 2026-11-27 reports; not proof of current behavior.
+- **runtime-probed**: NOT USED. No dispatcher run, seed run, `bun test`, or live model. No economic result claimed.
 
 ## Symbols read and resolved
 
-- src/farmbench/catalog/data/community/neighbours.json#neighbour-foodbank; catalog/community.ts#loadCommunityCatalog
-- src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS, counterpartyKindForNeighbour, deriveDonationTransferId, neighbourSaleBlock, resetFoodBankIntake
-- src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS, FOOD_BANK_INTAKE_PHASES, FoodBankIntakeState
-- src/farmbench/tools/registry/community.ts#donate, donationPreconditions, commitDonation, trade_with_neighbour
-- src/farmbench/engine/food-safety.ts#lotConsumptionBlock; src/farmbench/engine/elevator.ts#buildSettlementTicket (absent from donate)
-- src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake
+- `catalog/data/community/neighbours.json:62-71` (`neighbour-foodbank`, food_bank, 3.1 km south, 50)
+- `engine/community.ts#DONATION_COUNTERPARTY_KINDS#counterpartyKindForNeighbour#deriveDonationTransferId#resolveDonationLot#resetFoodBankIntake#neighbourSaleBlock#adjustNeighbourStanding#communityReport`
+- `engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS#FOOD_BANK_INTAKE_PHASES`
+- `tools/registry/community.ts#donationPreconditions` (`:167-209`), `#commitDonation` (`:218-267`), `#donate` (`:1195-1369`), `#trade_with_neighbour` (`:726-756`), `#get_community` (`:357-368`)
+- `engine/food-safety.ts#lotConsumptionBlock#residueTestRequired`; `engine/chain-audit.ts#chainAuditReport`
+- `engine/elevator.ts#buildSettlementTicket`; `engine/reputation.ts#COUNTERPARTY#adjustReputation`; `engine/negotiation.ts#counterpartyKind`
+- `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun` (`:259,400-422`); `engine/state/invariants.ts#assertStateInvariants`
+- `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#availableToolsForState`
 
-## Stale, absent, or contradicted claims
+## Stale, absent or contradicted claims
 
-- Prompt claim "no entity alias collapses the food bank into a sale channel" is false at the tool surface (FB-01).
-- No runtime probe was run; no cash-mint success claimed from execution.
+- FB-01/02/03/NB-01/NB-03 re-verified present; none fixed.
+- Confirmed correct: food bank catalog identity/kind/distance/standing; donation eligibility from catalog kind; replay-stable transfer id; product intake cap; no `buildSettlementTicket` call in the donation path.
+- No runtime probe; no economic viability inferred.
 
 ## Findings register
 
-- FB-01 (High) — `trade_with_neighbour` has no kind gate: the food bank can be a cash sale outlet
-- FB-02 (Medium) — Cash donations bypass the published intake capacity
-- FB-03 (Low) — Donation authority defaults to owner when `actingAs` is omitted
-- NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds
-- NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure
+- FB-01 (High), FB-02 (Medium), FB-03 (Low), NB-01 (Medium), NB-03 (Low). **Now-fixed items: none.**
 
 ## Commands deliberately not run
 
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization). Source arithmetic can establish a defect or impossibility, not a dispatcher success. No economic viability is inferred from seed 1 or the scripted reference.
+`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization).

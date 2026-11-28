@@ -1,10 +1,16 @@
 # Dead-end check
 
-No owned-machine operation was found to be unreachable solely because the farm owns no machines, but several services are deliberately two-step and the capacity dashboard hides the alternate path.
+Checks whether any operation is impossible without an owned machine even when contractor capacity exists. No machinery was bought to work around a dead end.
 
-- **S** `hire_contractor` immediate path executes `combine_harvest`, `spraying`, `till`, `baling`, `hauling`, `trucking` through shared handlers (`machinery.ts:2521–2533`); `plant`/`drill` immediate calls are rejected with `enablingTool:'plant_field'` (`:2066`) and a future booking can be consumed by `plant_field({contractorBookingId})` (`registry-work-order-planting.ts:119`). `spraying` immediate needs `productId` plus positive `rateLPerAcre` (description at `:2010`); `bookOnly` spraying writes no crop effect until `spray_field`.
-- **S** `get_action_capacity` and `runScheduler` still require owned machines to expose binding slots (`scheduler/capacity.ts#capacityResourcesForState`); a zero-machine farm reports `machines:0` there (with `DEFAULT_CAPACITY_RESOURCES.machines` floor only when no state is supplied). The earlier audit's `machines:1` floor is **STALE** for a state-derived call.
-- **S** `src/farmbench/tools/tool-codes.ts:288` registers `ENABLING_TOOL_REQUIRED`, so the enabling-tool rejection no longer degenerates into `HARNESS_ERROR` (**STALE** finding CG-2 from the earlier set).
-- **R** bookings for `combine_harvest` succeeded on the canonical opening farm (which *does* own 10 machines); a true zero-machine probe was not run in this audit, so zero-machine reachability of `plant_field`/`spray_field` is source-verified only (via the contractor-booking seam), not runtime-probed. This is labelled explicitly rather than claimed as measured.
+## Documented intent
+- `lat.md/tool-catalog.md` machinery/markets tool groups; `lat.md/scheduler.md#Work orders`.
 
-Verdict: no evidence of an unworkable dead end in code; the observed gaps are observability (CG-1) and window accounting (CG-3). Per scope guardrail, no machinery was bought.
+## Current source / observation
+- `hire_contractor` documents `combine_harvest`, `spraying`, `hauling`, `trucking`, `till`, `plant`, `drill`, `baling`; immediate `plant`/`drill` use is refused (book a future window + `plant_field`), and `bookOnly` spraying locks crew without crop effect until `spray_field`. `[source-verified]` (`machinery.ts:2023,2066–2078,2195–2249`).
+- The public tool registry exposes the needed enabling tools (`plant_field`, `spray_field`, `schedule_delivery`) for the booked paths. `[source-verified]`.
+
+## Finding
+- **CG-2 (Design, still open):** a zero-machine farm must chain `hire_contractor(bookOnly) → plant_field/spray_field`; there is no single public call that performs a complete plant/spray job from a booking, and the capacity readout (CG-1) does not advertise this chain. This is a discoverability/design constraint, not an engine dead end. `[source-verified]`.
+
+## Verdict
+Engine hard dead end: **not found**. Usability of the alternate path: **constrained**.

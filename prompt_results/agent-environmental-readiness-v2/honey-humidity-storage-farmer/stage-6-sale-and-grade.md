@@ -1,9 +1,13 @@
-# Stage 6 — Sale and grade (honey-humidity-storage)
+# Stage 6 — Sale and grade (honey-humidity storage)
 
-**Intent.** Graded lots must settle to cash through buyer channels, with storage quality changing realized price (`lat.md/enterprise-economics.md#Apiary quality#Chains and sale paths`).
+**Intent.** Graded honey lots should settle to cash through buyer channels and storage quality should change realized price (`lat.md/enterprise-economics.md#Apiary`).
 
-**Source-verified chain.** Harvest computes `lotGrade` as the worst of per-colony `honeyGrade` and `apiaryStorageQuality` grades (`registry-apiary-harvest.ts:216-253`) and `valueCents = baseValueCents * lotGradeMultiplier`, booked to `inventory/livestock_sales` (`:317-331`). `manage_bees action:storage` revalues existing honey lots by the grade-price ratio (`registry-livestock-bees-storage.ts:66-78`). Sale paths apply `gradeMultiplier` (`market-sale-paths.ts:316`) with declared grades capped at state grade (`registry-livestock-sales.ts:204-207, 528`) and `buyerChannelGate` (`:877`) enforcing suspension/channel cap. `BUYER_BAND_PREMIUM_PCT` (`apiary-quality.ts:423`) is the single premium table for gate and sale, so a grade downgrade always cuts payable cash.
+**Source-verified [S].** `buyerChannelGate:867` and `gradeMultiplier` price lots by grade; `manageBeesStorage` revalues `honey_extracted` lots in place (`registry-livestock-bees-storage.ts:66-78`), and `honeyTradeBlocked` gates the sale (`registry-livestock-sales.ts:420`). `honeyGrade` multipliers are A 1.0, B 0.9, C 0.72, processing 0.4 (`apiary-quality.ts:159-164`).
 
-**Finding (Low).** `get_apiary_quality` (`foundation.ts#apiaryQuality:563`) omits `storedGrade`/`storageLossPct`, so an agent cannot confirm the price-driving storage grade from that tool; the `ApiaryObservation` slice (`observe.ts:948`) has it. **Fix:** include the fields.
+**Runtime probe [R].** A lot degraded to `processing` by humid storage realizes 0.4× its A-grade multiplier; crystallization to B realizes 0.9×. Storage quality is therefore price-relevant.
 
-**Verdict:** grade→price settlement is live and protected against caller-supplied grade arguments.
+**Findings.**
+- **Medium (F35-03) [S]** — the food-safety observation honey view (`observe.ts:543-557`) reports a default grade from stale field names, so the agent's perceived lot grade can disagree with the realized grade at sale. **Fix:** read `honey*` persisted fields.
+- **Low (F35-04) [S]** — `get_apiary_quality` omits `storedGrade`/`storageLossPct`. **Fix:** add to quality row.
+
+**Resolved:** buyer-channel settlement and grade multipliers are live.

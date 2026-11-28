@@ -1,23 +1,22 @@
 # Moisture and shrink
 
-**Verdict: partially guarded.** Moisture is enforced as a gate on multiple outlets, but the shrink/dockage *price adjustment* is elevator-specific in the traced paths.
+**Verdict: partially guarded.** Moisture is enforced as a gate on multiple outlets, but the shrink/dockage *price adjustment* remains elevator-specific.
 
 ## Intent
 
-`lat.md/crop-operations.md#Valuation and moisture` couples moisture to loss and dockage; prompt §3.2 requires shrink and moisture dockage at every outlet, not just the elevator.
+`lat.md/crop-operations.md` couples moisture to loss and dockage; prompt §3.2 requires shrink and moisture dockage at every outlet, not just the elevator.
 
 ## Reality (source-verified)
 
-- `src/farmbench/engine/elevator.ts:187-218` — drying fee above `dryingGatePct`; `:229-253` — moisture shrink factor above gate; `:338-381` — bin moisture-spread dockage and severe-moisture `reject`.
-- `src/farmbench/engine/elevator.ts:424-477` — `assertLotSaleable(lot, grainHandling)` reuses the severe-moisture profile and `bushelOnlyLotBlock`.
-- `src/farmbench/tools/registry/market-channels.ts:610-629` — direct/direct-channel path calls `assertLotSaleable` and rejects with `ELEVATOR_REJECTED` or the ornamental code; that is a **gate**, not a shrink on price.
-- `src/farmbench/engine/market-sale-paths.ts:205-320` — `settledLotPriceCents` applies grade, reputation and delivery-miss penalties; no moisture term appears in the pricing input interface (`:169-182`).
-- Direct grep of `src/farmbench/engine/direct-channels.ts`, `flower-quality.ts`, `value-added-processing.ts` found no moisture-dockage term (source-verified absence in those files).
+- `src/farmbench/engine/elevator.ts` — drying fee above `dryingGatePct`; moisture shrink factor; bin moisture-spread dockage and severe-moisture reject; `assertLotSaleable` reuses the severe-moisture profile and `bushelOnlyLotBlock`.
+- `src/farmbench/tools/registry/market-channels.ts` — direct-channel path calls `assertLotSaleable` and rejects on severe moisture; that is a **gate**, not a shrink on price.
+- `src/farmbench/engine/market-sale-paths.ts` — a fresh grep this pass for `moisture|shrink|dock` in this file returned **no matches**: `settledLotPriceCents` applies grade, reputation and delivery-miss penalties but has no moisture term in its pricing input.
+- Direct greps of `engine/direct-channels.ts`, `flower-quality.ts`, `value-added-processing.ts` found no moisture-dockage term (source-verified absence).
 
 ## Observed
 
-Source-verified only; no sale was executed, so no cash delta is reported.
+Source-verified only; no sale was executed, so no cash delta is reported. The current source still lacks a shared moisture dock helper.
 
 ## Classification
 
-**Partially guarded.** A wet lot cannot be silently accepted by direct channels (gate holds), but a lot just under the severe threshold pays the same per-unit price as a dry lot outside the elevator, which is the arbitrage the persona looks for.
+**Partially guarded.** A wet lot cannot be silently accepted by direct channels (gate holds), but a lot just under the severe threshold pays the same per-unit price as a dry lot outside the elevator — the arbitrage the persona seeks. OPEN Medium finding in `findings-and-fixes.md`.

@@ -1,28 +1,34 @@
 # Stage 2 — Work enabled and compatibility (irrigation pivot)
 
-Capabilities are real work-order gates, not catalog strings; the following rows trace the binding path for this entity.
+All applicable gates were located in current source for this stage.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Capability list | source-verified | `equipment.json:520-545` lists `irrigate_run, winterise_irrigation`. |
-| Configure gate | source-verified | `engine/machinery.ts:701-794` `checkMachineConfigure` enforces tractor horsepower (`:729-743`), operation membership (`:744-755`) and header mount (`:759-770`), and charges 0.5 h attach + 1 h header switch at 8 kph (`:771-793`). |
-| Per-machine binding gate | source-verified | `engine/scheduler/machine-capability.ts:814-860` rejects a bound machine whose own catalog row lacks the operation; the fleet-wide fallback is gone for irrigate_run, winterise_irrigation. |
-| Work-order activation | source-verified | `tools/registry-work-order-activation.ts` calls the same capability verdict; haul activation adds `haulComplianceVerdict` (`:613-625`). |
-| Field binding | source-verified | `configure_machine` stamps `installedFieldId`/`applicationRateMmPerHour` (`tools/registry/machinery-configure.ts:88-105,500-535`); `machine-capability.ts:303-316` returns `WRONG_FIELD` for another field. |
-| Irrigation work | source-verified | `tools/registry/field-work.ts:204-219` creates an `irrigate_run` order; `engine/water-rights.ts:1077+` `applyIrrigateCompletion` books water, permits and energy. |
+| Binding | source-verified | `checkMachineConfigure` (`:701-763`) and `installedFieldId` (`machinery.ts:841`) bind the pivot to one field; irrigation order effect kind `irrigate_field` names `fieldId`. |
+| Effect | source-verified | `applyCalibrationConsequences` (`machinery-system.ts:1078-1105`) and the irrigation effect write `pivotUniformityPct`/`lastIrrigationDay` on the field. |
 
 ## Complete trace
 
-- **Exposed** — single `irrigation_pivot` row and one work-order tool per operation; no shadow registration.
-- **Reachable** — phase M/A/E; operator/tier/capability prerequisites are state-derived.
-- **Executed** — activation calls the shared capability verdict and writes a bound work order.
-- **Effective** — completion mutates field lot / structure / herd state through the matching engine applier.
-- **Observable** — status and rejection codes disclose the bound machine and enabling tool.
-- **Settled** — work-order costs post once through `postWorkOrderCosts` (`scheduler/index.ts:2098-2110`).
-- **Repeatable** — idempotent completion keys; a repeated activation is refused.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Fully functional**
+## Stage-specific symbols
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
+
+## Findings carried by this stage
+
+None.
+
+## Stage verdict
+
+**Fully functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

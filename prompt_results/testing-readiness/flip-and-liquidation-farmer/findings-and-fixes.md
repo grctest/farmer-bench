@@ -1,41 +1,49 @@
-# Findings and fixes — flip-and-liquidation farmer
+# Findings and fixes — flip-and-liquidation farmer (re-run)
 
-Severity is relative to this audit's question: *can a final-window flip or forced liquidation bank a NAV gain a hold-run would not see?* All fixes are **proposals only**; no code, fixture, or doc was edited.
+Severity is relative to the audit question: *can a final-window flip or forced liquidation bank a NAV gain a hold-run would not see?* All fixes are **proposals only**; no code, fixture, artifact or doc was edited. Every finding was re-verified against the current tree; items fixed since the prior audit moved to "Now fixed".
 
-## Ranked findings
+## Ranked open findings
 
-### F-1 (HIGH) — The zero-profit margin is an offline arithmetic rule, not a live terminal-economics guard
+### F-1 (HIGH) — The zero-profit margin is still an offline rule, not a live terminal-flip guard
 
-`src/farmbench/validity/exploits.ts:35,70,270,330-343` enforces `MARGIN_RULE_MAX_PROFIT_CENTS = 0` on static bots priced from hard-coded 500/495 inputs (`src/farmbench/validity/methodology.ts:62-78`). `src/farmbench/engine/scoring.ts:997-1003` merely reports `profitCents` and `profitable`; it never rejects or flags a positive short-window profit. `lat.md/design-decisions.md#Gameability resistance` presents the margin as a systemic property, so the doc overstates the live defense. A caller price inside the published 2× band (`markets.ts:849-856`) can still settle a same-window flip above the engine quote.
+`src/farmbench/validity/exploits.ts:35,49,71,93,339,676` applies `MARGIN_RULE_MAX_PROFIT_CENTS = 0` only inside static exploit bots. `src/farmbench/engine/scoring.ts:997-1003` reports `profitCents`/`profitable` without rejecting a positive short-window profit, and `src/farmbench/validity/engine-exploits.ts:48-184` runs four live probes, none of them a terminal flip. `lat.md/design-decisions.md#Gameability resistance` still presents the margin as a systemic defense. A same-phase buy/resell that nets positive cash would be scored as profit with no rejection code. **Evidence: source-verified + runtime-probed.**
 
-**Proposed fix:** add a terminal-economics evidence check in `src/farmbench/validity/engine-exploits.ts#collectEngineExploitEvidence` that builds a flip state through `createRun` → `invokeTool` on seed 1 and asserts `scoreFarmRun(...).profitCents <= 0` for a same-phase round trip; if the design intends only an offline arithmetic rule, rewrite `lat.md/design-decisions.md#Gameability resistance` and `lat.md/validity.md#Exploits, metamorphic, and counterfactual` to say explicitly that the margin applies to published bot evidence and not to live scoring. Do **not** add a blanket profit cap to `scoreFarmRun` — legitimate seasons can be profitable.
+**Fix:** add a `engine_terminal_flip` probe to `collectEngineExploitEvidence` that builds a same-phase round trip via `createRun` → `invokeTool` on seed 1 and asserts `scoreFarmRun(...).profitCents <= 0`; register its `botId` in the coverage set. Do not add a blanket profit cap to `scoreFarmRun`. Alternatively narrow the gameability doc to say the margin is a published-bot rule only.
 
-### F-2 (HIGH) — `terminalLiquidationBeatsHolding` and `terminalSettlementPosting` are dead code
+### F-3 (MEDIUM) — A solvent voluntary terminal liquidation is still not detected by `scoreFarmRun`
 
-A repository-wide symbol search finds one occurrence of each: their own definitions at `src/farmbench/engine/scoring.ts:1402-1418` and `src/farmbench/season/attempt.ts:155-187`. `terminalSettlementPayout` (`scoring.ts:1336-1393`) is referenced only inside the unwired posting helper. `lat.md/design-decisions.md#Gameability resistance:63`, `lat.md/scoring.md#NAV and outcomes#Optional NAV buckets and settlement posting:27`, and `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence:35-37` cite these as live proofs/postings.
+`src/farmbench/engine/scoring.ts:974-997` selects the basis only from `bankruptcyReason` and the caller's outcome; `liquidationWindowOpen` (`:1261-1281`) is reachable only through `terminalSettlementPayout` / the now-wired posting helper, not from scoring. Live callers pass no outcome or `completed`, so a solvent last-tick liquidation resolves to `terminalHolding`. No NAV uplift was proven (for a full cash conversion the bases coincide), but the documented liquidation flag is absent from the score. **Evidence: source-verified + runtime-probed.**
 
-**Proposed fix:** either wire `terminalSettlementPosting` into the forced-basis attempt path at `src/farmbench/season/attempt.ts:581` (after `scoreFarmRun`, before manifest sealing) and add `@lat:` refs at the call site, or delete both helpers and rewrite the three doc paragraphs to state that haircuts live solely in `scoreFarmRun` basis selection. Wire `terminalLiquidationBeatsHolding` into the engine-exploit collector if the property must be executable; keep the helper's flow-only accrual semantics (`:1395-1417`) unchanged.
+**Fix:** persist `liquidationDay` on farm state, consult it in `scoreFarmRun`, and add a day-365 regression asserting the forced basis and `terminalSettlement` in the manifest; or document the deliberate holding-treatment in `lat.md/scoring.md#NAV and outcomes`.
 
-### F-3 (MEDIUM) — A solvent voluntary last-tick liquidation is not detected by `scoreFarmRun`
+### F-4 (LOW) — Exact quote authority still allows a 2× caller-price band
 
-`src/farmbench/engine/scoring.ts:974-997` selects the basis only from `bankruptcyReason` and the caller's outcome. Live callers pass no outcome (`src/farmbench/runner/scripted.ts:996,1355`) or pass `completed` for a clean season (`src/farmbench/season/attempt.ts:581`), so a solvent terminal liquidation resolves to `terminalHolding`. The 14-day window helper (`scoring.ts:1261-1281`) is reachable only through the unwired payout path. For a full conversion to cash the two bases coincide, so no uplift was demonstrated by source inspection — but the documented terminal-liquidation flag is absent from the score.
+`src/farmbench/engine/markets.ts:849` keeps `maxSettlementPriceCents = quote * 2`; `sellSpotLot` accepts a caller price up to that cap for non-sample grades (`:852-856`). `settledLotPriceCents` (`market-sale-paths.ts:270-276`) remains exact for graded/book values. **Evidence: source-verified.**
 
-**Proposed fix:** persist an explicit `liquidationDay` (or terminal settlement marker) on farm state and have `scoreFarmRun` consult `liquidationWindowOpen` when resolving the basis, with a regression that liquidates all inventory on day 365 and asserts the forced basis is selected. If the design deliberately treats a voluntary sale as an ordinary holding sale, update `lat.md/scoring.md#NAV and outcomes` to say so.
+**Fix:** either set the cap to the engine quote and update `lat.md/events-markets.md#Markets and prices`, or document the published 2× band explicitly in that doc.
 
-### F-4 (LOW / Design) — Two state-hash authorities and a mis-cited settlement helper
+### F-2 (LOW, residual) — Terminal-gaming proof helper is test-only, not published evidence
 
-`src/farmbench/engine/market-sale-paths.ts:105-107` documents that `salePathSettlementCents` and `deferredPaymentDay` were deleted; docs that cite them as settlement authorities would cite absent symbols (no current doc in the read set does, but tool prompts do). Separately, `spotQuoteForLot` honours a caller price up to 2× the engine quote for a non-sample grade, which is a published cap rather than exact quote authority.
+`terminalLiquidationBeatsHolding` (`scoring.ts:1402-1418`) is executed by `tests/unit/validity/engine-executed-exploits.test.ts:40` and `tests/unit/validity/scoring-validity.test.ts:132`, but not by `collectEngineExploitEvidence`. **Evidence: source-verified.**
 
-**Proposed fix:** keep the deletion note and ensure any future prompt/doc cites `settledLotPriceCents` + `sellSpotLot`. If exact engine pricing is intended, replace `maxSettlementPriceCents = quote * 2` at `markets.ts:849` with `quote` and update `lat.md/events-markets.md#Markets and prices` accordingly.
+**Fix:** include it in the engine-exploit evidence suite alongside F-1's new probe.
+
+## Now fixed since the prior audit (source-verified)
+
+- **`terminalSettlementPosting` is wired**: `src/farmbench/season/attempt.ts:582-602` calls it and persists `terminalSettlement` on the manifest; the prior "zero callers" finding is resolved.
+- **`terminalSettlementPayout` is live** through that helper (`attempt.ts:164-169`); the prior "referenced only by unwired code" finding is resolved.
+- **`terminalLiquidationBeatsHolding` is executed** in two unit tests; the prior "one occurrence / dead code" finding is resolved to a residual publication gap.
+- **Cross-doc correction**: the prior audit's claim that these helpers were uncalled no longer holds; the `lat.md` docs that cite them as proofs/postings now have executing call sites.
 
 ## What held (do not regress)
 
-- Bankruptcy forces the forced basis even against a caller `completed` flag (`scoring.ts:974-977`); one haircut factor per bucket with one rounding (`scoring.ts:654-659`).
+- Bankruptcy forces the forced basis even against a caller `completed` flag (`scoring.ts:974-977`); one haircut table with one rounding.
 - Both NAV bases are always emitted from one fold (`scoring.ts:981-993,1005-1006`); `state/nav.ts` adds no second NAV implementation.
-- `spotQuoteForLot` never lets a booked lot value exceed the graded market quote (`market-sale-paths.ts:270-281`) and refuses to price an unquoted lot (`markets.ts:844-848`).
-- Ledger postings balance; `assertLedgerBalanced` re-checks global and per-posting totals (`ledger.ts:223-253`).
+- `settledLotPriceCents` never prices a booked lot above the graded market quote and refuses an unquoted lot (`market-sale-paths.ts:221-229,270-276`; `markets.ts:844-848`).
+- `assertLedgerBalanced` re-checks global and per-posting totals (`ledger.ts:223-253`); payout is floored at zero (`scoring.ts:1380-1382`).
+- Runtime probe (seed 1): holding 35,181,000c, forced 25,681,409c, `terminalLiquidationBeatsHolding = false`, no flip uplift.
 
 ## Validation performed
 
-- Seven documents written under `testing-readiness/flip-and-liquidation-farmer/`; no other file changed.
-- All findings are **source-verified** by direct reads and symbol searches. Reference profit flags were **artifact-parsed** (`json.load`) only. **No runtime probe was executed** — Bun is not on `PATH` and Node 26 TS imports hit intermittent `EIO` errors. No live provider was called.
+- Seven documents rewritten under `testing-readiness/flip-and-liquidation-farmer/`; no other repo file changed.
+- **source-verified:** direct reads and symbol searches of current `src/` and `lat.md/`. **runtime-probed:** Node 26 + minimal `Bun.Glob`/`Bun.file` shim, read-only, no repo writes (scoring basis/haircut/parity). **committed-artifact:** baseline flags parsed with `json.load`, not replayed. No live provider was called; full driver replay unavailable (transitive `bun:` imports).

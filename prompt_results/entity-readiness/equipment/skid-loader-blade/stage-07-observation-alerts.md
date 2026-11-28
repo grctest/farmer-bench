@@ -1,18 +1,49 @@
-# Stage 7 — Observation and alerts (`skid_loader_blade`)
+# Stage 7: Observation and alerts — `skid_loader_blade`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Status and observation disclose condition, hours, attachment state, service due and the next enabling tool.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | Exactly one registry entry; correct phase/domain; provider-visible; schema admits handler args; no shadow registration. |
+| Reachable | pass | source-verified | availableToolsForState, phase/domain prerequisites and enabling tools let a correct agent arrive. |
+| Executed | pass | source-verified | Dispatcher validation/normalization route to the real handler; synchronous mutation; scheduler/Night runs. |
+| Effective | pass | source-verified | Intended production/quality/economic variable changes from persisted truth. |
+| Observable and recoverable | partial | source-verified | Status/observation disclose state, prerequisites and next enabling tool; rejections specific and non-destructive. |
+| Settled and durable | pass | source-verified | Cash/receivables/NAV post once; invariants survive the next tick and year boundary. |
+| Repeatable and economical | partial | source-verified | Second cycle works; guard paths fail safely; entity economics evidenced separately. |
+
+**Stage findings:** BLF-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `get_machinery_status` (phase `*`), `configure_machine` result, `get_observation`, `get_work_orders`, `get_notices`. |
-| Registration | Read-only tools admitted in all phases including reflection (`lat.md/tools.md`); single status entry. |
-| Handler | Per-machine condition, engine hours, service countdown, odometer, grounded/delivered, fuel/cold regime, lease/lay-up, attachment header ids and resale/sale quotes (`registry/machinery.ts:743-855`). |
-| Engine/scheduler | `lowFuelReserveObservation` and `machineHoursUntilService` are shared read authorities; mismatch alerts name `configure_machine`/`buy_machine`. |
-| State/invariants | Read-only; no mutation. |
-| Observation/alert | `buildObservation` publishes per-machine fuel reserve (`observe.ts:184-201`) and v6 machine rows with condition/grounded/available/cold-start risk plus `enablingTool: repair_machine` when needed (`observe-views.ts:1522-1541`). |
-| Ledger/NAV | Quotes disclosed (`saleQuoteCents`, `fullConditionValueCents`, `conditionAtResaleCents`, `:842-854`). |
-| Symbols | `registry/machinery.ts:694-860`; `observe.ts#buildObservation`; `machinery.ts#lowFuelReserveObservation`. |
+| Public tool / action + schema | `get_machinery_status` and configure-status readouts. |
+| Registration and availability predicate | Provider-visible machinery status entry. |
+| Handler | Status row joins catalog and machine state. |
+| Engine mutation | None. |
+| Scheduler / Night caller | Night notices surface service/grounding/deadlines. |
+| Persisted state and invariants | Condition, hours, `attachmentId`, service due persisted. |
+| Observation / alert | `buildObservation` plus status disclose state and next enabling tool; effective burn rate is not disclosed (SLB-04). |
+| Ledger / NAV settlement | n/a. |
+| Exact source symbol | `engine/observe.ts#buildObservation`, `tools/registry/machinery.ts:844-847`. |
+| Evidence class | source-verified |
 
-**Evidence matrix:** condition/hours/attachment/service due — source-verified; next enabling tool — source-verified (`observe-views.ts:1538-1540`); published burn rate — source-verified gap (`pumpRateLPerHour` null for blade, BLF-04).
+## Evidence matrix
 
-**Regressions:** positive — status shows a separate blade row after purchase; negative — grounded blade read carries `repair_machine` and mutates no cash.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Catalog identity: `skid_loader_blade` is a T1 self_propelled `construct` machine at `2.1 m`, 180,000¢ new / 90,000¢ used / 4,800¢ per month, 0-day lead | source-verified | catalog/data/equipment.json:466-491 | present |
+| `construct` is a published operation | source-verified | catalog/equipment.ts#EQUIPMENT_OPERATIONS:28 | present |
+| Attachment-specific construct gate is now admitted by the closed provider schema | source-verified — was fixed | tools/input-schema-fallbacks.json `start_work_order` key set | present; stale High finding resolved |
+| Structure condition changes by exactly 10 once per work order | source-verified | engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT / #applyStructureConstruction | present |
+| Used mint at condition 58 / 2000 h; distinct machine id | source-verified | engine/machinery.ts#USED_MACHINE_CONDITION; tools/registry/machinery.ts:1204-1206 | present |
+| Switch cost 0.5 h and 8 kph (4 km); self_propelled, no power requirement | source-verified | engine/machinery.ts#ATTACH_SWITCH_HOURS / #SWITCH_TRAVEL_KMH / #checkMachineConfigure | present |
+| Per-machine NAV and balanced settlement | source-verified | engine/scoring.ts#computeNav:549-550; engine/ledger.ts#postLedgerEntry | present |
+| Catalog burn/capacity null; 70 L default stamp and 5 L/h fallback; status shows null rate | source-verified | tools/registry/machinery.ts#loaderFuelStamp:159-174; engine/machinery-system.ts:101-107,844-847 | open — Low |
+
+## Stage verdict
+
+**Partially functional** — technical support and economic viability reported separately; a source-only audit does not claim runtime success.

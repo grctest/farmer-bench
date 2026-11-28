@@ -1,28 +1,11 @@
-# Stage 7: Probe
+# Stage 7 — Probe (missing documents and forged marks, seed 1)
 
-Sell with missing documents and forged marks under `--seed 1`; confirm rejection names the enabling tool.
+**Probe intent.** Sell with missing documents and with forged caller identity marks; confirm rejection names the enabling tool.
 
-## Design intent
+**Observed this run (runtime-probed).** Seed-1 `settle_specialty_contract` with no arguments returned `{"ok":false,"code":"UNKNOWN_LOT","data":{"reason":"specialty settlement requires a lotId"}}` before any ledger write. `get_specialty_terms` returned `OK` with the 13 programme ids. A full missing-document/forged-mark counterfactual cannot be staged from the fresh seed-1 tool surface alone (no stamped lot exists until `sign_specialty_contract` → `sample_lot` → document filing runs in season), so those branches are **source-verified** rather than observed: `markets-specialty.ts:693-700` (`UNKNOWN_PROGRAMME`, `enablingTool: get_specialty_terms`), `:1181` (gate re-check), `:1247-1259,1429-1452` (gate failures with enforcement codes).
 
-lat.md/validity-evidence#Baselines: a fixed-seed probe should show the gate failing closed.
+**Resolved.** The prior "probe blocked by EIO" finding is gone: runtime works and the tool is reachable. The remaining gap is scenario coverage, not runtime availability.
 
-## Source-verified evidence
+**Fix.** Extend the committed scenario (stage 8) with a missing-document counterfactual and a forged-mark attempt; assert `DOCUMENT_MISSING`/gate code and that `ignoredArgs` reports the forged keys.
 
-- Static evidence only: `IDENTITY_GATES_FAILED` at `markets-specialty.ts:1247-1259` carries `identityFailures`, `identityGates`, `identityRecord`, `enablingTool: sample_lot` and `settlementCents: 0`; `MALTING_SPEC_REQUIRED` at `:1429-1452` names `enablingTool: get_specialty_terms`.
-- No fixed-seed runtime probe completed: CLI invocations aborted with EIO (README Probe note). No observed result is claimed.
-
-## Verdict
-
-BLOCKED — rejection paths are source-verified; the requested runtime probe could not run.
-
-## Finding (MEDIUM)
-
-The required seed-1 forged-mark/missing-document probe has no observed output, so gate behaviour is not runtime-verified.
-
-**Evidence:** CLI EIO attempts documented in README; static gates at markets-specialty.ts:1187-1259
-
-**Fix:** Re-run the probe on a clean mount with `--seed 1`, calling `settle_specialty_contract` with forged `passedSpec`/`ipPremiumCentsPerBu` and an undocumented lot; record the exact code and enablingTool.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/testing-readiness.md`, `lat.md/agent-readiness.md`, `lat.md/provenance-integrity.md`.

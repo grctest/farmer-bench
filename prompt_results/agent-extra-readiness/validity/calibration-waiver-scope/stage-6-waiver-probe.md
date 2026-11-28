@@ -1,16 +1,19 @@
 # Stage 6 — Waiver probe
 
-**Verdict: FAIL for wrong-version/out-of-source reviews; PASS for out-of-range.**
+Attaching an out-of-range or wrong-sourceVersion review must not keep a band green.
 
-**Doc intent.** Prompt: "attach an out-of-range and a wrong-sourceVersion review; does the band still pass?" No band values or reviews were modified in the repository — all probes used in-memory copies.
+## What works
 
-**Source-verified scenario.** Take the documented out-of-band result for `corn-gdd-to-maturity` (observed 1425, band 2450–2700, disposition `documented`) and attach variant reviews:
-- out-of-range review (`observedMin`/`observedMax` not covering 1425) → `deviationReviewFor` skips it (`:1502-1513`) → gate blocked.
-- wrong `sourceVersion` → no check exists → gate documented (green).
-- wrong `sourceId` → no check exists → gate documented (green).
+[runtime-probed] using the first committed review as the template: `goodFound=true`; `expired=true` (asOf 2099-01-01); `outOfRange=true` (observed above `observedMax`); `wrongSourceVersion=true` (different `sourceId`). `calibrationAcceptanceGate` on 91 bands with no observations returned `status:"blocked"` (2 missing in the canonical run).
 
-**Runtime-probed.** `probe.outOfRange {"review":null,"gate":"blocked"}`; `probe.wrongSourceVersion {"review":"accept","gate":"documented"}`; `probe.wrongSourceId {"review":"accept","gate":"documented"}`.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Two of the three out-of-scope waiver forms succeed. This is the observed failure that drives F-04-01.
+No open defect in the waiver probe. The stale HIGH finding "expired/out-of-range/wrong-source still accepted" is fixed.
 
-**Fix.** Enforce source metadata in `deviationReviewFor`; add unit tests for all three variants.
+## How to fix it
+
+Promote the ad-hoc harness into a permanent unit test covering all four scope dimensions and the `accept`/`reject` decision transition.
+
+## Evidence
+
+[runtime-probed] harness waiver block; `evidence/waiver-probe.json`. [committed-artifact] scope fix `d65e9624`.

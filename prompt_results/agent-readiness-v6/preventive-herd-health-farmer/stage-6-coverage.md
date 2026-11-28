@@ -1,22 +1,17 @@
-# Stage 6 — Coverage (preventive herd-health farmer)
+# Stage 6 — Coverage — preventive herd-health farmer
 
-**Stage verdict: Fully functional (technical).** Farm-wide and per-herd coverage helpers are consumed by the live disease-introduction path; quarantine and sale gates read disease/withdrawal truth, not programme coverage alone. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `programmeCoveragePct` | engine helper | `src/farmbench/engine/livestock-disease.ts:130` | per-herd coverage fallback | `advanceHerdDisease` :151 | — | source-verified |
-| `healthCoverageRiskFactor` | engine helper | `src/farmbench/engine/livestock-health.ts:139` | consumed at `livestock-disease.ts:201` to scale disease introduction | Night disease pass | — | source-verified |
-| `livestockSaleGate`, `checkLivestockSaleAllowed` | engine helpers | `livestock-sale-gate.ts:274`, `livestock-health.ts:92` | withdrawal/quarantine gate on every sale outlet | cash/receivable posting | refusal codes | source-verified |
-| alternate vet/care routes | tools | `animalCare.ts`, `registry-livestock-husbandry.ts` | care ledger truth | Night health pass | `careStatus` | source-verified |
+| `healthProgrammeCoverage` / `programmeCoveragePct` | engine | livestock-health.ts / livestock-disease.ts | farm-wide and per-herd coverage computed from persisted tasks/doses | live disease-introduction caller applies coverage multiplier | quarantine/sale gates observable | source-verified |
 
 ## Complete trace
 
-`advanceHerdDisease` calls `vaccinationCoverageFor`/`programmeCoveragePct` and applies `healthCoverageRiskFactor(coveragePct)` (`:201`), so a fully covered herd has lower infection risk. Coverage is **not** treated as sale permission: `checkLivestockSaleAllowed` and `livestockSaleGate` enforce actual disease, quarantine and withdrawal state, so a covered-but-withdrawn animal cannot be sold. This preserves the all-outlet parity required by the prompt.
-
-## Findings raised in this stage
-
-- None.
+Both coverage views are computed from persisted programme records; `advanceHerdDisease` consumes vaccination coverage and creates quarantine. `programmeCoveragePct` is an infection-risk input, not a sale permission: `livestockSaleGate` and `checkLivestockSaleAllowed` enforce disease/withdrawal truth. No coverage-as-permission defect.

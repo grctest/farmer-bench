@@ -1,40 +1,29 @@
 # Stage 5 — Operation and capacity
 
-**Entity:** `fuel_tank / water_system` · **Verdict: Functional**
+**Entity:** `fuel_tank` / `water_system` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
-| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
-| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `refuel`, machine work orders, `manage_water_ops` | source-verified |
+| Handler | `machinery-logistics.ts#scheduleFuelDelivery:762,888,1019` | source-verified |
+| Engine mutation | `machinery.ts#machineFuelBurnL:1280`, `#refuelTank:496`, `:1232` reserve; water consumption via `water-operations.ts` | source-verified |
+| Idempotency / rollback | `uniqueNoticeId` for delivery + lot; duplicate claim guard | source-verified |
+| Ledger / invariant | `ledger.ts:141`; `tick.ts:103` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Integer litres debited | `machinery-system.ts:347`; `machinery.ts:1232` | source-verified | Settled | PASS |
-| Refusal at reserve | `machine-capability.ts:254-278` | source-verified | Executed | PASS |
-| One delivery, no double claim | `machinery-logistics.ts:905-980` | source-verified | Settled | PASS |
-| Water/heater work-order binding | `water-operations.ts:33` | source-verified | Executed | PASS |
+| Each burn debits integer litres from tank | `machinery.ts:1280`; `machinery-system.ts:352` | source-verified | Effective | PASS |
+| Refusal at 5 L reserve | `machinery.ts:1232` | source-verified | Observable | PASS |
+| Dated next-morning queue, not instant litres | `scheduleFuelDelivery:888` + `nextMorning:833` | source-verified | Executed | PASS |
+| Delivery cannot be claimed twice | `uniqueNoticeId` + stamp | source-verified | Settled | PASS |
+| Rejected op leaves levels/cash unchanged | handler rejection paths | source-verified | Recoverable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (FW-01).
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none (FW-01 symbol-absence claim resolved).
 
-- **FW-01 (Low)** — `scheduleFuelDelivery` is not a standalone symbol; delivery is inline in `refuel`. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

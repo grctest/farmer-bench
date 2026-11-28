@@ -4,18 +4,15 @@
 Does `buildObservation` reflect deadline/lock state after each call?
 
 ## Documented intent
-Docs: provider loop rebuilds the view per round; cache keyed by state identity + options.
+`lat.md/runner-internals.md#Observation and result caching`: observation cached per state identity/options; provider loop rebuilds each round.
 
 ## Source-verified trace
-`engine/observe.ts#buildObservation` is cached per state/options (`observationCacheKey`, `cachedObservation` per `runner-internals.md#Observation and result caching`); lock state is session-level and not an input to the cache key, so it cannot appear in the observation even after a lock is set.
-
-## Runtime probe
-Runtime-probed (`--seed 1`): observation after capacity/lock probes showed phase `afternoon`, day 1, 6 deadlines; no lock field.
+`src/farmbench/engine/observe.ts#buildObservation` derives deadlines from state (`:2210`, `:2435`, `:2768`, `:2830`) and is cached by state/options. Lock state is session-level (`dispatcher.ts#ToolSession:286-287`) and not an input to the observation cache key, so it cannot appear even after a lock is set. Deadlines, being state-derived, do update when state changes.
 
 ## Verdict
-**GAP (Medium):** deadline state is current; lock state is absent from the observation surface (consistent with 01).
+**GAP (Medium).** Deadline state is current; lock state is absent from the observation surface (consistent with `01-orientation.md`).
 
-## Finding and fix
-Thread an `activeLocks` argument into the observation cache key and render it.
+## Fix
+Thread `activeLocks` into the observation builder/cache key and render it alongside deadlines.
 
-**Fix:** Medium
+**Evidence:** source-verified (`observe.ts#buildObservation`, `dispatcher.ts#ToolSession:286-287`, `runner-internals.md` committed-artifact). No post-lock observation probe was run.

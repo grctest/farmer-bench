@@ -1,42 +1,32 @@
-# Findings and fixes — prompt-analysis isolation
+# Findings and fixes — prompt-analysis isolation (current source)
 
-Severity-ranked. Every fix is prose only; no repository file was changed. Evidence markers: **[S]** source-verified, **[R]** runtime-probed.
+Severity-ranked. Every fix is a prose proposal; no repository file was changed. Evidence: **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact.
 
-## F1 — Medium **[S][R]** File-length gate hard-codes audit output folder names and misses the real output root
+## Previously reported — now resolved
+### RESOLVED (was F1, Medium): file-length gate missed `prompt_results/`
+`scripts/check-file-length.ts:24` now includes `'prompt_results/'` in `AUDIT_OUTPUT_PREFIXES`. Current `file-size` output contains no audit-artifact violation; the gate now fails only on four over-baseline source files. [SRC] + [RT] + [ART] No fix remains; do not raise `MAX_LINES`.
 
-**Location**: `scripts/check-file-length.ts# AUDIT_OUTPUT_PREFIXES` (lines 22-31) and its use at line 50.
+## Current findings
 
-The gate enumerates `agent-readiness/`, `agent-readiness-v2/`, `agent-readiness-v3/`, `agent-sales-readiness/`, `agent-environmental-readiness/`, `agent-extra-readiness/`, `testing-readiness/` as strings, but the actual audit outputs live under `prompt_results/`. Runtime probe: `bun run check` failed at `file-size` because `prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.json` (1,558 lines) and `.raw.txt` (1,560 lines) were treated as new oversized source files.
+### F1 — Medium **[SRC]** Runtime source comment names an audit folder
+**Location**: `src/farmbench/runner/lifecycle-drivers-environmental.ts:1462`, `FLOWER_SALES_LENSES` doc block.
+`Sync: ids must match the numeric prefixes in sales-prompts/59-65.` couples a shipped counterfactual-lens constant to a prompt folder. The ids themselves are value-bearing and must not change.
+**Fix**: reword only the comment to `Sync: lens ids are the published counterfactual ids; keep them stable across releases.` No code/value/hash change; verify with `bun run types` and `bun test tests/unit/wire-canonical-helpers.test.ts` (8/8 pass [RT]). `zz-todo-v3-contracts.test.ts` currently reports 37 pass / 1 unrelated CLI-leaderboard fail at `:793` [RT].
 
-**Fix**: delete the literal-prefix list; exclude the operator-configured output root, e.g. `const AUDIT_OUTPUT_ROOTS = ['prompt_results/']` (optionally read from config/env), and keep the `lat.md/` prose exemption. Then re-run `bun run check`. This removes the coupling and stops audit artifacts from blocking the gate. Do not raise `MAX_LINES` or update `file-size-baseline.json` as a workaround.
+### F2 — Medium **[SRC]** Knowledge graph embeds concrete prompt/output folder paths
+**Locations**: `lat.md/agent-readiness.md:57,59,63,65,121`; `lat.md/flowers.md:55`; `lat.md/testing-readiness.md:5,9`.
+The concepts (agent readiness, provider-free audits, lens ids) are legitimate; the literal folder paths are not. `agent-readiness.md:121` points at `agent-readiness/crops-only-farmer/findings-and-fixes.md` as the owner of a durable claim.
+**Fix**: reword folder paths to capability wording, move the durable claim into the lat section, preserve live `[[src/...#symbol]]` links, then re-run `node_modules/.bin/lat check` (currently green [RT]).
 
-## F2 — Low **[S]** Production source comment names a prompt folder as id authority
+### F3 — Info **[SRC]** Residual literal-prefix list in the gate
+**Location**: `scripts/check-file-length.ts:23-32`. Legacy folder names remain alongside the working `prompt_results/` exclusion. No functional gap; propose a single operator-configured output root as robustness cleanup. Do not touch the baseline file.
 
-**Location**: `src/farmbench/runner/lifecycle-drivers-environmental.ts:1462`, inside the `FLOWER_SALES_LENSES` doc block.
+### F4 — Info **[SRC]** `scenario` is not audit coupling
+`core/rng.ts` streams, `engine/scenario.ts`, opening scenarios, catalog schemas and the manifest use `scenario` as domain vocabulary. No fix.
 
-`Sync: ids must match the numeric prefixes in sales-prompts/59-65` makes a runtime counterfactual-lens constant describe its provenance via an audit folder. The ids themselves (`59-florist-direct-bunch-farmer`, …) are value-bearing and must not change.
-
-**Fix**: reword only the comment to `Sync: lens ids are the published counterfactual ids; keep them stable across releases.` No code, value, or hash change; re-run `bun run check` and golden/determinism tests afterwards.
-
-## F3 — Low **[S]** `lat.md/` embeds concrete prompt/result folder paths
-
-**Locations**: `lat.md/agent-readiness.md:41,57,59,63,65,69,71,121`; `lat.md/testing-readiness.md:5,9`; `lat.md/flowers.md:55`.
-
-The concepts (agent readiness as a design goal, provider-free audits as a test class, counterfactual lens ids) are legitimate; the literal folder paths are not. `agent-readiness.md:121` additionally points at an audit output file `agent-readiness/crops-only-farmer/findings-and-fixes.md` as the home of a finding list — a durable doc should own the claim.
-
-**Fix**: replace folder-path references with capability wording and move the durable claim from the audit output into the lat section, keeping any live `[[src/...#symbol]]` links. Run `node_modules/.bin/lat check` after to confirm no stale wiki link remains.
-
-## F4 — Info **[S]** `scenario` keyword is not audit coupling
-
-**Locations**: `src/farmbench/core/rng.ts#RNG_STREAMS`, `src/farmbench/engine/scenario.ts`, `src/farmbench/engine/state/opening-scenarios.ts`, `src/farmbench/catalog/schemas.ts`, `src/farmbench/api-manifest.json:866-867`.
-
-These are domain vocabulary (opening scenarios, difficulty tiers, scenario-library run modes). Removing them would damage the product description. No fix.
-
-## F5 — Info **[R]** Validation blocker outside this audit's scope
-
-`bun run check` exits 1 at `file-size` (F1 plus two unrelated `observe-*.ts` one-line growths from parallel work); `bun run cycles` exits 1 on a 71-module engine import cycle; `bun test` exceeded the 600 s harness timeout during `cli.test.ts`. None were caused by this analysis, and none were "fixed" by modifying the tree. Re-run the full chain after F1 lands and the parallel work settles.
+### F5 — Info **[RT]** Validation blockers outside scope
+`api:check` (stale manifest), `file-size` (four grown source files), `arch`/`orphans` (`engine/livestock/call-vet.ts`), `unused-exports` (3 new), `cycles`, `reference:check` (seed-2 profit drift) and golden `catalogHash` drift all fail on the current tree. None were caused by this analysis and none were "fixed" by editing the tree.
 
 ## Verification posture
-
-- Zero audit-folder references in production paths **cannot be asserted yet**: six groups remain, listed in `step-6-validation.md`. Implementation of F1-F3 is a separate operator request.
+- Zero audit-folder references in production paths: **not asserted** — one source comment remains (F1) plus three gate strings (F3).
 - No source, test, config, `lat.md/`, README, golden, or audit folder outside this output folder was edited.

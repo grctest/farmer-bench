@@ -1,28 +1,29 @@
-# Stage 3 — Rule setup and enabling tools (claim refuted)
+# Stage 3 — Rule setup and enabling tools
 
-**Verdict: Fully functional — the advertised "seam gap" is not present in current source.** Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. RM-01 **resolved**.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `set_milking` **is** in `AUTOMATION_RULE_KINDS` | `src/farmbench/engine/state/advanced-systems-state.ts:370-377` (item `:376`) | source-verified |
-| `set_automation` validates against that list | `tools/registry/operations.ts:365`; `advanced-systems-state.ts:392` | source-verified |
-| `lat.md` agrees it is schedulable | `lat.md/scheduler.md:61`, `lat.md/entity-readiness-implementation.md:31` | committed-artifact |
-| `assetForRule(state,'set_milking',herdId)` is also a parlor-capacity lookup | `src/farmbench/engine/scheduler/capacity.ts:263` | source-verified |
+| `set_milking` IS a member of `AUTOMATION_RULE_KINDS` (no gap) | `engine/state/advanced-systems-state.ts:370-379` (`:376`) | source-verified |
+| `set_automation` validates against this list | `tools/registry/operations.ts:365` | source-verified |
+| `assetForRule(state,'set_milking',herdId)` binds dairy-parlor asset | `automation.ts:525-530`, `scheduler/capacity.ts:263` | source-verified |
+| Night routes `set_milking` to robotic-milker asset | `automation.ts:522-530`, `:586-587` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `set_automation(kind='set_milking', herdId, assetId?)` is accepted; it is not a gap.
-- **Handler.** Rule persisted with exact asset binding; Night `runNightAutomations` resolves the rule to a serviced `robotic_milker` asset via `assetForRule` (`automation.ts:523-528`).
-- **Night caller.** `runNightAutomations` comments explicitly say `set_milking` reaches the robotic milker through the rule-bound path (`:520-522`, `:584-585`).
-- **State + invariants.** Rule list validated (`invariants-advanced-systems.ts:180`).
-- **Observation / alert.** Unbound rule → advisory notice.
-- **Ledger / NAV.** No posting for rule setup.
-- **Exact source symbols.** `AUTOMATION_RULE_KINDS` `advanced-systems-state.ts:370`; `assetForRule` `automation-assets.ts:294`; `set_automation` `operations.ts:365`.
-- **Evidence class.** source-verified (plus committed-artifact docs); no runtime probe.
+- **Public tool/schema:** `set_automation` with `kind='set_milking'`, herdId, assetId?.
+- **Registration/availability:** validates against `AUTOMATION_RULE_KINDS`; unbound is advisory.
+- **Handler:** `set_automation` (`operations.ts:365`) accepts the kind; `assetForRule` selects the milker.
+- **Engine mutation:** rule record with binding.
+- **Scheduler/Night:** Night pass resolves bound asset (`automation.ts:525`).
+- **Persisted state/invariants:** rule record; `state/invariants.ts:104`.
+- **Observation/alert:** enabling tool named if unbound.
+- **Ledger/NAV:** no cash at setup.
+- **Exact symbols:** `AUTOMATION_RULE_KINDS` `advanced-systems-state.ts:370/:376`; `assetForRule` `automation.ts:525`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **RM-01 (High):** the brief's stage-3 instruction ("`set_milking` is NOT a member … advertised but unreachable") is stale and contradicted by source and current docs. Correct it; do not file a false capability gap.
-- `assetForRule` serves double duty as a parlor-capacity gate (`capacity.ts:263`), as the brief notes — verified.
+Brief's claimed "advertised but unreachable" gap is stale (RM-01 resolved, source-verified). `set_milking` reachable through `set_automation` (pass). Dairy-parlor capacity lookup also uses `assetForRule` (pass).

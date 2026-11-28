@@ -1,36 +1,41 @@
-# Stage 05 — Field condition and trafficability (hill_quarter_160)
-**Stage verdict:** Partially functional
+# Stage 05 — Field condition and trafficability (hill quarter 160 (`hill_quarter_160`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Trace waterlogging, crust/compaction/stone, erosion/runoff, microclimate and field status.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85` (400), `#soilTrafficabilityReason` (462), `#isTrafficable` (630), `#waterStress` (620), `#updateSoilWithFlux` (491), `#erosionLossKgHaPerYear` (1117) and `#phosphorusPotassiumRunoffKgHa` (1250) exist (source-verified).
-- `observability.ts#get_field_status` publishes soilWaterMm, waterFilledPoreSpace, trafficable, trafficabilityReason, erosionLossKgHa, stoneLoad, compaction, hailDamagePct, frostDamagePct and floweringHotDays (517-629) (source-verified).
-- The helpers are read before field work through the work-order gates; no caller-forged trafficability value reaches settlement (source-verified).
+Verify trafficability, water stress, erosion/runoff and microclimate are read before work and published.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `soil.ts#isTrafficable`/`#soilTrafficabilityReason` (6 callers) and `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85` (400) are live (source-verified).
+- `waterStress` (live soil.ts path), `#updateSoilWithFlux`, `#erosionLossKgHaPerYear`, `#phosphorusPotassiumRunoffKgHa` are live (source-verified).
+- `observability.ts` publishes `trafficable` (523), `trafficabilityReason` (570), `erosionLossKgHa` (606), hail/frost damage (632-633); `get_erosion_status` (2290-2319) and `get_field_microclimate` (2144-2211) expose runoff and frost/hail microclimate (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Trafficability/water | engine/soil.ts:400,462,491,620,630 | source-verified | yes |
-| Erosion/runoff | engine/soil.ts:1117,1250 | source-verified | yes |
-| Field status disclosure | tools/registry/observability.ts:517-629 | source-verified | yes |
+| Trafficability/water gates | engine/soil.ts#isTrafficable:400; #waterStress; #updateSoilWithFlux | source-verified | yes |
+| Erosion/runoff/microclimate observed | tools/registry/observability.ts#get_erosion_status:2290; #get_field_microclimate:2144 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Trace waterlogging, crust/compaction/stone, erosion/runoff, microclimate and field status.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify trafficability, water stress, erosion/runoff and microclimate are read before work and published.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
-- F-04: Rotation-quality helper chain has no live caller
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+- None.
+
 ## Conclusion
-hill_quarter_160: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+hill quarter 160 (`hill_quarter_160`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

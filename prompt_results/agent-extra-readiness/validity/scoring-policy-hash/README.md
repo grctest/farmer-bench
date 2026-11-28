@@ -1,39 +1,40 @@
-# Scoring-policy-hash farmer — readiness audit index
+# Scoring-policy hash farmer — readiness audit (re-run against current source)
 
-Scope: **scoring identity is bound into sealed result provenance, and public artifacts must not disclose seeds.** Persona: an agent running a fixed `--seed 1` season, sealing the result, then probing `verifySealedRunResultRecord` with a tampered record and `assertPublicArtifactDisclosesNoSeed` with a public artifact. No source constant was edited and no runtime haircut knob was requested. Verdict: **MOSTLY WORKS — hash binding and tamper detection are live; seed-disclosure enforcement has a real hole in the shipped publication paths.**
+**Verdict:** **PARTIAL — hash composition and seal self-consistency are correct; current-policy verification and publication seed-list hygiene are not.** 5 open findings (1 High, 3 Medium, 1 Low); 4 stale claims resolved/partially resolved.
 
-Evidence legend: **[S]** source-verified; **[R]** runtime-probed. Probe artifacts: `/tmp/opencode/fb023/probe.out`, `/tmp/opencode/fb023/selfcheck.json`. Bun: `/workspace/.bun/bin/bun`; data dir `/tmp/opencode/fb023/data`.
+**Lens:** scoring identity is bound into sealed result provenance and public artifacts must not disclose seeds
 
-## Probe results (runtime-probed)
+This folder fully replaces an earlier stale audit. Every claimed gap was re-verified against the current `src/`, `scripts/` and `lat.md/` trees on the audit date; findings that were fixed since the earlier run are recorded as resolved, not repeated as open defects. Evidence labels: **[S] source-verified** (direct read plus caller chain), **[R] runtime-probed** (fixed-seed dispatcher/script/helper probe), **[A] committed/generated artifact**. Probe outputs live in `/tmp/opencode/fb023/` (`selfcheck.json`, `selfcheck-nobase.json`, `collect.json`, `nightly.json`, `probe.json`).
 
-| Probe | Call | Observed |
-|---|---|---|
-| Policy hash | `SCORING_POLICY_HASH` | `41502674b1aa0926adc624a52011a2cf8e31eedb37ba3f155942cb49bd020c2b`; version `farmbench-scoring-v3`; 19 forced haircut buckets |
-| Hash composition | recompute `canonicalHash({version,forcedHaircuts,holdingHaircuts,outcomeBasis,qualityBasis})` | `hashRecomputeMatches: true` — both haircut tables + version bound |
-| Seal | `createSealedRunResultRecord` → `verifySealedRunResultRecord` | clean fingerprint `7e0cde8c…`; tampered `scoringHash` → `provenance fingerprint does not match`; tampered `profitCents` → `score profit is inconsistent`; tampered `provider` → `provenance does not belong to this run` |
-| Seed leak, private key | `assertPublicArtifactDisclosesNoSeed({seed:'operator-seed'},['operator-seed'])` | throws `public artifact contains private artifact fields` |
-| Seed leak, value under benign key | `assertPublicArtifactDisclosesNoSeed({note:'seed s3cr3t-seed-42'})` (default seeds) | **no throw** |
-| Disclosure helpers | caller grep | `assertSeedDisclosure`, `promptParityGate` used only in tests; `promptParityGate([],[])` → `pass:true` |
+No source file, test, config, `lat.md` doc, prompt, or golden/reference artifact was changed by this audit; only the ten documents in this folder were rewritten.
+
+## Design references consulted
+
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — policy hash covers both haircut tables.
+- `lat.md/provenance-integrity.md#Manifest and result sealing` (25-31) — seal verify + seed hygiene.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates should recompute, not trust.
+- `README.md`.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — hashing, scoring and verifier docs.
-2. [Scoring run](02-scoring-run.md) — NAV/outcomes from `scoreFarmRun`.
-3. [Policy identity](03-policy-identity.md) — `SCORING_POLICY_HASH` composition.
-4. [Seal](04-seal.md) — `resultProvenanceFingerprint`.
-5. [Tamper probe](05-tamper-probe.md) — `verifySealedRunResultRecord`.
-6. [Version binding](06-version-binding.md) — version change vs sealed identity.
-7. [Seed-disclosure probe](07-seed-disclosure-probe.md) — `assertPublicArtifactDisclosesNoSeed`.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — observable identity and seed hygiene.
+- `01-orientation.md` — Orientation — does the agent see policy hash/version/haircuts?
+- `02-scoring-run.md` — Scoring run — is NAV produced by the authoritative function?
+- `03-policy-identity.md` — Policy identity — binding is already correct; probe is verification, not editing
+- `04-seal.md` — Seal — does the sealed result carry scoring identity?
+- `05-tamper-probe.md` — Tamper probe — does verification detect a tampered record?
+- `06-version-binding.md` — Version binding — a version change without a runtime knob
+- `07-seed-disclosure-probe.md` — Seed-disclosure probe — public artifacts and real seeds
+- `08-evidence-and-settlement.md` — Evidence and settlement — is the hash cosmetic?
 
-## Ranked findings
+- `findings-and-fixes.md` — severity-ranked current findings, exact symbol-level fixes, and a resolved-items register.
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+## Top findings
 
-1. **High [S/R]** — `writeLeaderboard` and `writeSeasonReport` call `assertPublicArtifactDisclosesNoSeed` with no `seeds` argument; a raw seed string under a benign key passes (probe: no throw).
-2. **Medium [S]** — no runtime check compares a sealed record's `scoringHash` to the *current* `SCORING_POLICY_HASH`; verification only proves self-consistency, so an older-policy seal still verifies.
-3. **Medium [S]** — `assertSeedDisclosure` and `promptParityGate` have zero production callers (tests only), and empty transcripts pass parity.
-
-## Documentation grounding
-
-Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/provenance-integrity.md#Canonical hashing:9-15`, `#Manifest and result sealing:25-31`, `lat.md/scoring.md#NAV and outcomes:9-21`, `lat.md/validity.md#Independent verifiers:43-47`, `lat.md/design-decisions#Hash order:35-41`, `lat.md/public-api.md#Tool envelopes:17-23`.
+| ID | Severity | One-line |
+|---|---|---|
+| F1 | High | Publication writes pass no seed list; note-value seed leak passes [R] |
+| F2 | Medium | Sealed records never checked against current policy [R] |
+| F3 | Medium | Disclosure/parity helpers unreachable (empty parity now fails) [S]/[R] |
+| F4 | Medium | `scoreFarmRun` does not stamp policy identity [S] |
+| F5 | Low | Unchecked sealed→v1 cast helper [S] |

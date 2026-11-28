@@ -1,20 +1,37 @@
 # Stage 7: Profit and repeatability — feed-hazard auditor farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially repeatable** — hazards and mitigations persist across ticks; a second feeding cycle is mechanically possible. Economic viability: **Not verifiable** (no fixed-seed comparison).
+Technical support: **Not verifiable**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Avoided-loss economics modeled | hazard penalties/milk dump `registry-livestock.ts:678-687`, Night shrink `market-system.ts:362-420` | source-verified | mechanics only |
-| Disposal/mitigation cost posts | `feedSafetyFollowup` dispose `:1229-1240`; `dryBatch`/`aerateStorage` `storage.ts:1519-1523` | source-verified | pass |
-| Repeat cycle guard paths | quantity/lot/component guards `registry-livestock.ts:440-449,607-623`; quarantine gate `:428-438` | source-verified | pass |
-| Fixed-seed 365-day path | no probe performed | not re-probed | cannot claim |
-| Seed-1 profitability | not used as proof | historical | cannot claim |
+| Safe replacement + second feeding cycle | `source structure only` | source-verified | not re-probed |
+| Avoided health/mortality losses → cash/NAV | `engine/livestock-tick.ts / scoring.ts` | source-verified | source-verified linkage only |
 
 ## Complete trace
-- **Persistence**: state-derived lot truth consumed by feed, Night and sale; rejection paths return original state (non-destructive).
-- **Invariants/NAV**: `assertStateInvariants`, `scoreFarmRun`.
-- **Economics**: costs are real (feed debit, disposal value debit, drying cost); avoided losses require a run to quantify.
+- **Public tool/schema**: `get_herd_status` / `get_storage_status` end-of-run reads.
+- **Registration/availability**: Documented fixed seed required (design default; no run claimed).
+- **Handler**: Feed + storage + feed-safety handlers.
+- **Engine mutation**: Persisted lot truth across ticks/year.
+- **Scheduler/Night caller**: Night storage/herd passes each tick.
+- **Persisted state/invariants**: Invariants survive year boundary.
+- **Observation/alert**: Hazard/recovery visibility partial (F3/F4).
+- **Ledger/NAV settlement**: Ledger/NAV post once; no run evidence.
+- **Exact symbols/evidence**: Source-verified structure; runtime not re-probed.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Mechanical second cycle exists; avoided-loss economics not re-probed.
+
+## Findings
+F1/F2 block the refusal edge; economic viability Not verifiable. Source-verified; no run.

@@ -1,27 +1,27 @@
-# Stage 3 — Standing as gating credential and reputation
+# Stage 3 — Standing as the gating credential, and reputation
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `get_reputation` elevator score/band | `src/farmbench/tools/registry/community.ts:289-352` | source-verified |
-| Price/terms multipliers | `src/farmbench/engine/reputation.ts:106-114` | source-verified |
-| `recordBuyerSale` canonical writer | `src/farmbench/engine/buyer-standing.ts:121-123` | source-verified |
-| Observation reputation rows | `src/farmbench/engine/observe.ts:1820-1824` | source-verified |
+| Bounded 0..100 score, default 50 | `src/farmbench/engine/reputation.ts:71,83-85,393-400` | source-verified |
+| `getBuyerStanding` no caller score | `src/farmbench/engine/buyer-standing.ts:81-126` | source-verified |
+| Buyer key read by settlement | `src/farmbench/tools/registry/advanced-systems.ts:612-623` | source-verified |
+| Standing priced in NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
 
 ## Complete trace
 
-- Sale handler reads `getBuyerStanding(state, dest)` and ignores caller price/premium/basis (`logistics.ts:1461-1469`).
-- Standing is bounded 0..100, persisted, and blended with delivery standing and regulator factor.
-- `open_negotiation` ignores caller `relationshipScore` (`advanced-systems.ts:393-395`).
+- `getReputationScore`/`counterpartyReputationMultipliers` read persisted score; `adjustReputation` is the only bounded writer.
+- `settle_negotiated_sale` checks `buyerStandingBlock` before sale; caller price/grade ignored (`ignoredArgs`).
+- NAV prices buyer/neighbour standing (`scoring.ts:400-428`), though `reputation.ts:7` header still claims otherwise (landlord LD-05 analogue).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Standing is observable, bounded, persisted and consequential to price/terms.
-- No caller override path found.
+- Standing reported/bounded/persisted — yes. No caller injection — yes. Shifts price within published band — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md` (EL-01 identity).

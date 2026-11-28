@@ -1,46 +1,40 @@
-# Stage 2: Registration and loads — sprayer-hygiene farmer
+# Stage 2 — Registration and loads
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-Machine registration, pesticide records, mode-of-action mapping, caps, quantity/shelf-life units and the stored-product → spray-inventory link.
+`manage_sprayer action=register|inventory`, pesticide mode mapping, duplicate/cap handling, quantity/shelf-life units, storage-to-inventory link.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `manage_sprayer` register/inventory (`field_work`, `M/A/E`), single entry at order 93.1 | source-verified |
-| Provider schema / aliases | Fallback keys include `machineId/machine_id`, `productId/product_id`, `quantityL`, `shelfLifeDays`, `legal`; handler also accepts `verb` (omitted from fallback) | source-verified |
-| Dispatcher validation | `numberArg(input,'quantityL',0)`, `numberArg(input,'shelfLifeDays',365)`; positive quantity checked in engine | source-verified |
-| Handler | `tools/registry/sprayer-hygiene.ts:44-63` (register), `:147-174` (inventory) | source-verified |
-| Engine mutation | `engine/sprayer-hygiene.ts#registerSprayer` (174-199) appends a bounded machine; `#inventoryPesticide` (554-588) appends a bounded storage record with `PRODUCT_MODE` mapping at line 17 | source-verified |
-| Scheduler / Night caller | `drainSprayerForLayUp` (414) clears residue at lay-up via `machinery-system.ts:1614` | source-verified |
-| Persisted state / invariants | `MAX_SPRAYER_MACHINES=12`, `MAX_STORAGE_RECORDS=24`; duplicate id → `ALREADY_CONTAINED`, cap → `RECORD_CAP_EXCEEDED`; `assertSprayerHygieneState` enforces bounds | source-verified |
-| Observation / alert | `status` lists machines and stored expiry; `sprayerHygieneAlerts` flags residue and expired stock | source-verified |
-| Ledger / NAV / scoring | Registration and inventory post `costCents: 0` — no cash movement, no purchase | source-verified |
+| Exposed | register/inventory actions present once in registry group. | source-verified |
+| Reachable | opt-in seam; status/readers work without registration. | source-verified |
+| Executed | `registerSprayer`/`inventoryPesticide` mutate the seam synchronously. | source-verified |
+| Effective | mode mapped via `PRODUCT_MODE`; efficacy read by `storageEfficacyFactor`. | source-verified — but partial (H-36-2, M-36-1) |
+| Observable/recoverable | `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `VALIDATION_ERROR` specific. | source-verified |
+| Settled/durable | caps 12 machines / 24 storage records; `assertSprayerHygieneState`. | source-verified |
+| Repeatable/economical | duplicate rejected; but free stock can be minted. | source-verified — H-36-2 |
+
+## Complete trace
+- **Tool/action and schema:** `manage_sprayer action=register|inventory`; aliases `verb`/`siteId` now admitted by `fallbackArgKeysFor`.
+- **Handler:** `tools/registry/sprayer-hygiene.ts` → `registerSprayer:174`, `inventoryPesticide:554`.
+- **Engine mutation:** appends `{machineId}` or a `PesticideStorageRecord`; `data.costCents:0`.
+- **Scheduler/Night caller:** none for registration/storage.
+- **Persisted state/invariants:** `MAX_SPRAYER_MACHINES=12`, `MAX_STORAGE_RECORDS=24`.
+- **Observation/alert:** expired stock alert in `sprayerHygieneAlerts:668-677`.
+- **Ledger/NAV:** no charge on either action (H-36-2).
+- Exact symbols: src/farmbench/engine/sprayer-hygiene.ts#registerSprayer:174 / #inventoryPesticide:554 / #productMode:26 / #storageEfficacyFactor:627.
 
 ## Positive path
-
-`register` with a non-empty `machineId` creates the opt-in seam; `inventory` with a known `PRODUCT_MODE` product, positive `quantityL` and `shelfLifeDays>0` stores an expiry-stamped lot (`expiryDay = min(365, day + floor(shelfLifeDays))`).
+Register a real machine and inventory fresh stock; efficacy multiplier reads 1.0.
 
 ## Negative / guard path
+Register a fabricated machine id — assert `UNKNOWN_MACHINE` (currently accepted: M-36-1); inventory 0 L — assert `VALIDATION_ERROR`.
 
-Empty `machineId` → `VALIDATION_ERROR`; duplicate → `ALREADY_CONTAINED`; 13th machine or 25th storage record → `RECORD_CAP_EXCEEDED`; unknown product or non-positive quantity → `VALIDATION_ERROR`. Rejections return the pristine `state` (non-destructive).
+## Findings raised in this stage
+H-36-2 (High), M-36-1 (Medium). L-36-5/L-36-7 fixed (fallback aliases now admitted).
 
-## Exact source citations
-
-- `src/farmbench/engine/sprayer-hygiene.ts#PRODUCT_MODE`, `#registerSprayer`, `#inventoryPesticide`, `#storageEfficacyFactor`
-- `src/farmbench/tools/registry/sprayer-hygiene.ts#manage_sprayer`
-- `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **M-36-1 (Medium):** `registerSprayer` (line 179) checks only `machineId.length===0`; it never checks `state.machinery` or catalog equipment. Any invented id becomes a "registered sprayer". Fix: require a delivered/identifiable machine id.
-- **H-36-2 (High):** `inventoryPesticide` (554-588) accepts caller-set litres and shelf life with no purchase or ledger; `storageEfficacyFactor` (627-641) uses `.find()` — the first product match only — ignoring quantity, later lots, and the fact that more stock may be fresh. Stored quantity is never decremented by `createSprayWorkOrder` (which reads `state.inventory` lots instead, see `registry-work-orders.ts:1568-1574`), so the "stored pesticide → spray inventory" link is absent.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

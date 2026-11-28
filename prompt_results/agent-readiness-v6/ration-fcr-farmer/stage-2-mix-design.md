@@ -1,21 +1,19 @@
-# Stage 2 — Mix design (ration and FCR farmer)
+# Stage 2 — Mix design — ration-and-FCR farmer
 
-**Stage verdict: Fully functional (technical).** Input lots, TMR mixing and feed actions are registered with the livestock-only gate; rations are scored from persisted components, and every declared component is backed by a real kg lot. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `order_input` | product id, quantity | `inputsToolEntries` `src/farmbench/tools/registry/inputs.ts` | catalog-priced lot with `dueDay`/`etaTick` | Night delivery | `NEEDS_INPUT_DELIVERY` | source-verified |
-| `mix_tmr` | components, quantityKg | `inputsToolEntries`; `LIVESTOCK_ONLY_TOOLS` gate in `registry.ts:708` | creates `tmr-ration` lot from >=2 feed lots (`TMR_COMPONENTS`) | — | — | source-verified |
-| `manage_livestock action=feed` | `components`, `rationId`, `quantityKg`, `phase`, `transitionDays`, `bunkCmPerHead` | `manageLivestock` `src/farmbench/tools/livestock/registry-livestock.ts` | `evaluateRation` at :497; sequential lot debits :588-660; `consumedComponents` :751 | Night gain/health via `herdDiscipline` | `INSUFFICIENT_INVENTORY` | source-verified |
+| `order_input` | product, quantity | inputsToolEntries | lots with integer quantities and cost | storage persistence | lot ids observable | source-verified |
+| `mix_tmr` | components, rationId | inputsToolEntries with livestock-only gate | creates `tmr-ration` lot from at least two feed lots | none | mixed lot observable | source-verified |
+| `manage_livestock action=feed` | components, rationId, quantityKg, phase, transitionDays, bunkCmPerHead | manageLivestock | `feedLivestock` debits each component lot with integer shares | gain via `evaluateRation` → `herdDiscipline` → `advanceHerdForTick` | rejects short lots without partial debit | source-verified |
 
 ## Complete trace
 
-The feed handler builds `rationComponents` from a persisted TMR mix when present, otherwise from the declared components plus the source lot. It validates each component exists as a kg lot, splits `quantityKg` into integer shares with remainder distributed, and refuses the whole call if any component lot cannot cover its share. Value is removed proportionally from each lot and recorded in `componentLots` with `valueCents`, so a caller cannot claim a complete ration by consuming one lot (RF-01 closed). `evaluateRation` is also consumed by `herdDiscipline` (`src/farmbench/engine/livestock-husbandry.ts:290`), so completeness is a production variable, not only a response field.
-
-## Findings raised in this stage
-
-- None. RF-01 closed.
+`mix_tmr` is livestock-gated in `availableToolsForState` (`LIVESTOCK_ONLY_TOOLS`); feed calls debit real lots with integer-share allocation and reject short lots without partial inventory consumption. `evaluateRation` results reach gain through `herdDiscipline`, so scoring is not purely response text. No blocker.

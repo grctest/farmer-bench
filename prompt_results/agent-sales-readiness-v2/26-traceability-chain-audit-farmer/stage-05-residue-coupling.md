@@ -1,24 +1,27 @@
-# Stage 5: Residue coupling
+# Stage — Residue coupling
 
-**Auditor question.** Call residueTestOutcome through the public sale surface; does lineage affect the outcome?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-A traced lot should face lower foreign-matter risk than an untraced one.
+Does lineage influence the residue outcome through the public surface?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-**Stale cited path:** `residueTestOutcome` is defined in `engine/food-safety.ts:132-190`, not `tools/livestock/registry-livestock-sales.ts`. The live sale path uses `residueTestAcrossLots` (`food-safety.ts:240-270`), called at `registry-livestock-sales.ts:631` and `tools/registry/markets.ts:752`, and passes `traceable: traceabilityComplete(lot)`. `UNTRACEABLE_FOREIGN_MATTER_RISK=0.2` (`food-safety.ts:126`) is applied only when `traceable===false` (`:157-158`). A public residue-lab tool also calls `residueTestOutcome` directly (`tools/registry/food-safety-residue-lab.ts:142`).
+`src/farmbench/engine/food-safety.ts#residueTestOutcome:132`; `tools/registry/food-safety-residue-lab.ts:128`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-Source-verified; no residue draw was dispatcher-observed in this audit.
+## Verified result
 
-## Verdict
+WORKS — lineage changes the seeded residue draw. The prompt's cited path (`registry-livestock-sales.ts#residueTestOutcome`) is stale.
 
-**WORKS for coupling; finding recorded for the stale symbol location in the prompt.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Correct the citation to `engine/food-safety.ts#residueTestOutcome`; no code fix needed for coupling.
+## Fix pointer
 
+Correct the citation in the audit record; no code change required.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

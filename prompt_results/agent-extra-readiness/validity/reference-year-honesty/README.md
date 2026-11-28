@@ -1,25 +1,28 @@
-# Audit index — reference-year-honesty farmer (validity/03)
+# 03 — Reference-year-honesty farmer: re-run against current source
 
-**Verdict: PARTIAL.** The drift check genuinely recomputes finalHash, outcome, profitable, opening/terminal NAV, profit and harvested-lot counts from committed seeds and fails on numeric drift; it deliberately imposes no profitability floor. But the verdict is console-only — it is not a gating status consumed by `validity-gates.ts` or `release.ts` — and `readReferenceArtifact` performs no schema validation.
+Audit lens: reference-year artifacts are recomputed from committed seeds (finalHash, outcome, NAV, profit, lot counts) and checked for drift, with no profitability floor on the reference itself. Re-run 2026-11-28; stale deliverables replaced wholesale.
 
-**Lens.** Whether reference-year artifacts are honestly recomputed and checked, with no profitability floor — not general profitability.
+Design basis: `lat.md/validity-evidence.md#Baselines`, `lat.md/validity.md#Publication gates`, `lat.md/scripts-and-tooling.md#Calibration and release`, `README.md`.
 
-**Method.** Non-test `lat.md` docs + `README.md` read first; source chains traced. A runtime attempt `node scripts/check-reference-year.ts` failed with `ERR_UNSUPPORTED_ESM_URL_SCHEME` for `bun:` specifiers (bun is not installed); **no check-reference-year result is claimed as run**. All findings are source-verified unless labelled otherwise.
+## Verdict
 
-## Documents
+**HONEST CHECK, STALE ARTIFACT.** The boolean-only drift seam is **resolved** — the check compares all numeric fields and hashes. However `bun run reference:check` currently **FAILS** on the committed artifact (seed-2 hash/NAV/profit drift plus stale prose), and the drift verdict is not wired into the release workflow. Open findings: 2 (1 high, 1 medium). One low/informational note on the deliberate absence of a profitability floor.
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Pass — fields identified |
-| 2. Reference run | [stage-2-reference-run.md](stage-2-reference-run.md) | Pass source-verified; probe blocked |
-| 3. Artifact read | [stage-3-artifact-read.md](stage-3-artifact-read.md) | Fail — raw parse/cast, no validation |
-| 4. Independent recompute | [stage-4-independent-recompute.md](stage-4-independent-recompute.md) | Pass source-verified |
-| 5. Drift check | [stage-5-drift-check.md](stage-5-drift-check.md) | Pass — numeric fields compared |
-| 6. Boolean-only probe | [stage-6-boolean-only-probe.md](stage-6-boolean-only-probe.md) | Pass — suspicion false; probe blocked |
-| 7. Profitability floor | [stage-7-profitability-floor-probe.md](stage-7-profitability-floor-probe.md) | Pass — no floor, flag consistency enforced |
-| 8. Evidence/settlement | [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fail — console-only, not release-gating |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 5 findings |
+## Stage index
 
-## Key anchors
+1. [Orientation](stage-1-orientation.md) · 2. [Reference run](stage-2-reference-run.md) · 3. [Artifact read](stage-3-artifact-read.md) · 4. [Independent recompute](stage-4-independent-recompute.md) · 5. [Drift check](stage-5-drift-check.md) · 6. [Boolean-only probe](stage-6-boolean-only-probe.md) · 7. [Profitability-floor probe](stage-7-profitability-floor-probe.md) · 8. [Evidence and settlement](stage-8-evidence-and-settlement.md) · 9. [Findings and fixes](findings-and-fixes.md)
 
-`lat.md/validity-evidence.md#Baselines`, `lat.md/validity.md#Publication gates`, `lat.md/scripts-and-tooling.md#Calibration and release`; `scripts/reference-year-common.ts:22` `computeReferenceAttempts`, `:62` `readReferenceArtifact`; `scripts/check-reference-year.ts:21` `PUBLISHED_PROFITABILITY_FLOOR_CENTS`, `:83-95` numeric comparisons; `src/farmbench/validity/gates.ts:113` `ReferencePolicyEvidence`; `scripts/release.ts:30` `RELEASE_COMMANDS`.
+## Probe log (re-run 2026-11-28 against current source)
+
+| Command / harness | Observed result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`) |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`; 4 phase ticks; stateHash `e4f7b0d0…58e8a56` |
+| `bun run farmbench publish <nested v1..v10 evidence>` | exit 2; **all** V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat ValidityEvidenceInput>` | exit 2; V1,V3,V10 fail (no verifier/board); V2,V4–V9 pass |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | empty report 9/9 fail; all-null knobs V1 fail; pinned knobs V1 pass with verifier, fail without; V3 fails with missing/null verifier; waiver expired/out-of-range/wrong-sourceVersion all rejected |
+| `bun run reference:check` | **FAILS** — seed-2 `finalHash`, `terminalNavCents` (8632619 != 8626432), `profitCents` (-26548381 != -26554568) drift; README.md + lat.md/validity-evidence.md prose drift |
+| `bun run calibration:report -- --report-only` | `status: blocked`; 560 blockers; bands 91 total / 82 pass / 7 documented / 2 missing; gate blocked; 5 accepted, 2 rejected deviations |
+| git blame | replay-base fix `d65e9624` (2026-11-28), waiver sourceVersion fix `d65e9624`, V1/V3 fail-closed `285efe96`/`d65e9624`, numeric drift fields `e52d9538` |
+
+Evidence labels: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed; `[committed-artifact]` = checked-in artifact or git blame. No source, test, config, lat.md, prompt or reference artifact was modified.

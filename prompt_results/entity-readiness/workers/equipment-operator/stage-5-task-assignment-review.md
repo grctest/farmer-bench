@@ -2,44 +2,39 @@
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-operator` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus hired operators as default capacity, horizon 365 days / M-A-E-N. Operator is working capacity only; no off-duty simulation.
-
-**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Qualified binding | operatorQualifiedForOperation passed as isQualified in delegateWorkOrder (tools/registry/delegation.ts) | source-verified | rejection code OPERATOR_NOT_QUALIFIED |
-| Foreman review boundary | worker.role foreman block (scheduler/index.ts:308); FOREMAN_BLOCKED_OPERATIONS | source-verified | spray/harvest must be owner-reviewed |
-| Rollback | delegateWorkOrder returns unchanged state on rejection (delegation.ts:582-656) | source-verified | no hours consumed |
+| Qualified binding only | `operatorQualifiedForOperation` (`scheduler/index.ts:270-393`) | source-verified | binding fails unless all gates pass |
+| Delegation under review | `delegateWorkOrder` (`delegation.ts:590-622`), `verifyTask` (`:221-324`) | source-verified | operator work reviewed by owner/foreman |
+| Foreman cannot review spray/harvest | `FOREMAN_BLOCKED_OPERATIONS` (`delegation.ts:446`), `foremanCanAssignOrder` (`:454-455`) | source-verified | spray/harvest must be owner-reviewed |
+| Rollback on failed binding | Dispatcher transaction (`runner/dispatcher.ts:1221`, `invokeBatch` rollback) | source-verified | rejected binding consumes no hours |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | `delegate_work_order`, `verify_task`, `start_work_order` registered once. |
+| Reachable | Qualified operator + work order + reviewer with authority. |
+| Executed | Dispatcher validation → handler → scheduler gate → bind/reject; idempotency keys prevent replay. |
+| Effective | Bound work persists; operator hour seam accumulates only for progressed work (`recordOperatorHoursWorked`, `labor.ts:355`). |
+| Observable/recoverable | Rejection codes specific; queued work recoverable via `delegate_work_order`/`activate_work_order`. |
+| Settled/durable | Binding and review state persist through Night. |
+| Repeatable/economical | Deterministic binding; no run executed. |
 
 ## Stage-specific trace
 
-A qualified binding persists operatorId on the work order; a rejected binding leaves the order queued and costs no hours.
+`delegateWorkOrder` refuses foreman-managed spray/harvest with `FOREMAN_NOT_AUTHORISED` (`delegation.ts:622`), so an operator performing those operations must be owner-reviewed. A qualified binding persists; a rejected one rolls back without consuming operator hours because hour accumulation happens only on progressed work (`labor.ts:355-386`) and dispatcher batches roll back on failure (`dispatcher.ts`).
 
 ## Stage findings and fixes
 
-
+No stage-specific finding. See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: an owner reviews a qualified operator's spray work order and stamps it verified.
+- Negative: a foreman attempting to review spray returns `FOREMAN_NOT_AUTHORISED` and no hours are consumed.
+- Probe status: **not run**.

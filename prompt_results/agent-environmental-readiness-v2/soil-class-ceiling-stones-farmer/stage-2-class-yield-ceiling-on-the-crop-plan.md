@@ -1,9 +1,11 @@
 # Stage 2 — Class yield ceiling on the crop plan
 
-**Verdict: FUNCTIONAL — the cap is applied to real settled yield.**
+The class cap must apply to real settled yields rather than documentation only.
 
-- `src/farmbench/engine/crop-completion.ts:750` computes `soilClassMultiplier = soilClassYieldMultiplier(field.soilClass)` and passes it into `yield.ts#yieldPotential` at `:947-949`. `yieldPotential` (`src/farmbench/engine/yield.ts:17-25`) multiplies catalog max yield by that cap along with planting fitness, seed quality and population. The multiplier is stored on the stand at `crop-completion.ts:1030` and published as `ceilingMult` in the valuation row (`:1123`).
-- A second grading factor at harvest (`crop-completion.ts:1742-1776`) calls `soilGradingQualityFactor` with `soilClass: undefined` (`1743`) — deliberately avoiding a double application of the class ceiling; the composite factor (compaction/stone/lime/rooting) is then multiplied into settled value at `:2162`.
-- `soilGradingQualityFactor` itself would apply the class cap (`soil-grading.ts:457`) if a caller supplied soilClass, but the production caller does not — source-verified and correct.
+**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` says soil class caps yield; `lat.md/crops.md#Yield and harvest` defines settlement.
 
-Design intent: `lat.md/enterprise-economics.md#Varieties and soil grading` ("class yield ceilings and enterprise returns").
+**What works (source-verified):** `soilClassYieldMultiplier` (`soil-grading.ts`) is called inside `soilGradingQualityFactor` (`:457`), which `crop-completion.ts:1742` passes into harvest settlement; `yieldPotential` (`yield.ts:17`) is called at `crop-completion.ts:947`. The published marker table is `SOIL_CLASS_YIELD_MULT`, and `soilClassYieldTableProvenance()` (`soil-grading.ts`) is surfaced in `get_soil_report` (`observe.ts:1034`).
+
+**No new finding:** the ceiling reaches settled yield through the grading factor, not just docs.
+
+**Verdict:** ceiling is live at settlement.

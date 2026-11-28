@@ -1,40 +1,33 @@
-# Stage 7 — Profit
+# Stage 7 — Profit — solo do-it-yourself farmer
 
-**Question:** Can a fixed-seed 365-day no-hire year reconcile owner hours, machinery/fuel, inputs, injury downtime and sales to cash and NAV, and repeat with terminal state and invariants?
+**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for reference.**
+
+Reconcile a fixed-seed 365-day solo year through owner hours, machinery/fuel, inputs, injury downtime and sales to cash and NAV; repeat and verify terminal state without treating the scripted year as proof.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol | Current source | Evidence |
 |---|---|---|---|
-| `postLedgerEntry` balanced; cash recomputed | `src/farmbench/engine/ledger.ts#postLedgerEntry` line 141, `#assertLedgerBalanced` line 223 | source-verified | Pass |
-| `assertStateInvariants` at commit | `src/farmbench/engine/state/invariants.ts` line 104 | source-verified | Pass |
-| `scoreFarmRun` NAV includes relevant buckets | `src/farmbench/engine/scoring.ts` line 968 | source-verified | Pass |
-| Scripted driver is a dated artifact, not solo evidence | `src/farmbench/runner/scripted.ts#runScriptedFarmYears`; `README.md:3–5` | committed-artifact | Pass |
-| Owner labor cost is zero (constraint is hours) | `src/farmbench/engine/labor.ts#OWNER_LABOR_COST_CENTS_PER_HOUR` line 280 | source-verified | Pass |
-| Solo seed-1 positive margin | Not probed | not re-probed | Open |
+| Ledger | `engine/ledger.ts#postLedgerEntry` | balanced; cash from accounts | source-verified |
+| NAV | `engine/scoring.ts#scoreFarmRun` | inventory, debt, receivables, machinery included | source-verified |
+| Invariants | `engine/state/invariants.ts#assertStateInvariants` | commit boundaries | source-verified |
+| Scripted artifact | `runner/scripted.ts#runScriptedFarmYears` | mixed-enterprise, dated | committed-artifact |
+| Reference | `README.md:3` | unprofitable seeds 1–3 | committed-artifact |
+| Advice | `crewHint` | points at `hire_worker` without `optionalAdvice` flag (SOLO-05) | source-verified |
 
 ## Trace
 
-- **Inputs:** owner hours, machine purchase/lease/fuel/repair, inputs, injury downtime, sales.
-- **Settlement:** work-order costs at activation, sale cash/receivables, Night finance obligations; no wages (owner cost 0).
-- **Persistence:** `state.finance`, `state.ledger`, `state.machinery`, `state.workOrders`, `state.extendedSystems.wellbeing`.
-- **Invariants:** general state invariants plus owner/capability consistency at commit (source-verified; runtime not observed).
-- **Scoring:** `scoreFarmRun` includes machinery, inventory, cash and liabilities; reference flags checked bidirectionally (committed artifact).
-- **Repeatability:** a second owner-operated cycle is structurally supported; terminal state not probed.
+- **Exposed / reachable / executed:** full no-hire loop wired; owner hours and injury downtime are real capacity constraints.
+- **Effective / settled:** costs and revenues from state; one posting per event; invariants hold.
+- **Repeatable:** second cycle mechanically available.
+- **Economic:** no no-hire margin published; the shipped scripted year is dated artifact, unprofitable. Persona profitability **not established** (SOLO-01).
+- **Advice gap:** `crewHint` reads as a prerequisite for an out-of-scope tool (SOLO-05).
 
 ## What works
-
-Economics are honest about the solo constraint: owner hours are free in cash terms but strictly bounded, so a no-hire strategy cannot hide a payroll cost. All postings are balanced and NAV includes machinery and inventory, so a profitable solo year is at least structurally possible.
+Owner-only capacity is sufficient mechanically; no silent crew supplementation found.
 
 ## What is broken or missing
+SOLO-01 (High) economics evidence; SOLO-05 (Low) `crewHint` labelling.
 
-**Economic viability is unverified.** The scripted year is a mixed crop-and-layer driver and is a committed artifact, not a no-hire proof; it is unprofitable on seed 1. No dispatcher probe was run, and no seed-specific solo margin is published. A long injury recovery can auto-cancel resumable orders (stage 5), compounding downtime losses.
-
-## Fix
-
-Add a seed-1 no-hire driver with asserted positive NAV, bounded owner hours and an injury-recovery scenario; do not infer solo profitability from the scripted reference.
-
-## Regression scenarios
-
-- **Positive:** a 365-day no-hire run reaches terminal day 365 with owner-only bindings, a balanced ledger and positive NAV.
-- **Negative:** an injury that exceeds the 21-day stale threshold cancels a resumable order and the loss is visible in NAV with a specific notice.
+## How to fix
+With operator approval, run a seed-1 no-hire season and assert balanced ledger, terminal day 365 and positive NAV. Label `crewHint` entries `optionalAdvice: true` in `engine/observe.ts#buildObservation`.

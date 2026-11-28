@@ -1,39 +1,28 @@
-# Stage 6: Settlement
+# Stage 6 — Settlement (combine-settings farmer)
 
-Trace loss-adjusted yield, test weight/grade, cracked-grain report, lot quantity/value, fuel/wear/repair ledger and NAV; compare outlets for cracked-grain reach.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`harvestToInventory` (harvest.ts:547 → crop-completion.ts:2203), `computeNav` (scoring.ts).
+Loss-adjusted yield, test weight/grade, cracked-grain report, lot quantity/value, fuel/wear/repair ledger and NAV are source-supported; every sale outlet consumes the same persisted lot truth.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Executed | crop-completion.ts:2203-2225; machinery-system.ts:1230-1248 | source-verified | Pass |
-| Effective | dockageCentsPerUnit → lot value | source-verified | Pass |
-| No double charge | combineLossApplied flag | source-verified | Pass |
-| Settled/durable | ledger + invariants | source-verified | Pass source-side |
-| Observable | get_inventory lot grade | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| Lot creation / completion | `harvest.ts#harvestToInventory:547`; `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Double-count guard | `machinery-system.ts:1277`; `crop-completion.ts:2217` | source-verified |
+| Sale parity | `market-sale-paths.ts#settledLotPriceCents`; `lender.ts#lienSaleGuard` | source-verified |
+| Scoring | `scoring.ts#computeNav/#scoreFarmRun` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Terminal NAV from `computeNav`/`scoreFarmRun`.
-- **Registration and availability predicate:** Scoring engine-level, invoked at terminal lifecycle.
-- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
-- **Engine mutation:** Lot quantity/value persisted with loss flag.
-- **Scheduler / Night caller:** Fleet pass skips flagged lots.
-- **Persisted state and invariants:** Ledger balanced; invariant checks pass source-side.
-- **Observation / alert / recovery:** Lot readouts show grade and cracked dockage.
-- **Ledger / NAV settlement:** No persona profitability claim.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** sale tools (`settle_elevator`, `sell_spot`, specialty/direct) share lot truth and caller-price guards.
+- **Registration & availability:** logistics/markets registries; gated by lot/lien.
+- **Handler:** cracked grain and header/rock consequences posted via lot value and dockage.
+- **Engine mutation:** inventory lots created once; ledger entries posted once.
+- **Scheduler/Night caller:** Night machinery pass skips flagged lots (V32-02).
+- **Persisted state/invariants:** unique lot/work-order IDs; `assertStateInvariants` checks quantities.
+- **Observation/alert:** cracked-grain report in observations/ticket.
+- **Ledger/NAV settlement:** one posting per lot; NAV consumes persisted cash/inventory.
+- **Exact source symbols:** `harvest.ts#harvestToInventory`, `crop-completion.ts#applyCropWorkOrderCompletion`, `market-sale-paths.ts#settledLotPriceCents`.
 
-## Findings raised here
-
-- V32-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Consequences reach cash, not only observations.

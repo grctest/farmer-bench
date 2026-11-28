@@ -1,22 +1,18 @@
-# Stage 1 — Orientation (tax-aware farmer)
+# Stage 1 — Orientation — tax-aware farmer
 
-**Stage verdict: Fully functional (technical).** Tax status, forms, obligations, finance and NAV reads are registered, phase `'*'`, and derive from the same persisted tax position. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_tax_status` | read | `observeToolEntries` `src/farmbench/tools/registry/observe.ts` | `taxFormReadout` `src/farmbench/engine/tax.ts:443` | — | filing state | source-verified |
-| `get_tax_forms` | what-if `assetCostCents`, `expensingLimitCents`, `rateBps` | `financeFilingsToolEntries` `src/farmbench/tools/registry/finance-filings.ts:82` | validation-only readout; caller keys echoed ignored | no mutation | `ignoredArgs` | source-verified |
-| `get_upcoming_obligations` | read | `financeToolEntries` `src/farmbench/tools/registry/finance.ts` | 14-day payable wall | Night obligation passes | enabling tool | source-verified |
-| `get_finance`, `get_nav_breakdown` | read | `observeToolEntries`, `observabilityToolEntries` | ledger/cash/NAV | Night finance order | — | source-verified |
+| `get_tax_status`, `get_finance`, `get_upcoming_obligations` | phase `*`, read-only | observe + finance registries | reads ledger-derived income, basis and obligations | none | same state-derived position as filing | source-verified |
+| `get_tax_forms`, `get_nav_breakdown` | phase `*`, read-only | finance-filings + observability registries | what-if validation readout; NAV components | none | ignoredArgs disclosed | source-verified |
 
 ## Complete trace
 
-All five reads resolve through the single `TOOL_REGISTRY` and are available in every phase. `taxFormReadout` and `stateDerivedTaxPosition` (`tax.ts:212`) derive income, deductions, depreciation, expensing and tax due from `recordedPurchaseBasisCents` and ledger state, so the readout and the filing handler use one authority. `get_tax_forms` accepts what-if keys purely to produce a validation report; it does not write an election (stage 2).
-
-## Findings raised in this stage
-
-- None.
+All five reads are registered and state-derived; measured income, purchase basis, §179/bonus/MACRS outputs, prepayments, property-tax installments and filing state are observable through the same position used by filing. No orientation defect.

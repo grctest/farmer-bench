@@ -1,28 +1,24 @@
-# Stage 4 — Standstill and quarantine (fully functional)
+# Stage 4 — Standstill and quarantine (Fully functional)
 
-Reportable-disease orders and the Night disease clock block movement and sales; rejection is non-destructive and release is observable.
+Reportable disease orders block movement and sales; rejection is non-destructive and recovery is observable.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=report_disease\|reportable_disease\|disease_order`, `standstill_status` (`livestock-reportable.ts`) |
-| Reachable | Pass | source-verified | livestock domain, phase M/A/E |
-| Executed | Pass | source-verified | `orderStandstill`, `standstillStatus` (`livestock-reportable.ts`), `REPORTABLE_STANDSTILL_DAYS=30` |
-| Effective | Pass | source-verified | `herd.disease.quarantined` → `QUARANTINE_BLOCK`; standstill radius/control zone in `livestockSaleGate` |
-| Observable | Pass | source-verified | `pathogen`, `daysRemaining` returned on rejection |
-| Settled | Pass | source-verified | non-destructive; `unreported:true` is a guarded violation that posts an evasion fine (once-only) |
-| Repeatable | Pass | source-verified | seeded disease clock |
+| Exposed | Pass | source-verified | aliases `report_disease`/`reportable_disease`/`disease_order`, `standstill_status` |
+| Executed | Pass | source-verified | `orderStandstill` (`livestock-reportable.ts`), `standstillStatus` (`livestock-reportable.ts`) |
+| Effective | Pass | source-verified | `livestockSaleGate` honours quarantine/standstill; Night disease clock advances |
+| Recoverable | Pass | source-verified | `standstill_status` readout; `REPORTABLE_STANDSTILL_DAYS` bounded |
 
 ## Trace
 
-`issueMovementCertificate` blocks a move under `herd.disease?.quarantined === true` or arrival standstill. The single guarded exception is `unreported:true` for `high_path_ai` on a layer/broiler flock; it appends a `transfer` movement with an evasion note that `movementEvasionFromHerd` reads, and `postEvasionFine` charges up to 25,000c once per movement id (`livestock-sale-gate.ts`). This is a violation path, not a legal bypass.
+`REPORTABLE_STANDSTILL_DAYS` sets the order length; `standstillStatus` exposes active clocks; `unreported:true` is recorded as a violation, not a legal bypass. Rejections leave state unchanged.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Standstill orders block movement | source-verified | `livestock-movements.ts#issueMovementCertificate`, `livestock-reportable.ts#orderStandstill` |
-| Evasion priced, not free | source-verified | `livestock-sale-gate.ts#postEvasionFine` |
+| Disease orders block movement/sale | source-verified | `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

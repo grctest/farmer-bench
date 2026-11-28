@@ -1,29 +1,11 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Do observation and livestock reads expose processor slots, queue depth and dressed-value terms?
+**Works (source-verified + runtime-probed).** `get_processor_queue` is exposed (`src/farmbench/tools/registry/markets.ts:1506-1514`) and at seed 1 returned `accepted:[{id:"H-001",speciesId:"layer",head:60,slotDay:1,queuePosition:0}]`, `queued:[]`, `capacityUsed:60`, `dailyCapacity:60`, `remainingToday:60`, `capacityBasis:"herd-scale"`. `get_livestock_guide`, `get_herd_status` and `get_welfare_report` are dispatcher-reachable, and `lat.md/livestock.md` documents dressing yields and welfare at processing.
 
-## Design intent
+The read also reports `remainingToday` and `capacityUsed`, so the agent can see how many head fit before booking. It ignores caller `dailyCapacityHead`/`usedToday` overrides (`registry-livestock-depth.ts:92-94,116`).
 
-lat.md/marketing-channels#Elevator and freight and lat.md/livestock#Dairy and processing: processor slots and receivables.
+**Broken / missing.** The read shows slot plan and accepted herds but not the *booked* `kind:'processing'` scheduled items (ids, due days, receivable amounts) created by `send_to_processing` (finding F-02). An agent cannot see when a specific receivable will convert.
 
-## Source-verified evidence
+**Fix.** Include scheduled processing items in the `get_processor_queue` payload with `id`, `dueDay` and `amountCents`.
 
-- `get_processor_queue` (`src/farmbench/tools/registry/markets.ts:1506`) is read-only and state-backed through `manageProcessorQueue` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:79-118`), which returns slot plan, capacity basis, usedToday and remainingToday.
-- Observation exposes `enablingTool: send_to_processing` on processor sale opportunities (`src/farmbench/engine/observe-views.ts:855-870`).
-- The queue read does not show booked `kind: 'processing'` scheduled items or a projected dressed-value receivable; capacity is derived from `processorCapacityForState`, not the booked queue.
-
-## Verdict
-
-PARTIAL — slots/capacity and the enabling tool are visible; booked receivables and dressed value are not in the read.
-
-## Finding (LOW)
-
-`get_processor_queue` returns a hypothetical slot plan over all herds rather than the booked processing receivables, so queue depth after a send is not directly observable.
-
-**Evidence:** registry-livestock-depth.ts:79-118; markets.ts:1364-1398
-
-**Fix:** Add `bookedProcessingItems` (id, dueDay, amountCents) from `state.scheduled.filter(kind === 'processing')` to the queue read data.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/livestock.md`, `lat.md/tool-domains.md`.

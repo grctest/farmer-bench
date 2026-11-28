@@ -1,17 +1,42 @@
-# Stage 5 — Cross-instrument gates (`crop insurance policy`)
+# Stage 5: Cross-instrument gates — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Lien, covenant and insurance-maintained gates apply at every relevant sale/payment outlet.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Engine | `lienSaleGuard`/`pledgedSaleAllowed` (`lender.ts:661-691`); `LENDER_COVENANTS` includes `insurance_maintained` (`lender.ts:66-74`); `covenantResults` evaluates it from `inputs.insuranceMaintained` (`:374-378`); thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ (`:80-85`), day 306 (`:88`). |
-| Scheduler/Night | `covenantsNight` evaluates all seven covenants against `computeNav(next).total` (`finance/lending-night.ts:163-165`). |
-| Claim gates | `cropClaimReadiness` refuses cancelled/lapsed coverage (`insurance-engine.ts:730+`); `coverageVoidForFilings` (`:779+`); program disaster aid requires active insurance (`information-programs.md:29`). |
-| State/invariants | Insurance and covenant markers persisted; invariant guards. |
-| Observation/alert | Status discloses active/lapsed/cancelled policies; sale refusals name `release_lien`. |
-| Ledger/NAV | Covenant remedies and sale gates post no free cash. |
-| Symbols | `lender.ts#covenantResults/#lienSaleGuard`; `insurance-engine.ts#cropClaimReadiness`. |
+| Public tool / action + schema | `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, covenant checks at day 306. |
+| Registration and availability predicate | Every sale/payment outlet consults the guard. |
+| Handler | `lender.ts#lienSaleGuard:661-691`, covenant step-up `#covenantNight:788+`, insurance-maintained gate `:374-378`. |
+| Engine mutation | Blocked sales post nothing; covenant breach remembered. |
+| Scheduler / Night caller | Night covenant evaluation from `COVENANT_CHECK_DAY`. |
+| Persisted state and invariants | `assertStateInvariants` holds; no sale without release. |
+| Observation / alert | Breach and cure-by-day disclosed. |
+| Ledger / NAV settlement | Cash/asset legs gated consistently. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** insurance-maintained covenant evaluated — source-verified; lien gate across sale outlets — source-verified; claim coverage readiness — source-verified.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
+| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
+| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
+| Lien/covenant/insurance gates at every sale or payment outlet | source-verified | engine/lender.ts#lienSaleGuard:661-691, #COVENANT_CHECK_DAY:88, insurance-maintained :374-378 | present |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — a lapsed policy's claim is refused at settlement; negative — an insured farm with an active policy passes the insurance covenant.
+**Functionally supported in source** — technical support and economics reported separately; no runtime-success claim.

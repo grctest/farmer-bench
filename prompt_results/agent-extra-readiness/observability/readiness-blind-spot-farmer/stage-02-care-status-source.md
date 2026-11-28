@@ -1,11 +1,22 @@
 # Stage 2 — Care status source
 
-**Claim under test:** `careStatus` computes due days and neglect detail, and that detail reaches observation.
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: PARTIAL — care state live, due day absent..
 
-**Source-verified.** `src/farmbench/engine/care.ts#careStatus` (lines 274–323) derives `lastFedDays`, `lastWaterDays`, `lastBeddingDays`, `lastVetDays`, `lastInspectionDays` via the `daysSince*` helpers, then builds `reasons` (`feed`, `water`, `bedding`, `vet`, `inspection`, plus `feed_reserve_empty` / `water_reserve_empty` widened at lines 301–310), a `neglected` boolean and a `healthPenaltyPerDay`. It is live: `src/farmbench/engine/observe-views.ts#buildObservationContext` calls it at lines 2620 and 2628 for the herd-care slice; `src/farmbench/tools/registry/animal-care.ts` (line 740) and `#foundation.ts` (line 302) also call it for tool readouts; `src/farmbench/engine/care.ts#herdIsNeglected` delegates to it.
+## What works
+- `src/farmbench/engine/care.ts#careStatus` (274–323) derives `lastFedDays`/`lastWaterDays`/`lastBeddingDays`/`lastVetDays`/`lastInspectionDays` plus `reasons` such as `feed_reserve_empty`.
+- Live callers: `observe-views.ts#buildObservationContext` (2669/2677), `tools/registry/animal-care.ts` (740), `tools/registry/foundation.ts` (339), `livestock-tick.ts` (520), `livestock-welfare.ts` (142/161).
+- `lat.md/community-welfare.md#Animal care` documents the feed/water/bedding penalty bands and the no-ledger rule; the code matches.
 
-**Critical gap (source-verified):** the `CareStatus` shape (lines 250–259) has **no `dueDay`, no per-task interval boundary and no tool name**. `reasons` are coarse category strings and `lastFedDays` etc. are "days since", not "due on day N". `lat.md/community-welfare.md#Animal care` documents the penalties but never claims a due day is published — so the doc and source agree that readiness is a *staleness* signal, not a chore schedule.
+## What is broken / missing for an AI agent
+- `careStatus` computes "days since" values, never a due-on day or a next-due day; nothing derives `dueDay` from `CARE_TASK_SPECS` intervals.
+- Reserve-gap reasons (`feed_reserve_empty`, `water_reserve_empty`) are widened with no date or tool, so they are detect-only.
 
-**Runtime-probed.** On the `--seed 1` canonical opening, `readiness.herdCare[0]` was `{herdId:'H-001', due:['feed_reserve_empty','water_reserve_empty'], beddingAgeDays:null, neglected:false, withdrawalTicks:0, housingHeadroom:null}` — no due day, no tool.
+## How to fix
+- Add `dueDay`/`nextDueDay` to `CareStatus` derived from the last-done date plus `CARE_TASK_SPECS[task].intervalDays`, keeping `neglected` penalties unchanged so golden hashes are unaffected.
 
-**Verdict:** care status is live and correct as a neglect model; it does **not** compute a due day or enabling tool. Finding F1/F2.
+## Evidence
+- source-verified: `engine/care.ts#careStatus` with five live call chains above.
+- runtime-probed: opening `herdCare` for H-001 = `{due:["feed_reserve_empty","water_reserve_empty"], neglected:false, beddingAgeDays:null}` — no day.
+
+## Stage verdict
+PARTIAL — care state live, due day absent.

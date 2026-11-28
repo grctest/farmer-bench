@@ -1,24 +1,27 @@
-# Stage 3: Completeness
+# Stage — Completeness
 
-**Auditor question.** Trace traceabilityComplete; does an incomplete chain change buyer acceptance or price?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-An untraceable lot should be blocked or repriced at sale.
+Does an incomplete chain change buyer acceptance or price?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/food-safety.ts#traceabilityComplete` (`:310-327`) requires a stable id/product and a real origin reference. `tools/livestock/registry-livestock-sales.ts:598-609` blocks residue-tested products with `TRACEABILITY_INCOMPLETE` and `enablingTool:'manage_livestock action:inspect'`. `engine/food-safety.ts#lotConsumptionBlock:445-480` re-checks traceability for the food-bank outlet and finished goods; `engine/community.ts#neighbourSaleBlock:334-350` gates honey/finished goods on `chainAuditReport(state).traceable`.
+`src/farmbench/engine/food-safety.ts#traceabilityComplete:310`; `residueTestAcrossLots:254`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-Source-verified gate chain; no untraceable-lot sale was dispatcher-observed.
+## Verified result
 
-## Verdict
+WORKS — untraceable lots add foreign-matter risk and can block residue-tested and neighbour sales.
 
-**WORKS — completeness is a real sale gate, not an advisory flag.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

@@ -1,18 +1,13 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability (flower cooler)
 
+**Intent.** Reconcile a fixed-seed year through construction, energy/labour, repairs, resale vs grade preservation; repeat a second season.
 
-**Verdict: Not verifiable (source-only).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Item | Current source | Evidence |
 |---|---|---|
-| Invariants checked each tick | source-verified | state/invariants.ts:104,175; tick.ts:103 |
-| Persisted decay memory survives tick/year | source-verified | storage-state.ts:245-247; flower-quality.ts |
-| Cooler profitability | not established | no cooler asset/cost/revenue loop |
+| Cost/revenue loop | none exists (F-C4) | source-verified |
+| State persistence | no cooler load/setpoints/condition/decay memory to persist | source-verified (absence) |
+| Invariants | no cooler kind/state | source-verified (absence) |
 
-## Trace
+**Economic result: Not verifiable.** There is no cooler loop to reconcile and no fixed-seed run was possible. Technical support: **Not functional**. **Evidence matrix:** loop absence [source-verified F-C4]; persistence absence [source-verified F-C1/F-C5]; profitability [not probed — Not verifiable].
 
-Flower lot decay state (`lastFlowerDecayOrdinal`, `flowerQuality`) is persisted and invariant-checked, so the adjacent lot-level loop is durable. But with no cooler asset, no construction cost, no operating cost and no NAV/resale, there is no cooler economy to reconcile. **Technical support: Not functional** as specified. **Economic viability: Not verifiable**; no seed was run and no cooler margin can be attributed.
-
-No runtime probe was performed.
+**Findings:** F-C4 (High), F-C6 (Medium). **Regression:** + (post-fix) two-season path preserves load/setpoints/condition; margin reconciles to ledger with grade preservation; - omission yields lower realized grade price.

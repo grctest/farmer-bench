@@ -1,40 +1,41 @@
-# Stage 2: Specialties
+# Stage 2 — Specialties
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Specialty assignment enforces a skill floor and the floor is re-applied by the scheduler at activation, so a failed assignment cannot be bypassed by later delegation.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/workforce.ts#workforceToolEntries; schema: closed specialty id, workerId/worker_id | source-verified |
+| Reachable | Partially functional | employed-worker prerequisite | source-verified |
+| Executed | Partially functional | setWorkerSpecialty (engine/workforce.ts:931), workerSkillFactor (:1038); Night caller: Scheduler consumes specialty via operatorQualifiedForOperation | source-verified |
+| Effective | Partially functional | Writes worker seam specialty; skill floor enforced (:942) | source-verified |
+| Observable and recoverable | Partially functional | Observation readiness; source symbols: tools/registry/workforce.ts#workforceToolEntries | source-verified |
+| Settled and durable | Partially functional | No direct cash; state/invariants: Specialty seam persisted | source-verified |
+| Repeatable and economical | Partially functional | setWorkerSpecialty checks only worker.skill >= minSkill (:942); attemptCertification is a separate path (:957). A spray_hand specialty can be assigned by skill alone, so the worker record can claim dangerous-work readiness without the named certificate (CW-02). source-verified. | source-verified |
 
-- **Public tool / action:** manage_workforce action=specialty with workerId/worker_id and specialty
-- **Exact schema / aliases:** specialty id closed over WORKER_SPECIALTIES; workerId aliases.
-- **Registration & availability predicate:** workforceToolEntries; registry workforce.ts:75, :216.
-- **Handler:** setWorkerSpecialty (workforce.ts:931) checks skill >= minSkill (:942).
-- **Engine mutation:** Writes worker seam specialty; no fee.
-- **Scheduler / Night caller:** operatorQualifiedForOperation re-checks floor (scheduler/index.ts:355-360).
-- **Persisted state & invariants:** workerSeams.specialty.
-- **Observation / alert:** Rejection names enablingTool manage_workforce/train_worker.
-- **Ledger / NAV settlement:** No immediate cash; quality factor affects completion.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One entry (source-verified). |
-| Reachable | Employed worker (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Assignment affects qualified capacity (source-verified). |
-| Observable | Recovery via train_worker (source-verified). |
-| Settled | No fee (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| WORKER_SPECIALTIES floors authoritative at assignment and activation | source-verified | workforce.ts:29, :942; scheduler/index.ts:355-360 |
-| workerSkillFactor consumed by crop completion | source-verified | crop-completion.ts:1363, :2171 |
+| Public tool / action | manage_workforce action=specialty (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | closed specialty id, workerId/worker_id | source-verified |
+| Registration entry (exactly one) | tools/registry/workforce.ts#workforceToolEntries | source-verified |
+| Availability predicate | employed-worker prerequisite | source-verified |
+| Handler | setWorkerSpecialty (engine/workforce.ts:931), workerSkillFactor (:1038) | source-verified |
+| Engine mutation | Writes worker seam specialty; skill floor enforced (:942) | source-verified |
+| Scheduler / Night caller | Scheduler consumes specialty via operatorQualifiedForOperation | source-verified |
+| Persisted state and invariants | Specialty seam persisted | source-verified |
+| Observation / alert | Observation readiness | source-verified |
+| Ledger / NAV settlement | No direct cash | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+setWorkerSpecialty checks only worker.skill >= minSkill (:942); attemptCertification is a separate path (:957). A spray_hand specialty can be assigned by skill alone, so the worker record can claim dangerous-work readiness without the named certificate (CW-02). source-verified.
+
+## Findings touching this stage
+
+- **CW-02 [Medium, OPEN]** — Specialty floors can be met by training alone with no certificate
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

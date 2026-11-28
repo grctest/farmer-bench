@@ -1,45 +1,44 @@
-# Stage 2: Colostrum — colostrum-neonatal-farmer
+# Stage 2: Colostrum — colostrum-and-neonatal farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium CN-D for missing cost trace.
 
 ## Scope
 
-`give_colostrum` and `manage_livestock action=colostrum` aliases, herd selection, litres/calves arguments, two-day window, reserve consumption, fed/missed counts and survival effect.
+`give_colostrum` and `manage_livestock action=colostrum` aliases: herd selection, litres/calves args, two-day window, reserve consumption, fed/missed counts and survival effect.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | Standalone `give_colostrum` entry and `colostrum` follow-up alias | source-verified |
-| Aliases | `litres`, `calves`, `litresPerCalf` read via `numberArg` | source-verified |
-| Window | `colostrumStatus` uses age ≤ `COLOSTRUM_WINDOW_DAYS = 2` | source-verified |
-| Engine mutation | `giveColostrum` derives fed/missed calves from reserve capacity and calves, decrements `reserveL`, accumulates counts with year stamps | source-verified |
-| Year reset | `resetColostrumForYear` clears newborn/fed/missed counts on year rollover | source-verified |
-| Survival effect | `colostrumMortalityInputs` is called from `livestock-tick-helpers` on Night ticks | source-verified |
-| Rejection | `VALIDATION_ERROR` with `reason` and status when the window is closed | source-verified |
-| Ledger / NAV | No ledger entry is posted by either path, and no purchased colostrum lot is consumed | source-verified |
+| Exposed | Standalone `give_colostrum` registration (order) and `colostrum` action aliases (`colostrum`, `give_colostrum`, `feed_colostrum`) | source-verified |
+| Schema | `litres`/`calves`/`litresPerCalf` aliases | source-verified |
+| Reachable | Herd with colostrum reserve inside the window | source-verified |
+| Executed | `giveColostrum` consumes reserve and sets fed/missed counts; survival effect wired | source-verified |
+| Effective | `COLOSTRUM_WINDOW_DAYS = 2`; `resetColostrumForYear` rolls over | source-verified |
+| Observable | Window status and chain audit published | source-verified |
+| Settled | No ledger entry; no replacer lot consumed | source-verified |
+| Repeatable | Second feeding bounded by reserve/window | source-verified |
 
 ## Positive path
 
-Feeding inside the two-day window consumes reserve, records fed calves and lowers Night neonatal mortality.
+A timely feeding consumes reserve, increments fed calves and improves neonatal survival.
 
 ## Negative / guard path
 
-A missed window is refused non-destructively. **CN-D:** the feeding is economically free because no replacer inventory or veterinary entry is settled. Prior CN-C (stale second-year coverage) is **closed** by `resetColostrumForYear`.
+Outside the window returns `VALIDATION_ERROR` with reason; zero reserve yields missed calves. **CN-D:** the intervention posts no cash/cost.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/foundation.ts#give_colostrum
-- src/farmbench/tools/livestock/registry-livestock-followups.ts#colostrumFollowup#manageLivestockFollowups
-- src/farmbench/engine/livestock-nutrition.ts#giveColostrum#colostrumStatus#colostrumMortalityInputs#resetColostrumForYear#recordHerdBirth
-- src/farmbench/engine/livestock-tick-helpers.ts
+- src/farmbench/tools/registry/foundation.ts#give_colostrum (line 892)
+- src/farmbench/tools/livestock/registry-livestock-followups.ts#colostrumFollowup#FOLLOWUP_ALIASES (lines 1387-1389)
+- src/farmbench/engine/livestock-nutrition.ts#giveColostrum#colostrumStatus#COLOSTRUM_WINDOW_DAYS#resetColostrumForYear#colostrumMortalityInputs
 
 ## Evidence labels
 
-**source-verified** for all rows; prior CN-C lead **historical**. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **CN-D (Medium):** uncosted colostrum intervention.
+- **CN-D (Medium):** no ledger/cost trace for colostrum.

@@ -1,18 +1,29 @@
-# Stage 3 — Frost and elevation
+# Stage 3 — Frost and elevation: do offsets change night temperature and stand risk?
 
-**Question:** do frost-pocket offsets and relative elevation change a field's night temperature and stand risk?
+Purpose: confirm frost pockets and relative elevation affect risk, including at harvest. **Verdict: stand risk is profile-aware; the harvest gate is regional-forecast-only (residual).**
 
-## Source-verified mechanics
+## Design intent
 
-- `FieldWeatherProfile` declares `relativeElevationM` and `frostPocketOffsetC` (`src/farmbench/engine/weather.ts:617-634`); the catalog at `:640-683` ships contrasting profiles (e.g. `benchmark-loam`: 0 m / 0 °C; `exposed-west-knoll`: +22 m / +0.9 °C / hail ×1.45 / drydown 0.72).
-- `frostPocketOffsetForProfile` (`weather.ts:687-702`) clamps pocket to ±3 °C and elevation to ±50 m, returning `round((pocket + elevation*0.01), 2)`.
-- `fieldWeather` applies `elevationTemp = clamp(elevation*0.01, ±1.5)` to tMin/tMax and adds the pocket to tMin only (`:766-775`).
-- `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:94-104`) computes a frost floor clamped to `[-5.5, -0.5] °C` from `-2.2 + frostExposureC`, which is consumed by crop frost exposure in the tick (`lat.md/weather#Per-field weather and soil settlement`).
-- `get_field_status` publishes `frostPocketOffsetC: frostPocketOffsetForProfile(fieldWeatherProfileForField(field))` (`src/farmbench/tools/registry/observability.ts:786-787`).
+`lat.md/weather.md#Field weather`:19-24 and `#Per-field weather and soil settlement`:25; `lat.md/crops.md#Crop development`:19.
 
-## Gaps / broken
+## Source verification
 
-- Elevation warms **both** tMin and tMax (ridges warmer/drier), while the frost-pocket offset lowers only tMin. A low pocket with a negative offset can therefore be colder at night but identical by day — intended, but the agent must combine the two fields to reason about stand risk.
-- `frostHarvestGate` (`weather.ts:1203-1250`) uses a crop-level forecast minimum and is described in source as a "helper only"; wiring into harvest creation belongs to the harvest owner, so per-field frost pockets do not automatically gate harvest.
+- `weather.ts:770` applies `frostPocketOffsetC` to field temperature; `agronomy-field-weather.ts:104` applies the same offset to stand frost exposure `[source-verified]`.
+- `frostHarvestGate` (`weather.ts:1203-1250`) accepts `forecastMinC` and optional `protectedBufferC`, not a field profile offset `[source-verified]`.
+- Both harvest creation callers pass regional/paid-advice forecasts: `tools/registry-work-orders.ts:449-452`, `tools/registry-work-order-harvest.ts:442-448` (resolved M4) `[source-verified]`.
 
-**Verdict:** works for field temperature and frost exposure; harvest gating is a separate seam. **Runtime-probed: none.**
+## What works
+
+Frost pockets and elevation change a field's night temperature and stand-level risk, so a cold pocket genuinely diverges from the regional forecast.
+
+## What is broken or missing for an AI agent
+
+- **Residual of resolved M4:** the harvest frost gate is now wired but does not use the field's own frost-pocket offset; a protected pocket can be over-gated and an exposed pocket under-gated. The helper's doc also still says "helper only" `[source-verified]`.
+
+## How to fix
+
+Pass the resolved `frostPocketOffsetForProfile(field)` into `frostHarvestGate` via `protectedBufferC` (with the correct sign convention) and update the helper doc. See `findings-and-fixes.md`, resolved M4 residual.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

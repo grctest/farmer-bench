@@ -1,21 +1,14 @@
 # Step 6 — Validation evidence
 
-## Run (read-only)
+| Check | Command / method | Result | Label |
+|---|---|---|---|
+| Graph | `node_modules/.bin/lat check` | All checks passed (exit 0, 31.7 s) | runtime-probed |
+| Graph wrapper | `lat_check` tool | "Check failed" (no detail); CLI authoritative | runtime-probed |
+| Types | `node_modules/.bin/tsc --noEmit` | exit 0 | runtime-probed |
+| Format/lint | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| Function-size gate | Faithful reimplementation of `scripts/check-function-length.ts` under Node | **12 functions > 800 lines** (largest 1,193); gate would exit 1 | runtime-probed (reimplementation) |
+| File-size gate | Faithful reimplementation of `scripts/check-file-length.ts` under Node | **12 baselined source files grew past baseline**; gate would exit 1 | runtime-probed (reimplementation) |
+| Aggregate | `bun run check` | NOT RUN — `bun` not installed | blocker |
+| CLI probes | `farmbench --help`, `catalog check`, `smoke`, `run` | NOT RUN — `bun` not installed | blocker |
 
-| Command | Result |
-|---|---|
-| `./node_modules/.bin/lat check` | `All checks passed in 29.7s` (exit 0) — **runtime-probed** |
-| `./node_modules/.bin/tsc --noEmit` | exit 0 — **runtime-probed** |
-| `./node_modules/.bin/biome check src tests scripts` | exit 0 with 464 non-fatal warning lines — **runtime-probed** |
-| Node reimplementation of `scripts/check-function-length.ts` | 12 functions >800 lines → gate would fail — **source-verified static scan** |
-| Node reimplementation of `scripts/check-file-length.ts` | 2 new oversized audit-output files; 2 source files +1 line over baseline → gate would fail — **source-verified static scan** |
-
-## Not run (environment blocker)
-
-`bun` is absent (`command -v bun` → MISSING). Consequently the prompt's requested `bun run check`, `bun run farmbench --help`, `bun run farmbench catalog check`, `bun run farmbench smoke --seed 1`, and `bun run farmbench run --seed 1` were **not executed**. Their behavior was read from `cli.ts`, `cli/commands/run.ts`, `cli/commands/smoke.ts` and `package.json` only; no runtime probe or seed-dependent result is claimed.
-
-## What this means for the reconciliation
-
-- Green `lat check` confirms current link continuity and section hygiene; it says nothing about truthfulness of prose.
-- The two structural gate failures found by faithful reimplementation are real current state but are outside documentation prose; they are recorded as findings D-05/D-06 for the owners of those gates, not "fixed" by loosening a gate or deleting a test.
-- Because no doc was edited, a post-edit validation run is not possible in this analysis-only pass; the command ledger above is the baseline for that later run.
+Gate measurement detail [runtime-probed]: function offenders are `crop-completion.ts#applyHarvestCompletion` 1193, `registry/machinery.ts` anonymous 1072, `registry-work-order-activation.ts#activateOperationWorkOrder` 1022, plus 9 more. File offenders include `observe-views.ts` 3521 > 3467, `observe-alerts.ts` 2383 > 2377, `registry/machinery.ts` 3164 > 3119. `lat.md/code-quality-improvements.md:33` independently records both gate failures [committed-artifact].

@@ -1,23 +1,23 @@
-# Variety-selection farmer — agentic readiness audit (v6)
+# Variety-selection farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** Variety ranking, ordering, refuge/stewardship gates and variety-mutated planting are live and wired through work orders. The ranking tool is deliberately field-agnostic, so the "fit" strategy must combine reads manually; no season was run and no profitability band exists.
+**Partially functional.** Ranking, ordering, planting, stewardship and soil-grading seams are live, but the ranking tool consumes only crop/GDD/frost — the field-and-destination 'fit' join is entirely agent-side with no persisted decision. Planting still requires both machine_id and operator with no auto-bind fallback, and seed-unit validation occurs at completion rather than at order time.
 
-- **Technical support:** Partial-to-strong. rankVarieties, catalog variety helpers, order_input refuge/deposit checks, planting work-order binding and crop-completion variety effects all have live callers; soil-class ceiling and pH sufficiency are separate channels.
-- **Economic viability:** Not demonstrated. Seed premium, deposit/refund, establishment and class/stone/compaction effects are modeled but no fixed-seed profitability result was probed. Technical support and economic viability are reported separately.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/56-variety-selection-farmer.md` §3 stages 1–7: orientation, ranking, ordering, planting, stewardship, soil interaction, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config fields/catalog varieties, no pending inputs, 365-day season horizon.
+Prompt `prompts/scenario-prompts/56-variety-selection-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening fields, crops/inputs/observe/specialty-contract domains active; horizon: 365 days / four phases; variety availability is catalog-scoped across the year boundary.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Source-first over every prompt section 4 symbol, then focused lat.md/README/CHANGELOG. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
@@ -37,9 +37,11 @@
 
 ## Top open issues
 
-1. VS-01 — get_variety_ranking cannot consume field stress or market destination
-2. VS-02 — Activation requires both machine_id and operator with no auto-bind fallback for planting
-3. VS-03 — Order seed units vs inventory units relies on catalog rate normalization at completion only
-4. VS-04 — Stewardship audit fine uses a caller-independent saved-trait flag but no evidence of planted refuge
+1. VS-01 — [Medium] get_variety_ranking cannot consume field stress or market destination
+2. VS-02 — [Medium] Planting activation requires both machine_id and operator with no auto-bind fallback
+3. VS-03 — [Low] Seed units vs inventory units normalized only at completion
+
+## Now-fixed since the prior v6 audit (source-verified)
+
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

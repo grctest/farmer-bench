@@ -1,21 +1,30 @@
 # Regulator counterparty — findings and fixes
 
-### R-01 — Medium — Regulator one-hit-per-day suppression never matches the writer
+Ranked by severity; status re-derived from current source.
 
-`adjustReputation` compares `reason` against the violation-kind key while `recordViolationReputation` passes a `violation: ` prefix, so the suppression branch is unreachable.
+### R-01 — Medium — One-hit-per-day regulator suppression is unreachable (STILL OPEN)
 
-**Fix:** `reputation.ts:212-222,279-291` — key marks by the full reason or pass the bare kind.
+`reputation.ts#adjustReputation:212-222` suppresses a negative regulator adjustment only when a same-day mark's key `kind` satisfies `reason === kind || reason.startsWith(kind + ' ')`. `recordViolationReputation:277-282` calls it with reason `violation: <kind>` while writing the mark under key `<kind>` (`:287-290`). A reason of `violation: application_records` can never equal `application_records` nor start with `application_records `, so every same-day repeat applies a second hit. The practical double-count on a filing penalty is avoided elsewhere (`compliance.ts:366-373` simply never re-applies `reputationDelta`), so this is a dead safety seam rather than an observed money/reputation exploit.
 
-**Positive regression:** Two writes in one day apply one hit.
+**Fix:** `src/farmbench/engine/reputation.ts#adjustReputation:217-220` — match on the bare kind carried in the reason, e.g. `const violated = reason === kind || reason === \`violation: ${kind}\` || reason.startsWith(\`violation: ${kind} \`);` (or pass the bare kind from `#recordViolationReputation`).
 
-**Negative regression:** Two writes in one day apply two hits; test must fail after fix.
+**Positive regression:** Two `recordViolationReputation(state,'application_records')` calls on the same day apply one −4 hit.
 
-### R-02 — Low — No regulator-specific status slice in observation
+**Negative regression:** Two same-day calls apply −8; the test must fail after the fix.
 
-Generic counterparty slice exposes score/band but not open obligations or next filing action.
+### R-02 — Low — No regulator-specific status slice in observation (STILL OPEN)
 
-**Fix:** `observe-views.ts` — add a regulator slice sourced from `COUNTERPARTY.regulator`.
+Observation exposes a generic counterparty slice (`observe-views.ts:1030-1042`) and a `marketReport` slice when rhythm is enabled (`observe.ts:2647-2658`), but nothing that names `COUNTERPARTY.regulator`, its band, open obligations or the next filing/enabling tool. A late filing is visible as a notice (`compliance.ts:354-364`) but not as a standing dashboard row.
 
-**Positive regression:** A late filing surfaces score, band and enabling tool.
+**Fix:** `src/farmbench/engine/observe-views.ts` — add a `regulator` slice sourced from `getReputationScore(state, COUNTERPARTY.regulator)`, `reputationBand`, outstanding `applications` markers and the next enabling tool.
 
-**Negative regression:** A late filing remains notice-only; test must fail after fix.
+**Positive regression:** A late filing surfaces regulator score, band, penalty and next enabling tool in observation.
+
+**Negative regression:** The filing remains notice-only with no standing row; the test must fail after the fix.
+
+## Resolved items (not open findings)
+
+- **Regulator standing now changes price and terms** — `buyer-standing.ts#regulatorComplianceFactor:60-72` (weight `REGULATOR_COMPLIANCE_WEIGHT=0.25`) is applied at `:100` and `:112`/`:115` to every buyer's multipliers via `getBuyerStanding`. Neutral 50 yields exactly 1, so untouched saves/golden state do not drift. [source-verified]
+- **Violation hit magnitude and marking** — `reputation.ts#recordViolationReputation:269-293` (−12 severe, −4 otherwise, keyed marks) replaces the earlier bare writer. [source-verified]
+- **Filing penalty double-count avoidance** — `compliance.ts#sweepComplianceFilings:366-373` reports but does not re-apply the schedule `reputationDelta`. [source-verified]
+- **Identity/catalog** — `COUNTERPARTY.regulator` pre-seeded by `reputation.ts#createReputationState`. [source-verified]

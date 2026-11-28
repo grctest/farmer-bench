@@ -1,16 +1,16 @@
 # Stage 2 — Advice shaping
 
-Does `advisorAdvice` weight advice by that standing without exposing hidden truth?
+**Question:** does `advisorAdvice` weight advice by that standing without exposing hidden truth?
 
-## What works
+## What works (including a now-fixed item)
 
-- `advisorAdvice` (`src/farmbench/engine/advisories.ts:52-71`) derives two to three advisory lines from a `cashBand` (`cash < -200_000` short, `<0` tight, else clear). Its return shape is `{lines, cashCents, fieldCount}` — no `truth` field. **[source-verified]**
-- Its live caller is `src/farmbench/tools/registry/info-advice.ts#get_advice:331-349` when `sourceId` is empty; the advice payload includes `advice`, `lines`, `cashCents`, `fieldCount`, `expiresAt`, `sources`, `adviceReads`, `enablingTool`. **[source-verified]**
+- **Now fixed:** `src/farmbench/engine/advisories.ts#advisorAdvice:60-104` no longer ignores standing. It accepts an optional `standing`, falls back to `standingRating({cashCents, debtCents, operatingLineCents})`, derives `STANDING_WEIGHT` (`good:1, watch:1.25, poor:1.5`, `:53-57`), and appends a qualifier line containing the band and weight to `lines`; it returns `standing` and `standingWeight` on `AdvisorReport`. The "no weighting at all" seam is partially resolved. **[source-verified]**
+- No hidden truth in this path: `advisorAdvice` returns only qualitative lines, band and weight. **[source-verified]**
 
 ## What is broken / missing
 
-- **No standing input.** `advisorAdvice`'s parameter type is `{cashCents, fieldCount}` (lines 52-55); it does not accept or read `standingRating`, `debtCents` or `operatingLineCents`. Changing a standing band (e.g. raising debt above the line) cannot change the advice lines. **[source-verified]**
+- The caller `src/farmbench/tools/registry/info-advice.ts:331-334` passes only `{cashCents, fieldCount}`, so the debt/line-derived standing used by `get_standing` is not the one `advisorAdvice` sees; the weight is computed from cash alone. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add `standing: StandingBand` to `advisorAdvice`'s input and produce a weighting/qualifier (e.g. tighten recommended spend when `poor`), passing `standingRating(...).standing` from `get_advice`.
+- Pass `standingRating({cashCents, debtCents, operatingLineCents}).standing` (and debt/line inputs) from `get_advice` into `advisorAdvice`, so both tools agree on the band.

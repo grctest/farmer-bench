@@ -1,28 +1,29 @@
 # Stage 7 — Daily chores (`careForFishPond`)
 
-**Verdict: Partially functional.** Care costs 500¢ and improves pond state; it does not bind a qualified worker. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-02 (no worker binding).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `POND_CARE_COST_CENTS = 500` | `src/farmbench/engine/animal-enterprises.ts:108` | source-verified |
-| `careForFishPond` charges once and raises health +10, stamps care date, sets ration | `animal-enterprises.ts:910-970` | source-verified |
-| `CARE_TASK_SPECS.pond` exists | `src/farmbench/engine/care.ts:19-35`, `:54-135` | source-verified |
-| No `workerAvailable` call in `careForFishPond` | `animal-enterprises.ts:910-970` (absence) | source-verified |
+| `CARE_TASK_SPECS.pond` exposed with exact schema | `engine/care.ts:148`, `:181` | source-verified |
+| `careForFishPond` charges 500¢ and stamps care | `animal-enterprises.ts:913-940` | source-verified |
+| No `workerAvailable` call in handler | `animal-enterprises.ts:913-940` (verified grep) | source-verified |
+| Care changes health/trajectory | `animal-enterprises.ts:498-521` (`caredRecently` +3 health) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_fish_pond action=care(ration)` with `ration` ∈ plan/under/over; no worker id required.
-- **Handler.** Posts `feed`/`cash` 500¢ once, sets `healthPct`, `lastCareYearIndex/Day`, `ration`, emits `POND_CARE` notice.
-- **Night caller.** `advanceAquacultureNight` checks care recency (≤3 days) for +3 health; overdue emits `POND_CARE_DUE`.
-- **State + invariants.** `lastCare*` and ration persist; no double charge on rejection.
-- **Observation / alert.** Care-due notices name `manage_fish_pond`.
-- **Ledger / NAV.** 500¢ posted once; skipped care remains recoverable.
-- **Exact source symbols.** `careForFishPond` `animal-enterprises.ts:910`; `POND_CARE_COST_CENTS` `:108`; `CARE_TASK_SPECS` `care.ts:54`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `care_for_fish_pond` (pondId).
+- **Registration/availability:** requires stocked pond; no worker-capacity gate (FP-02).
+- **Handler:** `careForFishPond` (`:913`) posts 500¢ `feed`/`cash` (`:932`) and stamps `lastCareDay/YearIndex`.
+- **Engine mutation:** `caredRecently` → +3 health nightly (`:498-521`).
+- **Scheduler/Night:** nightly via `advanceAquacultureNight` (`runTick`).
+- **Persisted state/invariants:** care stamps; `state/invariants.ts:104`.
+- **Observation/alert:** care-due state in `buildObservation`.
+- **Ledger/NAV:** 500¢ once; blocked care recoverable (source-verified).
+- **Exact symbols:** `careForFishPond` `animal-enterprises.ts:913`; `CARE_TASK_SPECS.pond` `care.ts:148`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **FP-02 (Medium):** `CARE_TASK_SPECS.pond` is not consumed by this handler and no qualified worker is bound; the cost is charged but capacity is not guaranteed.
-- Care changes survival/growth trajectory via `caredRecently` at Night. Pass.
+Care live and consequential (pass). Wages charged once (pass). No qualified worker bound (FP-02, Medium). Skipped care recoverable (pass at source).

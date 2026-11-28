@@ -1,21 +1,17 @@
-# Stage 5 — Culling (breeding and genetics farmer)
+# Stage 5 — Culling — breeding and genetics farmer
 
-**Stage verdict: Fully functional (technical).** All sale outlets share one authoritative gate, derive cull class/value from state, apply a genetics premium/discount, and refuse caller price upgrades. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_livestock action=sell\|auction` | action aliases | `manageLivestockDepth` | `auctionBookValueCentsPerHead` applies `geneticsBookValueAdjustment` (`registry-livestock-depth.ts:148`) | receivable/cash posting | gate-specific codes | source-verified |
-| `send_to_processing`, `sell_product` | product ids | `registry-livestock-sales.ts#sellLivestockProduct:356`; `storage`/`markets` entries | `livestockSaleGate` `src/farmbench/engine/livestock-sale-gate.ts:274` called by every outlet | processor queue/settlement | `enablingTool` on refusal | source-verified |
-| gate helpers | engine | `arrivalStandstill` `livestock-husbandry.ts:1266`; `saleGateForHerd` `livestock-cohorts.ts:1493`; `defaultCullPriceCentsPerHead` `livestock-breeding.ts:140` | state-derived cull class and price | — | — | source-verified |
+| `manage_livestock action=sell\|auction`, `send_to_processing` | herd, price/transport args | manageLivestock + markets registries | state-derived cull class/value; caller price rejected; `livestockSaleGate` applies movement/withdrawal/welfare gates | receivable/cash at settlement | fees and standstill disclosed | source-verified |
 
 ## Complete trace
 
-`livestockSaleGate` is the single authority for standstill, quarantine, withdrawal and movement-certificate prerequisites; every outlet calls it before cash or receivables move. Cull value is derived from herd/state and adjusted by `geneticsBookValueAdjustment`, so a genetics premium is a real sale effect even though there is no dedicated NAV bucket. Caller price/transport keys are echoed as ignored on auction/processor paths (`lat.md/tool-plumbing.md` documents the `PRODUCT_PRICE_ARGS` authority). The prompt-cited `sellLivestock` symbol is **absent**; the public path is `manageLivestock action=sell` plus `sellLivestockProduct` (BG-17).
-
-## Findings raised in this stage
-
-- **BG-17 (Low, stale citation):** `sellLivestock` absent; re-point to `manageLivestock`/`sellLivestockProduct`.
+Cull class and value come from state (`defaultCullPriceCentsPerHead`), with genetics premium/discount applied by `geneticsBookValueAdjustment` where the auction path consumes it. `livestockSaleGate`, `arrivalStandstill`, quarantine, withdrawal, movement certificate and welfare gates apply across outlets. No parity finding.

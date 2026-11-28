@@ -1,12 +1,11 @@
-# Verification — feedlot cattle audit
+# Verification — feedlot cattle
 
-## Scope
-Wrote only to `prompt_results/entity-readiness/animals/feedlot-cattle/`. No source/tests/config/`lat.md/`/golden/other audit folders modified. No `bun test`, no check chain, no live model, no dispatcher probe.
+Seed/ruleset/scenario/horizon: not pinned by a runtime run; no fixed-seed dispatcher probe was performed. All conclusions are source-verified; `bun test` and the full check chain were not run.
 
-## Evidence classes
-- **source-verified**: direct reads of `animals.json` (animals + manure facilities), `products/livestock.json`, `catalog/animals.ts`, `tools/livestock/registry-livestock-sales.ts`, `tools/livestock/registry-livestock.ts`, `engine/{livestock-ration,livestock-growth,calibrated-livestock,livestock-cohorts,livestock-sale-gate,livestock-processing,manure-management,livestock-health,livestock-disease,livestock-welfare,care,routine-husbandry,livestock-tick,ledger,scoring,tick,observe}/**.ts`, `tools/registry/{housing,markets,animal-care}.ts`, non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`.
-- **runtime-probed (pure helper)**: `bun -e` confirmed `cattlePhaseForAgeDays` cut-offs (90/91/365/366), `cattlePhaseGainFactor('starter','finisher')=0.6`, `weightAtAgeKg('feedlot',180)=650`, `beefCarcassGrade` finished→`prime` vs grass-only→`standard`.
-- **not re-probed**: dispatcher paths, facility buy rejection, carcass cash comparison, profitability.
+Source arithmetic: `cattlePhaseForAgeDays` starter ≤90 d, grower ≤365 d, finisher >365 d (`livestock-ration.ts:129-136`); a 180-day finish beginning around weaning sits mostly in starter/grower, so the `FEEDLOT_PURCHASE_WEIGHT_KG = 380` placement and the phase-gain seam matter (`livestock-growth.ts:40-45`).
 
-## Notes
-No seed/ruleset recorded for a dispatcher run (none performed). No runtime success claimed for tool paths.
+Method: registry/provider surface → `availableToolsForState` → `invokeTool` → handler → engine mutation → Night tick → observation → ledger/scoring → invariants; caller search for each named helper.
+
+Source can prove: catalog identity/caps (`feedlot` 0–60, 120000¢; `HERD_CAPACITY_CAPS.feedlot=60`), ration (`SPECIES_RATIONS:73-77`), phase gain factors and their callers, grade ladder and caller-arg isolation, 380→650 kg/180 d/FCR 6 curve (`livestock-growth.ts:63-74`). It cannot prove dispatcher success, cash ranking by grade, or pen profitability.
+
+Severity rule: Critical/High/Medium/Low; regression scenarios in `findings-and-fixes.md`.

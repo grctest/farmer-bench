@@ -2,33 +2,32 @@
 
 ## Verdict
 
-**Partially guarded.** Manure volume is credited from persisted herd output, but not from the symbol the prompt names; `dailyManureKg` is a published estimator, not the night settlement authority.
+**Partially guarded (symbol drift).** Storage fills from persisted herd output on Night ticks, but the authority is the herd-pool delta, not `dailyManureKg`.
 
 ## Design intent (lat.md)
 
-- `lat.md/environmental-systems.md#Manure storage and valorization` (`:45-49`) says `[[src/farmbench/engine/manure-storage.ts#dailyManureKg]]` generates volume from calibrated per-head baselines and `[[...#advanceManureStorageNight]]` draws down applications and charges overflow.
-- `lat.md/finance-night.md#Lifecycle and household` (`:11-15`) places the storage/compost nightly work in the first four finance-night slots.
-- `lat.md/simulation.md#Tick ordering` (`:17-23`) fixes the single ordered tick choke point, so storage physics must be a Night system rather than a tool-side side effect.
+`lat.md/environmental-systems.md#Manure storage and valorization` (`:45`) attributes generation to `[[src/farmbench/engine/manure-storage.ts#dailyManureKg]]` and drawdown/overflow to `advanceManureStorageNight`; `lat.md/finance-night.md#Night settlement` places storage work on the Night close. The prompt §3.1 names `dailyManureKg` as the fill authority.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/manure-storage.ts:413-421` — `dailyManureKg(state)` sums `manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)` over `state.livestock`.
-- `src/farmbench/engine/manure-storage.ts:341-348` — `herdManureKg(state)` sums the persisted `herd.manureKg` field, the daily herd-authoritative pool.
-- `src/farmbench/engine/manure-storage.ts:355-374` — `manureReconciliation(state)` returns `fillKg = Math.max(0, herdKg - lastHerdKg)`; a negative delta (field application) is clamped so a second flow cannot mint storage mass.
-- `src/farmbench/engine/manure-storage.ts:444-456` — `advanceManureStorageNight` computes `generation = manureReconciliation(state).fillKg / facilities.length` and `drawdown = appliedTodayKg(...) / facilities.length`. It never calls `dailyManureKg`.
-- `src/farmbench/engine/manure-storage.ts:554` and `src/farmbench/tools/registry/manure-storage.ts:78-81` are the only other call sites: `daysToFull` fallback and the `manage_manure status` readout, which labels `dailyGenerationKg` as `calibrated_per_head` and `nightFillKg` as `herd_pool_delta`.
-- `src/farmbench/engine/manure-storage.ts:434-440` — `appliedTodayKg` filters records stamped today **without** `storageDrawn === true`, so an application already drawn synchronously is not debited twice.
+- **source-verified** `manure-storage.ts:419-427` — `dailyManureKg` sums a per-head `manureForDays(calibratedSpecies(...), head, 1)` estimate; it is an advisory estimator.
+- **source-verified** `manure-storage.ts:347-354` — `herdManureKg` sums the persisted `herd.manureKg` pool; `:361-380` `manureReconciliation` returns `fillKg = max(0, herdKg − lastHerdKg)`, clamping negative deltas so field applications cannot mint storage mass.
+- **source-verified** `manure-storage.ts:450-462` — `advanceManureStorageNight` sets `generation = manureReconciliation(state).fillKg / facilities.length` and `drawdown = appliedTodayKg(...) / facilities.length`; it never calls `dailyManureKg`. Only `daysToFull:553-567` and the `manage_manure status` readout use the estimator.
+- **source-verified** `manure-storage.ts:430-447` — `appliedTodayKg` skips records already stamped `storageDrawn === true`, preventing a second debit.
+- **source-verified** `finance-system.ts:147` invokes `advanceManureStorageNight` on the Night pass; without a registered facility (`:456`) the pass is a strict no-op.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** on each Night tick with a registered facility, `facilities[i].levelKg` changes by `+generation - drawdown`, clamped at `>= 0` and `<= capacityKg` (`:458-489`). The herd snapshot `manureStorageLastHerdKg` is advanced to the current `herdKg` (`:537-543`).
-- **Source-verified:** oversized herd with no applications yields a positive `fillKg`, so the store fills; omitting a facility (`current === undefined || facilities.length === 0`, `:449-450`) is a strict no-op — the "minimal pit" must actually be registered through `registerManureFacility` (`:291-338`, priced and capped at 12 facilities).
-- **Score effect:** none directly. Mass only reaches NAV through the registered-facility bucket (`lat.md/scoring.md#NAV and outcomes` → `manureFacilityNavValueCents`), and fines post to `fines`/`cash`.
+- **source-verified:** each Night, `facilities[i].levelKg` changes by `+generation − drawdown`, clamped to `[0, capacityKg]`; `extendedSystems.manureStorageLastHerdKg` advances to the current herd pool (`:543-548`). An oversized herd with no applications yields positive `fillKg`, so the store fills.
+- **Rejection codes:** registration only (`registerManureFacility:297-344`) — `VALIDATION_ERROR`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`; the Night fill itself posts no rejection.
+- **Score effect:** none directly; mass reaches NAV only through the registered-facility bucket, and fines post to `fines`/`cash`.
 
 ## Gap
 
-The prompt's claim "`dailyManureKg` … must fill the store from real herd state" is literally false in the shipped code: fill is governed by the herd-pool delta, which is *more* state-derived than the per-head estimator. This is a documentation/symbol-drift finding, not a money mint.
+The prompt's literal claim ("`dailyManureKg` must fill the store from real herd state") is false in shipped code. Fill is *more* state-derived (herd delta) than the per-head estimator. This is documentation/symbol drift, not a mint.
 
 ## Fix direction (prose only)
 
-Update `lat.md/environmental-systems.md#Manure storage and valorization` to name `herdManureKg`/`manureReconciliation` as the night-fill authority and label `dailyManureKg` as the advisory estimator; keep the dual labelled readout in `manage_manure status` as the agent-facing disclosure.
+Rename `herdManureKg`/`manureReconciliation` as the night-fill authority in `lat.md/environmental-systems.md#Manure storage and valorization` and label `dailyManureKg` advisory; keep the dual labelled `manage_manure status` readout. No engine change needed.
+
+**Evidence: source-verified.**

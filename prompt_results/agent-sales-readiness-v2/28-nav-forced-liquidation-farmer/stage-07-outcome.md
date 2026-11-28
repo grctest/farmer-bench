@@ -1,24 +1,27 @@
-# Stage 7: Outcome
+# Stage — Outcome
 
-**Auditor question.** Check scoreFarmRun and RANKABLE_OUTCOMES; is the season actually ranked on realized value?
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-The terminal outcome must be reachable and rankable on realized value.
+Is the season ranked on realized value?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/scoring.ts#scoreFarmRun:968+` selects holding for `completed` and forced for any other outcome, with bankruptcy authoritative. `runner/rankability.ts#RANKABLE_OUTCOMES:9` is `Set(['completed','bankrupt'])`; `isRankable:65-67` negates `shouldExcludeFromRanking:50-62`, which excludes explicit flags, failure classes, bad verification telemetry and outcomes outside the set. `MIN_RANKED_ATTEMPTS=5` (`:6`).
+`scoring.ts#scoreFarmRun`; `runner/rankability.ts#RANKABLE_OUTCOMES`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-Seed-1 probe returned `outcome:'completed'`, `profitCents:-20105289`, `profitable:false` — a rankable outcome on realized value, matching the committed baseline.
+## Verified result
 
-## Verdict
+WORKS — `scoreFarmRun` forces the bankruptcy basis and rankable outcomes are registered.
 
-**WORKS — outcome is reachable and ranked on realized value.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

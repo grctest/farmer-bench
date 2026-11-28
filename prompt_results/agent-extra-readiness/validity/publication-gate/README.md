@@ -1,25 +1,28 @@
-# Audit index — publication-gate farmer (validity/01)
+# 01 — Publication-gate farmer: re-run against current source
 
-**Verdict: PASS-WITH-GAPS.** The suspected "report evaluates with no verifiers" seam is **false**: `validityReleaseReport` forwards verifiers, V1/V3 fail closed on missing or null results, and the CLI refuses `publish` when the gate blocks. Gaps: no agent-facing publish tool, and V1–V5/V8 evidence is hand-supplied rather than assembled from a seed-1 season.
+Audit lens: V1–V9 validity gates actually gate publication. Re-run 2026-11-28; stale deliverables replaced wholesale.
 
-**Lens.** Whether V1–V9 validity gates actually gate publication — not general profitability.
+Design basis: `lat.md/validity.md#Publication gates`, `lat.md/validity.md#Independent verifiers`, `lat.md/validity-evidence.md#Baselines`, `lat.md/validity-evidence.md#Automated evidence assembly`, `lat.md/remediation-state.md#Publication and validity`, `README.md`.
 
-**Method.** Non-test `lat.md` docs + root `README.md` read first. Source chains traced; runtime probes executed with Node 26 (`/tmp/opencode/fb-probe-validity.mjs`). `bun` absent: no `bun run farmbench …` season probe; no such probe is claimed.
+## Verdict
 
-## Documents
+**PARTIAL / FAIL-CLOSED BUT HARD TO DRIVE.** The core suspected seam is **fixed**: `validityReleaseReport` requires verifiers, V1/V3 fail closed on null, and `farmbench publish` refuses with exit 2. Two real seams remain: the public CLI ignores the nested evidence shape produced by the collector, and the release workflow's self-check pass bit omits `release.publishable`. Open findings: 3 (1 high, 1 medium, 1 low).
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Pass — gate ids and verifier requirements documented |
-| 2. Evidence assembly | [02-evidence-assembly.md](02-evidence-assembly.md) | Fail — hand-supplied for V1–V5/V8 |
-| 3. Verifier wiring | [03-verifier-wiring.md](03-verifier-wiring.md) | Pass — real verifiers constructed |
-| 4. Gate evaluation | [04-gate-evaluation.md](04-gate-evaluation.md) | Pass — all ids iterated |
-| 5. Fail-closed probe | [05-fail-closed-probe.md](05-fail-closed-probe.md) | Pass — null/missing verifier blocks |
-| 6. Release report | [06-release-report.md](06-release-report.md) | Pass — `every(gate.pass)` |
-| 7. Publication attempt | [07-publication-attempt.md](07-publication-attempt.md) | Partial — CLI-only, no tool |
-| 8. Evidence/settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Partial |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 4 findings |
+## Stage index
 
-## Key anchors
+1. [Orientation](01-orientation.md) · 2. [Evidence assembly](02-evidence-assembly.md) · 3. [Verifier wiring](03-verifier-wiring.md) · 4. [Gate evaluation](04-gate-evaluation.md) · 5. [Fail-closed probe](05-fail-closed-probe.md) · 6. [Release report](06-release-report.md) · 7. [Publication attempt](07-publication-attempt.md) · 8. [Evidence and settlement](08-evidence-and-settlement.md) · 9. [Findings and fixes](findings-and-fixes.md)
 
-`lat.md/validity.md#Publication gates` / `#Independent verifiers`, `lat.md/validity-evidence.md#Baselines` / `#Automated evidence assembly`; `src/farmbench/validity/gates.ts:17` `ValidityGateId`, `:188` `evaluateValidityGates`, `:250` `validityReleaseReport`, `:93` `ValidityVerifiers`; `src/farmbench/validity/publish-gate.ts:26` `evaluatePublicationGate`; `src/farmbench/cli.ts:213` publish route.
+## Probe log (re-run 2026-11-28 against current source)
+
+| Command / harness | Observed result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`) |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`; 4 phase ticks; stateHash `e4f7b0d0…58e8a56` |
+| `bun run farmbench publish <nested v1..v10 evidence>` | exit 2; **all** V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat ValidityEvidenceInput>` | exit 2; V1,V3,V10 fail (no verifier/board); V2,V4–V9 pass |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | empty report 9/9 fail; all-null knobs V1 fail; pinned knobs V1 pass with verifier, fail without; V3 fails with missing/null verifier; waiver expired/out-of-range/wrong-sourceVersion all rejected |
+| `bun run reference:check` | **FAILS** — seed-2 `finalHash`, `terminalNavCents` (8632619 != 8626432), `profitCents` (-26548381 != -26554568) drift; README.md + lat.md/validity-evidence.md prose drift |
+| `bun run calibration:report -- --report-only` | `status: blocked`; 560 blockers; bands 91 total / 82 pass / 7 documented / 2 missing; gate blocked; 5 accepted, 2 rejected deviations |
+| git blame | replay-base fix `d65e9624` (2026-11-28), waiver sourceVersion fix `d65e9624`, V1/V3 fail-closed `285efe96`/`d65e9624`, numeric drift fields `e52d9538` |
+
+Evidence labels: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed; `[committed-artifact]` = checked-in artifact or git blame. No source, test, config, lat.md, prompt or reference artifact was modified.

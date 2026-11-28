@@ -1,18 +1,12 @@
 # Step 6 — Validation evidence
 
-## Run (read-only)
+| Check | Command | Result | Label |
+|---|---|---|---|
+| Tests | `bun test` | NOT RUN — no `bun` | blocker |
+| Coverage | `bun run test:coverage` | NOT RUN — no `bun` | blocker |
+| Types | `bun run types` / `node_modules/.bin/tsc --noEmit` | canonical not run; `tsc --noEmit` exit 0 | runtime-probed + blocker |
+| Graph | `node_modules/.bin/lat check` | All checks passed, exit 0 | runtime-probed |
+| Lint | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| Symbol-reference scan | `grep -rl` over `tests/**` | 0 / 0 / 0 for `persistScoredRun`, `applyHarvestCompletion`, `invokeToolCore` | runtime-probed |
 
-| Command | Result |
-|---|---|
-| `./node_modules/.bin/lat check` | `All checks passed in 29.7s` (exit 0) |
-| `./node_modules/.bin/tsc --noEmit` | exit 0, no output |
-| `./node_modules/.bin/biome check src tests scripts` | exit 0 with 464 non-fatal warnings |
-| `grep -rl` symbol search over 741 `.test.ts` files | `persistScoredRun`, `applyHarvestCompletion`, `invokeToolCore` → no direct references; `errorMessage`, `canonicalToolCode`, `uniform`, `runTick`, `assertSameSystemSet` → covered |
-
-## Not run (blockers)
-
-`bun test`, `bun run test:coverage`, `bun run types`, `bun run check` — `bun` is not installed. **No coverage percentage is claimed**; gaps were located by direct symbol-reference search and source reading, which cannot detect branches exercised only indirectly. The dedicated `lat_check` tool reported an undifferentiated failure while the repository-local `lat check` passed; the CLI is recorded as authoritative.
-
-## What green checks do and do not prove
-
-`lat check` validates the existing spec/backlink linkage; it does not find untested code. `tsc --noEmit` compiles current tests; no new test was added, so it says nothing about the proposed guards. Because this is an analysis-only pass with no test files written, a post-change coverage run is not possible — [verification.md](verification.md) lists the exact commands for the later implementation pass.
+`lat.md/tests/tests.md` requires code mentions for spec leaves, so the new `crop-completion.test.ts` (0 `@lat:` comments) would fail a spec-mention audit if a leaf were added without a matching comment. No coverage percentage is claimed. [source-verified]

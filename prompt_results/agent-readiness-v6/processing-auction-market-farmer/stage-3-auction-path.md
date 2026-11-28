@@ -1,28 +1,24 @@
-# Stage 3 — Auction path (fully functional)
+# Stage 3 — Auction path (Fully functional)
 
-Auction uses integer head scope, seeded bids and a reserve, engine-owned commission/yardage/shrink, ignores caller economics and returns non-destructive `AUCTION_UNSOLD`.
+`manage_livestock action=auction` uses integer head scope, seeded bids/reserve, engine fees and immediate cash, with caller price clamped.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=auction` (`tools/livestock/registry-livestock-depth.ts:345-405`) |
-| Reachable | Pass | source-verified | livestock domain, phase M/A/E |
-| Executed | Pass | source-verified | `auctionSale` (`engine/livestock-processing.ts:472`) |
-| Effective | Pass | source-verified | `auctionFeeSchedule` (:335) repeat-seller loyalty/premium channel; `AUCTION_BID_SPREAD_FRACTION=0.16` (:36); seeded `auctionBidsForState`; immediate cash posting |
-| Observable | Pass | source-verified | `auctionIgnoredArgs` reports caller economics as ignored |
-| Settled | Pass | source-verified | head/value removal only after a sale; `removeHeadAndValue` + sale movement |
-| Repeatable | Pass | source-verified | `AUCTION_UNSOLD` returns before any mutation |
+| Exposed | Pass | source-verified | auction action in `livestockToolEntries` |
+| Executed | Pass | source-verified | `auctionSale` (`engine/livestock-processing.ts`), `auctionFeeSchedule`, `AUCTION_BID_SPREAD_FRACTION`, seeded draw |
+| Effective | Pass | source-verified | commission/yardage/shrink engine-derived; caller price rejected/clamped; immediate cash posting |
+| Recoverable | Pass | source-verified | `AUCTION_UNSOLD` code with non-destructive rollback |
 
 ## Trace
 
-Caller keys `bidSpreadFraction`, `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct` are collected into `auctionIgnoredArgs` and cannot change the payout. `auctionSale({head, bids, reserveCentsPerHead, commissionBps, yardageCentsPerHead, shrinkPct, transportPayoutMultiplier})` returns `sold:false` → `AUCTION_UNSOLD` with no state change. Comparison against processor net proceeds is left to the agent; both are published.
+Auction economics cannot be caller-forged; transport welfare is checked; proceeds are comparable to processor net. No current-source gap found in this stage.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Caller economics ignored | source-verified | `registry-livestock-depth.ts:353-358,375-384` |
-| Unsold non-destructive | source-verified | :386-389 precedes removal at :390+ |
+| Engine-derived auction fees | source-verified | `livestock-processing.ts#auctionFeeSchedule`, `#auctionSale` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

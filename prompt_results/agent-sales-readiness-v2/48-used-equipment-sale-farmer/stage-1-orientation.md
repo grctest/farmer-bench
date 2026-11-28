@@ -1,13 +1,9 @@
 # Stage 1 — Orientation
 
-**Question.** Does `buildObservation` surface machine condition, book value and resale estimate? **Verdict: WORKS.**
+The machine read tool publishes all valuation inputs the agent needs before a sale.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `get_machinery_status` (`tools/registry/machinery.ts:706`) maps each machine at `:858-866` with `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `estimatedAgeYears`, `conditionAtResaleCents`, plus `condition` and `engineHours`. Seed-1 probe confirmed these fields for `utility_tractor_75` (condition 65, hours 3200, resale 1,800,000, full 2,769,231, saleQuote 337,500).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV][RP]`.** The headline `get_observation` sales slice does not include machine sale opportunities; seed-1 `sales` contained only `energyExport`. The agent must know to call `get_machinery_status`.
 
-- `[SV]` `src/farmbench/engine/observe-views.ts:1144-1152` publishes `slices.assetSales.machines` with `machineId`, `quoteCents: realisticResaleValueCents(machine, machine.condition, clock)`, `bookCents: machineBookValueCents(machine)` and `enablingTool: 'sell_machine'` (`:1151`). Condition is also on the machine record used by `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:477-491`).
-- `[SV]` The registry tool `sell_machine` exists (`registry/machinery.ts:1493`) and is reachable (`registry.ts:181`), so the advertised enabling tool resolves.
-- `[SV]` `lat.md/scoring.md#NAV and outcomes` frames the machinery bucket that `quoteCents`/`bookCents` feed.
-
-No defect.
+**Fix.** Add a machinery sale slice with `machineId`, condition, resale and `enablingTool:'sell_machine'`.

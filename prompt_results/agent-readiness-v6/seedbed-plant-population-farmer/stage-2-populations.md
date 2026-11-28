@@ -1,41 +1,41 @@
-# Stage 2: Populations
+# Stage 2 — Populations
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Population targets are accepted by planting and capped by a factor; catalog seed rates are the unit authority and seed cost follows inventory units.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/field-work.ts#fieldWorkToolEntries; schema: seed_units/seedUnits, optional targetPopulationPerAcre/targetPopulation | source-verified |
+| Reachable | Partially functional | *; M/A/E mutation | source-verified |
+| Executed | Partially functional | seedRateSeedsPerAcre (catalog/seed-populations.ts), plantingSeedbedFactor/downForceEstablishmentFactor (engine/crop-interventions.ts); Night caller: Work-order scheduler | source-verified |
+| Effective | Partially functional | Population factor capping and out-of-band warnings; seed inventory availability and cost math | source-verified |
+| Observable and recoverable | Partially functional | get_field_status population fields; source symbols: tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
+| Settled and durable | Partially functional | Seed cost via ledger; state/invariants: Stand stores populationFactor, not target achieved comparison | source-verified |
+| Repeatable and economical | Partially functional | plantingSeedbedFactor consumes population/depth/downforce/saturation; targetPopulation is advisory and the stand persists populationFactor (phenology.ts:164, crop-completion.ts:952) but no targetPopulationPerAcre for observation to compare (SP-01). source-verified. | source-verified |
 
-- **Public tool / action:** get_seed_population_guide (*); plant_field with seed_units/seedUnits and targetPopulationPerAcre/targetPopulation
-- **Exact schema / aliases:** seedUnits whole integer >0; population aliases; out-of-band warnings.
-- **Registration & availability predicate:** fieldWorkToolEntries; seed-populations catalog.
-- **Handler:** createPlantingWorkOrder (registry-work-order-planting.ts) with population effect fields.
-- **Engine mutation:** Work-order effectData population; seed rate conversion at completion (crop-completion.ts:730).
-- **Scheduler / Night caller:** Scheduler activates bound orders.
-- **Persisted state & invariants:** field stands with emerged population.
-- **Observation / alert:** Seed population guide; warnings for out-of-band settings.
-- **Ledger / NAV settlement:** Seed inventory debit once at completion.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One plant_field entry (source-verified). |
-| Reachable | Seed inventory (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Population affects establishment (source-verified). |
-| Observable | Guide/warnings (source-verified). |
-| Settled | Debit once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| seedRateSeedsPerAcre is catalog authority | source-verified | catalog/seed-populations.ts:203 |
-| seedUnits must be safe integer | source-verified | registry-work-order-planting.ts:724-742 |
-| Population factor capped at completion | source-verified | crop-completion.ts:925 plantingSeedbedFactor |
+| Public tool / action | plant_field (*) | source-verified |
+| Exact schema (aliases / required / alternatives) | seed_units/seedUnits, optional targetPopulationPerAcre/targetPopulation | source-verified |
+| Registration entry (exactly one) | tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
+| Availability predicate | *; M/A/E mutation | source-verified |
+| Handler | seedRateSeedsPerAcre (catalog/seed-populations.ts), plantingSeedbedFactor/downForceEstablishmentFactor (engine/crop-interventions.ts) | source-verified |
+| Engine mutation | Population factor capping and out-of-band warnings; seed inventory availability and cost math | source-verified |
+| Scheduler / Night caller | Work-order scheduler | source-verified |
+| Persisted state and invariants | Stand stores populationFactor, not target achieved comparison | source-verified |
+| Observation / alert | get_field_status population fields | source-verified |
+| Ledger / NAV settlement | Seed cost via ledger | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+plantingSeedbedFactor consumes population/depth/downforce/saturation; targetPopulation is advisory and the stand persists populationFactor (phenology.ts:164, crop-completion.ts:952) but no targetPopulationPerAcre for observation to compare (SP-01). source-verified.
+
+## Findings touching this stage
+
+- **SP-01 [Medium, OPEN]** — Target population is advisory and not observable as an achieved value
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

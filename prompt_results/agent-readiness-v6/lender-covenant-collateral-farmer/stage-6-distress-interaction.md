@@ -1,45 +1,40 @@
-# Stage 6: Distress interaction — lender-covenant collateral farmer
+# Stage 6 — Distress interaction
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold`, `record_credit_denial`; caps, period interest, rating events, supplier holds, overdraft distress, denial provenance and government-credit unlock authority.
+`request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold`, `record_credit_denial`; caps, period interest, rating events, supplier holds, overdraft distress, denial provenance, government-credit unlock.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | Emergency micro and distress tools in `finance-credit.ts` / `finance.ts` | source-verified |
-| Provider schema / fallback | `amountCents`, `vendorId`, `reason`, `denialId` keys registered | source-verified |
-| Dispatcher validation | Emergency principal bounded; returned-payment id must exist | source-verified |
-| Handler | `credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`; `finance.ts#settleDueCreditDisbursements` | source-verified |
-| Engine mutation | Distress applies period interest and rating events once; supplier holds persist on state | source-verified |
-| Scheduler / Night caller | `finance/lending-night.ts` calls `applyOverdraftDistress` and settlement passes | source-verified |
-| Persisted state / invariants | Denial marker/loan ids unique; `assertStateInvariants` | source-verified |
-| Observation / alert | Denial provenance and holds surfaced in credit status and observation | source-verified |
-| Ledger / NAV / scoring | Interest and fees post once; debt and NAV reflect unpaid balances | source-verified |
+| Exposed | distress tools registered once. | source-verified |
+| Reachable | caps/eligibility gates. | source-verified |
+| Executed | distress/rating mutations run. | source-verified |
+| Effective | holds/denial unlock government credit. | source-verified |
+| Observable/recoverable | specific codes and enabling tools. | source-verified |
+| Settled/durable | loan ids; interest accrual once. | source-verified |
+| Repeatable/economical | repeated denial deduped. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold`, `record_credit_denial`.
+- **Handler:** `tools/registry/finance-credit.ts` entries.
+- **Engine mutation:** `credit.ts#applyOverdraftDistress` / `#applyRatingEvent` / `#commercialDenialOnRecord`.
+- **Scheduler/Night caller:** `lending-night.ts#interestAccrualNight`.
+- **Persisted state/invariants:** unique loan ids; `assertStateInvariants`.
+- **Observation/alert:** distress notices.
+- **Ledger/NAV:** fee/interest posted once.
+- Exact symbols: src/farmbench/engine/credit.ts#applyOverdraftDistress / #applyRatingEvent / #commercialDenialOnRecord; src/farmbench/engine/finance.ts#settleDueCreditDisbursements.
 
 ## Positive path
-
-A returned payment triggers a bounded rating event and supplier hold, and clearing the hold restores access once the obligation is settled.
+Record a returned payment and clear the supplier hold; assert rating event and reinstatement fee once.
 
 ## Negative / guard path
+Duplicate returned payment; assert no double fee or rating event.
 
-A caller-created denial cannot fabricate government-credit unlock; denial provenance is engine-derived.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`, `#creditDecision`
-- `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`
-- `src/farmbench/engine/finance/lending-night.ts`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

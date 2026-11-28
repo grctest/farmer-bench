@@ -1,40 +1,44 @@
-# Crop insurance policy — individual-entity readiness audit (index)
+# Entity readiness — `crop insurance policy`
+**Overall verdict: Partially functional.** Technical support: the core instrument loop is source-verified present with the findings below. Economic viability: not evidenced by a per-entity fixed-seed path.
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Audit frame (declared, not executed)
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Scope guardrails
 
-- **Entity:** `crop insurance policy` — per-crop policy with notice/claim deadlines; prompt-cited anchors `createInsurancePolicy` deadlines 15/137/200 and `preventedPlantingCents` factor 0.55.
-- **Persona:** an agent playing one 365-day season who reads terms, enrolls, honours notice/premium/claim deadlines, settles once and tracks standing.
-- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening finance/insurance state; **horizon:** 365 days / 1,460 ticks.
-- **Authorization:** no dispatcher probe, `bun test`, full check chain or live provider was run. Claims are **source-verified** or **committed-artifact**; none are runtime-probed.
+Only the `crop insurance policy` instrument and its cash flows are in scope. Farms, crops and buyers are examined only where an instrument action directly depends on them. `scoreEventResponse` is advisory with no scored effect and is not treated as a payout.
 
-## Overall verdict
+## Findings summary
 
-**Partially functional.**
-
-- **Technical support: partially functional (source-verified).** Enrollment derives APH/price/premium/subsidy/deadlines from the calibrated RMA catalog, premium bills on the due day, indemnity is computed live at day-365 settlement, prevented-planting and appeal paths are wired, and claim payouts are invariant-guarded. Gaps: the prompt's deadlines are stale fallback literals; a fraud fine is silently skipped when cash is insufficient; the adjuster is deliberately standing-neutral.
-- **Economics: not verifiable** source-only.
-
-## Top findings
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| CI-01 | Medium | Prompt deadlines 15/137/200 are only `createInsurancePolicy` fallbacks; live tool uses calibrated 74/196/227. |
-| CI-02 | Medium | Day-365 fraud fine is skipped entirely when cash is below the fine, rather than accrued as a payable. |
-| CI-03 | Medium | No entity-specific economics/repeatability evidence. |
-| CI-04 | Low | Adjuster service is `standingNeutral`, so reputation consequences do not change insurance terms. |
+| CI-01 | Medium | Prompt deadlines stale; live tool uses calibrated 74/196/227 |
+| CI-02 | Medium | Fraud fine skipped when cash is insufficient |
+| CI-03 | Medium | Entity economics not evidenced |
+| CI-04 | Low | Adjuster is standing-neutral, contradicting prompt stage 6 |
+
+## Now-fixed items
+
+No stale finding in this pack was verified as fixed in current source: CI-01 through CI-04 remain open (see findings-and-fixes.md).
 
 ## Stage index
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Partially functional (drift) |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Partially functional |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Functional (standing-neutral) |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Functional |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partially functional |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not verifiable (economics) |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Identity and terms](stage-01-identity-and-terms.md) | Partially functional | CI-01 |
+| 2 | [Opening and eligibility](stage-02-opening-and-eligibility.md) | Partially functional | CI-01 |
+| 3 | [Pricing and settlement math](stage-03-pricing-and-settlement-math.md) | Partially functional | CI-01 |
+| 4 | [Nightly life and deadlines](stage-04-nightly-life-and-deadlines.md) | Partially functional | CI-01, CI-02 |
+| 5 | [Cross-instrument gates](stage-05-cross-instrument-gates.md) | Functionally supported in source | none |
+| 6 | [Reputation and standing](stage-06-reputation-and-standing.md) | Partially functional | CI-04 |
+| 7 | [Observation and alerts](stage-07-observation-and-alerts.md) | Partially functional | CI-01 |
+| 8 | [Failure modes and recovery](stage-08-failure-modes-and-recovery.md) | Partially functional | CI-02 |
+| 9 | [Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md) | Partially functional | CI-03 |
 
-`verification.md` records exact symbol status and evidence class.
+## Artifacts
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

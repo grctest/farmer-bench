@@ -1,12 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-**Question.** Does a fixed-seed year show auction value landing in cash/parcel state? **Verdict: SOURCE-VERIFIED; NO PROBE.**
+Runtime probes exercise every clearing branch; the committed lens delta is a proxy.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Runtime `[RP]` (seed 1, clock advanced to day 250).**
+- `bidCents:1` → `AUCTION_BELOW_RESERVE`, reserve 8,413c, `ignoredArgs:['priceCents']`.
+- `bidCents:8922` → `AUCTION_OUTBID`, top neighbour 9,072c, suggestion 9,072c.
+- `bidCents:1000000` → `OK`, `won:true`, lease/parcel/field created, `bidSource:'first_price_sealed_bid'`.
+- Day-1 bid → `AUCTION_NOT_OPEN` with opens/closes days, proving the window gate.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Committed artifact `[CA]`.** `docs/reference/scripted-year-baseline.json` → `lensCounterfactuals` has `52-land-auction-farmer`, seed `3`, `nav`, `deltaCents:4000000`, `pass:true`. Transform: `landLens(... 'land parcel market value', ['won','lost'])` at `runner/lifecycle-drivers-environmental.ts:1374-1379` — a land-value proxy, not a bid replay.
 
-- `[SV]` Chain: reserve (`lease-engine.ts:691-713` via `land-auctions.ts:298-307`) -> neighbour bids (`:361-373`) -> clearing (`lease-engine.ts:809-870`) -> state/cash (`land-auctions.ts:421-463` or `:511-556`) -> NAV through `collectRawSums` land/parcels (`src/farmbench/engine/scoring.ts:535-565`).
-- `[SV]` `src/farmbench/tools/input-schema-fallbacks.json` exposes the bid tool to providers; `docs/reference/scripted-year-baseline.json` carries reference auction outcomes, not a probe here.
-
-`[RP]` Not run: no `--seed 1` land-auction season. **Fix:** script a rent win and a sale win under `--seed 1`, asserting lease/field or parcel/cash deltas, plus a below-reserve bid asserting no cash/parcel change.
+**Bottom line.** Land-auction clearing is live, deterministic and observable through dispatcher probes. Only neighbour-bid discovery remains open.

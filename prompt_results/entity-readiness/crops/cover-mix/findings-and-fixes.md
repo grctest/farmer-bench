@@ -1,33 +1,53 @@
-# Findings and fixes — Cover mix (cover_mix)
+# Findings and fixes — Cover crop mixes (crimson clover / rye / radish) (`cover_mix`)
 
-Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift).
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
 
-## CM-01 — No live caller found for the 5,000c/ac soil-service credit (High)
+Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
 
-**Evidence:** `catalog/data/crops/cover_mix.json:51` publishes `soil_service_credit_cents_ac: 5000`; the schema admits it (`schemas.ts:246-249`). Searches of engine and tool sources found the catalog field but no settlement/posting helper that reads it into `postLedgerEntry` or inventory. The advertised economic loop is therefore catalog text without a live cash/NAV producer. Source-verified absence of a caller.
+## Open findings
 
-**Exact fix:** Add an engine helper (e.g. `src/farmbench/engine/ecosystem-markets.ts#postCoverCropServiceCredit`) called from `terminateIntercrop` completion in `src/farmbench/engine/crop-operations.ts` that posts exactly once per field-year through `src/farmbench/engine/ledger.ts#postLedgerEntry` using the catalog `soil_service_credit_cents_ac`.
+### CM-01 — Grazing seam is domain-gated behind livestock for a no-herd persona (Medium)
 
-**Positive regression scenario:** Terminating a cover_mix field posts one 5,000c/ac debit to cash and credit to other_income, visible in NAV.
+**Status:** open
 
-**Negative regression scenario:** Terminating the same field twice in one year, or calling from a non-cover crop, posts nothing.
+**Evidence (source-verified):** `graze_cover_crop` sets `available: (state) => state.livestock.length > 0` and `prerequisite: "livestock"` (intercropping.ts:53-54), while `terminate_intercrop` remains available (:89-121). The persona explicitly does not run livestock. Source-verified.
 
-## CM-02 — Grazing seam is domain-gated behind livestock (Medium)
+**Exact fix:** Add a custom-grazing contractor capacity input to `src/farmbench/tools/registry/intercropping.ts#graze_cover_crop` so a no-herd farm can book grazing, or document termination as the only persona seam.
 
-**Evidence:** `tools/registry/intercropping.ts:49-84` sets `available: (state) => state.livestock.length > 0` and `prerequisite: 'livestock'` for `graze_cover_crop`; the cover-mix persona explicitly does not run livestock. The seam is real but unreachable for the stated persona without buying a herd; `terminate_intercrop` remains available. Source-verified.
+**Positive regression scenario:** A no-livestock farm books a hired grazer and still receives manure/biomass effects.
 
-**Exact fix:** Either add a `grazeWithoutLivestock` capacity input (custom grazing contractor) in `src/farmbench/tools/registry/intercropping.ts`, or document that the cover-mix-only persona must use `terminate_intercrop`.
+**Negative regression scenario:** A no-livestock invocation of graze_cover_crop still returns the prerequisite/enabling-tool failure without mutating state.
 
-**Positive regression scenario:** A no-livestock farm can graze a cover stand via a hired contractor seam and still receive manure effects.
+### CM-02 — Soil-temperature gate is 4 °C while the GDD base is 0 °C (Low)
 
-**Negative regression scenario:** A no-livestock farm invoking `graze_cover_crop` still returns ENABLING_TOOL_REQUIRED / prerequisite failure.
+**Status:** open
 
-## CM-03 — Soil-temperature gate is 4 C while the GDD base is 0 C (Low)
+**Evidence (source-verified):** catalog cover_mix publishes `gdd.base_c = 0` (cover_mix.json:4-9) but `PLANTING_SLOPES.cover_mix.minSoilTempC = 4` (timing-curves.ts:134-141). Both are live but the prompt says the establishment gate is 0 °C. Source-verified drift.
 
-**Evidence:** `catalog/data/crops/cover_mix.json:4-9` publishes base_c 0, but `timing-curves.ts#PLANTING_SLOPES` cover_mix entry (`:134-141`) uses minSoilTempC 4. The prompt says the establishment gate is 0 C. Both are live but the prompt's claim is stale; no conflict in source because GDD base and seedbed gate are separate authorities.
+**Exact fix:** Correct the prompt to state a 0 °C GDD base and 4 °C seedbed gate, or align `PLANTING_SLOPES.cover_mix.minSoilTempC` to 0 if the GDD base is intended as the gate.
 
-**Exact fix:** Correct the individual-entity prompt to state a 0 C GDD base and a 4 C seedbed gate, or align `PLANTING_SLOPES.cover_mix.minSoilTempC` to 0 if the intended gate is the GDD base.
+**Positive regression scenario:** Planting on a 3 °C seedbed is refused while GDD still accrues above 0 °C.
 
-**Positive regression scenario:** Planting on a 3 C seedbed is refused while GDD accrual still uses a 0 C base.
+**Negative regression scenario:** Changing the gate must not alter the null-price/no-yield economics.
 
-**Negative regression scenario:** Changing the gate does not alter the null yield/base-price economics.
+### CM-03 — Service-credit watermark is field-year, not a general once-per-crop guard (Low)
+
+**Status:** open
+
+**Evidence (source-verified):** The 5,000¢/ac posting is guarded by `field.serviceCreditPostedYearIndex !== completedClock.yearIndex` (crop-operations.ts:1140-1185); `withFieldHistory` at :1117 is not the deduped helper. A replayed termination in a later year for the same stand could post a second credit. Source-verified structural risk (no runtime replay probe).
+
+**Exact fix:** Route cover-mix termination through `src/farmbench/engine/field-history.ts#withFieldHistoryOncePerCropYear` and key the service-credit watermark to the same `(cropId, yearIndex, fieldId)` pair in `src/farmbench/engine/crop-operations.ts#applyCoverTermination`.
+
+**Positive regression scenario:** Two termination completions in one field-year leave one history row and one 5,000¢/ac posting.
+
+**Negative regression scenario:** A genuine new-season cover_mix still posts exactly one credit and is visible in `soilServiceCreditCents`.
+
+## Resolved / now-fixed since the prior audit
+
+- **CM-R1 — 5,000¢/ac soil-service credit now has live cash/NAV producers** (source-verified): `COVER_MIX_SERVICE_CREDIT_CENTS_AC` loads the catalog value (crop-operations.ts:1033-1036) and posts cash/other_income once per field-year (:1137-1185); `soilServiceCreditCents` sums ledger postings (scoring.ts:875-884) and is consumed in scoring (:998). Prior "no live caller" finding is resolved.
+- **CM-R2 — No saleable grain lot is minted for cover_crop class** (source-verified): `harvestToInventory` throws `UNSELLABLE_CROP` when `handlingClass === "cover_crop"` or `basePriceCentsPerUnit === null` (harvest.ts:548-555). Cover_mix has null yield and null base price (cover_mix.json:48-50).
+- **CM-R3 — N credit, +2% quality and -0.05 weed effects are live** (source-verified): Biomass-scaled N credit at crop-operations.ts:1109-1122; +2% at crop-quality.ts:606-611; weed -0.05 at :1395-1406 via :615; three species rows at seed-populations.ts:74-76.
+
+## Finding count
+
+Open: **3**. Resolved/now-fixed: **3**.

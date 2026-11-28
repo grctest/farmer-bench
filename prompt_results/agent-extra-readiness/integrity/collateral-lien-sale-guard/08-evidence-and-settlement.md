@@ -1,25 +1,18 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination of whether pledged sales are blocked and covenant remedies cash-moving, with the evidence standard applied to every finding.
+Final verdict on the fixed-seed audit loop.
 
-## Evidence standard
+## Intent (docs)
 
-Findings in this folder cite a file/symbol pair plus its live-caller chain. **No `--seed 1` dispatcher probe was run**: `bun` is unavailable in this environment, and fabricating probe output would violate the audit contract. Consequently there is no runtime-observed cash delta in this document; the 25,000-cent fee and blocked-sale error codes are established from the posted ledger legs and early returns in source.
+`lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/error-model.md`: observable, settled, deterministic behavior.
 
-## What works (source-verified)
+## Evidence assembled
 
-- Pledge writes a real marker and asset-derived value (`finance-credit.ts#pledge_collateral:663-748`; `lender.ts#resolveCollateralValueCents:570-591`).
-- All enumerated sale outlets call `lienSaleGuard` before settlement and return `SALE_REQUIRES_LIEN_RELEASE` (Stage 3 table).
-- `checkLenderCovenants` is called every Night from day 306 with computed NAV (`finance-system.ts:144` → `lending-night.ts:163`).
-- `covenantRemedy` posts a balanced `professional_fees`/`cash` entry and syncs `finance.cashCents` (`lender.ts:828-851`; `ledger.ts#postLedgerEntry:141-200`).
+- **[source-verified]** live-caller chains: `lienSaleGuard` → 14 sales handlers; `checkLenderCovenants` → `lending-night.ts#covenantsNight:163` → `finance-system.ts:144` → Night tick; waiver → `ledger.ts#postLedgerEntry:141` → `finance.cashCents`.
+- **[runtime-probed]** seed-1 helper probes: `lienSaleGuard` blocked/released results; `covenantRemedy(2)` fee 50,000¢ / step-up 1 / cure day 306; `covenantResults` emits `Infinity` for zero liabilities/NAV (serialized `null`).
+- **[committed-artifact]** `d65e9624` closed the disclosure and filing-gated-enforcement gaps; `b22a8a34` expanded `buildObservation` (still no lender view).
+- Not probed: full 365-day dispatcher run (no `bun`). No end-to-end transcript is claimed.
 
-## What does not work for an agent
+## Verdict
 
-1. No pledge/lien/payoff field in `get_lender_status` or `buildObservation` (F1).
-2. `file_lender_package` description and `LIEN_LOCK_MODE`/`describeLienLock` contradict live wiring (F2).
-3. A *blocked* collateral-sale attempt writes the `collateral_sold_without_consent` breach marker (F3).
-4. Capex marker is written only by `buy_machine` (F4), cure-by equals check day and waiver fires once per year (F5), step-up is debt-side only and fee uses a generic account (F6).
-
-## Overall verdict
-
-**The narrow systems lens passes mechanically but fails agentic observability.** Sales of pledged assets are genuinely blocked and the covenant waiver genuinely moves cash; the benchmark would not score an advisory-only seam here. The most valuable fixes are read-side (F1) and documentation/semantics (F2, F3), not new enforcement machinery.
+**The core guarantees hold**: pledged sales are blocked at the handler, and covenant breach debits cash via a balanced posting. **Six residual findings** remain (three of them Low), chiefly the false breach marker on a *blocked* sale and the missing cure/re-pricing mechanics. No finding depends on a runtime-only observation; every one cites a current source symbol or a recorded probe.

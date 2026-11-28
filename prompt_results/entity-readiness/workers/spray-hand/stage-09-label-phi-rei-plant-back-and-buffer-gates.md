@@ -1,31 +1,31 @@
-# Stage 9 — Label, PHI, REI, plant-back and buffer gates
+# Stage 9 — Label Phi Rei Plant Back And Buffer Gates
 
-**Stage verdict: Partially functional.** Label/PHI/REI/plant-back/buffer gates are enforced in the spray ticket and work-order activation paths, with specific codes, but are not all consolidated in `buildObservation`.
+**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | label tools |
-| Reachable | PASS | inputs |
-| Executed | PASS | activation |
-| Effective | PASS | real gates |
-| Observable and recoverable | PARTIAL | observation partial |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | repeatable |
+| Exposed | PASS | spray tools once |
+| Reachable | PASS | label state reachable |
+| Executed | PASS | gates enforced at execution |
+| Effective | PASS | specific codes |
+| Observable/recoverable | PASS | published in observation |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `work-order-label-checks.ts` / `spray-ticket-terms.ts` | `tools/work-order-label-checks.ts; engine/spray-ticket-terms.ts` | source-verified |
-| `label` PHI/REI/plantback setters | `tools/registry/operations.ts` | source-verified |
+| Label/PHI/REI/plant-back/buffer via spray-ticket terms and application-constraints | `src/farmbench/engine/spray-ticket-terms.ts; src/farmbench/engine/application-constraints.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `set_label_phi_rei` and spray activation tools. _[source-verified]_
-- **Handler.** Violations reject before application. _[source-verified]_
+- **Engine mutation.** `spray-ticket-terms.ts`/`application-constraints.ts` enforce label rate, PHI/REI/plant-back and buffers. _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Gates consumed at execution; observation consolidation partial.
+Label/PHI/REI/plant-back/buffer gates are consumed at execution, not advisory text.

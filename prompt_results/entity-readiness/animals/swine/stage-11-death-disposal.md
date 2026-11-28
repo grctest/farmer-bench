@@ -1,29 +1,29 @@
 # Stage 11 — Death, disposal and disease failure
 
-**Verdict: Mostly functional.** Mortality removes head/value; disposal is priced; dead stock cannot be sold. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. SW-01 limits disease failure fidelity.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Cohort mortality rate and value write-down | `src/farmbench/engine/livestock-health.ts:235-247`, `:228-233` | source-verified |
-| Deadstock sale code | `src/farmbench/engine/livestock-cohorts.ts:74-79`, `:1525-1537` | source-verified |
-| Disposal methods with cost | `src/farmbench/engine/predation.ts:130-159`, `:519-551` | source-verified |
-| Hygiene mortality/introduction multiplier | `predation.ts:718-737` | source-verified |
+| Mortality removes animal from herd/inventory | `engine/livestock-cohorts.ts`, `livestock-disease.ts:151` | source-verified |
+| Disposal (render/bury/compost) is a costed work path | `engine/care.ts`, `engine/livestock-tick.ts` | source-verified |
+| Ledger/invariants reject receivable for dead/quarantined animal | `state/invariants.ts:104`, `livestock-sale-gate.ts:274` | source-verified |
+| Failed ASF/DON response has no durable reportable-disease state | `livestock-disease.ts:14-27` (SW-01) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_predation action=dispose`, `husbandry_task action=dispose`.
-- **Handler / engine mutation.** Mortality reduces head and writes down value; disposal posts fee and stamps care; disease/quarantine persists.
-- **Night caller.** `advancePredationNight`, `advanceHerdDisease`, cohort death draws.
-- **State + invariants.** Death movement ledger; `DEADSTOCK_NOT_SALEABLE`; non-negative head.
-- **Observation / alert.** Kill/injury and disease notices with enabling tools.
-- **Ledger / NAV.** Disposal cost and mortality write-down.
-- **Exact source symbols.** `herdValueAfterMortality` `livestock-health.ts:228`; `chooseDisposalMethod` `predation.ts:519`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `record_mortality`/`dispose`; `ship_livestock` guarded by sale gate.
+- **Registration/availability:** disposal requires death record; shipping requires sale-gate pass.
+- **Handler:** `advanceHerdDisease`/tick mortality reduces head; `saleGateForHerd` excludes dead.
+- **Engine mutation:** head reduced; receivable refused; rollback on post-death sale attempt (source-verified guard).
+- **Scheduler/Night:** mortality/disposal posted at Night (`tick.ts:80`, `ledger.ts`).
+- **Persisted state/invariants:** death stamps; `state/invariants.ts:104`.
+- **Observation/alert:** mortality notices in `observe-alerts.ts`; no ASF trace-back deadline (SW-01).
+- **Ledger/NAV:** disposal cost once; dead animal excluded from NAV (`scoring.ts`).
+- **Exact symbols:** `advanceHerdDisease` `livestock-disease.ts:151`; `livestockSaleGate` `livestock-sale-gate.ts:274`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Failed biosecurity response is durable (disease `daysRemaining` decays nightly, not silent recovery). Pass source-verified.
-- ASF trace-back overdue failure cannot be produced — SW-01 (High, see stage 5).
-- Rollback for sale after death: `saleGateForHerd` dead check runs first (`:1525-1537`). Pass.
+Dead stock cannot become cash/inventory (pass). Rollback on post-death sale (pass). Reportable-disease failure lacks the specified durable state (SW-01); DON refusal is live (pass).

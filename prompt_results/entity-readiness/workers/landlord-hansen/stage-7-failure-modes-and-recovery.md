@@ -1,27 +1,26 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `UNKNOWN_NEIGHBOUR`/`INVALID_COUNTERPARTY` codes | `src/farmbench/tools/registry/community.ts:730-742,173-183` | source-verified |
-| `clampStanding`/`clampScore` | `src/farmbench/engine/community.ts:635-642; src/farmbench/engine/reputation.ts:394-400` | source-verified |
-| `buyerStandingBlock` | `src/farmbench/engine/buyer-standing.ts:112-117` | source-verified |
+| Zero-cash breach no-op | `src/farmbench/engine/lease-engine.ts:1311-1315` | source-verified |
+| Duplicate lease rejected | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
+| Expired negotiation no reopen | `engine/negotiation.ts:380-385`; `advanced-systems.ts:441-527` | source-verified |
+| Missing named key premise false | `landlords.json:4-8` | source-verified |
 
 ## Complete trace
 
-- Missing key: `findNeighbour` returns undefined and tools return `UNKNOWN_NEIGHBOUR` before mutation.
-- Out-of-range standing: both clamps bound to 0..100; a caller cannot forge a band.
-- Blocked sale: quality/blacklist gates return specific codes with enabling tools.
-- Guard paths were not runtime-probed.
+- Named failure modes are representable; guards fail safely for cash/lease duplicates, but a zero-cash conservation breach is a silent no-op (LH-02) and an expired negotiation cannot be reopened (LD-04 analogue).
+- Generic trade has no kind gate (NB-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Rejections are specific and non-destructive in source.
-- Recovery is through public tools (`record_chain_audit`, `manage_storage`, `end_day`, domain reads).
+- Named failures real/consequential — mostly. Guard paths safe — except LH-02; recovery actionable — via public lease/negotiation tools.
 
 ## Findings raised here
 
-- NB-01 (Medium)
+- LH-02 (Medium), NB-01 (Medium).

@@ -1,29 +1,9 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Do observation and processing reads expose line yields, finished lots, grades and shelf life?
+**Works (source-verified + runtime-probed).** `get_value_added_status` at seed 1 returned `profiles` for all nine lines with `capitalCents`, `capacityKgPerDay`, `labourMinutesPerKg`, `energyCentsPerKg`, `yieldRatio`, `shelfLifeDays`, `grade`, `inputProductId` and `salePriceCentsPerKg` (e.g. cheese 8500c/kg, 60-day shelf life; curing 3000c/kg, 90 days; canning 1200c/kg, 365 days). `build_processing_line`, `process_value_added_batch` and `sell_product` are in the dispatcher tool list. `lat.md/crops.md` documents raw lots → processing lines → yields.
 
-## Design intent
+**Broken / missing (finding F-03, LOW).** Graded lots are observable with `ageDays`, `shelfLifeDays` and `spoiled` (`src/farmbench/engine/observe-views.ts:3456-3477`), but there is no finished-lot read that reports `daysRemaining` for a `processed_*` output lot of an installed line. The agent must infer freshness from the batch clock indirectly.
 
-lat.md/crops: raw lots feed processing lines; lat.md/compliance-trade#Food safety: shelf life and spoilage rejection.
+**Fix.** Add a finished-lot slice derived from `valueAdded.batches` output lots with `daysRemaining = shelfLifeDays - ageDays` and `enablingTool: sell_product`.
 
-## Source-verified evidence
-
-- Processing read tools are registered in `src/farmbench/tools/registry/value-added-processing.ts`; the postharvest observation slice reports `processedKgToday` and `enablingTool: sell_direct` (`src/farmbench/engine/observe-views.ts:3382-3422`).
-- Finished lots and batch shelf life live in `state.extendedSystems.valueAdded.batches` (`src/farmbench/engine/value-added-processing.ts:824-895`); `sell_product` is the public sale tool (`src/farmbench/tools/registry/markets.ts:654`).
-- No read tool projects days-to-expiry per finished lot; the agent must infer it from `producedDay + shelfLifeDays` and the current clock.
-
-## Verdict
-
-PARTIAL — lots and grades are visible; shelf-life headroom is not surfaced as a read field.
-
-## Finding (LOW)
-
-Observation does not expose remaining shelf-life days for finished lots, so an agent cannot plan an in-date sale from the read surface alone.
-
-**Evidence:** observe-views.ts:3382-3422; value-added-processing.ts:824-836
-
-**Fix:** Add a `finishedLots` slice with `lotId`, `productId`, `qualityGrade`, `shelfLifeDays`, `daysRemaining` derived from `clock` and `batch.producedDay`.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/crops.md`, `lat.md/compliance-trade.md`.

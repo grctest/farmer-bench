@@ -1,33 +1,30 @@
 # Stage 6 — Breeding and lifecycle timing
 
-**Verdict: Mostly functional.** 240 d/BCS 2.5 gate, 114-d gestation, 10-piglet litter and 160-d interval are live; catalog agrees with engine. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings SW-03 (Low), SW-05 (Medium).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `BREEDING_WINDOWS.sow` = 240 d, BCS 2.5, **114** d | `src/farmbench/engine/livestock-breeding.ts:36-41` | source-verified |
-| Catalog `swine.cycle = "114 d gestation"` | `src/farmbench/catalog/data/animals/animals.json:101` | source-verified |
-| `REPRODUCTION_CURVES.sow`: 114 d, litter 10, interval 160 | `src/farmbench/engine/livestock-growth.ts:384-389` | source-verified |
-| Growth 1.5→7→140 kg, 120 d, FCR 3, repl 0.4, lifespan 900 | `livestock-growth.ts:75-86` | source-verified |
-| Live Night authority is `advanceReproductionNight` | `src/farmbench/engine/advanced-reproduction.ts:214`; caller `engine/labor-system.ts:690` | source-verified |
-| `advanceReproduction` in growth module has no live callers | `livestock-growth.ts:402` (definition only) | source-verified |
+| Sow gate 240 d / BCS 2.5; gestation 114 d | `engine/livestock-breeding.ts:40`, `:48-72` | source-verified |
+| Catalog `animals.json:101` also 114 d (no 115 drift) | `catalog/data/animals/animals.json` | source-verified |
+| 10-piglet litter, 160-day interval, 0.4 replacement, 900-day lifespan | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:75-86` | source-verified |
+| `advanceReproductionNight` is live authority; `advanceReproduction` dead | `advanced-reproduction.ts:214`, `livestock-growth.ts:402` (no callers) | source-verified |
+| `COLOSTRUM_WINDOW_DAYS` affects survival; growth curve drives 7→140 kg | `livestock-nutrition.ts`, `livestock-growth.ts:75-86` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Breeding work order sets `breeding.status='bred'`; `daysBred` is bounded, `ageDays`/`adult`/`sows` caller flags are ignored (`registry-livestock-sales.ts:1507-1519`).
-- **Registration / availability.** Provider-visible husbandry tools.
-- **Handler / engine mutation.** `advanceHerdGestation` adds `floor(accumulator+10)` head at term and sets `lastFarrowingYearIndex/Day` for swine (`livestock-breeding.ts:295-307`); sow EPDs affect growth via `sireEpdHerdProjection` (`livestock-cohorts.ts:1149`).
-- **Scheduler/Night caller.** Night-only; `advanceReproductionNight` is the separate live reproduction Night authority for advanced systems.
-- **Persisted state + invariants.** `breeding`, `litterAccumulator`, `lastFarrowing*`; invariants bound days/head.
-- **Observation / alert.** Herd status publishes breeding/farrowing timing.
-- **Ledger / NAV.** Added piglets raise herd value basis.
-- **Exact source symbols.** `BREEDING_WINDOWS` `livestock-breeding.ts:36`; `REPRODUCTION_CURVES` `livestock-growth.ts:370`; `advanceReproductionNight` `advanced-reproduction.ts:214`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** breeding work order; `get_livestock_guide` publishes breeding/gestation.
+- **Registration/availability:** `breedingReady` gate (`livestock-breeding.ts:48`) requires age/condition.
+- **Handler:** `advanceHerdGestation` (`:233`) calves at 114 d; reproduction Night pass `advanceReproductionNight` (`advanced-reproduction.ts:214`).
+- **Engine mutation:** breeding status, daysBred, litter, farrowing interval, replacement; dead helper not invoked.
+- **Scheduler/Night:** Night reproduction via `labor-system.ts:690` caller of `advanceReproductionNight`.
+- **Persisted state/invariants:** breeding/gestation state; `state/invariants.ts:104`.
+- **Observation/alert:** gestation-days-remaining (`observe-alerts.ts:1345-1347`).
+- **Ledger/NAV:** piglets add head/value; no cash post at breeding.
+- **Exact symbols:** `BREEDING_WINDOWS` `livestock-breeding.ts:36/:40`; `advanceReproductionNight` `advanced-reproduction.ts:214`; `weightAtAgeKg` `livestock-growth.ts:153`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- 114 vs 115: both current catalog and engine say 114 → **no drift**; brief's 115 is stale (SW-03, Low).
-- Too early refused by `breedingReady` (`livestock-breeding.ts:44-58`); too late forfeits the 160-day interval (source arithmetic; no runtime proof).
-- `COLOSTRUM_WINDOW_DAYS=2` affects piglet survival in colostrum evaluation (`livestock-nutrition.ts:440-474`).
-- Do **not** attribute reproduction to `advanceReproduction` (dead helper) — confirmed.
+Age/BCS gate enforced (pass). 114 vs 115 is stale brief, no engine drift (SW-03). Too-early refused/smaller litter (pass at source); too-late forfeits interval (pass). Wean gate figure drift (SW-05). 114+160 d fit 365-day horizon (source arithmetic).

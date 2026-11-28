@@ -1,24 +1,17 @@
-# Stage 6 — Caller-price rejection
+# Stage 6 — Caller-price rejection — limit-order-price-provenance farmer
 
-WORKS: threshold is caller-supplied, execution price is engine-derived..
+**Status: WORKS — execution price is engine-derived.**
 
 ## What works
+- `place_limit_order` stores `priceCents` only as the crossing threshold (`markets.ts:337`), and `settleLimitOrdersNight` compares it to `marketPrice(market, crop)` before filling at that engine quote (`:1300-1322`). A forged limit price cannot mint cash above the close. (**source-verified**)
+- `IGNORED_SALE_PRICE_ARGS` (`engine/markets.ts:118-130`) rejects caller prices on spot/option paths; `fallbackArgKeysFor('place_limit_order')` legitimately retains `priceCents` because the handler reads it as a threshold. (**source-verified** + **runtime-probed**)
+- Design anchor: `lat.md/validity.md`, `lat.md/events-markets.md#Markets and prices` (all quotes state-derived). (**source-verified**)
 
-- The fill uses `quoteCents` from `marketPrice(market, crop)`, not the stored limit (`market-system.ts:1300-1302,1346-1357`); the notice names both values (`:1371-1372`).
-- `IGNORED_SALE_PRICE_ARGS` filters caller sale prices in the generated schema (`markets.ts:113-130`; `input-schema-fallbacks.ts:881-899`) while `place_limit_order.priceCents` is explicitly allowed as a genuine handler arg (`.ts:273`).
+## Broken / missing
+- No functional gap in rejection. The remaining issue is that the engine quote used for the fill is not the grade-adjusted authority (stage 3). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- The raw JSON lists `priceCents` for many tools; only the TS filter distinguishes threshold from execution price. A consumer of the raw artifact cannot tell the two apart.
-
-## How to fix
-
-- Rename the limit field in the handler and schema to `limitCents`, and regenerate raw JSON from `fallbackArgKeysFor`.
+## Fix
+- Keep threshold semantics; swap the execution price source to `spotQuoteForLot` (stage 3).
 
 ## Evidence
-
-- Source-verified: `market-system.ts:1300-1302,1346-1357`; `markets.ts:113-130`; `input-schema-fallbacks.ts:256-281,881-899`.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `tools/registry/markets.ts#place_limit_order`; `engine/market-system.ts#settleLimitOrdersNight`; `engine/markets.ts#IGNORED_SALE_PRICE_ARGS`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.

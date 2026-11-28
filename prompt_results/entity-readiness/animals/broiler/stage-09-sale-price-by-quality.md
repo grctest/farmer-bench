@@ -1,17 +1,7 @@
-# Stage 9 — When to sell, and price by quality (broiler)
+# Stage 9 — Sale and price by quality
 
-Intent: sell near 3.5 kg / 63 d at 130¢/lb; downgrade reduces price; no caller override.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+`livestockSaleGate:274-411` blocks on standstill, quarantine, withdrawal, disease and maturity before any cash moves; `cullClassForHerd:1387-1399` provides a `prime`/`spent_hen` signal (B-F5: no broiler `market_ready` class). `processorDeliveryAcceptance:738-781` prices from persisted weight and state-derived grade, with canonical grade discounts (`grade-discounts.ts`); caller-supplied weight/grade/price arguments are ignored.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Sale gating | source-verified | `livestockSaleGate:274+` checks standstill, quarantine, withdrawal, certification, maturity; `livestock-sale-gate.ts:360-376` returns specific code + `withdrawalTicksRemaining`. |
-| Cull class | source-verified | `cullClassForHerd:1383-1398` treats broiler with layer logic (`spent_hen` when age ≥400 or condition ≤2 or health <70) — broilers market at 63 d, so normal sales are before that threshold. |
-| Price by grade | source-verified | catalog 130¢/lb; caller price aliases ignored (`markets.ts:114-116`); grade from `processorDeliveryAcceptance`. |
-
-## Works / gaps
-State-derived pricing and gate coverage verified. No dedicated "broiler meat-chicken sale" tool id was confirmed; generic livestock sale path is used. Not dispatcher-probed.
-
-## Fix / regression
-Expose `marketReady`, `grade`, `quoteCentsPerLb` in observation. +: day 63 grade A sale at 130¢/lb; −: withdrawn batch blocked, no cash.
+Settlement posts cash once via `postLedgerEntry` on the sale tool path; `assertStateInvariants` rejects a sold batch remaining in inventory. `live_sale_only` is enforced by absence of daily accrual rather than a named gate (B-F1). Guard paths return specific non-destructive codes with enabling tools.

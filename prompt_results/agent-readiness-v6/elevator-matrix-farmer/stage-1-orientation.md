@@ -1,37 +1,30 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation (elevator-matrix farmer)
 
-Verify lot moisture/grade, buyer alternatives, net revenue, queue state, freight and next enabling tools are visible before hauling.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_elevator_matrix` (logistics.ts `logistics/*`), `get_storage_status` (observability.ts), `get_field_status` (observability.ts), `get_inventory` (observe.ts), `get_profit_levers` (profit-levers.ts).
+Lot moisture/grade, buyer alternatives, net revenue, queue state, freight and next enabling tools are visible before hauling.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | logistics.ts#logisticsToolEntries; observability.ts; observe.ts | source-verified | Pass |
-| Reachable | phase `*`, active domain | source-verified | Pass |
-| Executed | logistics.ts:798-824 previews | source-verified | Pass |
-| Effective | elevator.ts#elevatorBuyerAlternatives:585 → logistics.ts:521 | source-verified | Pass |
-| Observable | get_elevator_matrix enablingTool | source-verified | Pass |
-| Settled/durable | n/a read-only | source-verified | N/A |
-| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_elevator_matrix` (`*`) | `logistics.ts#get_elevator_matrix:757` | source-verified |
+| `get_storage_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_inventory` (`*`) | `observe.ts#observeToolEntries` | source-verified |
+| `get_profit_levers` (`*`) | `profit-levers.ts` | source-verified |
+| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_elevator_matrix` (`*`), `get_storage_status` (`*`), `get_field_status` (`*`), `get_inventory` (`*`), `get_profit_levers` (`*`)
-- **Registration and availability predicate:** One provider-visible entry per read tool; domain logistics/observe.
-- **Handler / dispatcher validation & normalization:** Dispatcher routes read-only handlers that build previews from engine elevator and storage truth.
-- **Engine mutation:** No mutation; previews call `elevatorBuyerAlternatives`, `rankHaulDestinations`, `buildSettlementTicket`.
-- **Scheduler / Night caller:** Queue occupancy is updated in the market-system Night tick.
-- **Persisted state and invariants:** Inventory lots and bookings persisted; invariants asserted at Night close.
-- **Observation / alert / recovery:** Matrix shows alternatives, freight, queue and enabling tools.
-- **Ledger / NAV settlement:** No cash effect until a sale path settles.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** five read tools, `phase:'*'`, single-registered provider-visible.
+- **Registration & availability:** owners listed above; no phase lock.
+- **Handler:** read-only; `get_elevator_matrix` calls internal `rankHaulDestinations` (`logistics.ts:798`) and engine alternatives (`elevator.ts:585`).
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** n/a for reads.
+- **Persisted state/invariants:** reads lots, storage, fields; no write.
+- **Observation/alert:** `buildObservation` surfaces queue/freight and enabling tools.
+- **Ledger/NAV settlement:** none (read-only).
+- **Exact source symbols:** `logistics.ts#get_elevator_matrix`, `elevator.ts#elevatorBuyerAlternatives`, `observability.ts#observabilityToolEntries`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Note the prompt's doc map cites `tool-catalog.md` sections; registrations are source-verified as above.

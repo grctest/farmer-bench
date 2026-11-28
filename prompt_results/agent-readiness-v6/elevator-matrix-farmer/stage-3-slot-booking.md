@@ -1,37 +1,29 @@
-# Stage 3: Slot booking
+# Stage 3 — Slot booking (elevator-matrix farmer)
 
-Trace schedule_delivery and haul_load booking consumption, work-order activation, freight cash posting, queue deferral, SLOT_FULL alternatives and orphan/double-booking guards.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`schedule_delivery` and `haul_load` in logistics.ts (M/A/E); `sell_spot` with `scheduleHaul:true` (markets-tool-sell-spot.ts, `markets/E`); `scheduleHaulBooking` (logistics.ts:598), `bookedDeliveryBu` (:530).
+`schedule_delivery` (M/A/E) books receiving capacity, then `haul_load` (M/A/E) moves the booked bushels/field/lot/destination; `sell_spot` (`E`, scheduleHaul) exposes the helper-driven path. Bookings are consumed without orphan/double-booking.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | logistics.ts#logisticsToolEntries; sellSpotToolEntries | source-verified | Pass |
-| Reachable | M/A/E; E for sell_spot | source-verified | Pass |
-| Executed | sell-spot.ts#scheduleHaulBooking:305 | source-verified | Pass |
-| Effective | logistics.ts#bookedDeliveryBu:640 capacity check | source-verified | Pass |
-| Observable | SLOT_FULL enabling tools | source-verified | Pass |
-| Settled/durable | freight cash posting | source-verified | Pass |
-| Repeatable | unique delivery IDs | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `schedule_delivery` (M/A/E) | `logistics.ts:1184` | source-verified |
+| `haul_load` (M/A/E) | `logistics.ts#logisticsToolEntries` | source-verified |
+| `sell_spot` (E) | `markets-tool-sell-spot.ts:103` | source-verified |
+| Booking helpers | `logistics.ts#scheduleHaulBooking:598/#bookedDeliveryBu:530` | source-verified |
+| Result codes | `tool-codes.ts#TOOL_RESULT_CODES` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `schedule_delivery` (M/A/E), `haul_load` (M/A/E), `sell_spot` (E, `scheduleHaul:true`)
-- **Registration and availability predicate:** Domain logistics/markets; requires lot and destination.
-- **Handler / dispatcher validation & normalization:** `bookedDeliveryBu` aggregates farm + NPC bookings for the due day (logistics.ts:642); `scheduleHaulBooking` checks capacity.
-- **Engine mutation:** Delivery booking consumes receiving capacity; haul order activated via `activate_work_order` (logistics.ts:1101).
-- **Scheduler / Night caller:** Market system consumes queue at Night.
-- **Persisted state and invariants:** Unique delivery IDs persisted and validated.
-- **Observation / alert / recovery:** `SLOT_FULL` alternatives and next tool returned.
-- **Ledger / NAV settlement:** Freight posts once with the haul order.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** three tools, phases M/A/E / E; `SLOT_REQUIRED`/`SLOT_FULL` codes in `tool-codes.ts`.
+- **Registration & availability:** `logistics.ts`/`markets-tool-sell-spot.ts` entries; gated by lot inventory and capacity.
+- **Handler:** `scheduleHaulBooking` consumes booked bushels; `bookedDeliveryBu` checks capacity and competitor bookings.
+- **Engine mutation:** delivery record persists; freight cash posts on execution.
+- **Scheduler/Night caller:** booked deliveries feed delivery-window checks at Night (stage 6).
+- **Persisted state/invariants:** unique delivery IDs; no double-booking.
+- **Observation/alert:** `SLOT_FULL` lists alternatives via `rankHaulDestinations`.
+- **Ledger/NAV settlement:** freight posts once; lien guard at `lender.ts#lienSaleGuard:661`.
+- **Exact source symbols:** `logistics.ts#schedule_delivery/#scheduleHaulBooking/#bookedDeliveryBu`, `markets-tool-sell-spot.ts#sell_spot`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Booking consumption, activation and `SLOT_FULL` alternatives are source-supported.

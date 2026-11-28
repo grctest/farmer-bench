@@ -1,27 +1,29 @@
 # Stage 9 — Observation and alerts
 
-**Verdict: Fully functional.** Status and observation helpers have live callers (brief's "test-only" claim refuted). Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. RM-05 is a doc correction.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `get_automation_status` exposes condition/service/load | `tools/registry/operations.ts:922-960` | source-verified |
-| Service/condition alerts live callers | `operations.ts:954-955`, `observe-views.ts:2905` | source-verified |
-| `lowGeneratorReserveAlert` live caller | `observe-views.ts:2866` | source-verified |
-| `buildObservation` publishes dairy/automation state | `engine/observe.ts`, `engine/observe-views.ts` | source-verified |
+| `get_automation_status`/`get_power_status` disclose condition/load/rule/due service | `tools/registry/operations.ts:954-955/:1034` | source-verified |
+| `buildObservation` includes condition/service alerts | `observe.ts:2377`, `observe-views.ts:2954` | source-verified |
+| Observation helpers have live callers (not test-only) | `automation-assets.ts:513/:566` → `operations.ts:954-955`, `observe-views.ts:2954` | source-verified |
+| `lowGeneratorReserveAlert` live caller | `power-system.ts:605`, `observe-views.ts:2915` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `get_automation_status`, `get_power_status`, `get_observation`.
-- **Handler.** Read-only aggregation; no caller-supplied condition.
-- **Night caller.** None for read helpers.
-- **State + invariants.** Derived from persisted assets/rules.
-- **Observation / alert.** Alerts name `buy_automation`, `service_automation`, `report_grid_outage`.
-- **Ledger / NAV.** No posting.
-- **Exact source symbols.** `automationServiceObservation` `automation-assets.ts:513`; `automationAssetConditionAlerts` `:566`; `lowGeneratorReserveAlert` `power-system.ts:605`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `get_automation_status`, `get_power_status`, `get_observation`.
+- **Registration/availability:** status tools provider-visible.
+- **Handler:** status reads condition/load/rule/last execution; alerts from helpers.
+- **Engine mutation:** none (read path).
+- **Scheduler/Night:** alerts refreshed each tick.
+- **Persisted state/invariants:** asset state; `state/invariants.ts:104`.
+- **Observation/alert:** condition ≤10 and low generator reserve alerts name next tools.
+- **Ledger/NAV:** no cash post.
+- **Exact symbols:** `automationServiceObservation` `automation-assets.ts:513`; `automationAssetConditionAlerts` `:566`; `lowGeneratorReserveAlert` `power-system.ts:605`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Same refutation as AF-02: helpers are not test-only. Pass.
+Status/observation disclose all fields (pass). "Test-only callers" claim refuted (RM-05, doc). Next enabling tool named (pass).

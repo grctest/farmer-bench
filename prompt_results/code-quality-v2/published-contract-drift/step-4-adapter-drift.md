@@ -1,24 +1,11 @@
 # Step 4 — Adapter drift
 
-**Source-verified**: `src/farmbench/validity/bundles.ts#detectAdapterDrift` (lines 85-114) validates both provenance records and compares six dimensions: provider, modelKey, `modelSettingsJson`/`engineBuildHash`/`cliRunnerIdentity` (settingsChanged), `rulesHash`, `catalogHash`, `scoringHash`. It returns `requiresNewEntry` as the OR of all six.
+Evidence: **[SRC]** + [RT]
 
-`lat.md/validity-evidence.md#Archive and drift comparison` states this "forces a separate leaderboard row rather than a silent cross-model merge".
+- `src/farmbench/validity/bundles.ts#detectAdapterDrift:85` — canonical configuration changes that must become a separate leaderboard row. [SRC]
+- Callers: only `tests/unit/validity/scoring-validity.test.ts:39,412,572`. No `src/**` or `scripts/**` caller exists. [SRC]
+- `runner/results.ts#buildLeaderboard:966+` groups records by `JSON.stringify([record.provider, record.modelKey])` only; no rules/catalog/scoring/settings/engine-build comparison and no fail-closed policy for provenance-less records. [SRC]
+- `bun test tests/unit/validity/scoring-validity.test.ts`: 13 pass / 0 fail — the detector itself works in isolation. [RT]
+- `lat.md/validity-evidence.md#Archive and drift comparison` claims drift forces a separate leaderboard row rather than a silent cross-model merge. [SRC]
 
-## Wiring gap (source-verified)
-
-A project-wide grep for `detectAdapterDrift` finds:
-
-```
-src/farmbench/validity/bundles.ts:85   (definition)
-tests/unit/validity/scoring-validity.test.ts:39,412,572   (test usage)
-```
-
-**No production caller.** `runner/results.ts#buildLeaderboard` (lines 965-1010) groups records by `JSON.stringify([record.provider, record.modelKey])` only; it validates season id, rankability and duplicate run ids, but never compares provenance, rules hash, catalog hash, scoring hash, or model settings. Two runs from the same provider/model but different rulesets or engine builds can therefore land in one leaderboard group.
-
-## Consequence
-
-The drift detector is correct and tested but inert in the published path. The published claim that drift "forces a separate leaderboard row" is aspirational. This is a gate-coverage finding, not evidence of current contaminated data — `bun run reference:check` passes and no mixed-provenance artifact was inspected.
-
-## Proposed fix
-
-In `runner/results.ts#buildLeaderboard`, before grouping by `[provider, modelKey]`, compare each record's optional sealed `provenance` (and fingerprint) against the first record's using `detectAdapterDrift`; throw when `requiresNewEntry` is true, or partition into separate rows. Because some records legitimately have no provenance, define the fail-closed policy explicitly (reject mixing provenance-less records with provenance-bearing ones rather than silently merging). Update `lat.md/validity-evidence.md#Archive and drift comparison` to match the chosen policy. Add a leaderboard test mirroring `scoring-validity.test.ts:412`.
+Finding 1 stands. **Fix**: call `detectAdapterDrift` in `buildLeaderboard` before grouping; define and enforce a fail-closed policy for records with missing provenance; add a test mirroring `scoring-validity.test.ts:412` that feeds two drifted provenance records and asserts a throw or separate rows; update the doc to the implemented policy. No published code value changes for consistent inputs.

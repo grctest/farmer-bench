@@ -1,44 +1,49 @@
-# Audit — stone-bruise-rock-ingestion farmer
+# Audit pack — 22-stone-bruise-rock-ingestion-farmer
 
-**Lens.** stone load docks root-crop value and rock without a trap bills repair and downtime
+Re-run of the 22 sales/valuation audit prompt against the **current** `src/` and non-test `lat.md` tree. This pack fully replaces the prior stale content.
 
-**Verdict.** PARTIAL — both helpers are genuinely wired into harvest and hit cash/downtime, but the trap mitigation lever has no public writer, the dockage is visible only as a quantity reduction, and the published counterfactual is a herd-health proxy.
+## Lens
 
-## Scope
+Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-Autonomous single-agent audit of whether this narrow sales/valuation mechanic is exposed, reachable and functionally settled through the public tool surface over a 365-day season. Farming life, succession, and out-of-lens enterprises are excluded. Every documented mechanic was treated as suspect until a live caller and a cash/receivable/NAV/buyer-standing effect were traced.
+Design docs consulted for intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`, plus root `README.md`. Excluded: `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`.
 
-## Design docs read
+## Verdict
 
-`lat.md/enterprise-economics.md#Varieties and soil grading`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
+**PARTIAL** — Both helpers are genuinely wired into harvest and hit cash/downtime, but the trap lever still has no public writer, the realized dockage is not echoed on the lot/receipt (only a forward risk is published), and the lens counterfactual remains a herd-health proxy.
 
-README.md and the non-test `lat.md/` corpus were read for world/phase-clock/settlement intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
+
+## Findings summary
+
+| ID | Severity | Status | Finding | Stage |
+|---|---|---|---|---|
+| F-01 | High | OPEN | Rock-trap mitigation is an unwritable state seam | 1,7 |
+| F-02 | Medium | OPEN (forward risk now published) | Realized bruise dockage is cash-real but not observable as a sale dockage | 1,3,8 |
+| F-03 | Medium | OPEN | Published counterfactual uses a herd-health proxy | 8 |
+| F-04 | Info (works) | WORKS | Suspected dead stone/rock wiring is stale | 4,5,6 |
+| F-05 | Info (works) | WORKS | Seeded stone damage is real | 4 |
+
+Full severity-ranked detail, exact file/symbol fixes and removed/resolved items: [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index
 
-- [Stage 1 — Orientation — stone load, rock risk and machine condition](stage-01-orientation.md)
-- [Stage 2 — Stone scoring](stage-02-stone-scoring.md)
-- [Stage 3 — Dockage at sale](stage-03-dockage-at-sale.md)
-- [Stage 4 — Rock ingestion](stage-04-rock-ingestion.md)
-- [Stage 5 — Downtime](stage-05-downtime.md)
-- [Stage 6 — Wiring in crop-completion.ts](stage-06-wiring.md)
-- [Stage 7 — Mitigation payoff](stage-07-mitigation-payoff.md)
-- [Stage 8 — Settlement and evidence](stage-08-settlement-and-evidence.md)
+- [Orientation](stage-01-orientation.md)
+- [Stone scoring](stage-02-stone-scoring.md)
+- [Dockage at sale](stage-03-dockage-at-sale.md)
+- [Rock ingestion](stage-04-rock-ingestion.md)
+- [Downtime](stage-05-downtime.md)
+- [Wiring](stage-06-wiring.md)
+- [Mitigation payoff](stage-07-mitigation-payoff.md)
+- [Settlement and evidence](stage-08-settlement-and-evidence.md)
 
-- [Findings and fixes](findings-and-fixes.md)
+## Re-run scope notes
 
-## Top findings
-
-- **High** — Rock-trap mitigation is an unwritable state seam
-- **Medium** — Bruise dockage is cash-real but not observable as a sale dockage
-- **Medium** — Published counterfactual uses a herd-health proxy
-
-## How results were obtained
-
-- **Source-verified:** exact `file:line` citations and live-caller chains, from current `src/` (not from prior audit folders).
-- **Runtime-probed:** the fixed-seed 365-day year was reproduced byte-for-byte, and pure-helper probes resolved dockage percentages and rock damage/downtime; the seed-1 driver exercised only `corn_early`, so no stone/rock harvest was dispatcher-observed by this audit.
-- **Artifact-backed:** committed `docs/reference/scripted-year-baseline.json` values, replayed by `reference:check` but not re-run by this audit.
-
-## Blockers
-
-No live model was used; runtime evidence came from a local byte-identical source snapshot because the workspace mount throws EIO for direct bun reads. The seed-1 season did not harvest a stony field, so dockage, repair and downtime are source-verified and pure-helper-probed but not dispatcher-observed; the committed lens delta is seed 3 and health-proxy based.
+- Persona out of scope: farm home life, post-death succession, and all domains outside the stated lens.
+- No source, test, config, `lat.md`, prompt, golden or reference artifact was modified by this audit; only this pack's documents were rewritten.

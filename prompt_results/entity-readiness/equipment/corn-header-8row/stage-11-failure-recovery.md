@@ -1,39 +1,28 @@
 # Stage 11 — Failure modes and recovery
 
-**Entity:** `corn_header_8row` · **Verdict: Mostly functional**
+**Entity:** `corn_header_8row` · **Verdict: Functional** (gate looser — CH-01 carries)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `configure_machine`, `harvest_field`, `repair_machine`, `sell_machine`, status | source-verified |
+| Rejection codes | `machinery.ts:701` (mount/scope), `harvest.ts:309` (`COMBINE_SETTINGS_OUT_OF_BOUNDS`), `headerMismatchOutcome` on forced soybean, sale-already-sold guard | source-verified |
+| Recovery | remount correct header, repair, re-schedule, re-list | source-verified |
+| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Wrong crop / non-combine rejected | `machine-capability.ts:696-724`; `machinery.ts:759-770` | source-verified | Executed | PASS |
-| Broken/double-sale guards | `scheduler/capacity.ts:149`; `machinery-repair.ts:60-71`; `invariants.ts:104` | source-verified | Settled | PASS |
-| Setting gate looser than window | `harvest.ts:309-325` vs `machinery.ts:1353-1359` | source-verified | Executed | PARTIAL |
+| Wrong crop / non-combine → specific non-destructive code | `machinery.ts:701` | source-verified | Observable | PASS |
+| Forced soybean mismatch priced, no silent correction | `harvest.ts:347` | source-verified | Effective | PASS |
+| Rock/breakdown/storm → repair/protect paths | `repair_machine`, `infrastructure-assets.ts:751,1070` | source-verified | Recoverable | PASS |
+| Sale of sold header refused | sale guard + invariant | source-verified | Observable | PASS |
+| Published window enforced by live gate | bounds differ | source-verified | Observable | PARTIAL (CH-01) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PARTIAL (CH-01) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed/Reachable/Executed/Effective PASS · Observable PARTIAL · Settled/Repeatable PASS.
 
-## Findings
+**Findings:** CH-01 (Medium, carries).
 
-- **CH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

@@ -2,38 +2,32 @@
 
 ## Verdict
 
-**Unguarded.** The storage invariant is a shape/bounds check and does not detect a double-debit or mass mint on haul.
+**Unguarded.** The storage invariant is a shape/bounds check; it cannot reject a double-debit or a mass mint on haul.
 
 ## Design intent (lat.md)
 
-- `lat.md/invariants.md#Invariants` (`:3-5, :31-37`) promises structural, fail-fast, per-domain checks: "validates shape, bounds, uniqueness, date ordering and cross-field arithmetic, but never repairs state".
-- The prompt §3.3 asserts `[[src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState]]` must reject any double-debit or mass mint on haul.
+`lat.md/invariants.md#Invariants` promises fail-fast structural checks including cross-field arithmetic; prompt §3.3 asserts `[[src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState]]` must reject any double-debit or mass mint on haul.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/state/invariants-extra.ts:1128-1188` — `assertManureStorageState` checks only:
-  - collection caps (≤12 facilities, ≤12 windrows, ≤24 hauls) — `:1132-1137`;
-  - `manureStorageLastHerdKg` finite and non-negative — `:1139-1147`;
-  - facility ids unique — `:1148-1151`;
-  - facility kind ∈ `{pit, lagoon, stockpile}`, `capacityKg >= 1`, `0 <= levelKg <= capacityKg`, `0 <= conditionPct <= 100` — `:1152-1164`;
-  - windrow facility id exists, `feedstockKg >= 1`, `turnCount >= 0`, `0 <= temperatureC <= 100` — `:1165-1176`;
-  - haul `kg >= 1`, `loads >= 1`, `costCents >= 0`, `revenueCents >= 0` — `:1177-1187`.
-- There is no equation tying `sum(facility.levelKg)` to cumulative generation, applications, windrow feedstock and `sum(hauls.kg)`. A haul that debits a facility twice (or mints mass by inflating `levelKg`) within the published bounds is accepted.
-- `src/farmbench/engine/state/invariants.ts:70,163` calls the helper from the hub, so the gap applies to every validated tick and snapshot read.
-- The *writer* is stricter than the validator: `src/farmbench/engine/manure-storage.ts:586-640` — `haulManure` rejects `kg > facility.levelKg` with `INSUFFICIENT_INVENTORY`, rejects duplicate facility ids at registration, uses a single `facilities[index]` debit with `Math.max(0, ...)`, appends one `ManureHaulRecord`, and records `saleSettled: sell` so the bulk-sale path cannot credit cash twice (`:643-660`). This is single-writer discipline, not an invariant.
+- **source-verified** `state/invariants-extra.ts:1129-1188` checks only: collection caps (≤12 facilities, ≤12 windrows, ≤24 hauls), finite non-negative herd snapshot, unique facility ids, facility kind/bounds, windrow bounds and haul field bounds. There is **no** equation tying `Σ levelKg` to generation, applications, windrow feedstock and `Σ hauls.kg`.
+- **source-verified** `state/invariants.ts:175` calls the helper from the hub on validated ticks/snapshots, so the gap applies globally.
+- **source-verified** the writer is stricter than the validator: `manure-storage.ts:592-640` `haulManure` rejects `kg > levelKg` with `INSUFFICIENT_INVENTORY`, debits one indexed facility, appends one `ManureHaulRecord`, and stamps `saleSettled: sell` (`:634`) so the sale path cannot double-credit cash; `drawManureFromStorage:383-397` shares the pool. That is single-writer discipline, not an invariant.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** normal haul → one facility `levelKg` reduction by `Math.floor(kg)`, one `HAUL-<year>-<day>-<n>` record, one freight posting, and (when `sell`) one already-settled inventory lot. Rejections: `NOT_FOUND`, `INSUFFICIENT_INVENTORY`, `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` (`:600-617`).
-- **Source-verified:** a corrupt state with, e.g., `levelKg = capacityKg` and a haul record whose `kg` exceeds all historical generation passes `assertManureStorageState` as long as the per-field bounds hold.
-- **Score effect:** none at the invariant layer; a successful minted haul would post freight/revenue through `pay` and could distort inventory NAV.
+- **source-verified:** normal haul → one `levelKg` reduction, one `HAUL-<year>-<day>-<n>` record, one freight posting, and (if selling) one already-settled lot. Rejections: `NOT_FOUND`, `INSUFFICIENT_INVENTORY`, `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`.
+- **source-verified:** a corrupt state with `levelKg = capacityKg` and a haul record larger than all historical generation still passes `assertManureStorageState` as long as per-field bounds hold.
+- **Score effect:** none at the invariant layer; a minted haul could distort inventory NAV through the posted lot.
 
 ## Gap
 
-The audit's mass-conservation property is enforced by convention in `haulManure` and `drawManureFromStorage` (`:376-391`) only. A second writer or a persisted-state corruption can break it without a fail-fast signal, contrary to `lat.md/invariants.md#Invariants`.
+Mass conservation is enforced by convention in two writers only. A second writer or a persisted-state corruption can break it without a fail-fast signal, contrary to `lat.md/invariants.md#Invariants`.
 
 ## Fix direction (prose only)
 
-1. Extend `assertManureStorageState` with a bounded mass ledger: track a persisted `manureStorageMassLedger` of cumulative fill, applications drawn, hauls and windrow feedstock, and assert `opening + fill - applications - hauls - windrowFeed ≈ sum(levelKg)` within 1e-8, mirroring `manure-invariants.ts#assertManureApplicationRecords`.
-2. Make `haulManure` and `drawManureFromStorage` the only writers of that ledger and stamp each haul record with the pre/post level so a replay can be checked.
-3. Add a regression that deliberately double-debits a facility and asserts `assertStateInvariants` throws with a storage-attributed `TypeError`.
+1. Add a persisted `manureStorageMassLedger` (cumulative fill/applied/hauled/windrow) and assert `opening + fill − applied − hauled − windrowFeed ≈ Σ levelKg` inside `assertManureStorageState`, throwing a storage-attributed `TypeError` outside tolerance.
+2. Stamp haul records with `levelBeforeKg`/`levelAfterKg`; route both debit writers through one helper.
+3. Add a regression that corrupts a level and asserts the invariant hub throws at the next Night close.
+
+**Evidence: source-verified.**

@@ -6,20 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| close_program_documents | close_program_documents | programs.ts:1019; `programId` or explicit requiredDocuments | Writes marker via `programDocsClosedKey` | n/a | applications seam | missing-document code | n/a | programsToolEntries, programs.ts:557,1105 | source-verified |
-| Transitive closure and bounds | close_program_documents | `programDocumentClosure` resolves required docs | `filedProgramDocuments` validates known ids | n/a | bounded marker keys | n/a | n/a | programs.ts:539,594 | source-verified |
-| Settlement requires closure | Night payment | `postFsaArcPlc` calls `fsaDocumentClosureReady` | Withholds with `FSA_DOCUMENTS_INCOMPLETE` | Night day 215 | no payment marker | notice names close_program_documents | no cash | programs.ts:1285-1296 | source-verified |
+| `close_program_documents` accepts programId or explicit documents | `close_program_documents` | registered in finance registry | closure markers written | n/a | program seam | n/a | n/a | programs.ts#programDocumentClosure | source-verified |
+| Transitive closure and missing-document rejection | `close_program_documents` | closure logic live | guarded mutation | n/a | marker seam | rejection reason | n/a | programs.ts#programDocumentClosureStatus | source-verified |
+| Caller lists cannot fabricate evidence | `close_program_documents` | documents/references bounded | guarded | n/a | n/a | n/a | n/a | programs.ts#filedProgramDocuments | source-verified |
+| Payment release reads the marker | payment day | `programDocsClosedKey` consumed | guarded payment | Night | marker seam | n/a | payment once | programs.ts | source-verified |
 
 ## Complete source trace
 
-The prompt asks whether any settlement path actually reads the closure marker. Source confirms it does: `postFsaArcPlc` checks `fsaDocumentClosureReady(apps, crop)` after the spot check and before computing payment, emitting `FSA_DOCUMENTS_INCOMPLETE` with the enabling tool. `programDocumentClosureStatus` has a live caller, and `programDocsClosedKey` is written by the public tool. This is a source-verified positive, not a notice-only seam.
+`close_program_documents` writes bounded closure markers keyed by program, rejects missing documents, and the payment path reads the closed marker before releasing funds. References are bounded and acyclic; caller-supplied document lists cannot fabricate filed evidence. No new finding for this stage.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- No new finding.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

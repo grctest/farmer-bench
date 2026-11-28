@@ -1,57 +1,35 @@
-# Verification record — grain_bin_hopper / grain_bin / silo
+# Verification — `grain_bin_hopper` / `grain_bin` / `silo` (current-source re-run, 2026-11-28)
 
-## Method (source-first)
+## Method
+Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
 
-1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
+| Check | Source symbol | Class | Result |
+|---|---|---|---|
+| Bin 1000 bu / cond 70 / 800000¢; grain_bin + silo distinct, due 160/210 | `scenario.ts#STRUCTURES:83-132`, `OPENING_INFRASTRUCTURE:141-147`; `storage-state.ts#StructureState` | source-verified | PASS |
+| 180-day prep, 0.6/0.45/1.0 | `storage-logistics.ts#BIN_PREP_FRESH_DAYS:251`, `#binPrepSpoilageMultiplier:276`; `market-system.ts:386` | source-verified | PASS |
+| Wet clocks / shrink / mixing / capacity | `storage-logistics.ts:405,557,776,371`; `drying.ts:302`; `market-system.ts:302` | source-verified | PASS |
+| Failed-structure .25 step | `infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP:691`, `#failedStorageSpoilageFactor:700`; `market-system.ts:388` | source-verified | PASS |
+| Heating risk + sample-grade threshold + entry gates | `storage-logistics.ts#siloHeatingRisk:603`; `drying.ts#mycotoxinRiskIndex:751`, `#binEntryAllowed:1000`; `bin-entry.ts:175` | source-verified | PASS (GB-02 notice) |
+| Grade decay from stored days | `crop-quality.ts#advanceStoredCropQuality:1005`, `#grainGradeAfterStorageDays:1863`; `market-system.ts:129` | source-verified | PASS |
+| Storm / flood | `infrastructure-assets.ts#applyStructureWeatherDamage:751`, `#protectAssetsFromFlood:1070`; `registry/infrastructure.ts:802` | source-verified | PASS |
+| Storage + repair tools exposed | `registry/storage.ts#storageToolEntries:1502`; `machinery-repair.ts#repairToolEntries:41`; `registry.ts:94,168` | source-verified | PASS (GB-01 alias) |
+| Condition-driven resale + auction | `machinery.ts:400,477,1560` | source-verified | PASS (GB-03 basis) |
+| Invariants / ledger / scoring / observation | `tick.ts:80,103`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified | PASS |
 
-2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+## Evidence classes
+- **source-verified** — current `src/` during this audit.
+- **committed-artifact** — catalog/reference JSON values, dated only.
+- **historical** — prior finding IDs only.
+- **runtime-probed** — none (probe not authorized).
 
-3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
+## Explicit non-probes
+No fixed-seed season run; no storage profitability claim; no runtime second-year prep/failure memory measurement; no reference/seed inference.
 
-4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
+## Now-fixed items (verified against current source)
+1. **Bin-entry/mycotoxin gates live** — `drying.ts:1000,751`, `bin-entry.ts:175`, `market-channels.ts`.
+2. **Bin-prep and failed-structure multipliers live at Night** — `market-system.ts:386,388`.
+3. **`repairStructureToolEntries` present** — `machinery-repair.ts:561` (only doc-alias nuance remains).
+4. **Grain bin and silo distinct structure states with due-day inspections** — `scenario.ts:141-147`.
 
-
-## Executed / not executed
-
-| Check | Status |
-|---|---|
-| Direct reads of `src/` symbols and catalog JSON | Executed |
-| Static caller/duplicate/schema/units/invariant searches | Executed |
-| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
-| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
-| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
-| Live model provider | **Not run** |
-| `lat.md/`, source, tests, catalogs, config | **Not modified** |
-| Sibling `entity-readiness/**` folders | **Not touched** |
-
-
-## Evidence-class ledger
-
-| Class | Used for |
-|---|---|
-| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
-| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
-| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
-| `historical` | Prior audit IDs/probes only; not used to establish current status. |
-
-
-## Gate application (7 gates)
-Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
-
-
-## Verdict summary
-
-- Overall **Partially functional**.
-- Technical support: Partial — capacity, prep multipliers, wet clocks, mixing/heating/shrink, failed-structure spoilage, bin-entry safety, grade decay, storm/flood/repair and sale are live; a provisional heating notice assumption and doc/anchor drift remain.
-- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
-- Findings: Critical 0, High 0, Medium 2, Low 1.
-
-
-## Persona parameters recorded (no runtime evidence)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+## Stale claims removed from active findings
+"Dormant binEntryAllowed/mycotoxinRiskIndex" and "dormant prep/failed multipliers" resolved; "absent repairStructureToolEntries" resolved.

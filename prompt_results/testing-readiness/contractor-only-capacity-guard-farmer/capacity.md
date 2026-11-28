@@ -1,11 +1,18 @@
 # Capacity
 
-Capacity readout is owned-fleet/headcount based; contractor slots are only consulted inside the booking handler, never in the scheduler or `get_action_capacity`.
+Checks whether an agent owning zero machines sees usable contractor capacity through the public capacity tools, and whether truck-slot bounds still hold.
 
-- **S** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` derives crew as `1 + employed`, machines from delivered serviceable owned machines, trucks strictly from `grain_truck` prefix (`#TRUCK_EQUIPMENT_ID_PREFIX`). `#phaseCapacity`, `#availableCrewHours`, `#schedulableCrewSlots` and `#overheadReserveHoursForState` contain no contractor term; `DEFAULT_CAPACITY_RESOURCES` is crew 2 / machines 1 / trucks 1 with truck slots *not* floored.
-- **S** `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` (`:176`) calls `capacityResourcesForState`, `crewSlotsAfterReserves` and reports only `crew`, `machines`, `trucks`, `schedulableCrew`, `boundMachines`; it does not read `CONTRACTOR_SERVICE_IDS`, `contractorMarketView` or `state.scheduled` contractor bookings.
-- **S** `src/farmbench/engine/scheduler/index.ts#runScheduler` binds work orders to owned machines/operators; `boundTruckSlots` still bounds trucks by the owned fleet. `lat.md/scheduler.md#Capacity` documents exactly this owned-fleet derivation, so the gap is with the prompt's expectation of a contractor-slot view, not with the documented model.
-- **R** opening seed-1 `get_action_capacity`: `crew:1`, `machines:10`, `trucks:1`, `schedulableCrew:1`, `overheadReserveHours:1.36`, `availableCrewHours:4.717`, `boundMachines:0`, while `get_contractor_market` advertised 9 services with crew-day pools 11–69. No field in the capacity snapshot reflects those pools.
-- **R** after three successful `hire_contractor` bookings (12 crew-days across weeks 1–2) the capacity snapshot shape was unchanged; no contractor field was added.
+## Documented intent
+- `lat.md/scheduler.md#Capacity` / `#Crew capacity caveat`: `capacityResourcesForState` derives crew from payroll and machines from the serviceable owned fleet; slots are schedulable crew after reserves.
 
-Verdict: the alternate path is usable through `hire_contractor` but **invisible** to the agent's capacity dashboard. Finding CG-1 (High): add an optional contractor-slot view sourced from the same market context; leave truck slots owned-fleet-bound as documented.
+## Current source
+- `capacityResourcesForState` derives `crew = 1 + employed`, `machines = serviceable fleet`, `trucks = serviceable trucks`; no contractor term. `[source-verified]` (`engine/scheduler/capacity.ts:193–230`).
+- `schedulableCrewSlots` / `crewSlotsAfterReserves` operate on those owned-fleet resources only. `[source-verified]` (`capacity.ts:468,483`).
+- `get_action_capacity` returns `crew`, `machines`, `trucks`, `schedulableMachines`, `schedulableCrew`, `workOrders`, `pausedOrders`, `ownerStatus` — **no contractor block**. `[source-verified]` (`tools/registry/scheduler.ts:177–250`).
+- `buildObservation` has no contractor-capacity view either. `[source-verified]` (no `contractor` field in `Observation`; `engine/observe.ts`).
+
+## Gap
+- **CG-1 (still open):** a contractor-only agent's capacity is invisible in `get_action_capacity` and the observation, even though `get_contractor_market` advertises 9 weeks of crew-days. `[source-verified]`.
+
+## Verdict
+Owned-fleet/truck-slot math: **pass**. Contractor capacity discoverability: **gap**.

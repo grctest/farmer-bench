@@ -1,24 +1,27 @@
-# Stage 2: Care actions
+# Stage — Care actions
 
-**Auditor question.** Can the agent take care actions that actually move the welfare score upward?
+Audit lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-## Design claim
+## What this stage checks
 
-Care inputs should change persisted herd state that welfare reads.
+Can care actions move the welfare score upward?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/care.ts#CARE_TASK_SPECS` publishes hours/cost/health delta per task (e.g. `vaccinate` +1 health, `vet` +5); `herdWelfare` (`livestock-welfare.ts:88+`) reads persisted care ages from `careStatus` and housing occupancy, so recorded care moves the score. `tools/registry/animal-care.ts` exposes `manage_livestock` care actions; `tools/registry/animal-care.ts:81` imports `COUNTERPARTY` for standing effects on vet actions.
+`src/farmbench/tools/registry/animal-care.ts`; `src/farmbench/engine/livestock-welfare.ts`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
 
-Source-verified; no care action was exercised by the seed-1 crop-only driver.
+## Verified result
 
-## Verdict
+WORKS — care procedures are live state mutations feeding `herdWelfare`.
 
-**WORKS (source-verified) — care is a persisted input to `herdWelfare`, not a label.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Add a seeded care-then-sale scenario showing a welfare score and cash delta.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

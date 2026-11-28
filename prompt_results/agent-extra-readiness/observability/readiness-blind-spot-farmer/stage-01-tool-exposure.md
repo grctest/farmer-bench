@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** the observe tool is registered, routed by the dispatcher, and callable from a fixed-seed run.
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: PASS — observe tool exposed, routed and callable..
 
-**Source-verified.** `src/farmbench/tools/registry/observe.ts#observeToolEntries` declares the `get_observation` tool (line 301). `src/farmbench/tools/registry.ts` imports that entry set at line 80 and spreads it into `TOOL_REGISTRY` at line 125, so the agent-facing observation tool is part of the immutable superset described in `lat.md/tools.md#Tool registry`. `src/farmbench/tools/registry.ts#availableToolsForState` and `#providerVisibleTools` narrow it by phase/state and hide placeholders; `get_observation` is a read tool and therefore available in interactive phases and the reflection window (`lat.md/tools.md#Dispatcher sessions`). Dispatcher admission goes through `src/farmbench/runner/dispatcher.ts#invokeTool` → `#invokeToolCore`.
+## What works
+- `get_observation` is registered at `src/farmbench/tools/registry/observe.ts#observeToolEntries` (line 298) and spread into `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 125).
+- Fixed-seed probe: `invokeTool(session, 'get_observation', {})` returned `code: OK` with a `readiness` slice carrying `crew` and `herdCare`.
 
-**Runtime-probed.** Direct `buildObservation(state, {seed:'1'})` on the canonical opening returned a populated observation: `day: 1`, `domains: ['farm','livestock','machinery','storage']`, 16 alerts, 6 deadlines, 8 opportunities, `readiness.herdCare.length === 1`, `readiness.crew.length === 0`. This confirms the observation builder is callable with a fixed seed, but **does not** prove a full dispatcher round — none was executed.
+## What is broken / missing for an AI agent
+- No exposure defect at this stage.
 
-**Verdict:** exposure PASS (source-verified); fixed-seed dispatcher call NOT PROBED (no claim made).
+## How to fix
+- None.
+
+## Evidence
+- source-verified: `tools/registry/observe.ts#observeToolEntries` -> `tools/registry.ts#TOOL_REGISTRY`.
+- runtime-probed: `--seed 1` `get_observation` OK, `readiness` present with 1 `herdCare` row.
+
+## Stage verdict
+PASS — observe tool exposed, routed and callable.

@@ -1,31 +1,29 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional** (DC-04 EPD naming drift). Source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `dairy_cow`/`Dairy cow`, 200000¢/head, 6–40, 22 kg feed, 80 L water, 25 product units, 25 kg manure | `src/farmbench/catalog/data/animals/animals.json:114-131` | source-verified |
-| `parseAnimalCatalog`, distinct species | `src/farmbench/catalog/animals.ts:17` | source-verified |
-| Buy caps 6–40 | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1332-1337`, `:1458-1485` | source-verified |
-| `sire-dairy-001` milk_lb 1200, fat_lb 45, protein_lb 38 | `src/farmbench/catalog/data/genetics/genetics.json:4-22` | source-verified |
-| Provider-visible `buy_livestock` | `src/farmbench/tools/livestock/livestock.ts:99` | source-verified |
+| `dairy_cow`/`Dairy cow`, 200000¢/head, 6–40 head | `catalog/data/animals/animals.json`, `livestock-constants.ts:57`, `registry-livestock-sales.ts:1315/:1332` | source-verified |
+| `parseAnimalCatalog`, `ANIMAL_IDS` include `dairy_cow`; freestall/parlor facilities | `catalog/animals.ts:17`, `catalog/schemas.ts`, `catalog/data/facilities` | source-verified |
+| `buy_livestock` head/facility schema; caps enforced | `tools/livestock/livestock.ts:99`, `registry-livestock-sales.ts:1426-1504` | source-verified |
+| `sire-dairy-001` milk 1200/fat 45/protein 38 (`_lb`) reaches `selectionIndex` | `catalog/data/genetics/genetics.json:5-15`, `livestock-genetics.ts:237` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `buy_livestock` accepts `species`, `head`/`headCount`, `housing`/`housingId`; no caller age/bred flags (`registry-livestock-sales.ts:1512-1519` ignored args).
-- **Registration / availability.** Single registry entry, no availability predicate, provider-visible.
-- **Handler.** `buyLivestock` (`:1403`) canonicalizes `dairy`/`dairy_cow`, enforces min 6/max 40, resolves 200000¢ from catalog, posts balanced ledger, creates stable herd record and genetics rows.
-- **Engine mutation.** `createLivestockSystem`/`advanceHerdForTick` consume the new herd.
-- **Scheduler/Night.** Synchronous purchase; Night systems run through `runTick`.
-- **State + invariants.** Herd row with lactation/SCC/tank fields; `assertStateInvariants` (`state/invariants.ts:104`).
-- **Observation / alert.** `get_livestock_guide`/herd status publish lactation, gestation, dry period, ration and forecast.
-- **Ledger / NAV.** Debit livestock/credit cash; NAV includes herd value (`scoring.ts`).
-- **Exact source symbols.** `parseAnimalCatalog` `catalog/animals.ts:17`; `HERD_CAPACITY_CAPS` `registry-livestock-sales.ts:1315`; `sire-dairy-001` `genetics.json:5`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_livestock` with `speciesId`, `head`, `housing`; `get_livestock_guide` publishes lactation/gestation/dry period/ration/forecast.
+- **Registration/availability:** one livestock-domain entry; empty farm can buy.
+- **Handler:** `buyLivestock` (`registry-livestock-sales.ts:1403`) checks min 6 (`1332`), cap 40 (`1315`), facility headroom before ledger.
+- **Engine mutation:** `createLivestockSystem`; stable ids; ledger debit/credit.
+- **Scheduler/Night:** ticks via `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** herd row + genetics merit; `state/invariants.ts:104`.
+- **Observation/alert:** post-purchase herd status; no pre-purchase tank/stall brief (DC-05).
+- **Ledger/NAV:** 200000¢/head once; herd value in `engine/scoring.ts`.
+- **Exact symbols:** `parseAnimalCatalog` `catalog/animals.ts:17`; `HERD_CAPACITY_CAPS` `registry-livestock-sales.ts:1315`; `selectionIndex` `livestock-genetics.ts:237`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Genetics: `sire-dairy-001` EPDs are stored with `_lb` suffixes and are consumed through `resolveCalvingGenetics`/`selectionIndex` (`livestock-genetics.ts:237`, `:325-350`) — DC-04 (Low, naming drift only).
-- Over-capacity/unfunded purchases rejected before mutation. Pass.
+Distinct species, price, caps enforced (pass). Genetics merit persists and affects later lactations (pass); EPD unit naming drift (DC-04, low).

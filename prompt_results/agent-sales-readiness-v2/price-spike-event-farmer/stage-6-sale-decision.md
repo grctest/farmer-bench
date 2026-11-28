@@ -1,4 +1,4 @@
-# Stage 6: Sale decision
+# Stage 6 — Sale decision
 
 ## Claim under audit
 
@@ -8,28 +8,28 @@ Can the agent observe the spike and sell at the engine-derived bumped close?
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
-| Structural gates | source-verified | `buyerStandingBlock` and moisture/lien/identity gates run before quote in `sell_spot` (`markets-tool-sell-spot.ts:156-199`). |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `observe-views.ts:2785-2791` | source-verified | active event surfaced as an alert |
+| `observe.ts#get_market_prices:832-841` | source-verified | bumped close readable |
+| `markets-tool-sell-spot.ts:365-368,561-566` | source-verified | sale at engine quote from bumped close |
+| Spike multiplier in observation | source-verified (absent) | PS-01 |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Sale | `sell_spot` (phase `E`) | provider-visible single entry | engine quote from bumped close | evening tool / Night limit | cash + standing persist | sale result quote | cash + buyer standing | `markets-tool-sell-spot.ts#sellSpotToolEntries` | source-verified |
+| Effective | `sell_spot` during spike | markets tool | cash at bumped close | n/a | `state.ledger`, `state.inventory` | event alert + close | realized proceeds | `markets-tool-sell-spot.ts:365-368` | source-verified |
+
+The agent can sell into the bumped close, but cannot verify from market state whether the spike is still active or what multiplier applied (PS-01), so timing confidence depends on the generic alert's expiry tick.
 
 ## Verdict
 
-**Fully functional (source).** No runtime probe.
-
-## Findings raised by this stage
-
-No new finding at this stage.
+**Partially functional (source)** — sale works; event window opaque. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a spike-day `sell_spot` settles at the bumped quote. Negative: caller price overrides the quote; test must fail.
+Positive: a sale during a spike realizes the bumped close. Negative: a sale after expiry still uses the bumped close; test must fail.
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

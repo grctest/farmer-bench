@@ -1,48 +1,41 @@
-# Stage 06 — Operation, capacity, buffers and refuel (Lime-capable spreader)
+# Stage 6: Operation, capacity, buffers and refuel
 
-**Verdict:** Partially functional (power-unit fuel only)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `lime_capable_spreader` (Lime-capable spreader). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-Diesel economics and the 5 L reserve are source-verified; the implement itself has no tank.
-
-The 7-day lead is stamped `availableYearIndex`/`availableDay` at buy (`registry/machinery.ts:1183-1187, 1266-1274`) and `machineDelivered` (`machinery.ts:566-575`) blocks early binding. Lime inventory is debited lot-by-lot in `applyLimeWorkOrder` (`crop-operations.ts:377-470`) and an over-reserved order throws. Diesel follows 120¢+15¢ and the 5 L reserve (`registry-work-order-activation.ts:943-970`; `machinery-system.ts:409-415`).
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Partial | source-verified |
+| Executed | source-only | source-verified |
+| Effective | Pass | source-verified |
+| Observable/recoverable | Partial | source-verified |
+| Settled/durable | Pass | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Exposed | source-verified | fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L/FUEL_BULK_DISCOUNT_TIERS/FUEL_DELIVERY_FEE_CENTS_PER_L; machinery.ts:1099-1110 | 120¢+15¢; 2% at 500 L, 5% at 1000 L; no stacking. | Pass |
-| Executed | source-verified | machinery.ts#machineFuelBurnL (1280-1304), #fuelBurnAgainstReserve (1221-1241) | 5 L floor enforced; burn draws only usable litres. | Pass |
-| Reachable / recoverable | source-verified | registry-work-order-activation.ts:943-970; machinery-system.ts:409-415, 466-477 | Pre-flight `FUEL_RESERVE_INSUFFICIENT` and mid-order `machine refuel — tank dry` pause with enabling tool. | Pass |
-| Effective | source-verified | scheduler/index.ts:945-948 | Condition, service clock and weather scale hours/progress; partial work stops at stored boundary. | Pass |
-| Buffer | source-verified | machinery.ts:1121; equipment.json fuel_capacity_l: null | Reserve applies to the power unit; implement has no tank of its own. | Fail (COMMON-07) |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| Diesel 120+15, bulk 2%/5%, 5 L reserve | `engine/fuel-pricing.ts:4-43; engine/machinery.ts#machineFuelBurnL (1280), #fuelBurnAgainstReserve (1221)` | source-verified | Pass |
+| Implement has no onboard tank | `registry/machinery.ts:1268-1277; equipment.json fuel_capacity_l:null` | source-verified | Partial |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `lime_capable_spreader` ('Lime-capable spreader'), spreader / T1, 75 hp, 12.2 m, (catalog publishes no ac/h), capabilities `fertilize`, crop scope (no crop scope published); prices 2,400,000¢ / 1,260,000¢ / 54,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
+- Diesel: 120¢/L + 15¢ delivery (fuel-pricing.ts:10,12), bulk 2% at 500 L / 5% at 1000 L (lines 4-7, 15-23), integer litres enforced by `fuelDeliveryCostCents` (31-43).
+- `machineFuelBurnL` (machinery.ts:1280-1304) and `fuelBurnAgainstReserve` (1221-1241) enforce the 5 L reserve on the power unit; tankless implement is COMMON-07.
+- Partial-field stops and empty-tank queueing are scheduler/activation seams (registry-work-order-activation.ts:900+); source-only here.
 
-## Entity-specific analysis
+## Findings touching this stage
 
-The 7-day lead is stamped `availableYearIndex`/`availableDay` at buy (`registry/machinery.ts:1183-1187, 1266-1274`) and `machineDelivered` (`machinery.ts:566-575`) blocks early binding. Lime inventory is debited lot-by-lot in `applyLimeWorkOrder` (`crop-operations.ts:377-470`) and an over-reserved order throws. Diesel follows 120¢+15¢ and the 5 L reserve (`registry-work-order-activation.ts:943-970`; `machinery-system.ts:409-415`).
-
-## Findings for this stage
-
-#### LIME-01 — The advertised 400 kg 'hopper capacity' is actually a weight stamp [High]
-
-Evidence class: source-verified. `lime_spreader_kit.weightKg = 400` (`machinery.ts:972-977`) feeds `factoryOptionsAdjustments` and the planting-compaction/fuel-weight seams (`machinery.ts:1029-1039, 1048-1065`); no per-order lime tonnage cap reads it. `applyLimeWorkOrder` debits whatever `effectData.tonsPerAcre × order.acres` demands (`crop-operations.ts:390-419`), bounded only by on-hand inventory.
-
-**Fix:** Add a `limeHopperCapacityKg` stamp on the kitted spreader and a `SPREADER_CAPACITY_EXCEEDED` refusal in the lime work-order path (`registry-work-orders.ts:513-524`), or retitle the option as ballast weight.
-
-**Positive regression:** A 12.2 m pass requiring 500 kg with a 400 kg cap is refused with an enabling tool.
-
-**Negative regression:** A 400 kg or smaller pass is accepted and debits the exact on-hand tonnes.
-
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

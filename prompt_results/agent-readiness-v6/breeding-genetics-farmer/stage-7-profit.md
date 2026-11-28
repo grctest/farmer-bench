@@ -1,23 +1,22 @@
-# Stage 7 — Profit (breeding and genetics farmer)
+# Stage 7 — Profit — breeding and genetics farmer
 
-**Stage verdict: Not verifiable.** Mating, gestation and transfer mechanics are source-verified as live. Genetic-gain economics within 365 days are not measured by scoring and were not runtime-probed.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does genetics affect a sale price? | `geneticsBookValueAdjustment` consumers at `registry-livestock-depth.ts:148,300` | source-verified | Yes, auction/cull book value |
-| Does scoring read EPDs/inbreeding? | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No |
-| Do protocol/AI/transfer costs post? | `advanced-reproduction.ts` ledger postings | source-verified | Yes |
-| Is there a genetics counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) | source-verified | No |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not genetics-specific |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | no EPD/inbreeding field | year boundary | nav breakdown | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no genetics lane | committed baseline | no index-vs-random delta | committed-artifact |
 
 ## Complete trace
 
-Cash effects from protocol/AI/transfer fees and cull proceeds settle through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`). Genetic premium reaches realized cash through the auction/cull book value path, so the seam is not advisory-only; however `scoreFarmRun` has no genetics bucket, and a one-year horizon cannot express multi-year genetic gain as a dedicated asset. No careful-vs-control run was executed, so the persona margin cannot be asserted.
+Protocol/AI/transfer costs, calf crop and cull proceeds are bookable, but `scoreFarmRun` reads no genetics field and no lane varies mating strategy. Technical mating mechanics do not establish genetic-gain profitability within 365 days. BG-14 is raised here.
 
 ## Findings raised in this stage
 
-- **BG-14 (High, design):** no dedicated genetics NAV bucket and no counterfactual lane.
+- **BG-14 (High, design) — no persona counterfactual or NAV bucket.**

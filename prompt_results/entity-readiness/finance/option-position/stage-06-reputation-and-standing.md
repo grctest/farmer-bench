@@ -1,17 +1,42 @@
-# Stage 6 — Reputation and standing (`option position`)
+# Stage 6: Reputation and standing — `option position`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Standing is remembered; the extent of its effect on instrument pricing is the subject of a finding.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OP-02.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Engine | `standingPriceFactor` widens/tightens premium by up to ±10% from a persisted score (neutral 50 = 1.0) — `options.ts:122-128`; `quoteOptionPremiumCents` multiplies by it (`:111-114`); `optionPremiumCentsPerUnit` two-arg form applies it (`:144-151`). |
-| Handler | `open_option` supplies `getReputationScore(state, COUNTERPARTY.processor)` to `optionPremiumTotalCents` (`advanced-systems.ts:753-761`); no caller score is accepted. |
-| Scheduler/Night | Night auto-settlement uses the stored position premium, not a fresh reputation factor. |
-| State/invariants | Reputation graph persisted; `COUNTERPARTY.processor` is closed-set (`reputation.ts:18-42`). |
-| Observation/alert | Quote publishes premium; standing read via `get_reputation`. |
-| Ledger/NAV | Premium charge reflects persisted standing (see OP-02 for the stored-position mismatch). |
-| Symbols | `options.ts#standingPriceFactor/#quoteOptionPremiumCents`; `reputation.ts#getReputationScore`; `advanced-systems.ts:760`. |
+| Public tool / action + schema | `reputation.ts#COUNTERPARTY`, `reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#recordDefaultReputation`. |
+| Registration and availability predicate | Standing read from persisted state where wired. |
+| Handler | Defaults remembered via `applyCreditRatingEvent` / `recordLoanDefaultConsequences`. |
+| Engine mutation | Terms multipliers applied in buyer-side callers; lender-side wiring is a finding for credit pricing. |
+| Scheduler / Night caller | Night default recording. |
+| Persisted state and invariants | Standing persisted and invariant-safe. |
+| Observation / alert | Status discloses recorded standing where wired. |
+| Ledger / NAV settlement | No cash mint from standing. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** prompt's reputation-stage requirement is satisfied for options — source-verified, unlike the loan/insurance packs. `reputationTermsMultiplier` itself is not the authority here; `standingPriceFactor` is the published option-specific factor.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `option position` | source-verified | `option position` is a purchased option with premium and exercise decision; `optionPremiumCentsPerUnit` defaults volatility 20 with a catalog floor, and `get_options` exposes state-derived values. | present |
+| Opening/pricing/night for `option position` | source-verified | `open_option` charges premium once, records a unique position id, dates, strike and expiry; rejected opens post nothing. `shouldExerciseOption` and `settleOptionPosition` price exercise from the underlying and stored premium with integer cents; `optionSettlementCashFlowCents` is live in `financial-lifecycle.ts:93`. `financial-lifecycle.ts` auto-settles/margin-calls options on the clock; expiry and premium decay run in Night. | present |
+| Observation for `option position` | source-verified | `get_options` and `buildObservation` disclose the position, premium, expiry, collateral status and enabling tool. | present |
+| Standing persisted and buyer-side multipliers live | source-verified | engine/reputation.ts#COUNTERPARTY, #reputationTermsMultiplier:112-114, #recordDefaultReputation | lender-side wiring open (see finding) |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — a low processor score widens the quoted premium; negative — a caller `standingScore` argument cannot alter it.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

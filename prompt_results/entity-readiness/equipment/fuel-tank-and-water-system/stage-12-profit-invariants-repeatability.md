@@ -1,39 +1,27 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Entity:** `fuel_tank / water_system` · **Verdict: Partial**
+**Entity:** `fuel_tank` / `water_system` · **Verdict: Technical partial / economic not verifiable**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**; no economic claim.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
-| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
-| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Season clock / ledger / scoring / observation | `tick.ts:80`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified |
+| Invariants | `invariants.ts` at `tick.ts:103` | source-verified |
+| Cost inputs (source-owned) | price tiers `fuel-pricing.ts:4-24`; premium `machinery.ts:1118`; burn `:1280`; heated trough/grazing; storm/flood `infrastructure-assets.ts:751,1070`; resale `:477` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Price/freeze/condition/reserve memory durable | `fuel-pricing.ts`; `livestock-reserves.ts:100`; `machinery.ts:433` | source-verified | Settled | PASS |
-| One-seed profitability | No probe; symbol drift and anchors remain | source-verified | Repeatable | FAIL |
+| Tank, water system and receivables survive tick/year | `runTick:80` + invariant + `scoreFarmRun` | source-verified | Settled | PASS |
+| Guard paths fail safely (empty tank, frozen water, flood, broken pump) | `machinery.ts:1232`, `livestock-reserves.ts:100`, `infrastructure-assets.ts:1070` | source-verified | Recoverable | PASS |
+| Second-year price/freeze/condition/reserve memory durable | persisted tank/water/structure state | source-verified | Repeatable | PASS (source-only) |
+| Fixed-seed 365-day run reaches terminal state | not probed | runtime-probed | Repeatable | NOT VERIFIED |
+| Utility profitability | not probed | runtime-probed | Economical | NOT VERIFIED |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Observable PARTIAL (FW-02/03) · other source gates PASS · Repeatable PASS (source) / not verified (runtime).
 
-## Findings
+**Findings:** FW-02, FW-03, FW-05 carry. Technical support partial; economic viability **not verifiable** from source-only.
 
-- **FW-01 (Low)** — `scheduleFuelDelivery` is not a standalone symbol; delivery is inline in `refuel`. Exact fix and regression scenarios: `findings-and-fixes.md`.
-- **FW-05 (Medium)** — Published resale anchor is not the cash realisation for the tank/water system. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

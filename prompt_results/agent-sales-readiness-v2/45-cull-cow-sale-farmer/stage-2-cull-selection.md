@@ -1,13 +1,11 @@
 # Stage 2 — Cull selection
 
-**Question.** Can the agent identify a cullable animal and read back price inputs? **Verdict: WORKS.**
+The agent can identify a cullable animal and read back every attribute the price depends on; selection is state-derived and cannot be upgraded by a caller.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `cullClassForHerd` (`src/farmbench/tools/livestock/registry-livestock.ts`, used at `:2047` and `:851` in `observe-views.ts`) derives `cullClass` and `monthsLate` from herd state; `cullQuoteForHerd` (`:2028-2066`) returns `cullClass`, `monthsLate`, `reason` and `priceCentsPerHead`. The observation cull slice republishes the same fields (`observe-views.ts:871-881`). Price inputs are `speciesId`, `avgWeightKg` and `conditionScore` (`engine/livestock-breeding.ts:140-158`), all state-owned.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Caller constraint `[SV]`.** `sellLivestock` accepts `cullClass`/`monthsLate` only when they make the animal *worse*: `CULL_CLASS_DISCOUNT` (`:2069-2075`) is compared at `:2194-2210`; a premium class assertion or an earlier date lands in `rejectedCullArgs`. Animal scoping uses `parseAnimalScope` through `rawIds` at `:2248-2267`, and unknown ids are rejected with `ANIMAL_NOT_FOUND` when an individual table exists.
 
-- `[SV]` `cullClassForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1383-1420+`) derives class from persisted state: poultry age/condition/health (`:1387-1398`), feedlot weight/days-on-feed (`:1400-1420`), other species health/condition/daysOpen. No caller label.
-- `[SV]` `cullQuoteForHerd` (`registry-livestock.ts:2028-2066`) re-reads that assessment (`:2047`) and returns class, lateness, reason and curve price; observation mirrors class/lateness (`observe-views.ts:859-870`).
-- `[SV]` Settlement permits a caller to assert only a *worse* class/later date (`:2189-2210`); upgrades are rejected via `rejectedCullArgs`.
+**Residual gap `[RP]`.** The seed-1 herd has no individual table, so a scoped id is not validated against real animals (see prompt 47 F-02). For cull selection this means "select one cull animal" is only meaningful after detail registration or a bought cohort with individuals.
 
-No functional defect; only the quote-discoverability gap of stage 1. **Fix (optional):** echo `cullQuoteForHerd(...).priceCentsPerHead` in `slices.culls`.
+**Fix.** Validate scoped ids against herd-level death/movement records when `herd.individuals` is empty, so a bogus id cannot be silently ignored.

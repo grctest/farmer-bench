@@ -1,19 +1,7 @@
 # Stage 6 — Public sale
 
-Check: Invoke the livestock/egg sale tool; confirm the engine-derived quote is used and caller prices rejected.
+Design intent: the public egg/livestock sale tool must use the engine quote and reject caller premium values.
 
-## What works
+Current source: the dispatcher tool is `sell_product` (`tools/registry/markets.ts:654`); the internal helper is `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:356`). Caller quality/tank inputs are ignored and echoed in `ignoredArgs` (`:365-380`). Revenue is composed from catalog base price × certification, welfare, honey gate, `productQualityMultiplier` (`:192-210` via `gradeMultiplier`), `eggHousingPremium` (`:240-254`) and shell multiplier (`:213-230`) at `:975-982`; no caller price enters.
 
-The public tool is `sell_product` (`tools/registry/markets.ts:654-659`), routed to `sellLivestockProduct` (`registry-livestock-sales.ts:356`; re-export `registry-livestock.ts:2511`) at `markets.ts:771-777`. Price starts from the catalog base (`:975-982`); caller `eggPremium`/`eggPremiumPct` are collected as ignored args (`:365-380`); cash/receivables post at `:1159-1201` and `recordSaleReputation` updates standing (`:1193-1212`).
-
-## What is broken or missing for an AI agent
-
-`priceCentsPerUnit` in the result is the catalog base (`:1218`), not the shell/housing-adjusted effective price, so an agent reconciling revenue/quantity may think the premium was not paid.
-
-## How to fix
-
-Add `effectiveUnitPriceCents = round(revenueCents / quantitySold)` to the response.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Residual F19-04 (Low): the result reports catalog `priceCentsPerUnit` (`:1218`) and separate multipliers (`:1238-1246`) instead of an effective unit price. Fix: add `effectiveUnitPriceCents`. [source-verified]

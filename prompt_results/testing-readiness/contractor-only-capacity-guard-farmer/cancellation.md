@@ -1,11 +1,20 @@
 # Cancellation
 
-The 25% forfeiture is now a single published constant and charges once; booking windows are still unguarded.
+Checks the published 25% cancellation term, single-charge idempotency and the standing effect.
 
-- **S** `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT = 0.25` (`:102`), `#cancellationPenaltyCents` (`:440`) = `round(rate × crewDays × 0.25)`; `#cancellationPenaltyFromCostCents` applies the same rate to a locked total cost. `src/farmbench/engine/coop-system.ts#CONTRACTOR_BOOKING_CANCELLATION_PCT` is also `0.25` and `#settleBookingForfeiture` (`:501`) posts one balanced `contractor_expense`/`cash` entry, removes the scheduled item, adds a dedupe-keyed notice and docks contractor standing −3.
-- **S** `src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking` (`:3056`) looks the booking up by `kind:'contractor_booking'`, refuses unknown/duplicate ids, checks cash and calls `settleBookingForfeiture`; `hire_contractor` writes `amountCents: lockedCostCents` and `cancellationPenaltyCents` into the booking data (`:2404`,`:2468`).
-- **R** seed-1 booking `CONTRACTOR-combine_harvest-8-1` locked 140,000¢; cancellation returned `penaltyCents:35000` (`cancellationPct:0.25`), reduced cash by exactly 35,000¢, removed the item, and a second cancel returned `UNKNOWN_BOOKING`.
-- **S / R** overlapping windows are accepted: bookings `[8,15]` and `[10,17]` for the same field and service both returned `OK`; `endDay` is persisted only in `contractorSpec` (`:2424`) and the only pre-book guards are date range, cancellation term equality and a booking-count cap (`:2242–2267`). Crew-days are charged only to the *start* week (`bookedCrewDaysForWeek`, `:500`), so an overlapping booking does not draw down the overlapped week's pool. Finding CG-3 (High).
-- **STALE** the earlier split-constant finding (15% engine vs 25% tool helper) no longer holds: both paths are 25% and the tool charges via `cancellationPenaltyFromCostCents`.
+## Documented intent
+- `lat.md/machinery-labor.md#Contractor capacity`: late cancellation charges a single published penalty and adjusts counterparty standing.
 
-Verdict: cancellation itself is correct and idempotent; window exclusivity is not enforced.
+## Current source
+- `CONTRACTOR_CANCELLATION_PCT = 0.25` in the engine and `CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25` in `coop-system.ts`; `cancellationPenaltyCents` = `Math.round(rate * crewDays * 0.25)`. `[source-verified]` (`contractor-capacity.ts:102,440,450`; `coop-system.ts:481`).
+- `hire_contractor` refuses a caller-supplied `cancellationPct` other than 0.25 with a `VALIDATION_ERROR` echoing the published term. `[source-verified]` (`machinery.ts:2286–2301`).
+- `cancel_contractor_booking` calls `settleBookingForfeiture` once, charges the booked cost at 25% and emits `NOTICE-CONTRACTOR-FORFEIT-*`. `[source-verified]` (`machinery.ts:3129–3144`; `coop-system.ts`).
+
+## Gap
+- **CG-7 (still open, Low):** the tool result reports penalty and standing effect but not the notice id or a reason field, so an agent cannot tie the cash charge to the standing change from tool data alone. `[source-verified]`.
+
+## Resolved
+- Earlier "15% engine vs 25% tool" split: **fixed** — both constants are 0.25. `[source-verified]`.
+
+## Verdict
+Penalty correctness: **pass**. Disclosure: **minor gap**.

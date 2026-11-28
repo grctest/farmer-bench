@@ -1,62 +1,62 @@
 # Findings and fixes — collateral lien sale guard and covenant remedies
 
-Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain. No runtime probe was run (bun unavailable); see [README.md](README.md).
+Re-audited against current `src/` on 2026-11-28. Severity: Critical → High → Medium → Low. Every finding cites a current file/symbol pair with its live-caller chain or a recorded seed-1 probe. Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**.
 
-## F1 — High: the agent cannot see pledge or lien state on any read surface
+## F1 — Low: lien state is absent from `buildObservation` (status tool is fixed)
 
-**File/symbol:** `src/farmbench/tools/registry/finance.ts#get_lender_status:1029-1175` builds its `data` object at `:1136-1175` with 15+ keys and no pledge, payoff, lien-release, or enforcement-window field. `src/farmbench/engine/observe.ts#buildObservation` has no `pledge`/`lien`/`collateral`/`covenant` occurrence at all.
+`src/farmbench/engine/observe.ts#buildObservation` publishes `domains`, `capabilities`, `capacity`, `rounds` but no `lender`/`pledge`/`lien`/`covenant` view. **[source-verified]** The authoritative markers remain in `state.programsState.applications` (`lender.ts#COLLATERAL_PLEDGE_PREFIX:425`, `LIEN_RELEASE_PREFIX:431`, `LIEN_PAYOFF_PREFIX:434`).
 
-**Live-caller chain:** `get_lender_status` is registered at `finance.ts:1029` and dispatched via the normal tool registry; `buildObservation` feeds every provider prompt and `get_observation`. Both are reachable, but the authoritative markers live only in `state.programsState.applications` (`lender.ts#COLLATERAL_PLEDGE_PREFIX:425`, `LIEN_RELEASE_PREFIX:431`, `LIEN_PAYOFF_PREFIX:434`).
+**Live-caller chain:** `buildObservation` feeds every provider prompt and `get_observation`; the read tool `finance.ts#get_lender_status:1029` already returns `pledgedCollateral`, `payoffReadyIds`, `releasedLienIds`, `enforcementActive`, `nextCovenantCheckDay` (`:1121-1135`, `:1194-1199`) **[committed-artifact d65e9624]**.
 
-**Impact:** an agent must pledge blind and can only infer a lien from a failed sale. It cannot plan payoff → release → sale or verify that enforcement is active.
+**Fix:** add a compact `lender` slice to `Observation` with `pledgedCollateralIds`, `payoffReadyIds`, `releasedLienIds`, `enforcementActive`, `nextCovenantCheckDay`, derived from the same `lender.ts#isCollateralPledged` / `hasLienPayoff` / `hasLienRelease` helpers used by `get_lender_status`.
 
-**Fix:** add `pledgedCollateralIds`, `payoffReadyIds`, `releasedLienIds`, `enforcementActive`, `nextCovenantCheckDay` to `get_lender_status.data`, derived from `isCollateralPledged`, `hasLienPayoff`, `hasLienRelease`, and `COVENANT_CHECK_DAY`; add a compact `lender` view with the same fields to `buildObservation`.
+## F2 — Low: stale `describeLienLock` publishes `enforced:false` and "writers do not exist yet"
 
-## F2 — High: published descriptions contradict the live enforcement wiring
+`src/farmbench/engine/transaction-friction.ts#LIEN_LOCK_MODE:376` and `#describeLienLock:379-390` say the pledge/release/Night-enforcement writers "do not exist yet", although `finance-credit.ts:663,753,831` and 14 `lienSaleGuard` call sites are live. **[source-verified]**
 
-**File/symbol pairs:** `src/farmbench/tools/registry/finance-credit.ts#file_lender_package:491` tells the agent "these markers activate covenant checking at the covenant review day", but `src/farmbench/engine/lender.ts#checkLenderCovenants:795-803` now gates only on `clock.day < 306` — the filed-document early return is gone. `src/farmbench/engine/transaction-friction.ts#LIEN_LOCK_MODE/describeLienLock:362-390` still publishes `mode:'memo_only'`, `enforced:false`, and says the three writers "do not exist yet", although `pledge_collateral` (`finance-credit.ts:663`), `pay_off_lien` (`:831`), `release_lien` (`:753`) and 14 guard call sites are live.
+**Live-caller chain:** none — grep finds only the definition; not re-exported from `src/farmbench/public/*`. The live sale path does not consult it. `file_lender_package`'s formerly misleading description **was fixed** in `d65e9624` and now says covenant checking "is not enabled by filing". **[committed-artifact]**
 
-**Live-caller chain:** `checkLenderCovenants` ← `lending-night.ts#covenantsNight:163` ← `finance-system.ts:144`; `describeLienLock` has **no** live caller and is only re-exported publicly.
+**Fix:** delete `LIEN_LOCK_MODE`/`describeLienLock`, or derive `mode`/`enforced` from actual `lienSaleGuard` coverage and correct the rationale text.
 
-**Impact:** documentation-driven agents will believe filing is required to enable enforcement and that liens are advisory, changing their plans in the wrong direction.
+## F3 — High: a *blocked* collateral sale writes `collateral_sold_without_consent`
 
-**Fix:** rewrite the `file_lender_package` description to describe line-limit/spread effects only; delete `LIEN_LOCK_MODE`/`describeLienLock` or derive them from the actual guard coverage so `enforced` is truthful.
+`src/farmbench/engine/credit.ts#COVENANT_COLLATERAL_SALE_MARKER:780-781` is written via `withCovenantMarker` in the **rejection** branches of `tools/registry/markets.ts:568`, `leases.ts:760`, `machinery.ts:1537`, `structures.ts:180`, `logistics.ts:1376`, `markets-specialty.ts:985` — e.g. `machinery.ts:1531-1542` writes it only when `!lien.allowed` and then returns `SALE_REQUIRES_LIEN_RELEASE`. **[source-verified]**
 
-## F3 — Medium: a *blocked* collateral sale writes the `collateral_sold_without_consent` breach marker
+**Live-caller chain:** marker → `lender.ts#covenantInputsFromState:781-783` → `lender.ts#covenantResults:380-384` → `checkLenderCovenants:802-803` → waiver fee at day ≥306. **[runtime-probed]** `covenantRemedy(2)` = 50,000¢ fee, so a compliant agent that refrains from the sale still gets a false breach, fee and RESTRICTED standing band.
 
-**File/symbol:** `src/farmbench/engine/credit.ts#COVENANT_COLLATERAL_SALE_MARKER:780-781` feeds `lender.ts#covenantInputsFromState:781-783` → `covenantResults:380-384`. Writers are the **rejection** branches of `tools/registry/markets.ts:568`, `leases.ts:760`, `machinery.ts:1525`, `structures.ts:180`, `logistics.ts:1376`, and `markets-specialty.ts:985` — e.g. `machinery.ts:1519-1532` writes the marker only when `!lien.allowed`, then returns `SALE_REQUIRES_LIEN_RELEASE`.
+**Fix:** rename the marker/covenant to `collateral_sale_attempted_without_consent` in `credit.ts`, `lender.ts`, `LENDER_COVENANTS` and `lat.md/finance.md`, **or** write the marker only on paths that actually settle an unconsented sale (currently none are reachable because the guard blocks them). Prefer the rename: an attempted sale is a real risk signal, but it is not a completed sale.
 
-**Impact:** an agent that correctly refrains from a pledged sale still records a "sold without consent" breach, which at day 306 produces a 25,000-cent waiver fee and RESTRICTED band. The marker name does not match the fact it records.
+## F4 — Medium: `capex_cap` observes only machine purchases
 
-**Fix:** either rename the covenant/marker to `collateral_sale_attempted_without_consent` in `credit.ts`, `lender.ts`, `LENDER_COVENANTS` and `lat.md/finance.md`, or write the marker only on paths that actually settle an unconsented sale (currently none are reachable because the guard blocks them).
+`src/farmbench/engine/credit.ts#withCovenantCapex:800-817` is the sole writer of `capex_cents`; grep finds exactly one live caller, `tools/registry/machinery.ts:1320` inside `buy_machine`. `lender.ts#covenantResults:361-366` compares the value with the 200,000-cent cap. **[source-verified]**
 
-## F4 — Medium: `capex_cap` only observes machine purchases
+**Fix:** call `withCovenantCapex` from the shared capital-acquisition settlement path (or from `buy_land`, structure/infrastructure purchases as well) so the covenant observes total capital expenditure.
 
-**File/symbol:** `credit.ts#withCovenantCapex:800-817` is the sole writer of `capex_cents` and has exactly one live caller, `tools/registry/machinery.ts:1308` inside `buy_machine`. Land (`buy_land`), structures and infrastructure purchases never increment it, yet `lender.ts#covenantResults:361-366` compares it with a 200,000-cent cap.
+## F5 — Medium: zero-day cure window and one waiver fee per year
 
-**Fix:** call `withCovenantCapex` from the shared purchase settlement path (or from each capital-acquisition tool) so the covenant observes total capital expenditure rather than only machinery.
+`src/farmbench/engine/lender.ts#covenantRemedy:417` sets `cureByDay = COVENANT_CHECK_DAY` (306), the same day `checkLenderCovenants:800` begins checking; `clock.day > COVENANT_CHECK_DAY` at `:882` triggers default from day 307. The waiver key `:823` is `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`, so a genuinely new breach later in the same year cannot post a fresh fee (`:826`, `:880-918`). **[source-verified] [runtime-probed]**
 
-## F5 — Medium: zero-length cure window and one waiver fee per year
+**Fix:** add `CURE_WINDOW_DAYS`, set `cureByDay = COVENANT_CHECK_DAY + CURE_WINDOW_DAYS`, use it in both `LENDER_CURE_BY_PREFIX` and the default condition; key waivers by `(yearIndex, covenant)` so a new breach re-prices.
 
-**File/symbol:** `lender.ts#covenantRemedy:401-419` sets `cureByDay = COVENANT_CHECK_DAY` (306), the same day `checkLenderCovenants:795` begins checking and posts the fee; `clock.day > COVENANT_CHECK_DAY` at `:882` triggers default from day 307. The waiver key at `:823` is `${COVENANT_WAIVER_PREFIX}${clock.yearIndex}`, so later breaches in the same year cannot post a fresh fee (`:880-918`).
+## F6 — Medium: step-up has no cash effect when debt-free, generic fee account, `Infinity → null`
 
-**Fix:** add `CURE_WINDOW_DAYS`, set `cureByDay = COVENANT_CHECK_DAY + CURE_WINDOW_DAYS`, and use that value in both `lender_cure_by:*` and the default condition; key waivers by `(yearIndex, covenant)` so a genuinely new breach re-prices.
+`lender.ts#covenantRemedy:413-418` returns `rateStepUpPts:1`; `checkLenderCovenants:859-864` persists it; `engine/finance/lending-night.ts#interestAccrualNight:72-85` adds it to `lineRateBps`; `engine/finance.ts#accrueInterest` posts interest only against positive debt. The waiver posts to `professional_fees` (`lender.ts:834`) while `ledger.ts#CHART_OF_ACCOUNTS:59-114` has no lender-specific account. `covenantResults:333-340` emits `Number.POSITIVE_INFINITY`, serialized as `null` in tool JSON. **[source-verified] [runtime-probed]**
 
-## F6 — Medium: rate step-up has no cash effect on a debt-free farm, and the fee is mis-bucketed
+**Fix:** expose `stepUpActive`/`interestSinceBreachCents` in `get_lender_status` and a lender slice of `buildObservation`; add a `lender_fees` account for waiver/default postings; serialize infinite observations as a bounded sentinel string.
 
-**File/symbol:** `lender.ts#covenantRemedy:413-418` returns `rateStepUpPts:1`; `checkLenderCovenants:859-864` persists it; `finance/lending-night.ts#interestAccrualNight:72-85` adds it to `lineRateBps`; `engine/finance.ts#accrueInterest` posts interest only against a positive debt balance. `checkLenderCovenants:833-842` books the waiver to `professional_fees`, while `ledger.ts#CHART_OF_ACCOUNTS:59-114` has no lender-specific fee account. `covenantResults:333-340` can emit `Infinity`, which serializes to `null` in tool JSON.
+## Now fixed (removed from open findings)
 
-**Impact:** on the seed-1 opening (no debt) the only settlement delta from a breach is the one-time fee; the "rate step-up" is invisible in `get_lender_status` (F1).
-
-**Fix:** expose `stepUpActive`/`interestSinceBreachCents` in status/observation, add a `lender_fees` account for waiver/default postings, and serialize infinite observations as a bounded sentinel string.
+- **Pledge/lien disclosure in `get_lender_status`** — `finance.ts:1121-1135,1194-1199` (`d65e9624`).
+- **Filing required to enable covenant enforcement** — `checkLenderCovenants:800` gates only on day; `file_lender_package` description corrected (`d65e9624`).
+- **Advisory-only guard/remedy** — `lienSaleGuard` has 14 live sales-handler callers; waiver posts through `ledger.ts#postLedgerEntry` and mutates `finance.cashCents`.
 
 ## Severity summary
 
 | ID | Severity | One-line |
 |---|---|---|
-| F1 | High | No pledge/lien/payoff field in `get_lender_status` or `buildObservation` |
-| F2 | High | `file_lender_package` description and `LIEN_LOCK_MODE` contradict live checks/guard |
-| F3 | Medium | Blocked sale attempts write `collateral_sold_without_consent` |
+| F3 | High | Blocked sale writes `collateral_sold_without_consent`, costing 25,000¢ and standing |
 | F4 | Medium | `capex_cap` observes only `buy_machine` |
 | F5 | Medium | Cure-by day equals check day; one waiver fee per year |
 | F6 | Medium | Step-up is debt-side only; generic fee account; `Infinity` → `null` |
+| F1 | Low | Lien state absent from `buildObservation` (`get_lender_status` is fixed) |
+| F2 | Low | `describeLienLock` dead-code prose contradicts live guard/remedy wiring |

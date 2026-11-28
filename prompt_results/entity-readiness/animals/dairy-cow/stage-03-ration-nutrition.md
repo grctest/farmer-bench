@@ -1,29 +1,30 @@
 # Stage 3 — Ration and nutrition (TMR)
 
-**Verdict: Mostly functional.** Four TMR components, component-shortfall penalties, heat intake and colostrum are live. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `SPECIES_RATIONS.dairy_cow.required=['tmr-ration']`, substitutes hay/silage/cattle-grain/mineral-mix | `src/farmbench/engine/livestock-ration.ts:89-93` | source-verified |
-| `TMR_COMPONENTS` = hay/silage/cattle-grain/mineral-mix | `livestock-ration.ts:97-102` | source-verified |
-| `evaluateRation` dairy branch: complete on tmr-ration alone or all four components; multipliers 1/0.75/0.5 | `livestock-ration.ts:239-270` | source-verified |
-| 22 kg/day intake, 80 L water, FCR 6.5 | `animals.json:122-123`; `livestock-growth.ts:111-122` | source-verified |
-| `COLOSTRUM_WINDOW_DAYS=2` | `src/farmbench/engine/livestock-nutrition.ts:28` | source-verified |
+| TMR authority via `TMR_COMPONENTS` (hay/silage/cattle-grain/mineral-mix) | `engine/livestock-ration.ts:89-101` | source-verified |
+| Missing component cuts yield and health via multiplier | `evaluateRation` `livestock-ration.ts:239-269` | source-verified |
+| `heatIntakeFactor` depresses 22 kg/day intake | `livestock-ration.ts:800`, `livestock-tick.ts:236` | source-verified |
+| 80 L/day water, FCR 6.5 consumed in production math | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:111-121` | source-verified |
+| Calf colostrum through `COLOSTRUM_WINDOW_DAYS` | `engine/livestock-nutrition.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** TMR/feed tools persist fed SKUs and mixed-component list; no completeness label accepted.
-- **Handler.** `evaluateRation('dairy_cow', fed, undefined, mixedComponents)` treats a persisted mix missing silage as incomplete even if labelled tmr (`:242-258`).
-- **Night caller.** `advanceHerdForTick` applies output multiplier to milk/gain and health.
-- **State + invariants.** `feedLot`, reserves, `avgWeightKg`, `conditionScore`; bounded reserves.
-- **Observation / alert.** `herdRationStatus` publishes completeness and feed/water cover.
-- **Ledger / NAV.** Feed value consumed into herd; milk value flows to NAV.
-- **Exact source symbols.** `SPECIES_RATIONS` `livestock-ration.ts:57`; `TMR_COMPONENTS` `:97`; `evaluateRation` `:194`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_livestock action=feed`; persist-mix composition authoritative over bare lot label.
+- **Registration/availability:** feed tools require owned herd + inventory.
+- **Handler:** `evaluateRation` dairy branch (`:239-269`) checks `mixedComponents` for all four lines; `assessFeedHazard` handles mold/copper/acidosis (`livestock-ration.ts:313`).
+- **Engine mutation:** intake multiplier → milk yield and health at tick; colostrum stamp → calf survival.
+- **Scheduler/Night:** nightly via `advanceHerdForTick` (`runTick`).
+- **Persisted state/invariants:** feed reserves, mix composition, calf health; `state/invariants.ts:104`.
+- **Observation/alert:** feed-gap and heat alerts in `observe-alerts.ts`.
+- **Ledger/NAV:** purchased TMR debits cash; yield raises herd/milk value.
+- **Exact symbols:** `SPECIES_RATIONS` `livestock-ration.ts:57/:89`; `TMR_COMPONENTS` `:97`; `evaluateRation` `:194`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Missing any TMR component cuts yield and health through `outputMultiplier` (0.75 with substitutes, 0.5 with none). Pass.
-- "Overconditioning depresses intake" uses persisted body condition/weight factors in `rationIntakeKgPerHead` (`livestock-cohorts.ts:631-649`). Pass.
+All four TMR lines required, missing cuts yield/health (pass). Heat intake live (pass). Water/FCR consumed (pass). Colostrum window live (pass). Overconditioning intake depression at source (pass).

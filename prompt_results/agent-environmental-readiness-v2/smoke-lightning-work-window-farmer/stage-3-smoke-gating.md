@@ -1,19 +1,32 @@
-# Stage 3 — Smoke gating
+# Stage 3 — Smoke gating: does a seeded smoke restriction block spray and outdoor work?
 
-**Question:** does a seeded smoke restriction actually block spray and outdoor work when the index is high?
+Purpose: verify the smoke index actually refuses work at creation and on resume. **Verdict: spray/harvest creation and paused-order resume are gated; new outdoor/crew orders are not.**
 
-## Source-verified caller chain
+## Design intent
 
-`work order creation` → `src/farmbench/tools/registry-work-orders.ts:416-436`: when `operation` is `spray` or `harvest`, it calls `workWindowGate(state, operation, field.trafficable || trafficOverride)` and returns the gate's `code`, `day`, `restartDelayHours` and `enablingTool` when `code !== 'OK'`.
+`lat.md/weather.md#Weather and climate#Work windows`:53-55 documents the `SMOKE_RESTRICT_INDEX` (55) threshold, the `SMOKE_RESTRICTED` code and the `manage_work_windows` enabling tool. `lat.md/tool-domains.md#Work-order tools`:41 covers creation routes.
 
-- `workWindowGate` (`src/farmbench/engine/work-windows.ts:183-201`) calls `assessWorkWindow`; smoke `>= 55` yields code `SMOKE_RESTRICTED` for spray/harvest/outdoor when no lightning is active (`work-windows.ts:136-147,148-174`).
-- Raw smoke values are also raised by the wildfire-smoke catalog event: `events.ts:480-485` lifts the cached `smokeIndex` to `WILDFIRE_SMOKE_INDEX = 80` (`events.ts:273`), so an event-driven smoke day closes the window too.
-- `workWindowAlerts` publishes `Air quality index N restricts outdoor work` at high severity (`work-windows.ts:237-245`), and notice promotion makes the enabling tool visible to the agent (`observe-views.ts:2893`).
-- `carry-over.ts:535-553` holds a paused order on `SMOKE_RESTRICTED`, so an already-queued spray is not resumed into smoke.
+## Source verification
 
-## Gaps / broken
+- `work-windows.ts:129-140,148-153` smoke ≥55 yields `status:'closed'` and code `SMOKE_RESTRICTED` for spray and harvest `[source-verified]`.
+- `tools/registry-work-orders.ts:415-436` gates *only* `spray` and `harvest` operations at creation; other operations pass with no work-window check `[source-verified]`.
+- `engine/scheduler/carry-over.ts:535-553` holds a paused order on `SMOKE_RESTRICTED` with the enabling tool and restart delay `[source-verified]`.
+- `tools/registry/info-advice.ts:108` and `tools/registry/scheduler.ts:1358` expose the `outdoor` gate as advisory data only `[source-verified]`.
 
-- `outdoor` is not a work-order *operation* in the spray/harvest gate: `registry-work-orders.ts:416` maps only `spray`/`harvest`. Outdoor crew work is gated only at the **resume** path (`scheduler.ts:1419`, `carry-over.ts:535-553`), not at work-order creation — a new outdoor order can be created while smoke is high.
-- `trafficOverride` (`registry-work-orders.ts:423`) is a caller-supplied boolean OR'd with `field.trafficable`; it cannot lift smoke/lightning, only trafficability, so the smoke gate itself is not bypassable.
+## What works
 
-**Verdict:** works for spray and harvest work orders and for paused-order resume; outdoor creation is not gated. **Runtime-probed: none.**
+On a smoke-restricted day, creating a spray or harvest order returns `SMOKE_RESTRICTED` with the cached day, a 2 h-or-0 restart delay and `enablingTool`; a paused order is held rather than silently resumed. The smoke draw is genuinely seeded and stream-isolated.
+
+## What is broken or missing for an AI agent
+
+- **H1:** an outdoor/crew work order created fresh never reaches `workWindowGate` because `windowOperation` is `undefined` for anything but spray/harvest (`registry-work-orders.ts:415-416`). The `outdoor` verdict exists but is only surfaced in reads `[source-verified]`.
+- **M5:** harvest's smoke verdict inherits spray's object and ignores trafficability (`work-windows.ts:154-156`) `[source-verified]`.
+- **M3:** if the agronomic window has closed, the smoke hold is preempted by a `WEATHER_WINDOW_CLOSED` cancel (`carry-over.ts:527-534` before `:535`) `[source-verified]`.
+
+## How to fix
+
+Extend `windowOperation` to outdoor/crew operations using `workWindowGate(state, 'outdoor', ...)`; give harvest its own assessment; order the smoke hold before the agronomic cancel. See `findings-and-fixes.md` H1, M5, M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

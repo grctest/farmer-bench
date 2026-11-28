@@ -1,24 +1,27 @@
-# Stage 8: Settlement and evidence
+# Stage — Settlement and evidence
 
-**Auditor question.** Does a fixed-seed 365-day year show NAV value landing in cash/receivables/NAV/buyer standing?
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-The persona needs a fixed-seed season with book buckets, haircuts and realized sales agreeing.
+Does a fixed-seed year show value landing in cash/receivables/NAV?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-Seed-1 probe: 1,460 ticks, opening NAV 35,181,000c, terminal NAV 15,075,711c, profit −20,105,289c, hash `6049230f…`, `cropYears:['corn_early']`. This reproduces the committed baseline byte-for-byte. The lens counterfactual `28-nav-forced-liquidation-farmer` is built by `machineLens` (`lifecycle-drivers-environmental.ts:1215`) with `SOUND` vs `WORN` machine resale values — a proxy for asset quality, not a haircut-vs-realized-sale comparison.
+`docs/reference/scripted-year-baseline.json` (seed-1 profit −20,105,289; three unprofitable seeds); lens 28 seed 3 deltaCents 349952; `lifecycle-drivers-environmental.ts:1214-1220`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. Artifact: lens counterfactual seed **3**, metric `nav`, `deltaCents=349952`, `pass=true`.
+## Verified result
 
-## Verdict
+PARTIAL — the committed year reproduces the prior probe figures (corroborated artifact), but the persona lens is `machineLens(SOUND, WORN)`, a machine-resale proxy, not a holding-vs-liquidation comparison.
 
-**PARTIAL — the season is fully reproducible and scored on realized value, but no seeded counterfactual proves haircuts agree with liquidation proceeds.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01), [F-02](findings-and-fixes.md#f-02)
 
-Add a forced-liquidation scenario that sells the same asset bundle under holding and bankrupt bases and publishes the haircut-vs-proceeds delta.
+## Fix pointer
 
+Add a real liquidation scenario and derive quotes from the haircut table.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

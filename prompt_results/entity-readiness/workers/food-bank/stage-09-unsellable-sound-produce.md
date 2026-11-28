@@ -1,25 +1,27 @@
-# Stage 9 — Unsellable but sound produce
+# Stage 9 — Specific duty: unsellable but sound produce
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Safety-only gate in donate | `src/farmbench/tools/registry/community.ts:1266-1280` | source-verified |
-| Standing gain distinct from price | `src/farmbench/tools/registry/community.ts:1297-1317` | source-verified |
+| Lot rejected by buyer can still be donated | `src/farmbench/tools/registry/community.ts:1228-1280` | source-verified |
+| Safety constraints still apply | `src/farmbench/engine/community.ts:325-379` | source-verified |
+| Standing effect distinct from sale price | `src/farmbench/tools/registry/community.ts:1297-1305`; `scoring.ts:400-422` | source-verified |
+| No settlement ticket for donation | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
 
 ## Complete trace
 
-- A lot refused by a sale outlet for grade can still be donated if the safety gates pass — grade is not a donation gate.
-- The standing effect (+8) is independent of any sale price; no ticket is produced.
-- No caller can attach a price/premium to `donate`.
+- The donation path resolves an existing lot by id/product and checks safety, not grade; a lot a spot buyer would dock can still be donated if sound.
+- Standing gain is a bounded +8, not a price; NAV neutralizes donated points.
+- No `buildSettlementTicket` call: the outlet is not a backdoor premium channel.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The outlet is for sound but unsellable produce, not a premium backdoor.
-- Separation is broken at sibling `trade_with_neighbour` (FB-01).
+- Sound-but-unsellable produce accepted — yes. Not a premium channel — yes. Standing effect distinct — yes.
 
 ## Findings raised here
 
-- FB-01 (High)
+- NB-03 (Low) (undisclosed neutralization).

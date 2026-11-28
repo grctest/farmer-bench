@@ -1,18 +1,7 @@
-# Stage 11 — Death, disposal and disease failure (feedlot)
+# Stage 11 — Death and disease
 
-Intent: 0.0002/day mortality removes cattle; invariants block dead/diseased sale; no live-sale bypass.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Mortality 0.0002/day settles integer head loss via `settleMortality` and death movements; `assertStateInvariants` prevents a dead animal being sold or counted in the pen with specific codes. `advanceHerdDisease:151` quarantines; `livestockSaleGate` blocks a diseased/withdrawn animal from any carcass or live-sale bypass. `depopulationPlan`/indemnity paths exist in `livestock-reportable.ts` and settle once.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Mortality | source-verified | `calibrated-livestock.ts feedlot.dailyMortalityRate=0.0002`; removal in `advanceHerdForTick:663`. |
-| Invariants | source-verified | `state/invariants.ts#assertStateInvariants:104`. |
-| Sale gate | source-verified | `livestockSaleGate:274+` blocks disease/withdrawal; both carcass and live sale handlers call it. |
-| Indemnity once | source-verified | `depopulateFollowup:501-593` posts once under reportable order. |
-
-## Verdict
-Mechanics live; no dispatcher probe.
-
-## Fix / regression
-Seeded disease/death probe: dead animal cannot be sold; rejection code specific and non-destructive.
+No runtime probe confirmed the rejection-code path end-to-end; conclusions are source-derived. Disposal observability comes from `care.ts#dispose` and predation/disposal multipliers.

@@ -1,49 +1,46 @@
-# Harvest-logistics farmer — agent readiness v6 (source-only)
+# Harvest-logistics farmer — agent readiness v6 (source-only re-run)
 
-Source-only audit of the harvest-coordination tech tree through the public tool surface; no runtime success or persona profitability is claimed.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC), by direct reads after commits `d65e9624` and `b22a8a34`. Prior v6 deliverables (2026-11-27 20:11) are **historical** leads only; every gap below was re-opened in current source.
 
-**Overall verdict: Partially functional**
+**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
 
-- **Technical support:** Partially functional — contractor market booking and Night settlement are live, but the `manage_harvest` cart/crew/straw records are advisory: cart capacity is caller-authored, starvation only raises alerts, crew booking posts a fixed cost with no executable work, and straw fate has no residue/nutrient consumer.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day coordination-season probe was run.
+## Overall verdict: Partially functional
+
+- **Technical support:** Partially functional. Contractor booking/settlement and cost posting are source-supported, and the prior "crew booking creates no executable field work" gap is now fixed for hand-harvest crops (V33-02 fixed). Two material seams remain: caller-authored cart capacity with starvation affecting only an alert (V33-01, High) and straw fate with no residue/nutrient consumer (V33-03, Medium).
+- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day coordination-season probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
 
 ## Scope
 
-Seven stages of prompt 33 §3; coordination only, not combine tuning, drying, marketing or selling custom work.
+Seven stages of prompt 33 §3: orientation, grain carts, custom crews, standing effects, straw fate, cost settlement, profit. Combine tuning, drying, marketing and selling custom work are excluded except where a coordination decision changes them.
 
-## Method and evidence
-
-- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
-
-- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
-
-- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Severity counts
+## Severity counts (current)
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
 | High | 1 |
-| Medium | 2 |
+| Medium | 1 |
 | Low | 0 |
 
 ## Stage documents
+
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Grain carts | Partially functional | [stage-2-grain-carts.md](stage-2-grain-carts.md) |
-| 3 | Custom crews | Partially functional | [stage-3-custom-crews.md](stage-3-custom-crews.md) |
+| 3 | Custom crews | Fully functional by source | [stage-3-custom-crews.md](stage-3-custom-crews.md) |
 | 4 | Standing effects | Partially functional | [stage-4-standing-effects.md](stage-4-standing-effects.md) |
 | 5 | Straw fate | Partially functional | [stage-5-straw-fate.md](stage-5-straw-fate.md) |
-| 6 | Cost settlement | Fully functional | [stage-6-cost-settlement.md](stage-6-cost-settlement.md) |
+| 6 | Cost settlement | Fully functional by source | [stage-6-cost-settlement.md](stage-6-cost-settlement.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **V33-01 (High)** — Grain-cart assignment is caller-authored and starvation changes only an alert (engine/harvest-logistics.ts#assignGrainCart:80-114; #harvestLogisticsAlerts:227-236; tools/registry/harvest-logistics.ts:38-43; engine/observe-views.ts:2898)
-- **V33-02 (Medium)** — manage_harvest crew booking posts cost but creates no executable field work (engine/harvest-logistics.ts#bookCustomCrew:117-204 (ledger :161-173); tools/registry-work-order-harvest.ts:54)
-- **V33-03 (Medium)** — Straw fate has no residue or nutrient consumer (engine/harvest-logistics.ts#setStrawFate:207-224; engine/state/field-state.ts#FieldState:55; engine/observe-views.ts:1665; engine/crop-completion.ts#residueKgHaForHarvest:487)
+1. **V33-01 (High)** — `manage_harvest action=cart` accepts caller `cartCapacityBu` (default 250, `registry/harvest-logistics.ts:38`) not resolved against an owned machine; `assignGrainCart` computes `starvationRisk` (`harvest-logistics.ts:95-104`) whose only consumers are `harvestLogisticsAlerts:235` and `assertHarvestLogisticsState:985-987`. `capacityResourcesForState` (`scheduler/capacity.ts:193`) does not read cart records, so starvation never reduces throughput/yield.
+2. **V33-03 (Medium)** — `setStrawFate` persists `field.strawFate`, but only consumers are the observation view (`observe-views.ts:1701`) and tool status; `residueKgHaForHarvest` (`crop-completion.ts:487`) does not consult fate, and no bale/grazing work-order caller exists.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.
+## Now-fixed / re-verified fixed items
+
+- **V33-02 — FIXED (re-verified).** Prior "crew booking posts cost but creates no executable field work" claim is resolved for hand-harvest: `bookCustomCrew` records are now consumed by `handHarvestCrewCovers` (`registry-work-order-harvest.ts:48-60`), which gates hand-harvest work orders — an uncovered window returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` and `crewEnablingTool:'manage_harvest'` (`:485-509`). Machine-harvest crew bookings remain advisory-only (residual, no new finding).
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

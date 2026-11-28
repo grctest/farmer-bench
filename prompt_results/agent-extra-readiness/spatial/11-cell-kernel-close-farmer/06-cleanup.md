@@ -1,9 +1,13 @@
-# 6 — Clean-up
+# Stage 6 — Clean-up
 
-After the close, running accumulators and tick weights are zeroed and the chunk's dirty bit is cleared.
+After the close, running accumulators, tick weights and thermal fallback arrays are zeroed and dirty bits cleared. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks:766-777` zeroes all six `runningDayQ` channels, `tickWeight`, `tickWeightThermal`, `thermalUnweighted`, `thermalCount` for every closed cell, then calls `entry.dirty.clear(chunkId)` once per chunk. The next day's `updateDirtyChunks` re-accumulates into clean arrays, so no double-count is possible.
-- `[SOURCE]` `updateDirtyChunks:630-632` also resets the per-cell scratch `running`/`weight` objects before each cell's accumulation. `restoreFieldGrid:1098-1125` restores thermal arrays and reuses `lastNightClosed` so a resumed run neither re-warns nor re-closes the same day.
-- `[PROBE]` No direct post-close accumulator values were read in this audit (source-verified). `bun test tests/unit/engine/grid-tick-wiring.test.ts` passed 17/17 and covers Night close wiring.
+## Source
 
-**Works:** clean-up is explicit and complete at the source level. **Broken for an agent:** there is no observable "post-close accumulator is zero" evidence in tools; a resumed run's `lastNightClosed` is also invisible. **Fix:** expose `dirtyClosed`, `lastNightClosed`, and a `zeroedAccumulators:boolean` check via `get_grid_status` / observation.
+`grid-tick.ts#closeNightChunks:766-777` sets each of `runningDayQ.water/nutrient/thermal/pest/physical/management` to `0`, both `tickWeight` and `tickWeightThermal` to `0`, `thermalUnweighted` and `thermalCount` to `0`, then `entry.dirty.clear(chunkId)`. This happens inside the same per-chunk loop that writes `entry.field.qDay[cellIndex]` (`:761-765`), so the next day cannot double-count. `[SOURCE]`
+
+Fallow fields take a different branch: `applyGridTickToState:892-893` calls `entry.dirty.clearAll()` without writing `qDay`. `[SOURCE]`
+
+## Verdict
+
+PASS — clean-up is synchronous with the write; `grid-tick-wiring.test.ts` (17 pass / 0 fail) covers the wiring. `[RUNTIME][ARTIFACT]`

@@ -1,83 +1,47 @@
 # Findings and fixes — Night mutation gate
 
-Lens: Night blocks mutations while reads, dry runs and phase advance survive; aliases and batches cannot slip past the gate.
+Lens: Night blocks mutations while reads, dry runs and phase advance survive; aliases and batches cannot slip past the gate. Re-verified against current `src/` this run; stale content replaced.
 
 ## Severity summary
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| NG-01 | High | Dry-run previews of mutation tools are blocked during Night | Source-verified |
-| NG-02 | Low | Stale claim: aliases cannot bypass the gate | Source-verified (claim corrected) |
-| NG-03 | Low | Stale claim: batches re-enter the gate per call | Source-verified (claim corrected) |
-| NG-04 | Medium | No fixed-seed Night probe executed; claim is source-only | Scope note |
+| NG-01 | High | Dry-run previews of mutation tools are blocked during Night | OPEN — source-verified + runtime-probed |
+| NG-02 | Low | Stale premise: aliases can bypass the gate | RESOLVED — source-verified |
+| NG-03 | Low | Stale premise: batches re-enter the gate per call | RESOLVED — source-verified |
+| NG-04 | Medium | No fixed-seed Night probe executed | RESOLVED — bun probe captured |
+
+**Open findings: 1 (High). Two stale premises and one scope note resolved.**
 
 ## Detail
 
-### NG-01 — Dry-run previews of mutation tools are blocked during Night (High; Source-verified)
+### NG-01 — Dry-run previews blocked at Night (High; source-verified + runtime-probed)
 
-**Evidence:**
+- `src/farmbench/runner/dispatcher.ts:1068-1074` — Night gate checks `!rejectionRead` and exempts only `end_phase`/`end_day`, with no `dry_run` exemption.
+- `src/farmbench/tools/dry-run.ts#withDryRun:60-67` — spreads the tool without `readOnly:true`; `src/farmbench/tools/registry-types.ts#isReadOnlyTool` recognises only explicit `readOnly:true` or `get_` names.
+- **runtime-probed** — forced-Night seed-1 session: `pause_work_order {id:'WO-999', dry_run:true}` → `PHASE_NOT_ALLOWED`.
+- **Impact** — an agent cannot safely preview a Night-blocked mutation; `invokeDryRun` is side-effect free but unreachable from the dispatcher.
+- **Fix** — add `&& asRecord(args)['dry_run'] !== true` to the gate condition, keeping write suppression in `invokeDryRun`, plus a dispatcher Night dry-run test.
 
-- `src/farmbench/runner/dispatcher.ts:1016` — `rejectionRead = isReadOnlyTool(tool)`.
-- `dispatcher.ts:1064-1084` — night gate rejects when `phase !== "reflection" && !isInteractivePhase(clockPhase) && !rejectionRead && name !== "end_phase" && name !== "end_day"`. No `dry_run` exemption.
-- `src/farmbench/tools/dry-run.ts:60-78` — `withDryRun` spreads the tool and does not set `readOnly:true`; `src/farmbench/tools/registry-types.ts:127-129` — `isReadOnlyTool` only recognises explicit `readOnly:true` or a `get_` name.
-- `lat.md/simulation.md#Phase clock` and `lat.md/tool-domains.md#Dry run` state that dry-run previews remain callable at Night.
+### NG-02 — Stale alias premise resolved (Low; source-verified)
 
-**Impact:**
+- `findTool(name)` is the only dispatcher lookup; `src/farmbench/runner/perturbation.ts#canonicalToolName` strips `_v2` before dispatch. No inherited one-time check exists.
 
-- An agent cannot safely preview a Night-blocked mutation; the documented planning path is unavailable exactly when it is most needed.
-- `invokeDryRun` itself is side-effect free (`dry-run.ts:27-57`) but only direct callers can reach it.
+### NG-03 — Stale batch premise resolved (Low; source-verified)
 
-**Fix:**
+- `dispatcher.ts:1666-1670` `invokeBatch` calls `invokeToolInternal` per call, which re-enters `invokeToolCore` and the Night gate, with rollback on first failure.
 
-- Add `&& asRecord(args)["dry_run"] !== true` to the night-gate condition in `invokeToolCore`, while keeping the write suppression in `invokeDryRun`; add a dispatcher test for a Night dry-run of a mutation tool.
+### NG-04 — Scope note resolved (Medium)
 
-### NG-02 — Stale claim: aliases cannot bypass the gate (Low; Source-verified (claim corrected))
+- `bun` available at `/workspace/.bun/bin/bun` v1.4.5; forced-Night seed-1 call codes captured (stage 8).
 
-**Evidence:**
+## Now-fixed items (previous claims that no longer hold)
 
-- `src/farmbench/runner/dispatcher.ts:971-998` — `findTool(name)` is the only lookup; unknown names return `UNKNOWN_TOOL` and triple failures lock.
-- `src/farmbench/runner/perturbation.ts:119-133` — `canonicalToolName` strips `_v2` aliases before dispatch; `translatePerturbedCall` maps calls back at the provider boundary (`perturbation.ts:169+`).
-
-**Impact:**
-
-- There is no dispatcher-level alias table that could inherit a one-time gate check; canonical names are resolved after translation.
-
-**Fix:**
-
-- Keep alias translation before dispatch and cover it with a Night-phase alias test.
-
-### NG-03 — Stale claim: batches re-enter the gate per call (Low; Source-verified (claim corrected))
-
-**Evidence:**
-
-- `src/farmbench/runner/dispatcher.ts:1645-1653` — `invokeBatch` calls `invokeToolInternal` for each call.
-- `dispatcher.ts:880` — `invokeToolInternal` calls `invokeToolCore`, where the Night gate lives; rollback via `restoreSessionMutable` on first failure (`dispatcher.ts:1654-1667`).
-
-**Impact:**
-
-- Each atomic call re-enters all guards; a batch cannot inherit a one-time allow decision.
-
-**Fix:**
-
-- No code change; the premise is stale.
-
-### NG-04 — No fixed-seed Night probe executed; claim is source-only (Medium; Scope note)
-
-**Evidence:**
-
-- `bun` is not on PATH; no `farmbench run --seed 1` dispatcher session was created.
-- A direct `invokeToolCore` probe was attempted but a full `FarmRun`/catalog and `gridWorld` are required; no result is claimed from it.
-
-**Impact:**
-
-- Runtime evidence is absent for this lens; all findings are source-verified.
-
-**Fix:**
-
-- Run a seed-1 scripted session, force `clock.phase = "night"`, and record the codes for `get_observation`, a dry-run mutation, a plain mutation and `end_phase`.
+- " A mutation can slip through under an alias " — **resolved**: canonical lookup only.
+- " A batch can inherit a one-time allow decision " — **resolved**: every batched call re-enters the gate.
+- " No runtime probe possible " — **resolved**: fixed-seed Night session captured.
 
 ## Verification method
 
-- **Source-verified**: direct reads of the cited `src/` symbols and their live-caller chains; line numbers refer to the current checkout.
-- **Runtime-probed**: Node 26 native TypeScript stripping (`node --input-type=module`, with a `bun:sqlite` loader shim where the import graph required it). No live model provider was invoked; no fixed-seed `farmbench` dispatcher run was performed because `bun` is not on PATH in this environment.
-- Probes used deterministic in-process inputs only; the seed is not a factor in these pure-function probes.
+- **source-verified** — direct reads of cited symbols and live-caller chains in the current checkout.
+- **runtime-probed** — bun v1.4.5, `seed=1`, session clock forced to Night; no live model provider invoked.

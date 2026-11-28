@@ -1,11 +1,10 @@
 # Stage 6 — Bias and conflict
 
-**Question:** do the bias/conflict/quality helpers only adjust opinion, or do they leak ground truth?
+Bias/conflict/quality helpers only adjust fidelity and opinion; they do not leak a ground-truth value. **Works.** [source-verified] [runtime-probed]
 
-**Source-verified — they only shape fidelity/opinion.** `src/farmbench/engine/info-network.ts#adviceBiasScore` (lines 357-362) returns `clamp(accuracy − bias, 0, 1)`; `#adviceConflictDiscount` (365-368) returns 0.9 for input-selling sources; `#adviceQualityMultiplier` (376-384) folds both into a 0.15–1 multiplier. None of them reads engine state or returns a hidden value.
+- `adviceBiasScore = clamp(accuracy - bias, 0..1)`, `adviceConflictDiscount = sellsRecommendation ? 0.9 : 1`, `adviceQualityMultiplier` folds both to a 0.15..1 multiplier — `src/farmbench/engine/info-network.ts:356-384`.
+- Live callers: `info-advice.ts:451` folds `adviceQualityMultiplier` into `fidelityMultiplier`; `src/farmbench/engine/quote.ts:71` uses it for quote fidelity. Both are live, not dead helpers. [source-verified]
+- Published bias/conflict in `get_advice` output are the source's declared parameters (`info-advice.ts:611-613`), not a hidden value.
+- Design intent: `lat.md/information-programs.md#Advice and rumours`. [committed-artifact]
 
-**Live caller:** `src/farmbench/tools/registry/info-advice.ts:445-454` multiplies `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier(source.id) × adjustedRiskRate(1, knowledgeFlags)` into `fidelityMultiplier`, which feeds both the noise term (line 465-481) and the error band (line 482-487). `adviceConflictDiscount` is also re-exported through `public/engine-misc.ts`/`public/engine.ts` (barrels only, no separate production consumer).
-
-The conflict flag itself is published openly as `conflictOfInterest` in both catalog projections and `AdviceObservation`. `topic=buyer_reputation` returns an existing `standingBand` derived from persisted reputation (`info-advice.ts:621-623`), not hidden truth, and `chargeAdviceHours`/`postLedgerEntry` change cash/hours only.
-
-**Verdict:** functional; helpers adjust opinion strength, never disclose truth. No finding.
+Verdict: helpers are live and leak-free on this lens.

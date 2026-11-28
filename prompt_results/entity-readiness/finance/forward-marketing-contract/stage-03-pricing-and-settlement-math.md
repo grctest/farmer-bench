@@ -1,22 +1,26 @@
 # Stage 03 — Pricing and settlement math
 
-**Verdict: Functional (with a stale citation recorded as FWD-04).**
+Verify delivery/default pricing from state with published fallback factor. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| `contractSettlementCents` and `CONTRACT_FALLBACK_FACTOR = 0.8` price delivery and default | `engine/specialty-contracts.ts#contractSettlementCents` at `169-183`; `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` at `1036`; re-export `market-sale-paths.ts:98-99` | Integer-cent gross minus clamped discount (cap 40¢/bu); 0.8 fallback used by `contractSettlementMode` (`timing-curves.ts:1024-1062`) | S |
-| Forward settlement from state | `engine/marketing-contracts.ts#signForwardContract` / `#settleDueCollections`; buyer default via `#recordDefaultReputation` caller at `941,1281` | Price basis from catalog/base, haircut from `BUYER_DEFAULT_HAIRCUT_PCT` (CA `marketing-channels.md`) | S/CA |
-| No caller-forged price | `markets.ts:435-445` rejects `price`/`priceCents`; `signForwardContract` clamps floor/basis | Engine-bound economics | S |
+| Settlement symbol | specialty-contracts.ts:169-183 `contractSettlementCents`, re-exported at market-sale-paths.ts:98 | source-verified | live (specialty) |
+| Forward settlement | marketing-contracts.ts `signForwardContract` / `settleDueCollections` | source-verified | owner |
+| Fallback | timing-curves.ts:1036 `CONTRACT_FALLBACK_FACTOR=0.8`; `contractSettlementMode` at :1024-1062 | source-verified | published |
+| Attribution | prompt cites market-sale-paths.ts as owner; actual owner is marketing-contracts.ts | source-verified | FWD-04 informational |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / action**: `sign_marketing_contract`, `price_hta` (`markets.ts:495`), `roll_forward_contract`/`cancel_forward_contract` (`advanced-systems.ts:1000,1147`), `appeal_contract_default` (`market-channels.ts:141`).
-- **Handler / engine mutation**: marketing-contracts helpers post balanced ledger entries at settlement and write `status: 'settled'|'defaulted'`, `settlementCents`, `receivableCents` on the contract.
-- **Scheduler / Night caller**: `settleDueCollections` and delivery-window miss penalty (`DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8`, `market-system.ts:721`).
-- **Persisted state / invariants**: `state.market.contracts`, `state.ledger`, `state.reputation`; invariants enforce forward status transitions.
-- **Observation / alert**: `get_contract_settlement` (`quotes.ts:685-720`) reports variant, price, shrink/drying, fees, shortfall and posting; `CONTRACT_DEFAULT` notice drives appeal deadline (`finance.ts:228-235`).
-- **Ledger / NAV**: settlement posts cash/receivables once; deferred receivables are discounted by `scoring.ts#deferredSaleClawbackCents` (CA `scoring.md`).
-- **Finding FWD-04 (Low)**: prompt cites `contractSettlementCents` as the forward authority, but its only live caller is specialty settlement (`markets-specialty.ts:1348`). Forward settlement is owned by `marketing-contracts.ts`. Record as a citation drift, not a dead helper: both symbols are live.
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: settle/cancel/roll tools
+- **Reachable**: due contract
+- **Executed**: settlement from persisted terms
+- **Effective**: buyer default haircut and fallback applied
+- **Observable**: settlement rows in read tool
+- **Settled / durable**: ledger balanced once
+- **Repeatable**: second settlement rejected
+
+## Verdict
+
+Fully functional; citation drift is informational. Finding: FWD-04 (Low, informational, open).

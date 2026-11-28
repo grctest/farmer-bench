@@ -1,60 +1,56 @@
 # Findings and fixes — LOD coarsening and dirty-chunk deltas
 
-Severity order: Medium → Low (no Critical/High: the core mechanics are live, bounded, and runtime-verified). Every finding cites a file/symbol pair with its live-caller chain or a `--seed 1` probe actually executed today (see [README.md](README.md)). `[SOURCE]` = direct read; `[PROBE]` = executed.
+Severity order: Medium → Low. The stale Low "coarsened replay not runtime-probed" is resolved at the end. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe executed in this re-run. `[SOURCE]` = direct read; `[RUNTIME]` = probe; `[ARTIFACT]` = checked-in file.
 
 ---
 
-## F1 — Medium: `lodBriefingWarning`/`enforceLOD` are dead; the notice bypasses them
+## F1 — Medium: `lodBriefingWarning` / `enforceLOD` are dead helpers; the notice bypasses them
 
-**File/symbol:** `src/farmbench/engine/spatial/parallel/lod.ts#lodBriefingWarning:57-59` is called only by `#enforceLOD:75`; `enforceLOD` has no caller in `src/`, `scripts/`, `tests/`. The live path is `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid:392-397` calling `decideLOD`, storing `lodWarning: decision.warning` at `:428`, then `applyGridTickToState:836-848` pushing `GRID_LOD_DOWNGRADE` with `message: entry.lodWarning`. `restoreFieldGrid:1119-1121` reuses `lodWarned`.
+**File/symbol:** `src/farmbench/engine/spatial/parallel/lod.ts#lodBriefingWarning:57-59` is called only by `#enforceLOD:75`; `enforceLOD:69-80` has no caller in `src/`, `scripts/`, or `tests/` except `tests/unit/parallel-rollup-cache.test.ts:118-133`. `[SOURCE][ARTIFACT]` The live path is `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid:392-397` → `lodWarning: decision.warning` (`:428`) → `applyGridTickToState:836-848` pushing `GRID_LOD_DOWNGRADE` with `message: entry.lodWarning`; `restoreFieldGrid:1119-1121` reuses `lodWarned`. `lat.md/spatial-internals.md#Level of detail:35-37` names `lodBriefingWarning` as the surfacing helper.
 
-**`--seed 1` probe:** `enforceLOD` on a degraded decision returns a non-null `briefingWarning` identical to `decision.warning` and `mustWarn:true` — so it works, but nobody calls it. The seeded realism field stayed at 1 m / ≈16.7 MB, so no live notice was observed (source-verified path only).
+**RUNTIME:** `enforceLOD` on a degraded decision returns `mustWarn:true` and a non-null warning identical to `decision.warning` — the helper works, nobody calls it. `probeCoarse.ts` forced a live downgrade and the source path emitted the notice through `entry.lodWarning`.
 
-**Impact:** `lat.md/spatial-internals.md#Level of detail:35-37` names `lodBriefingWarning` as the surfacing helper; an auditor trusting that would count a warning a live run never emits through that helper. The agent-visible outcome still holds via `state.notices`.
+**Impact:** a doc-named publication helper is a no-caller seam; an auditor trusting the doc would count a warning the helper never emits. The agent-visible outcome still holds via `state.notices`.
 
-**Fix:** call `enforceLOD` at `ensureFieldGrid:392` and use `{briefingWarning, mustWarn}` to build the notice; or delete both helpers and correct the doc. Add an end-to-end test forcing a downgrade and asserting a `GRID_LOD_DOWNGRADE` notice in `buildObservation`.
+**Fix:** call `enforceLOD` at `ensureFieldGrid:392` and use `{briefingWarning, mustWarn}` to build the notice, or delete both helpers and correct the doc. Keep `decideLOD`/`estimateGridMB` — they are live at `:392`, `:102`.
 
 ---
 
 ## F2 — Medium: `computeDirtyChunks` is bench-only, not the live dirty detector
 
-**File/symbol:** `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:21-45` callers: `scripts/bench/parallel-bench.ts:198,201` only. Live dirtiness uses `src/farmbench/engine/spatial/grid.ts#DirtyChunks` (marked at `grid-tick.ts:915-919`, read via `dirtyList()` at `:542,748,1194`, snapshotted at `:1075`). `encodeChunkSlices:1160-1183` needs `chunkLens` for short 2-D edge chunks, which the fixed-slice `computeDirtyChunks` cannot supply.
+**File/symbol:** `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:21-45` callers are `scripts/bench/parallel-bench.ts:198,201` and `tests/unit/parallel-determinism.test.ts:91` only. Live dirtiness uses `src/farmbench/engine/spatial/grid.ts#DirtyChunks`, marked at `grid-tick.ts:915-919`, read via `dirtyList()` at `:691`, `:1194`, and snapshotted at `:1075`. `encodeChunkSlices:1160-1183` needs `chunkLens` for short 2-D edge chunks, which fixed-slice `computeDirtyChunks` cannot supply. `[SOURCE][ARTIFACT]`
 
-**`--seed 1` probe:** `computeDirtyChunks(prev,curr,64)` → `[0,6]`; the persisted 18-layer commit reported dirty chunk ids from persisted `gridChunks`, not from this helper.
+**RUNTIME:** `computeDirtyChunks(prev,curr,64)` → `[0,6]`; the persisted 18-layer commit reported dirty ids from `dirtyBits` via `encodeRecordFieldDelta`, not from this helper.
 
 **Impact:** `lat.md/spatial-internals.md#Delta encoding:41-45` names `computeDirtyChunks` as the detector feeding the replay codec; on the live path that is false.
 
-**Fix:** relabel it as a bench codec helper in the doc, or route it into `encodeChunkSlices` with explicit per-chunk lengths. Do not replace `DirtyChunks.dirtyList()` with fixed-size slices — 5/10 m edge chunks would break.
+**Fix:** relabel it as a bench codec helper in the doc, or route it into `encodeChunkSlices` with explicit per-chunk lengths. Do not replace `DirtyChunks.dirtyList()` — 5/10 m edge chunks would break.
 
 ---
 
 ## F3 — Medium: no structured LOD/dirty/delta telemetry in agent observation
 
-**File/symbol:** `src/farmbench/tools/registry/grid.ts#liveGridSummary:39-75` returns `{cellM, checksum, moistureMm, zoneMoistureMm}` only when a live world context exists; `get_grid_status` payload (`:143-180`) has no `lodDegraded`, `ladder`, `dirtyCount`, `estMB`, or delta checksums. `src/farmbench/engine/observe.ts#buildObservation` has no LOD section, only generic notices (`:2449-2451`).
+**File/symbol:** `src/farmbench/tools/registry/grid.ts#liveGridSummary:39-75` returns `{cellM, checksum, moistureMm, zoneMoistureMm}`; the `get_grid_status` payload (`:143-180`) has no `lodDegraded`, `ladder`, `dirtyCount`, `estMB`, or delta checksums. `src/farmbench/engine/observe.ts#buildObservation` has no LOD section (its only ruleset read is `strict` at `:371`). The data exists in `src/farmbench/engine/spatial/grid-tick.ts#GridFieldStats:149-162` (`lodDegraded`, `phase`, `dirtyBefore`, `dirtyClosed`, `cells`, `qDayByZone`, `checksum`) but reaches only `lastGridTickStats():236-238`. `[SOURCE]`
 
-**Impact:** the persona cannot verify "bounded, warned, replayable coarsening" from its briefing; `cellM:5` and a degraded warning are indistinguishable without reading raw notice text.
+**RUNTIME:** `get_grid_status` on a seeded run returned `dataKeys: ['grids','total','nextCursor','snapshotId']` with no LOD/dirty fields.
 
-**Fix:** extend `GridFieldStats` output in `lastGridTickStats()` (`grid-tick.ts:149-162` already has `lodDegraded`, `dirtyBefore`, `dirtyClosed`, `cells`, `checksum`) into `buildObservation` and `get_grid_status`, and include per-layer delta checksums from `getGridStatus` (`persistence/grid-snapshots.ts:127-153`).
+**Impact:** the persona cannot verify "bounded, warned, replayable coarsening" from its briefing; `cellM:5` and its degraded warning are indistinguishable without reading raw notice text.
 
----
-
-## F4 — Low: `GRID_ESTIMATE_LAYERS` is 27, not the 12 used in older bench estimates
-
-**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS:120-121` = `LAYER_NAMES.length (18) + QUALITY_CHANNELS.length (6) + 3 = 27`; `estimateGridMB` is called with this at `:394`. `scripts/bench/parallel-bench.ts:363` still prints `estimateGridMB(CELLS_PER_FIELD*FIELDS, 12)`. `[PROBE]` 1e6 cells → 102.997 MB at 27 layers vs 37.25 MB at 12.
-
-**Impact:** bench memory projections understate the live guard's estimate by >2.7×; the LOD decision at the 256 MB cap differs for large fields.
-
-**Fix:** make the bench import `GRID_ESTIMATE_LAYERS` from `grid-tick.ts` (or a shared constant) instead of hard-coding 12; update `lat.md/spatial-internals.md#Level of detail:37` to state 27 explicit layers.
+**Fix:** project `lastGridTickStats()` fields into `buildObservation` and `get_grid_status`, including per-layer delta checksums from `persistence/grid-snapshots.ts#gridSnapshotStatus:127-153`.
 
 ---
 
-## F5 — Low: the warned, coarsened persisted replay was not runtime-probed end-to-end
+## F4 — Low: bench still hard-codes 12 layers; the live guard uses 27
 
-**File/symbol:** source path exists (`ensureFieldGrid:392-415` → `snapshotFieldGrid:1068-1081` → `encodeRecordFieldDelta:1217-1245` → `restoreGridSnapshotsForReplay:163-187` → `decodeFieldDelta:1248-1279`), and codec/restore were probed, but no forced 5 m/10 m persisted replay was executed in this audit.
+**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS:120-121` = `LAYER_NAMES.length (18) + QUALITY_CHANNELS.length (6) + 3 = 27`, passed to `estimateGridMB` at `:394`. `scripts/bench/parallel-bench.ts:191,307-309,362-363,367` still uses literal `12`. `[SOURCE]`
 
-**Impact:** "coarsened deltas cannot drift between runs" is supported by codec determinism and by source geometry checks, not by a coarsened-field runtime comparison. This is labeled source-verified, not runtime-probed.
+**RUNTIME:** `estimateGridMB(1_000_000, 27) = 102.997 MB` vs `37.25 MB` at 12 layers. `lat.md/spatial-internals.md#Level of detail:37` states 27 explicit layers.
 
-**Fix:** add a regression test that forces `maxGridMB` low enough to coarsen a persistable field, snapshots/deltas it, restores into a fresh world, and asserts `gridLiveChecksum` equality plus a single `GRID_LOD_DOWNGRADE` notice.
+**Impact:** bench memory projections understate the live guard by >2.7×; LOD decisions at tight caps differ between the bench table and the engine.
+
+**Fix:** import `GRID_ESTIMATE_LAYERS` from `grid-tick.ts` in the bench instead of hard-coding 12.
+
+---
 
 ## Severity summary
 
@@ -63,9 +59,15 @@ Severity order: Medium → Low (no Critical/High: the core mechanics are live, b
 | F1 | Medium | `lodBriefingWarning`/`enforceLOD` dead; notice uses `entry.lodWarning` directly |
 | F2 | Medium | `computeDirtyChunks` bench-only; live path uses `DirtyChunks.dirtyList()` |
 | F3 | Medium | No structured LOD/dirty/delta telemetry in observation tools |
-| F4 | Low | Bench still estimates 12 layers; live guard uses 27 |
-| F5 | Low | Forced coarsened persisted replay not runtime-probed (source-verified only) |
+| F4 | Low | Bench estimates 12 layers; live guard uses 27 |
+
+## Resolved since the stale audit (do not re-report as open)
+
+1. **RESOLVED (stale Low F5)** — forced coarsened persisted replay is now runtime-probed: `maxGridMB: 0.01` on a seed-1 realism field coarsened to `cellM:10` (1,620 cells) with warning "estimated 16.7MB exceeds maxGridMB 0.01MB; cellM 1m → 10m"; snapshot committed to `:memory:` SQLite with 18 deltas; `restoreGridSnapshotsForReplay` returned `recordChecksum === restoredChecksum === 95b3b00d` and preserved `moistureMm[0] = 77`. `[RUNTIME]`
+2. **PASS (re-verified)** — `estimateGridMB`, `decideLOD` ladder, non-null warnings, and `enforceLOD`'s must-warn logic behave as documented (`probeA.ts`). `[RUNTIME]`
+3. **PASS (re-verified)** — `bun test tests/unit/engine/grid-tick-wiring.test.ts` → 17 pass / 0 fail (8,246 expects). `[RUNTIME][ARTIFACT]`
+4. **PASS (re-verified)** — `encodeDelta` sorts chunks, checksums bytes, and `decodeDelta` round-trips bit-identically with tamper rejection. `[RUNTIME]`
 
 ## Blocker
 
-None affecting the audit. Note the `bun test tests/unit/engine/grid-tick-wiring.test.ts` run took ~20 s and passed 17/17; no source file was modified.
+None. No source, test, config, doc, golden artifact, or folder outside this output folder was modified.

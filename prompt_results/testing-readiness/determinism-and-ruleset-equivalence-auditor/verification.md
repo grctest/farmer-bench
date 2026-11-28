@@ -1,15 +1,18 @@
-# Verification log — determinism and ruleset-equivalence auditor
+# Verification log — determinism auditor
 
-Seed `1`, provider-free. Runtime probes ran on `/home/opencode/farmprobe` (byte-copy of workspace source/dependencies; live mount EIO). No workspace file was changed.
+All entries produced in this re-audit against the current tree.
 
-Runtime-probed (R):
-- `createRun` variants (same process): default `stateHash 09ca647bb41fbcf6…`; explicit `standard, spatial:{cellM:10}, livestockDetail:'herd'` → `09ca647bb41fbcf6…`; `realism_v1` + cohort → `3d17057686e41028…`; `realism_v1` + `cellM:1` → `3d17057686e41028…`.
-- `createSession` probe: before `09ca647b…`, after `99ff83615bcb6e16…`, fresh `canonicalHash` `99ff83615bcb6e16…` → no stale cache.
-- `uniform('1','weather',1,'Morning',0)=0.15094962153158265`; `uniform('1','markets',1,'Morning',0)=0.8681157630454662`; `RNG_STREAMS.length=80`.
-- `runScriptedFarmYear('1'|'2')` → `6049230ff66fb467…` / `5d97fa920e95b0df…`, matching `docs/reference/scripted-year-baseline.json`.
-- CLI no-op and manual dispatcher no-op → `26d5020f7abf0caa…` in both call styles.
-- `evaluateDisasterAid` and other domain probes belong to other audits; not reused here.
+| Check | Method | Result | Evidence |
+|---|---|---|---|
+| `stateHash` vs `canonicalHash` (seed 1) | `bun -e` runtime probe | equal, `09ca647bb41fbcf6…` | runtime-probed |
+| Hash changes after `endPhase` | runtime probe | `09ca…` → `b136…`; old state stable | runtime-probed |
+| Nested `undefined` | runtime probe | `canonicalStringify` throws `TypeError` | runtime-probed |
+| `isKnownToolCode('WINDOW_OVERLAP')` | runtime probe | false (cross-audit) | runtime-probed |
+| `runTick` `expected` optional | source read | guard conditional | source-verified |
+| `evaluateArchives` no-verifier default | source read | returns `true` | source-verified |
+| Nightly harness process model | source read | two runs, one process | source-verified |
+| Metamorphic relations | source read | no hash/callId/ruleset | source-verified |
+| Seed commitment fail-closed | source read | `gates.ts:301–303` | source-verified |
+| Reference artifact | checked-in JSON | seeds 1–3 unprofitable, hashes current | committed-artifact |
 
-Source-verified (S): `core/rng.ts`, `core/canonical.ts`, `engine/facade.ts`, `engine/tick.ts`, `engine/systems.ts`, `engine/run-config.ts`, `season/manager.ts`, `validity/gates.ts`, `validity/nightly-harness.ts`, `validity/metamorphic.ts`, `validity/calibration.ts`, `engine/verification.ts`, `runner/dispatcher.ts`, `tools/registry.ts`, plus the determinism/ruleset/validity `lat.md` docs and `README.md`.
-
-Not run: multi-process/locale comparisons, metamorphic harness execution, `bun test tests/golden`, `bun run reference:check`, `lat check` (CLI not on PATH/mount EIO). These are not claimed as probes.
+Provider-free; no workspace file outside the eight assigned folders modified.

@@ -1,19 +1,29 @@
-# Stage 2 — Field resolution
+# Stage 2 — Field resolution: does regional weather resolve to field-level weather?
 
-**Question:** does a regional forecast resolve to field-level weather via each field's location and profile?
+Purpose: verify a field's location and profile alter its weather. **Verdict: the live field-weather path does apply the profile.**
 
-## Source-verified caller chain
+## Design intent
 
-`weatherForField` (`src/farmbench/engine/weather.ts:803-829`) → `weatherForRunDay` (`:1586-1623`, regime-adjusted regional day) → `fieldWeather` (`:730-786`).
+`lat.md/weather.md#Field weather`:19-24; `lat.md/spatial-realism.md#Grid truth`:15.
 
-- `fieldWeather` validates day 1..365 and matching `weather.day`, draws a field-specific temperature offset on the seeded `weather` stream, computes `location = profile?.locationM ?? fieldLocationFromId(fieldId)` (`:748`), and scales precipitation by convective-cell correlation (`:749-758`).
-- With a profile present it applies `elevation * 0.01` to both tMin/tMax (clamped ±1.5 °C), adds the frost-pocket offset to tMin, and scales precip by `1 - elevation*0.01` clamped [0.5, 1.5] (`:761-776`).
-- `fieldLocationFromId` hashes the field id into a ±5,000 m centroid (`:1253-1265`), so two field ids can fall in different convective cells without any caller-supplied coordinate.
-- `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (`:94-104`) resolves the profile through `fieldWeatherProfileForField` and `frostPocketOffsetForProfile` for the live agronomy tick; `observe-views.ts:1955-1997` publishes the same resolved local weather and forecast to the agent when a seed is available.
+## Source verification
 
-## Gaps / broken
+- `weather.ts:730` `fieldWeather` and `:770` apply `profile.frostPocketOffsetC` (and elevation) to the field's temperature; `weather.ts:687-691` `frostPocketOffsetForProfile` is the shared accessor `[source-verified]`.
+- `weather.ts:789-800` `fieldWeatherProfileForField` resolves catalog defaults by field id (`microclimateForIdentity`, `:704`) `[source-verified]`.
+- `agronomy-field-weather.ts:104` applies `frostPocketOffsetForProfile` to field-level stress exposure `[source-verified]`.
 
-- `standardCellWeatherFor` (`src/farmbench/engine/spatial/weather-field.ts:193-251`) uses only `fieldLocationFromId`; it ignores the persisted frost pocket, elevation, hail multiplier and drydown rate. Under `realism_v1` grid truth, per-cell weather can diverge from the field-level microclimate path.
-- `cellWeatherInputs` (`:156-171`) is a pure day→cell converter; the prompt's claim that it is "truly per-field/per-cell" holds only for the delta passed in by its caller, not from the profile itself.
+## What works
 
-**Verdict:** works on the standard field path; grid/cell path does not consume the profile. **Runtime-probed: none.**
+Two fields under the same regional forecast get different night temperatures and stress exposure when their profiles differ — the core microclimate promise holds on this path.
+
+## What is broken or missing for an AI agent
+
+- **M3:** the parallel grid/cell path does not resolve the profile, so simulated cell weather can disagree with `fieldWeather` `[source-verified]`.
+
+## How to fix
+
+Thread the resolved profile into `standardCellWeatherFor`/`cellWeatherInputs`. See `findings-and-fixes.md` M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

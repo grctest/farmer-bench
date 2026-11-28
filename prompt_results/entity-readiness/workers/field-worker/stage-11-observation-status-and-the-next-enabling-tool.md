@@ -1,39 +1,33 @@
-# Stage 11 — Observation, status and the next enabling tool
+# Stage 11 — Observation Status And The Next Enabling Tool
 
-**Stage verdict: Partially functional.** `buildObservation` and read tools expose crew, readiness and soil-test availability, but the specific field-worker fields the prompt lists (ramp day, pending tests, band wage) are not all present in the main observation surface.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | `get_observation` and read tools exposed (source-verified) |
-| Reachable | PASS | Phase-gated reads (source-verified) |
-| Executed | PASS | `buildObservation` composes views (source-verified) |
-| Effective | PARTIAL | Crew view present; ramp/pending-test fields partial (source-verified) |
-| Observable | PARTIAL | Alerts name gates but not all next tools (source-verified) |
-| Settled | N/A | Observation is read-only (source-verified) |
-| Repeatable | PASS | Deterministic from state (source-verified) |
+| Exposed | PASS | `get_observation` once |
+| Reachable | PASS | reads reachable |
+| Executed | PASS | buildObservation runs |
+| Effective | PARTIAL | pending soil test not surfaced |
+| Observable/recoverable | PASS | crew ramp now surfaced |
+| Settled/durable | PASS | state persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `buildObservation` at `observe.ts:2280` | `src/farmbench/engine/observe.ts:2280` | source-verified |
-| Crew readiness view at `observe-views.ts:1917-1937` | `src/farmbench/engine/observe-views.ts:1917` | source-verified |
-| Soil-test availability surfaced in observe tools | `src/farmbench/tools/registry/observe.ts:717,1036` | source-verified |
-| Ramp days only in hire echo, not observation | `src/farmbench/tools/registry/labor.ts:417-427` | source-verified |
+| Observation exposes `readiness.crew[].rampDaysRemaining` via `crewPayRampProjection`; soil reads filter to available | `src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702; src/farmbench/tools/registry/observe.ts:718` | source-verified |
+| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `get_observation`, `readiness`, `crew` read tools. _[source-verified]_
-- **Handler.** `buildObservation` aggregates domain views and notices. _[source-verified]_
-- **Engine mutation.** None. _[source-verified]_
-- **Scheduler / Night.** Reads reflect post-Night state. _[source-verified]_
-- **Persisted state.** Not applicable. _[source-verified]_
-- **Observation.** Band wage and no-show risk appear in hire/market readouts; ramp day does not appear in main observation. _[source-verified]_
-- **Exact symbols.** `buildObservation`, `crewHint`, `observe-views`, `soilTestResultAvailable`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `get_observation` (src/farmbench/tools/registry/observe.ts). _[source-verified]_
+- **Observation / alert.** `readiness.crew[].rampDaysRemaining` now published (src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702) — prior ramp-day gap fixed; available soil tests filtered by `soilTestResultAvailable` (src/farmbench/tools/registry/observe.ts:718). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-The agent can see most field-worker state, but ramp day and pending soil-test latency are not consolidated into `buildObservation`. See FW-06.
+Ramp day is now observable (recently fixed); pending soil-test latency remains a read-gate without a distinct pending field (FW-06).

@@ -1,27 +1,19 @@
-# Step 1 — Profile
+# Step 1 — Profile (current source)
 
-**Runtime-probed** with `bun run bench:tick` (seed 1, n=40):
+Evidence: **[RT]** (`bun run bench:tick`, seed 1, captured in `/tmp/opencode/evidence/bench-tick.txt`), **[SRC]** for source locations.
 
-```
-standard engine tick: n=40 p50=3.163ms p95=22.702ms mean=4.577ms max=28.472ms
-synthetic realism_v1 (2x162,000 cells x3 + 1500 head): n=40 p50=0.358ms p95=0.953ms mean=0.421ms max=0.966ms raster=3.7MB checksum=33.8787
-memory heap 4.8MB -> 24.5MB (delta 19.67MB)
-budgets: standard p95 <= baseline x1.1; realism_v1 full p95 <= 500ms/tick (provisional)
-```
+## Measured baseline (this re-run)
+| Path | n | p50 | p95 | mean | max | budget |
+|---|---|---|---|---|---|---|
+| Standard engine tick | 40 | 2.504 ms | 17.421 ms | 3.833 ms | 24.118 ms | p95 <= baseline x1.1 |
+| Synthetic realism_v1 (2x162,000 cells x3 + 1500 head) | 40 | 0.293 ms | 0.834 ms | 0.335 ms | 0.867 ms | p95 <= 500 ms/tick |
 
-Source-read cost centers (no per-function profiler was run; attribution is from code inspection):
+Realism raster 3.7 MB, checksum **33.8787** — identical to the prior baseline. Heap 5.0 MB -> 24.6 MB (delta 19.59 MB). Exit 0. Both paths are comfortably within budget; the tick p95 improved from the prior 22.702 ms and realism p95 from 0.953 ms.
 
-1. **`runTick`** (`src/farmbench/engine/tick.ts#runTick`, lines 80-106): iterates up to 15 non-clock systems, then `assertStateInvariants(current)` on every tick unless `options.validate === false`. The invariant sweep is the largest unconditional per-tick cost.
-2. **`snapshot` / `stateHash`** (`src/farmbench/engine/facade.ts#snapshot`, `#stateHash`, lines 385-399): `stateHash` calls `canonicalHashCached`, which **source-verified** delegates straight to `canonicalHash` → `canonicalStringify` with no cache. Every snapshot fully serializes state.
-3. **`get_observation`** (`src/farmbench/tools/registry/observe.ts:301-324`): calls `buildObservation` directly, bypassing `cachedObservation` (`src/farmbench/engine/observe.ts#cachedObservation`, lines 664-683). The cache exists, is bounded at 16, but this tool never uses it.
-4. **RNG draws** (`src/farmbench/core/rng.ts#drawUniform`, lines 180-214): a new `Uint8Array` input plus three framed suffix parts are allocated per draw; the framed domain/seed/stream prefix is cached (max 1,024 entries, lines 128-171).
-5. **Rollup** (`src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean`, `#cachedFieldRollup`): memoized per `(scope, field, zone, layer, version)`; no cap on `entries`.
-
-## Baseline hashes for equivalence (runtime-probed, seed 1)
-
-- Synthetic realism checksum: `33.8787` (`bun run bench:tick`).
-- Manifest fingerprint: `canonicalHash(exports)` of `index.ts` = `f26148c93a1078292e5e2cc094985192623d04bbc98aef1472e126835c9f583b`; `bun run api:check` reports the checked-in manifest matches 1,008 exports.
-- Catalog hash from `bun run catalog`: `e0adb84bb32dc1f57befb5b8f3fab48050a645abd7e6265e7db1f59852978a02`.
-- `bun run reference:check`: "Reference year verified (3 seeds, 1 fields, 12 scenarios)."
-
-These are the anchors step 4 must reproduce after any change.
+## Hot-path map
+- Tick/state hashing: `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/facade.ts#stateHash` (now `canonicalHashCached`, `facade.ts:398-399`). [SRC]
+- Canonical serialization: `src/farmbench/core/canonical.ts#canonicalStringifyCached` (25-27, WeakMap at 16), `#canonicalHash`, `#canonicalHashCached` (53-57), `#compareCodeUnits` (181). [SRC]
+- Observation: `src/farmbench/engine/observe.ts#cachedObservation` (674, FIFO 16) vs `#buildObservation` (2377); provider uses the cache (`providers/prompt.ts:374`), tool does not (`tools/registry/observe.ts:311`). [SRC]
+- RNG: `src/farmbench/core/rng.ts#prefixBytes` (148-172, 1024-entry prefix cache at 128-131), `#drawUniform` (180-214). [SRC]
+- Rollup: `src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache` (54-67), `#cachedZoneMean` (133-156). [SRC]
+- LOD: `src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB` (bounded by `maxGridMB`). [SRC]

@@ -1,36 +1,33 @@
-# Stage 2 — Work enabled and compatibility — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 2 — Work enabled and compatibility — Utility tractor (75 hp)
 
-Gate classification: **Fully functional**.
+Gate classification: **Fully functional** (F-EQ-03 documented here).
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: power/capability/mount gate | `engine/machinery.ts#checkMachineConfigure:701` |
-| source-verified: catalog+state binding gate | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:91` |
-| source-verified: attach 0.5 h / header 1 h / 8 kph switch | `engine/machinery.ts#ATTACH_SWITCH_HOURS:634, #HEADER_SWITCH_HOURS:636, #SWITCH_TRAVEL_KMH:639` |
-| source-verified: catalog travel speed helper has live callers | `engine/machinery.ts#travelSpeedKphFor:663; tools/registry/machinery-configure.ts:241; tools/registry-work-order-activation.ts:1455` |
+| source-verified: `transport_machine` capability in catalog | `catalog/data/equipment.json` |
+| source-verified: power/mount/capability check | `engine/machinery.ts#checkMachineConfigure:701` |
+| source-verified: switch travel resolves catalog speed | `engine/machinery.ts#travelSpeedKphFor:663`; `tools/registry/machinery-configure.ts:241`; `tools/registry-work-order-activation.ts:1455` |
+| source-verified: field plan resolves implement/header catalog speed, 6 kph fallback | `tools/registry-work-orders.ts:734-747,277` |
+| source-verified: bound implement drives persisted work orders | `engine/scheduler/`, `engine/crop-completion.ts` |
 
 ## Full implementation trace
 
-**Public tool/action.** `configure_machine` (`tools/registry/machinery-configure.ts:31`), `activate_work_order` (`tools/registry-work-order-activation.ts`), scheduler auto-dispatch.
+**Public tool/action.** `configure_machine`, operation work-order tools, `get_machinery_status`.
 
-**Schema/registration.** Hand-written closed schema admits attachment/header aliases; no shadow entry.
+**Registration/availability.** Configure is phase-gated; an over-tier attachment returns `IMPLEMENT_INCOMPATIBLE` with reason. T1 power ceiling is read from the catalog row, not a caller label.
 
-**Availability.** `machineCapabilityVerdict` checks out-of-service, expired lease, lay-up, delivery, service-due and ground trafficability before binding; capability comes from the bound catalog row, never a caller label.
+**Handler → engine mutation.** `checkMachineConfigure` compares power unit `power_hp` (75) against implement `required_power_hp` and capabilities, costing 0.5 h per attach switch and 1 h per header switch, with switch km computed from `travelSpeedKphFor` (30 kph for this tractor). `configure_machine` records the chosen implement in machine state. A compatible implement binds to a work order that drives persisted crop/haul outcomes.
 
-**Handler → engine mutation.** `checkMachineConfigure` refuses an implement whose `required_power_hp` exceeds the power unit's catalog `75 hp` power or whose capabilities omit the operation, and refuses a `mount:'combine'` header on a non-com combine; switch hours are returned and consumed as `switchHoursPending`/labour hours (`machinery-configure.ts:592-630`).
+**Scheduler/Night.** Scheduler binds only qualified machines; grounded or incompatible machines do not progress.
 
-**Scheduler/Night.** Both activation and auto-dispatch call the same capability verdict; `headerCoversCrop` (`machinery.ts:797`) and `harvestImplementCoversCrop` (`machine-capability.ts:77`) enforce crop scope at harvest.
+**Persisted state/invariants.** Attachment/header IDs and switch hours persist.
 
-**Persisted state.** `attachmentId`/`headerId`, `switchHoursPending`, `totalDistanceKm`/`remainingDistanceKm` persist on the order and machine.
+**Observation/alert.** Status publishes configuration; rejection codes name the failed check. F-EQ-03: field-work speed is implement-derived (with a 6 kph fallback), while the tractor's 30 kph reaches switch travel only.
 
-**Observation/alert.** `NOTICE_TOOL_BY_CODE` maps incompatibility/service codes to `configure_machine`/`schedule_maintenance`; status shows configured implement.
-
-**Ledger/NAV.** No direct cash posting; a failed bind leaves state unchanged.
+**Ledger/NAV/settlement.** Switch hours are consumed by the work order, not a free notice.
 
 ## Conclusion
 
-Power, mount, crop-scope and service/lay-up gates are enforced from state and catalog on the live binding path. Fully functional; see finding on work-plan speed default.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Compatibility and binding are enforced and consequential. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

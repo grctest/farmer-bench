@@ -1,41 +1,29 @@
-# Stage 2: Destination ranking
+# Stage 2 — Destination ranking (elevator-matrix farmer)
 
-Trace catalog buyer eligibility, engine basis/premium, moisture disposition, shrink, freight, shared receiving capacity and rank arithmetic; no invented public rank tool.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`rankHaulDestinations` (logistics.ts:435) is an internal helper used by `get_elevator_matrix` and booking paths; `elevatorBuyerAlternatives`/`destinationRealizedPriceCents` in elevator.ts.
+Ranking through `get_elevator_matrix` uses catalog buyer eligibility, engine basis/premium, moisture disposition, drying/shrink, freight, shared receiving capacity, competitor bookings and rank arithmetic; caller basis/premium are not settlement truth.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | no rank_haul_destinations entry | source-verified | Pass |
-| Executed | logistics.ts#rankHaulDestinations:798/950/1444 | source-verified | Pass — live |
-| Effective | elevator.ts#destinationRealizedPriceCents:1148 | source-verified | Pass |
-| Caller-price integrity | logistics.ts:322/497 engine-owned basis | source-verified | Pass |
-| Observable | get_elevator_matrix | source-verified | Pass |
-| Settled/durable | n/a advisory | source-verified | N/A |
-| Repeatable | pure ranking | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_elevator_matrix` (`*`) | `logistics.ts:757` | source-verified |
+| Internal ranking | `logistics.ts#rankHaulDestinations:435`, callers `:798,950,1444` | source-verified |
+| Buyer alternatives / price | `elevator.ts#elevatorBuyerAlternatives:585` / `#destinationRealizedPriceCents:1148` | source-verified |
+| Moisture disposition | `elevator.ts#elevatorMoistureDisposition:362` | source-verified |
+| Absence of public tool | `registry.ts#TOOL_REGISTRY` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** No separate public rank tool; ranking is exposed through `get_elevator_matrix`.
-- **Registration and availability predicate:** Read tool phase `*`.
-- **Handler / dispatcher validation & normalization:** `rankHaulDestinations` uses catalog buyers and engine basis/premium (logistics.ts:322/497).
-- **Engine mutation:** No mutation at preview time.
-- **Scheduler / Night caller:** NPC competitor bookings consumed in market-system Night tick.
-- **Persisted state and invariants:** Shared receiving capacity persisted.
-- **Observation / alert / recovery:** Rank lines carry net realized price and enabling tools.
-- **Ledger / NAV settlement:** Cash only after a settlement path.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `get_elevator_matrix` is the sole ranking surface; no public `rank_haul_destinations` entry (V30-02 verified absence).
+- **Registration & availability:** `logistics.ts:757`, `phase:'*'`.
+- **Handler:** builds ranked alternatives with engine-marked price and buyer terms.
+- **Engine mutation:** none (advisory).
+- **Scheduler/Night caller:** n/a.
+- **Persisted state/invariants:** reads booked delivery bushels via `bookedDeliveryBu:530`.
+- **Observation/alert:** enables `schedule_delivery`.
+- **Ledger/NAV settlement:** n/a.
+- **Exact source symbols:** `logistics.ts#rankHaulDestinations/#get_elevator_matrix`, `elevator.ts#elevatorBuyerAlternatives/#destinationRealizedPriceCents/#elevatorMoistureDisposition`.
 
-## Findings raised here
-
-- V30-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V30-02 (Low) — verified absence only; ranking is correctly exposed and caller basis is ignored at settlement.

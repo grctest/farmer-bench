@@ -1,39 +1,30 @@
-# Findings and fixes — schema authority reconciliation
+# Findings and fixes — schema authority reconciliation (current source)
 
-Severity-ranked; all fixes are prose proposals, none applied. **[S]** source-verified, **[R]** runtime-probed.
+Severity-ranked; all fixes are prose proposals, none applied. **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact.
 
-## F1 — High **[S]** Dispatch accepts unknown keys that the provider schema rejects
+## Previously reported — now resolved
+### RESOLVED (was F1, High): dispatch accepted unknown keys the provider schema rejected
+`tools/registry.ts:614,622` now call `validationSchemaFor(wrapped.domain, true)`, so generated tools validate against a closed schema at dispatch as well as in the provider projection; the `:824` comment is accurate. [SRC] + [RT] (`tool-schema-parity` 4/4, 987 expects). No fix remains.
 
-**Locations**: `src/farmbench/tools/registry.ts:614` (`validationInputSchema: validationSchemaFor(wrapped.domain)`, `closed` defaults false) and `#validationSchemaFor` lines 234-253; `src/farmbench/tools/registry.ts:263` (`fallbackInputSchema` sets `additionalProperties: false`); `src/farmbench/tools/registry.ts#exportToolSchemas:821-830`; `runner/tool-validation.ts#validateToolArgs:54`.
+### LARGELY RESOLVED (was F2, Medium): three parallel argument-key authorities
+`input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS:655` feeds `VALIDATION_ARG_KEYS` (`registry.ts:418-432`) and `registry/schema-extras.ts:40` now derives from `fallbackArgKeysFor`. Two aggregations remain over shared primitives; downgraded to residual, no separate High/Medium finding.
 
-Generated tools without required/conditional args are validated with an **open** schema at dispatch, while the provider sees a **closed** schema. A value accepted at one seam can be rejected or silently dropped at the other.
+## Current findings
 
-**Fix**: pass `closed = true` at `registry.ts:614` (or make `validationSchemaFor` default to closed) so both projections share one key set. This tightens rejection deliberately: add argument-schema tests for unknown keys and legacy aliases in the same change, and treat it as a behavior change requiring operator authorization. If tightening is out of scope, reword the `exportToolSchemas:824-826` comment to state the claim applies only to the provider projection.
+### F1 — Medium **[RT]** Literal result code off the registered seam
+**Location**: `tests/unit/crossfixes-codes-schema.test.ts:64` — expected `[]`, received `["WINDOW_OVERLAP"]`; owner is `src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES`.
+**Fix**: register the emitted code (or normalize the emitter to a registered code) in an authorized change; require the suite to pass. Keep all published codes unchanged otherwise.
 
-## F2 — Medium **[S]** Three parallel authorities over generated-tool argument keys
+### F2 — Medium **[SRC]** Persisted-state parsing ends in an unchecked cast
+**Location**: `src/farmbench/persistence/persisted-json.ts#parsePersistedState:82-139`, `return value as FarmState` at `:139`. The top-level key list is duplicated from the state model and nested fields are unvalidated; `sharedAjv` is bypassed even though `lat.md/code-quality-improvements.md#Error handling and trust boundaries` says reads re-run `assertStateInvariants` (that semantic check remains the right owner and must stay).
+**Fix**: add a TypeBox state-envelope schema compiled with `sharedAjv` in `catalog/validate.ts`, require today's keys and phase enum, replace the manual sequence, keep `assertStateInvariants` after parse. Do not loosen a required key.
 
-**Locations**: `tools/registry.ts#VALIDATION_ARG_KEYS` (418-432), `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (881), `tools/registry/schema-extras.ts:40`, plus per-tool hand-written `inputSchema` objects.
+### F3 — Low **[SRC]** Duplicate compile caches for the same `sharedAjv`
+**Locations**: `catalog/validate.ts#compiled:20`; `runner/tool-validation.ts#TOOL_ARG_VALIDATORS:16`. The same schema can be compiled twice; no correctness impact.
+**Fix**: expose `compileWithSharedAjv(schema)` from `catalog/validate.ts` and use it at both sites. Memoization-only.
 
-The lists overlap but are not derived from one another, so adding a key in one place can leave another stale.
+### F4 — Info **[SRC][RT]** Ajv options and most result codes are consistent
+One `new Ajv({ allErrors: true, strict: true })`; sealed-result schemas close `additionalProperties`; `bun run catalog` passes with hash `408500d4…`; `tool-schema-parity` passes. No fix beyond F1.
 
-**Fix**: make `fallbackArgKeysFor(name)` plus the declared required/alias maps the single input, and have `VALIDATION_ARG_KEYS`, `validationSchemaFor`, `fallbackInputSchema`, and `schema-extras` derive from it. Preserve every existing accepted key (including `strict`, `strictLabelMode`, `operator`, `use`, `dry_run`) and verify with existing tool tests.
-
-## F3 — Medium **[S]** Persisted-state parsing is hand-written and ends in an unchecked cast
-
-**Location**: `src/farmbench/persistence/persisted-json.ts#parsePersistedState` (lines 82-139), `return value as FarmState` at line 139.
-
-The top-level key list is duplicated from the state model, nested fields are not validated, and new required fields must be remembered manually. `lat.md/code-quality-improvements.md#Error handling and trust boundaries` says persisted reads re-run `assertStateInvariants`; that semantic check remains the right owner, but the structural check bypasses `sharedAjv`.
-
-**Fix**: introduce a TypeBox state-envelope schema compiled with `sharedAjv` in `catalog/validate.ts`, require the same keys and phase enum as today, and replace the manual sequence. Keep `assertStateInvariants` after parsing. Do not loosen any currently required key.
-
-## F4 — Low **[S]** Duplicate compile caches for the same `sharedAjv`
-
-**Locations**: `catalog/validate.ts#compiled` (line 20), `runner/tool-validation.ts#TOOL_ARG_VALIDATORS` (line 16).
-
-Both key compiled validators by schema identity but maintain separate maps; the same schema can be compiled twice. No correctness impact.
-
-**Fix**: expose a single `compileWithSharedAjv(schema)` helper from `catalog/validate.ts` and use it at both call sites. Memoization-only.
-
-## F5 — Info **[S][R]** Ajv options and result codes are consistent
-
-Only one `new Ajv(...)` exists (`{ allErrors: true, strict: true }`); sealed-result schemas use `additionalProperties: false`; `tests/unit/crossfixes-codes-schema.test.ts` passes 4/0; `bun run catalog` passes with a stable hash. No fix.
+## Verification posture
+Valid inputs still pass and malformed inputs still fail for tool arguments (`tool-schema-parity` 4/4); the result-code seam currently fails one assertion (F1). No source, test, config, `lat.md/`, README, or artifact was edited.

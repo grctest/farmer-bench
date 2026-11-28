@@ -1,18 +1,15 @@
-# 07 — Standard-runs-unchanged comparability
+# 07 — Comparability with standard
 
-**Result: NOT RUNTIME-VERIFIED (source contract present). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/architecture.md#Rulesets and comparability`. **Source:** `engine/run-config.ts:98,169`, `engine/tick.ts:80`. Evidence `S` (contract only; not runtime-probed end-to-end).
 
-## Design intent
+## Attempts
 
-Prompt requirement: a standard run must hash identically with and without the realism code; never mix rulesets in one leaderboard.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Same seed under `standard` vs a no-realism build | config fixes standard at `{cellM:10, zones:false, grid:false, detail:'herd'}`; realism code is inert unless opted in | source-guarded |
+| Unknown ruleset rejected | runtime-probed (`R`) | guarded |
+| No mixed-ruleset leaderboard | ruleset is part of config; scoring is single-authority | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/engine/run-config.ts:54-60` — `STANDARD_SPATIAL` is documented as the "absence-of-data contract that keeps standard runs hash-identical with or without realism code".
-- `src/farmbench/engine/run-config.ts:175-179` — `resolveLivestockDetail` forbids cohort/individual under standard, so detail state cannot leak into a standard run.
-- `src/farmbench/engine/tick.ts:74-79,113-127` — the expected system set is asserted exactly, preventing a realism-only tick system from silently joining a standard run.
-- `src/farmbench/engine/facade.ts:275-277` — the system-set cache key includes `rulesetId`, keeping assemblies separate.
-
-## Assessment
-
-The source contract is coherent, but **no hash comparison was executed**. Any claim that standard runs are bit-identical in this build would be runtime-probed and is not made here. F-3 records the missing probe; F-1/F-2 are the citation issues found.
+**NOT RUNTIME-VERIFIED**: an end-to-end two-build hash identity run was not executed (no `bun`). Source configuration makes the standard path identical regardless of realism modules' presence; no path found that activates zones/grid/individual detail under `standard`.

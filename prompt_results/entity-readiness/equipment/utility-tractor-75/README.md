@@ -1,25 +1,27 @@
-# Entity readiness audit — Utility tractor (75 hp) (`utility-tractor-75`, equipment)
+# Entity readiness audit — Utility tractor (75 hp) (`equipment/utility-tractor-75`)
 
 ## Overall verdict
 
-**Fully functional** — Technical support: **Fully functional (all seven gates pass on source evidence; one Medium planning-default gap is documented)**. Economic viability: **Not established — no fixed-seed dispatcher/365-day run was executed; costs are source-derived only**.
+**Fully functional.** Technical support: **Fully functional** on current source across all seven gates; two Low findings are documented (one citation drift, one partially mitigated planning-default nuance). Economic viability: **Not established** — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
 
 ## Persona and evidence basis
 
-Persona: AI agent running one 365-day season (`standard` ruleset, canonical opening farm, horizon 365 days / 4 phases) with this machine as the only subject. Fixed seed is not re-probed: no dispatcher run, no `bun test`, no provider call. Labels: source-verified / committed-artifact / historical (prior packs) / runtime-probed (none). The tractor is machine capacity for T1 implements and grain handling, not an operator or household.
+Persona: acquire and run `utility_tractor_75` (T1, 75 hp) through a 365-day `standard` season with T1 implements and grain handling; choose new 2,800,000¢ / used 1,470,000¢ / lease 63,000¢, keep the 70 L tank topped, service every 100 h or 500 km, lay up for winter, resell. Seed not probed. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider.
+
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior packs).
 
 ## Stage index
 
 1. [Stage 1 — Identity, catalog and acquisition](stage-1-identity-catalog-acquisition.md)
 2. [Stage 2 — Work enabled and compatibility](stage-2-work-enabled-compatibility.md)
-3. [Stage 3 — Best and worst field conditions](stage-3-field-conditions.md)
+3. [Stage 3 — Field conditions](stage-3-field-conditions.md)
 4. [Stage 4 — Settings and calibration](stage-4-settings-calibration.md)
 5. [Stage 5 — Operation, capacity and refuelling](stage-5-operation-capacity-refuelling.md)
 6. [Stage 6 — Wear, service and breakdown](stage-6-wear-service-breakdown.md)
 7. [Stage 7 — Repair and parts](stage-7-repair-parts.md)
 8. [Stage 8 — Winter lay-up and cold start](stage-8-winter-layup-cold-start.md)
-9. [Stage 9 — Interaction with the enterprise it serves](stage-9-enterprise-interaction.md)
-10. [Stage 10 — Resale, auction and NAV value](stage-10-resale-auction-nav.md)
+9. [Stage 9 — Enterprise interaction](stage-9-enterprise-interaction.md)
+10. [Stage 10 — Resale, auction and NAV](stage-10-resale-auction-nav.md)
 11. [Stage 11 — Failure modes and recovery](stage-11-failure-modes-recovery.md)
 12. [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md)
 
@@ -30,18 +32,20 @@ Persona: AI agent running one 365-day season (`standard` ruleset, canonical open
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | Pass | one registry entry per tool; provider-visible schemas; no shadow |
-| Reachable | Pass | catalog/state gates; tier, delivery, service, cash, lay-up enforced |
-| Executed | Pass | dispatcher → handler → engine → scheduler/Night on live callers |
-| Effective | Pass | wear, fuel, loss, calibration and settlement consume persisted truth |
-| Observable and recoverable | Pass | notices with registered enabling tools and specific codes |
+| Exposed | Pass | machinery/status/repair/refuel tools registered once, provider-visible |
+| Reachable | Pass | catalog load, used mint, tier/cash/delivery gates are state-derived |
+| Executed | Pass | dispatcher → tool → engine; work-order binding and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status, alerts and specific enabling-tool codes |
 | Settled and durable | Pass | ledger, NAV and invariants survive tick/year |
-| Repeatable and economical | Technical pass; economics unmeasured | no runtime 365-day probe; F-EQ-03 planning gap |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |
 
 ## Top findings
 
-- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts`
-- **F-EQ-02 [Low]** `lat.md/machinery-labor.md` stale claim that `applyMachineOdometer` is `realism_v1`-only
-- **F-EQ-03 [Medium]** Catalog travel-speed rating only reaches switch-trip math; work-plan default stays 6 kph
+- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` is cited at `fuel-pricing.ts` but implemented at `machinery.ts:1152`.
+- **F-EQ-03 [Low, partially resolved]** Tractor catalog travel rating reaches switch-trip math only; field-work plans now derive implement/header catalog speed, with a 6 kph fallback.
 
-The advertised identity (utility_tractor_75, T1, 75 hp, 2,800,000¢/1,470,000¢/63,000¢, 0-day-day lead, 7 L/h, 70 L) is present in the current catalog and consumed by live handlers. Prior audit findings on the used-mint basis, cold-start inversion, travel-speed helper, service interval, planter consequence, lay-up binding, enabling tools, contractor substitute wear, alias schemas and cold-resale write are no longer reproducible on current source.
+## Now-fixed items
+
+- **F-EQ-02 (prior Medium/Low): stale `applyMachineOdometer` doc claim RESOLVED.** `lat.md/machinery-labor.md:61` now correctly states the odometer writer runs in `createMachinerySystem`'s unconditional night pass in every ruleset and that `recordMachineDistanceKm` is the realism-only writer; current source matches (`engine/machinery-system.ts:520-529`).
+- Prior claims of caller-controlled prices, double NAV on repair, unwired lay-up and missing auction fees were re-checked and are absent in current source.

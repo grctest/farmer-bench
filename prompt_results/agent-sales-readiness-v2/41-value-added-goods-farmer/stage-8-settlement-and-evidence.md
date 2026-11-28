@@ -1,29 +1,9 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show finished-good cash landing?
+**Committed artifact (committed-artifact).** None of the 12 seed-1 scenarios in `docs/reference/scripted-year-baseline.json` builds a processing line or sells a finished good; `src/farmbench/runner/scripted.ts` has no `build_processing_line`/`process_value_added_batch`/`sell_product` step. There is no committed in-date vs expired cash/inventory delta (finding F-02).
 
-## Design intent
+**Verified reality.** Published prices reach cash (`finishedGoodPriceCentsPerKg` → `sellSpotLot`), spoilage blocks before posting (`EXPIRED_PRODUCT` for batch spoilage), and caller prices are ignored. The mechanic is not cosmetic. The functional defects are the graded-spoilage code (F-01), the missing finished-lot shelf-life read (F-03), and the recently tightened dedup (F-04).
 
-lat.md/validity-evidence#Baselines.
+**Fix (F-02).** Add `value_added_sale`: install a line, process a raw lot, sell in date and assert the catalog-price cash delta; age a second lot past shelf life and assert `EXPIRED_PRODUCT` with zero cash and unchanged inventory.
 
-## Source-verified evidence
-
-- None of the 12 scenarios in `docs/reference/scripted-year-baseline.json` sells a finished good; `src/farmbench/runner/scripted.ts` has no `sell_product`/processing scenario.
-- The price→cash chain is source-verified only (`markets.ts:125-210`).
-- Fixed-seed probe blocked by EIO (README Probe note).
-
-## Verdict
-
-GAP — no committed artifact proves finished-good cash or spoilage rejection.
-
-## Finding (MEDIUM)
-
-No reference-year scenario exercises a processing line or finished-good sale.
-
-**Evidence:** scripted-year-baseline.json; scripted.ts
-
-**Fix:** Add a `value_added_sale` scenario that builds a cheese line, processes a milk lot, sells in date, then ages a second lot and asserts `EXPIRED_PRODUCT` with zero cash delta.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/cli-and-operations.md` (reference year), `lat.md/scoring.md`, `lat.md/crops.md`.

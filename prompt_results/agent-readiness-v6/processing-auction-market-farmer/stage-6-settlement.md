@@ -1,28 +1,24 @@
-# Stage 6 — Settlement (fully functional)
+# Stage 6 — Settlement (Fully functional)
 
-Auction/cull cash, processor receivables and inventory lots post once; the Night settlement helper has a live caller and clears each due item on an absolute ordinal including cross-year dates.
+Auction/cull cash, processor receivables and inventory lots post once; pickups clear once; NAV includes herds, inventory and receivables without double counting.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `postLedgerEntry` (`engine/ledger.ts`), `scoreFarmRun` (`engine/scoring.ts`), `livestockNavValueCents` (`engine/zone-observability.ts`) |
-| Reachable | Pass | source-verified | `createMarketSystem` (`engine/market-system.ts:198`) |
-| Executed | Pass | source-verified | `settleDueProcessing` (`market-system.ts:862`) called at Night (:324) |
-| Effective | Pass | source-verified | due = `kind==='processing'` and `(dueYearIndex ?? yearIndex)*365 + (dueDay ?? 0) <= now`; debit cash / credit receivables |
-| Observable | Pass | source-verified | scheduled items on state |
-| Settled | Pass | source-verified | each due item processed once via the filter; cash/ledger agreement by `accountBalanceCents` |
-| Repeatable | Pass | source-verified | cross-year ordinal handles same-year and next-year pickups |
+| Settled | Pass | source-verified | `postLedgerEntry`, `settleDueProcessing` (live caller `market-system.ts:324`), `cullSettlementCents`, `processorTransportSettlement` |
+| Durable | Pass | source-verified | `assertStateInvariants` scheduled-item/ledger/livestock invariants; `liveStockNavValueCents` (`zone-observability.ts`) |
+| Effective | Pass | source-verified | inventory/head/value change consistently; cash matches ledger |
 
 ## Trace
 
-`settleProcessingItems` posts one `Processor payment: <id>` ledger pair per due item and rederives `finance.cashCents` from the ledger. Auction and cull handlers post immediate cash; `process_livestock` inventory lots flow through `sell_product`. Invariants (`engine/state/invariants.ts#assertStateInvariants`) enforce unique ids and ledger/cash agreement.
+`settleDueProcessing` handles same-year and cross-year due dates and removes each scheduled receivable exactly once. `scoreFarmRun` and zone NAV include surviving herds, inventory and receivables. No double-counting or double-posting found.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Private helper has live Night caller | source-verified | `market-system.ts:324,862` |
-| Cross-year due dates | source-verified | absolute ordinal in filter |
+| Pickups clear once | source-verified | `market-system.ts#settleDueProcessing:862`, caller :324 |
+| NAV includes all buckets | source-verified | `scoring.ts#scoreFarmRun`, `zone-observability.ts` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

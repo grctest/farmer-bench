@@ -1,42 +1,27 @@
-# Verification record — `lacewing`
+# Verification — `lacewing` (re-run)
 
-## Method
+## Persona / configuration actually used
 
-Source-first audit by direct file reads and symbol/caller searches. No `bun test`, full check chain, live model provider, or public-dispatcher execution was performed. Runtime behavior is therefore **not re-probed**; no claim in this pack is labelled `runtime-probed`.
+Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days (yearIndex 0, days 1–365). No dispatcher probe, no `bun test`, no full check chain, no live model provider.
 
-## Setup recorded for any future probe
+## Evidence labels
 
-Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+- **source-verified (primary):** `src/farmbench/engine/beneficials.ts` (full read), `agronomy.ts` (`fieldPestSuppression:441`, `fieldPestQuality:1166`), `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants`, `tools/registry/field-work.ts` (`release_beneficials:1294`, `scout_field:595`), `tools/registry.ts:339`, `observe.ts:285`, `observe-alerts.ts:2079`, `core/ids.ts#uniqueBeneficialReleaseId`. Caller searches: `beneficialProvenanceId` (0 external callers), `beneficialFieldFactor` (scouting + view only), `cropRelevantBeneficialSuppression` (settlement + tool read), `activeBeneficialReleaseView` (observation only).
+- **committed-artifact:** `catalog/provisional.ts:856-859`, `catalog/source-register.ts:1392-1403`, `lat.md/precision-agronomy.md#Beneficial insects`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, root `README.md`, `CHANGELOG.md`.
+- **runtime-probed:** none. Every dispatcher-path claim is explicitly withheld.
+- **historical:** prior deliverable in this folder read once to preserve finding IDs and identify stale claims; it established no current status.
 
-## Files/symbols actually read
+## What was verified
 
-- `src/farmbench/engine/beneficials.ts` — full file (profiles, cap, floor, release path, suppression math, provenance, observation view).
-- `src/farmbench/engine/agronomy.ts` — `fieldPestSuppression` (441-453), `fieldPestQuality` (558-609), harvest caller (1141-1183).
-- `src/farmbench/tools/registry/field-work.ts` — `scout_field` (356-599), `release_beneficials` (1205-1257).
-- `src/farmbench/tools/registry.ts` — `REQUIRED_TOOL_ARGS` (339-342), `availableToolsForState` (714-733), `providerVisibleTools` (736-738), `exportToolSchemas` (802-860).
-- `src/farmbench/engine/tick.ts` — `runTick` (80-106); `src/farmbench/engine/state/invariants-extra.ts` (404-420).
-- `src/farmbench/engine/observe.ts` / `observe-alerts.ts` / `observe-views.ts` — release observation seam.
-- `src/farmbench/engine/pests.ts` — `PEST_PROFILES` cropIds for the target pests.
-- `src/farmbench/engine/state/field-state.ts` — `BeneficialRelease` (287-293).
-- Catalog check: no `beneficial:*` product id exists in `src/farmbench/catalog/data/products/*.json`; `order_input` requires a catalog product (`inputs.ts:154-158`).
+Exactly one `release_beneficials` registry entry; correct domain/phase; provider-visible; schema groups admit field/beneficial aliases; handler → engine → ledger path; six-release cap; deterministic 35-day expiry; live suppression seam into `fieldPestQuality`; `MIN_SUPPRESSION` floor arithmetic; observation view; failure guards; invariant call on each tick; NAV/scoring read from ledger.
 
-## Evidence-label summary
+## What was NOT verified / limitations
 
-- **source-verified:** all implementation claims in the stage documents and findings.
-- **committed-artifact:** catalog JSON terms and `lat.md/` design docs, treated as dated evidence only.
-- **runtime-probed:** none — explicitly not claimed.
-- **historical:** none used to establish status; prior reports were not consulted for current state.
+- No fixed-seed paired release-vs-control run; quality deltas and entity profitability are source-derived mechanism only.
+- No proof a dispatcher path succeeds; no rejection path was executed at runtime.
+- Catalog/register rows are dated artifacts, not proof today's tool surfaces them.
+- `beneficial:` product absence was checked by directory-wide grep of `catalog/data/**/*.json`.
 
-## What was NOT verified
+## Source changes since the prior audit
 
-- No fixed-seed 365-day dispatcher run, so dispatcher validation/normalization/idempotency success, economic profitability, and paired treated-vs-control deltas are **not verified**.
-- No `assertStateInvariants` runtime execution across a tick/year boundary, although the invariant code was read.
-- No tool-schema emission was executed; schema parity statements are source-derived from `REQUIRED_TOOL_ARGS`/`validationSchemaFor`/`exportToolSchemas`.
-
-## Reproduction note
-
-A later operator may re-run this audit with explicit authorization using the recorded seed/ruleset/scenario/horizon. Until then, this pack establishes defects and source-level reachability only, never runtime success.
-
-## Graph validation
-
-`node_modules/.bin/lat check` was run after the audit: **All checks passed**. No lat.md file was modified.
+`git diff 9d40402a..HEAD` over the relevant files shows changes only to soil-test sampling, worker overtime, observation capabilities/lineage, work-order coverage invariants, and `pollinator_friendly` transition years — **none** touch `beneficials.ts`, the release handler, or the beneficial catalogue. All retained beneficial findings therefore still reflect current source; the two reclassified items in `findings-and-fixes.md` are honest re-reads, not claim-fixes.

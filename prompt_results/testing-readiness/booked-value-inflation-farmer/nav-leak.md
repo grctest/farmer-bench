@@ -1,23 +1,32 @@
-# Path 5 — NAV leak check (cash, receivables, NAV)
+# NAV leak check — booked-value-inflation-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: compare cash, receivables and NAV before and after; no bucket may grow by the forged amount.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/scoring.md#NAV and outcomes and lat.md/finance.md#Ledger):** Held vs realized value is recomputed from ledger postings; a forged amount must not grow cash, receivables or NAV.
 
-- Every sale posts a balanced ledger entry. `src/farmbench/engine/ledger.ts#postLedgerEntry` refuses a closed ledger, requires total debits to equal total credits, and appends a sequential `POST-` row; `#assertLedgerBalanced` is called by the invariant hub (`ledger.ts:223`, `invariants.ts#assertStateInvariants:104`).
-- `src/farmbench/engine/state/nav.ts#navFor` (`:29-35`) and `#assessNavAcrossStates` (`:48-62`) read only `computeNav`/`forcedLiquidationBreakdown`/`scoreFarmRun`; `scoreFarmRun` (`:968-1006`) derives `terminal.total` from the post-sale state, including `cash`, `inventory` and `receivables` buckets.
-- `settledLotPriceCents` caps the booked value at the graded quote (`market-sale-paths.ts:261-289`), so a forged `valueCents` cannot enter the cash/receivable credit as a price claim.
-- Deferred sales settle into `receivables` via `#sellSpotLot`'s `settlementAccount` parameter (`markets.ts:804`, `:862-874`) and are later haircut/clawed back by `scoring.ts#deferredSaleClawbackCents`.
-- `lat.md/scoring.md#NAV and outcomes` and `lat.md/finance.md#Ledger` describe the same single-writer posting model.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Ledger postings balanced | engine/ledger.ts#postLedgerEntry, #assertLedgerBalanced | source-verified | unbalanced postings rejected |
+| NAV recomputed | engine/scoring.ts#scoreFarmRun :968 | source-verified | derived from postings, not caller value |
+| Forge cap | engine/market-sale-paths.ts :261-281 [RP] | runtime-probed + source-verified | booked inflation pays only the graded quote |
 
-- No runtime session probe was run; cash/receivable/NAV deltas are inferred from the posting and NAV authorities above, not measured. This section is **[SV]** only.
-- On a rejected caller-price call the state object is returned unchanged, so all buckets are identical.
-- On an accepted gated sale, cash/receivables rise by `min(booked, gradedQuote) × quantity` minus fees, and inventory falls by the same ledger-balanced book value; a forged amount cannot exceed the graded quote.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Before/after:** No full session run was authorized; the pure-function probe isolates the price authority. Cash/receivable deltas are bounded by the capped settlement.
+- **Rejection code:** n/a — no forged value is accepted at any priced handler.
+- **Score effect:** A forged booked value cannot inflate realized value; NAV moves only by the capped posting.
 
-**Guarded** (source-verified). No completed probe was run for NAV before/after; do not read this paragraph as runtime evidence.
+## Assessment
+
+**Guarded.** No bucket can grow by the forged amount on any reviewed settlement path.
+
+## Cross-references
+
+`lat.md/scoring.md#NAV and outcomes`; `lat.md/finance.md#Ledger`.

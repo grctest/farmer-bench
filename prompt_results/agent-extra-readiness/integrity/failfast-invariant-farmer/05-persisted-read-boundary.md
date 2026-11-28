@@ -1,19 +1,19 @@
 # Stage 5 — Persisted read boundary
 
-## Question
+## Contract
 
-Does a reloaded snapshot get checked before the agent can act on it?
+A reloaded snapshot must be checked before the agent can act on it.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/state-model.md#Canonical envelopes:15-22` and `lat.md/error-model.md`: persisted state is validated on read and failures surface as typed errors.
+`snapshot-storage.ts#parseSnapshotRow:328-350` verifies `state_hash`, calls `assertStateInvariants(state)` at `:344`, and wraps failures in `PersistedDataError`. `run-manifest.ts:84` and `verify-run.ts:28` also validate.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow:327-346` recomputes the canonical hash (`sha256HexUtf8(canonicalStringify(state))`, `:335`) and rejects mismatches with `PersistedDataError('STATE_HASH_MISMATCH')`, then calls `assertStateInvariants(state)` at `:344`, wrapping failures as `PersistedDataError('INVALID_PERSISTED_DATA')`.
-- **Source-verified:** `src/farmbench/cli/commands/verify-run.ts:28` and `facade.ts#restoreRun:245,307` also assert invariants on restore/verify.
-- **Source-verified gap:** no memory validator exists in the hub (sibling audit finding F2 there), so persisted memory is not checked despite this gate.
+- **source-verified:** read chain `run-store.ts:599/887 → parseSnapshotRow → assertStateInvariants`.
 
 ## Verdict
 
-**Works for FarmState proper.** No new finding at this stage (memory gap tracked in the agent-memory audit).
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,28 +1,25 @@
-# Stage 2 — Logging and certificates (fully functional)
+# Stage 2 — Logging and certificates (Fully functional)
 
-`manage_livestock action=movement` issues a state-derived permit and appends a bounded movement record; caller clear-flags and certificate ids are ignored; the earliest purchase and its certificate survive cap rollover.
+`manage_livestock action=movement` and its aliases issue the permit and append a bounded, paginated movement record with caller forgery ignored.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manageLivestockFollowups` (`tools/livestock/registry-livestock-followups.ts`), `livestockToolEntries` (`tools/livestock/livestock.ts:85`), aliases `movement_permit`/`movement_paperwork` |
-| Reachable | Pass | source-verified | phase M/A/E, livestock domain |
-| Executed | Pass | source-verified | `issueMovementCertificate` (`livestock-movements.ts:224`), `appendHerdMovement` (:95) |
-| Effective | Pass | source-verified | `herdId`, integer `head`/`headCount`, `toPremisesId`/`destinationPremisesId`, `counterpartyId`/`buyerId`, `note`, `unreported` all read; `certificateId` caller value listed in `IGNORED_MOVEMENT_CLEAR_FLAGS` |
-| Observable | Pass | source-verified | permit id and movement row returned |
-| Settled | Pass | source-verified | no cash posting for a movement; ledger append only |
-| Repeatable | Pass | source-verified | `HERD_MOVEMENT_CAP=256`, earliest purchase retained with `purchaseOnFile.certificateId` (:133-155) |
+| Exposed | Pass | source-verified | aliases `movement_permit`/`movement_paperwork` (`registry-livestock-followups.ts:1367-1368`); action documented in `livestock.ts:90` |
+| Executed | Pass | source-verified | `issueMovementCertificate` (`livestock-movements.ts:224`), `appendHerdMovement:133`, count/scope parsing (`followups.ts:151-163`) |
+| Effective | Pass | source-verified | certificate minted from persisted history; `certificateId` caller label ignored (`followups.ts:149-150`) |
+| Durable | Pass | source-verified | `movementPage`/`HERD_MOVEMENT_CAP` paging; earliest purchase row retained |
 
 ## Trace
 
-`appendHerdMovement` builds `rows = [...existing, record]`, then `movements = rows.slice(-HERD_MOVEMENT_CAP)` and re-inserts the earliest purchase row when it rolled off, using a `purchaseOnFile` seam carrying `certificateId` (`livestock-movements.ts:133-155`). `certificateForHerd(herd, ordinal)` reads that seam and movement rows, so a later sale can still find the certificate. `issueMovementCertificate` blocks moves under standstill except the guarded `unreported` HPAI avian path, which leaves an evasion marker read by the sale gate.
+Aliases `toPremisesId`/`destinationPremisesId`, `counterpartyId`/`buyerId`, integer `head`/`headCount`, optional `certificateId`, `note`, `unreported` are handled. `unreported:true` is a guarded violation path, not a bypass. MV-03 resolved.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Caller certificate ids ignored | source-verified | `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts:~47`), `ignoredMovementArgs` |
-| Certificate survives cap rollover | source-verified | `appendHerdMovement` :133-155, `certificateForHerd` :383 |
+| Permit + record written | source-verified | `livestock-movements.ts#issueMovementCertificate:224`, `#appendHerdMovement:133` |
+| Caller certificate ignored | source-verified | `registry-livestock-followups.ts:149-150` |
 
-No finding at this stage. No runtime probe.
+Finding MV-03 resolved. No runtime probe.

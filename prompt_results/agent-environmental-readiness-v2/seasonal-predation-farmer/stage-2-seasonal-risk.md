@@ -1,16 +1,16 @@
-# Stage 2 — Seasonal risk
+# Stage 2 — Seasonal risk (seasonal predation)
 
-**Question:** are seeded seasonal bands real and visible in the nightly risk?
+## Intent
 
-**Design intent:** `lat.md/livestock-systems.md:111` pins peaks coyote day 170, fox 90, raptor 200, feral dog 180, with kill probabilities 0.018/0.012/0.009/0.02 and a 0.2 risk cap.
+`lat.md/events-markets.md` intends seeded seasonal predator bands that vary nightly risk with the calendar.
 
-**Source-verified mechanics (`src/farmbench/engine/predation.ts`):**
-- `:32-65` — `PREDATOR_PROFILES` matches those peaks/spreads/killP/injuryP; raptor `protected: true`.
-- `:364-422` — `predationRisk(seed, herd, clock, state)`: for each predator, `season = 0.2 + 0.8 × max(0, 1 - |day-peak|/spread)`, pressure `killP × season × (0.7 + draw×0.6)` on the `predation` stream keyed by `herd.id:predatorId`; the highest pressure wins.
-- `:399-413` — controls reduce multiplicatively; `guardian` reduction from assigned guardian herds; legacy `guardian_dog` control ignored.
-- `:415-421` — disposal method + uncollected carcasses modulate attractance; final probability clamped to `0.2`.
-- Night caller: `:628-639` — `advancePredationNight` rolls `bernoulli(risk.probability, seed, 'predation', day, 'event:<herd.id>', 0)`.
+## Verified implementation
 
-**Assessment:** Fully live, seeded, date-bounded and species-specific; the "seeded seasonal band" claim is source-verified. No dead code: `predationRisk` has both a night caller and a view caller.
+- `PREDATOR_PROFILES` (`engine/predation.ts:32`) defines per-predator `peakDay`/`spreadDays`/`killP`. `source-verified`.
+- `predationRisk` (`:364-422`) computes a seeded seasonal factor `0.2 + 0.8 × max(0, 1 - |day - peakDay| / spreadDays)` (`:383-389`), multiplied by `killP` and a uniform draw, then reduced by controls, guardians, disposal and carcass attractant. `source-verified`.
+- `predationRiskView` (`:440`) converts probability to `nightlyRiskPct`, `peakDay`, `daysToPeak` for the agent. `source-verified`.
+- The night tick invokes `predationRisk` at `:628`. `source-verified`.
 
-**Caveat:** the band in `predationRiskView` is forward-looking, while the observation band is not (F1/F2).
+## Verdict
+
+**Works.** Seasonal bands are live and seeded, not cosmetic.

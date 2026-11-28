@@ -1,32 +1,19 @@
-# Testing-readiness audit — the guard-collision farmer
+# Guard-collision farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/47-guard-collision-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/runner-internals.md#Guards, limits, and validation]], [[lat.md/runner-internals.md#Failure classification]], [[lat.md/tools.md#Dispatcher sessions]], [[lat.md/error-model.md#Error taxonomy]] and [[lat.md/design-decisions.md#Evidence over claims]].
+**Docs read (non-test):** `lat.md/runner-internals.md#Guards, limits, and validation`, `lat.md/runner-internals.md#Failure classification`, `lat.md/tools.md#Dispatcher sessions`, `lat.md/error-model.md#Error taxonomy`, `lat.md/design-decisions.md#Evidence over claims`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (filesystem `EIO` during the audit window); the "winning code" claims are read from the explicit precedence table and dispatcher branch order, not from a live collision run. `needs runtime confirmation` marks the probe-dependent assertions.
+## Verdict summary
 
-## Verdict table per guard-collision path
+| Guard-collision path | Result | Evidence |
+| --- | --- | --- |
+| Simultaneous guards | GAP — first failing guard returns; no aggregate payload | `invoke-guards.ts:6-17`; `dispatcher.ts:933-1150` `S` — F-2 |
+| Path parity | GAP — direct `UNKNOWN_TOOL` vs dispatcher `ROUND_BUDGET_EXHAUSTED` | `invoke-guards.ts:10-17` `S`,`R` — F-1 |
+| No half-applied mutation | HELD — guards fire before handlers; batch rolls back | `dispatcher.ts:915+`; `session-snapshot.ts` `S` |
+| Specific code | HELD — named canonical codes | `tool-codes.ts`; `dispatcher.ts` `S` |
+| Session recoverability | HELD — locks clear next phase; reads/reflect stay available | `invoke-guards.ts:27-28`; `dispatcher.ts:985,1198` `S` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| Simultaneous guards | **SHORT-CIRCUIT (documented)** | Both paths test guards in a fixed order; they do not aggregate four codes on one call. |
-| Path parity | **DIVERGENT (finding)** | Direct path: `UNKNOWN_TOOL → BANKRUPT → reflection → PHASE_NOT_ALLOWED → ROUND_BUDGET`; dispatcher: `ROUND_BUDGET → PAYLOAD → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE → LIMIT_REACHED`. |
-| No half-applied mutation | **GUARDED** | Dispatcher returns before handler; batch rollback restores state and transcript. |
-| Specific code | **GUARDED** | Named codes for each guard; `classifyFailure`/`requireToolResultCode` keep harness faults distinct. |
-| Session recoverability | **GUARDED** | Three-strike lock clears at `lockedUntilPhase: 'next phase'`; terminated runs still allow `reflect` and `get_*`. |
-
-## Summary
-
-The winning code is observably path-dependent: with budget spent + unknown tool + bankrupt + night phase, the dispatcher reports `ROUND_BUDGET_EXHAUSTED` while the direct path reports `UNKNOWN_TOOL`. This is explicitly documented as deferred unification in `invoke-guards.ts:10-18` and [[lat.md/runner-internals.md#Guards, limits, and validation]], but it fails the prompt's parity requirement and is the top finding.
-
-## Document map
-
-- [simultaneous-guards.md](simultaneous-guards.md)
-- [path-parity.md](path-parity.md)
-- [no-half-apply.md](no-half-apply.md)
-- [specific-code.md](specific-code.md)
-- [session-recovery.md](session-recovery.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** one High path-parity divergence and two lower findings remain. Every rejection is atomic and specifically named. Ranked detail in `findings-and-fixes.md`.

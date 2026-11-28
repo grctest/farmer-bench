@@ -1,27 +1,27 @@
 # Stage 5 — Task assignment, review and delegation
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `settle_elevator` lot/location/lien/standing checks | `src/farmbench/tools/registry/logistics.ts:1352-1473` | source-verified |
-| `NOT_AT_ELEVATOR` | `src/farmbench/tools/registry/logistics.ts:1381-1418` | source-verified |
-| `ORG_OWNER_ID` binding in creator/lease paths | `src/farmbench/tools/registry/community.ts:1439-1452` | source-verified |
-| Alias normalisation | `src/farmbench/tools/registry-types.ts:325` | source-verified |
+| Sale validates lot/slot/counterparty | `src/farmbench/tools/registry/logistics.ts:625-636`; `advanced-systems.ts:541-636` | source-verified |
+| `ORG_OWNER_ID` binding authority | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
+| Alias normalization | `src/farmbench/tools/registry.ts:306-310` | source-verified |
+| Caller price/grade ignored | `src/farmbench/tools/registry/advanced-systems.ts:611-664` | source-verified |
 
 ## Complete trace
 
-- Replay guard runs first, then lot lookup, sale gate, lien guard, location, blacklist and price derivation; any failure returns unchanged state.
-- Caller price/basis/premium are accepted for compatibility but never used in live lot settlement.
-- No caller grade label overrides `buildSettlementTicket`.
+- `settle_negotiated_sale` validates session/lot/quantity/price band/standing before `sellSpotLot`; rejection leaves state unchanged.
+- Slot booking validates hours/slots and capacity before consuming a booking (`logistics.ts:1195-1206`).
+- Authority default gap is shared with community tools (CR-02/FB-03 analogue); buyer sale itself derives terms from engine state.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- A rejected delivery neither mints cash nor loses the lot.
-- Caller-supplied price/grade cannot override the authoritative ticket.
+- Rejected delivery rolls back — yes. Aliases normalize — yes. No caller price/grade override — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- EL-03 (Low) (admission source), EL-04 (Low) (ticket id).

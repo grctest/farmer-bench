@@ -1,49 +1,47 @@
-# Nitrogen-MRTN steward farmer — agent readiness v6 (source-only)
+# Nitrogen-MRTN steward farmer — agent readiness v6 (source-only re-run)
 
-A source-only audit of the MRTN/nitrogen-math tech tree through the public tool surface; no runtime success or persona profitability is claimed.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC), by direct reads after commits `d65e9624` and `b22a8a34`. Prior v6 deliverables (2026-11-27 20:11) are **historical** leads only; every gap below was re-opened in current source.
 
-**Overall verdict: Partially functional**
+**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
 
-- **Technical support:** Partially functional — soil tests, credited-rate ordering, fall/wet timing gates, beta uptake, harvest export and manure accounting have live callers; nitrate-credit decay is an uncalled helper and the MRTN read tool publishes a raw band instead of the credited rate the order builder enforces.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day fertility-season probe was run; generic reference profitability does not establish this persona.
+## Overall verdict: Partially functional
+
+- **Technical support:** Partially functional. Soil-test, MRTN guidance, product-ordering, fertiliser/lime application, uptake/export and (where reachable) manure are source-supported with live callers and Night settlement. Two residual helper seams remain (V29-01, V29-03); the guidance tool was substantially improved in recent commits (V29-02 downgraded).
+- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day nutrient-season probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
 
 ## Scope
 
-Seven stages of prompt 29 §3; conventional fertilizer economics only, no tillage/pest/irrigation/marketing except where a nutrient decision changes them.
+Seven stages of prompt 29 §3: orientation, guidance, application, timing, uptake/export, manure overlap, profit. Tillage, pest control, irrigation hardware and marketing are excluded except where a nutrient decision changes them.
 
-## Method and evidence
-
-- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
-
-- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
-
-- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Severity counts
+## Severity counts (current)
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
-| Low | 1 |
+| Medium | 1 |
+| Low | 3 |
 
 ## Stage documents
+
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Guidance | Partially functional | [stage-2-guidance.md](stage-2-guidance.md) |
-| 3 | Application | Fully functional | [stage-3-application.md](stage-3-application.md) |
+| 3 | Application | Fully functional by source | [stage-3-application.md](stage-3-application.md) |
 | 4 | Timing | Partially functional | [stage-4-timing.md](stage-4-timing.md) |
-| 5 | Uptake and export | Fully functional | [stage-5-uptake-export.md](stage-5-uptake-export.md) |
-| 6 | Manure overlap | Fully functional | [stage-6-manure-overlap.md](stage-6-manure-overlap.md) |
+| 5 | Uptake and export | Fully functional by source | [stage-5-uptake-export.md](stage-5-uptake-export.md) |
+| 6 | Manure overlap | Not verifiable (reachability-limited) | [stage-6-manure-overlap.md](stage-6-manure-overlap.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **V29-01 (Medium)** — Advertised nitrate-credit decay has no production caller (engine/nutrient-timing.ts#nitrateCreditDecay:126)
-- **V29-02 (Medium)** — MRTN read tool publishes the raw band, not the credited rate the builder enforces (observe.ts#get_corn_mrtn_n_rate_band:676; nutrient-recommendations.ts#authoritativeCreditedNRecommendation:454; registry-work-orders.ts:1113)
-- **V29-03 (Low)** — Credit-band constants are dead metadata (nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND:177; #ALFALFA_NITROGEN_CREDIT_BANDS:214)
+1. **V29-01 (Medium)** — `nitrateCreditDecay` (`nutrient-timing.ts:126`) still has no production caller; whole-tree search finds only its definition.
+2. **V29-02 (Low, downgraded from Medium)** — the MRTN read tool now applies the latest nitrate-test credit to the band bounds and reports manure/legume/OM credits as `appliedToBand:false` with `evidenceStatus:'provisional'` (`observe.ts:769-823`), but still does not emit the builder's final credited `rateLbNPerAcre`/`creditKinds`.
+3. **V29-03 (Low)** — `SOYBEAN_NITROGEN_CREDIT_BAND`/`ALFALFA_NITROGEN_CREDIT_BANDS` (`nutrient-recommendations.ts:177,214`) remain dead metadata; live path uses point constants.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.
+## Now-fixed / re-verified fixed items
+
+- **V29-02 — SUBSTANTIALLY FIXED (re-verified).** Prior "publishes the raw band, not the credited rate" claim is no longer accurate: `observe.ts#get_corn_mrtn_n_rate_band` now subtracts the valid nitrate credit from band min/max (`:769-776,785-786`), reports `nitrateCredit`, `nitrogenCredits`, `adjustmentsApplied` and a `limitation` string, and marks unmodelled credits explicitly (`:810-823`). Downgraded Medium→Low residual; the read tool is correctly labelled provisional.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

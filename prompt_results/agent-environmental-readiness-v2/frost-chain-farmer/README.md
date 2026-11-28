@@ -1,31 +1,39 @@
 # Frost-chain farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** Stand kill, grade downgrade, arming, nightly resolution and a structural buffer are all wired into state and cash, but arming has no forecast lead time, the harvest gate ignores the structural buffer, protection capacity is unbounded, and the frost events are unreachable on the example seed.
+**Verdict: Partially ready — kill/grade/arming/buffer mechanics exist, but frost is dormant in the example year and arming has no forecast lead time or capacity bound.**
 
-Lens: the full frost chain — stand kill, harvest-grade gates, forecast arming, protection capacity and a structural buffer. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes run with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
+Lens: The full frost chain — stand kill, harvest-grade gates, forecast arming, protection capacity and a structural buffer. Persona: an AI agent playing a fixed-seed (`"1"`) 365-day season through the public tool surface, with no live model provider. This is a **source-first re-audit against the current tree**: every section-4 symbol was opened and its callers traced. Evidence tags: `[source-verified]` = direct file/symbol read; `[runtime-probed]` = probe executed with Node 26 type-stripping (no `bun` binary); `[committed-artifact]` = checked-in reference/golden file. No source, tests, config, `lat.md/`, prompts, or golden/reference artifacts were modified.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Stage and frost damage visible; forecast-night lead time is not.
-- [stage-2-planting-gate.md](stage-2-planting-gate.md) — Tender gate blocks/refuses sowing with a real crop list.
-- [stage-3-stand-kill.md](stage-3-stand-kill.md) — Graded kill factor mutates stands, including buffer and guard.
-- [stage-4-harvest-grade-gate.md](stage-4-harvest-grade-gate.md) — Grade risk reaches lot value, but the gate ignores structural buffer.
-- [stage-5-forecast-arming.md](stage-5-forecast-arming.md) — Paid arm resolves the same day, not ahead of a forecast night.
-- [stage-6-capacity-and-buffer.md](stage-6-capacity-and-buffer.md) — Structural buffer is real and capped; protection capacity is not.
-- [stage-7-profit.md](stage-7-profit.md) — No frost event on seed 1; counterfactual is a synthetic yield injection.
+- [stage-1-orientation.md](stage-1-orientation.md) — Tender crops/stage visible; forecast night lows not composed.
+- [stage-2-planting-gate.md](stage-2-planting-gate.md) — Gate reachable and applies the structural buffer.
+- [stage-3-stand-kill.md](stage-3-stand-kill.md) — Kill is a real factor that mutates the stand, but dormant on the audit seed.
+- [stage-4-harvest-grade-gate.md](stage-4-harvest-grade-gate.md) — Gate omits the structural buffer that other stages apply.
+- [stage-5-forecast-arming.md](stage-5-forecast-arming.md) — Arming has no forecast lead time despite "next night" wording.
+- [stage-6-capacity-and-buffer.md](stage-6-capacity-and-buffer.md) — Buffers are bounded/real; protection has no capacity limit.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a synthetic yield injection.
 
 ## Key design docs
 
-`lat.md/crops#Planting timing and weather losses`, `lat.md/crops#Yield and harvest`, `lat.md/weather#Field weather`, `lat.md/land-water#Irrigation hazards and frost`, `lat.md/land-water#Water operations`, root `README.md`.
+`lat.md/crops.md#Planting timing and weather losses`, `lat.md/weather.md#Field weather`, `lat.md/land-water.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, root `README.md`.
 
 ## Key symbols
 
-`timing-curves.ts#frostKillFactor`; `weather.ts#frostHarvestGate`; `water-rights.ts#FROST_TENDER_CROPS`, `#frostPlantingGate`, `#frostProtectionOutcome`, `#frostProtectionEligibility`; `water-operations.ts#armFrostProtection`, `#advanceWaterOpsNight`, `#FROST_GUARD_BUFFER_C`; `protected-cultivation.ts#frostBufferC`; `agronomy.ts#frostKillGate`; `crop-completion.ts` frost settlement.
+`timing-curves.ts#frostKillFactor`; `weather.ts#frostHarvestGate`; `water-rights.ts#FROST_TENDER_CROPS`, `#frostPlantingGate`, `#frostProtectionOutcome`; `water-operations.ts#armFrostProtection`, `#advanceWaterOpsNight`; `protected-cultivation.ts#frostBufferC`; `observe.ts#buildObservation`.
 
-## What works (source-verified)
+## What works (source-verified / runtime-probed)
 
-The planting gate is enforced in work-order creation (`registry-work-order-planting.ts:1160-1204`); nightly chill credits a real kill factor (`agronomy.ts:1344-1358`); harvest frost risk is priced into lot value (`crop-completion.ts:2116-2120,2166-2168`); `manage_water_ops frost` books an 18,000-cent arm (`registry/water-operations.ts:49-82`), and `advanceWaterOpsNight` stamps a guarded night (`water-operations.ts:322-394`); protected structures add up to 4 °C (`protected-cultivation.ts:83-96`).
+- [source-verified] Frost survival is persisted and cannot be overwritten by a weaker guard (`water-operations.ts:333-343`).
+- [source-verified] Harvest override risk is priced into lot value (`crop-completion.ts:2116-2168`) and the planting gate applies the structural buffer (`registry-work-order-planting.ts:1174-1178`).
+- [source-verified] Three distinct structure buffers are real and bounded (`protected-cultivation.ts:83-96`).
 
-## What is broken (source-verified / probed)
+## What is broken or missing for an AI agent (source-verified / runtime-probed / committed-artifact)
 
-`[runtime-probed]` No frost event fires and no spring/autumn day reaches −2.2 °C on seed `"1"`, so the calibrated frost chain is dormant; arming uses the current day's tMin as "forecast" and targets that same day; the harvest gate is called without `protectedBufferC`; there is no cap on simultaneous frost arms. See [findings-and-fixes.md](findings-and-fixes.md).
+- [runtime-probed] 0 frost events on seed "1" and no tender-condition day after run day 31; the chain is dormant in the example year.
+- [source-verified] Arming uses same-day `dailyWeather(seed, clock.day).tMinC` and targets the same day despite "next night" wording; harvest call sites omit `protectedBufferC`; no capacity bound.
+- [committed-artifact] All seeds unprofitable; the counterfactual is a 160/55 bu/ac injection.
+
+## Findings
+
+7 current (reproducing) findings: C-01, C-02, C-03, C-04, C-05, C-06, C-07. See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes, and the list of previously reported items that no longer reproduce.

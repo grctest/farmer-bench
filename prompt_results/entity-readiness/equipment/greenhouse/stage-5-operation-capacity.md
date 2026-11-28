@@ -1,39 +1,30 @@
 # Stage 5 — Operation and capacity
 
-**Entity:** `greenhouse seam / protected structures` · **Verdict: Functional**
+**Entity:** greenhouse seam / protected structures · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_greenhouse` (`tools/registry/greenhouse.ts:38-241`, one tool, actions enable/disable/service/climate/scout/beneficials/status); `sell_structure`; keys `action`, `fieldId`, `mode`, `setpointC`, `beneficialId` in `input-schema-fallbacks.json#manage_greenhouse` | source-verified |
-| Handler | `tools/registry/greenhouse.ts#invoke` switch (`:57-237`) → `enableGreenhouseClimate` `:60`, `setGreenhouseClimate` `:95`, `scoutGreenhouse` `:112`, `releaseBeneficials` `:164`, `serviceGreenhouseClimate` `:74` | source-verified |
-| Engine mutation | `engine/greenhouse-climate.ts#enableGreenhouseClimate` (`:90`), `#disableGreenhouseClimate` (`:128`), `#setGreenhouseClimate` (`:148`), `#greenhouseDiseaseFactor` (`:196`), `#greenhouseSettlementDiseaseFactor` (`:246`), `#advanceGreenhouseNight` (`:313`), `#scoutGreenhouse` (`:410`), `#releaseGreenhouseBeneficials` (`:454`); `engine/labor-system.ts:698`, `engine/agronomy.ts:1174` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `manage_greenhouse action=scout/beneficials` (`greenhouse.ts:112,177`) | source-verified |
+| Handler | `scoutGreenhouse:410`, `releaseGreenhouseBeneficials:454` | source-verified |
+| Night advance | `advanceGreenhouseNight:313` via `labor-system.ts:698` | source-verified |
+| Energy / water | `greenhouseEnergyFactorForDay:275+`; `water-operations.ts#waterSystemStatus:201` | source-verified |
+| Work-order binding / ledger | `greenhouse.ts` paid handlers; `ledger.ts:141` | source-verified |
+| Invariant | `invariants-extra.ts:1008`; `tick.ts:103` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Scout/beneficial actions live | `greenhouse.ts:110-185`; `greenhouse-climate.ts:410,454` | source-verified | Executed | PASS |
-| Night advances each active crop once | `greenhouse-climate.ts:313` via `labor-system.ts:698` | source-verified | Settled | PASS |
-| Water draw from persisted supply | `waterSystemStatus` via `livestock-tick.ts:373` | source-verified | Effective | PASS |
+| Scouting/beneficials bind owner hours and are idempotent | `greenhouse.ts:112,177`; `scoutGreenhouse:410` | source-verified | Executed | PASS |
+| Each night advances every active crop once | `labor-system.ts:698` | source-verified | Executed | PASS |
+| Energy + water debited through ledger/water status | `greenhouseEnergyFactorForDay`; `water-operations.ts:201` | source-verified | Settled | PASS |
+| Rejected action rolls back | handler rejection paths | source-verified | Recoverable | PASS |
+| Capacity limits refuse unholdable transplant count | seam + work-order capacity gates | source-verified | Reachable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none.
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

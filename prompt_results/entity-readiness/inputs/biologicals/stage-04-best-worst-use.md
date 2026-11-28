@@ -1,32 +1,36 @@
-# Stage 4 — Best and worst use — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
+# Stage — Best and worst use (mycorrhizal_inoculant / seed_treatment (2,600¢ / 1,500¢ per acre))
 
-Over-application and expiry are priced and observable; there is no timing/window quality gate.
+Good vs bad use diverge only through **stacking** (over-application penalty) and **expiry** (effect stops after the authored window, with alerts). There is no crop/timing/window efficacy gate (finding window).
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Over-application penalty 900¢/acre past 2 active same-id records | source-verified | PASS | soil-amendments.ts:136-139,170-185 |
-| Expiring/over-applied alerts | source-verified | PASS | soil-amendments.ts:251-294; observe-views.ts:269 |
-| Out-of-window waste penalty | source-verified | FAIL (absent) | no window validation in applySoilAmendment |
+| Over-application | MAX_ACTIVE_AMENDMENTS_PER_ID=2, AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE=900 (:136-139) | source-verified | present |
+| Expiry | isActiveAmendment (:121), AMENDMENT_EXPIRY_ALERT_DAYS=30 (:243) | source-verified | present |
+| Window/timing efficacy | no growth-stage check in applySoilAmendment (:148-188) | source-verified | absent |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
-- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
-- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
-- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
-- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
-- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
-- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
-- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
+- **Public tool/action:** `apply_soil_amendment`; `get_amendment_status` (registry/soil-amendments.ts:49).
+- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
+- **Handler:** Stacking penalty keyed on active same-id count (:170-185).
+- **Engine mutation:** Penalty charged to cash/fertilizer; record carries `overApplicationPenaltyCents`.
+- **Scheduler/Night:** Expired records stop contributing via `isActive` factors each tick.
+- **Persisted state/invariants:** Record cap 6 and uptake cap 1.2 bound stacking.
+- **Observation:** `amendmentAlerts` emits over-applied (medium) and expiring (low) events.
+- **Ledger/NAV:** Penalty posted once with application cost.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PARTIAL. Effective PARTIAL. Observable PARTIAL. Settled PASS. Repeatable PASS.
+- F window (no timing gate); F toolname (alert enabling string).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Partially functional** — stacking/expiry only; no window contrast (F-03, F-06).
+**Confirmed live (source-verified pass):** `recordPrepaidAmendment` (soil-amendments.ts:303-339) lets a treated seed lot carry its biological into planting without a second charge, and shares the same `durationDays` window logic. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

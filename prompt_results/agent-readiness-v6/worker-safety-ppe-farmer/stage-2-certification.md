@@ -1,22 +1,19 @@
-# Stage 2 — Certification (worker-safety and PPE farmer)
+# Stage 2 — Certification — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional (technical).** Hiring/training/workforce certification actions use closed exam allowlists, seeded exams, cost/cap gates, and are enforced at spray/haul/equipment/task activation. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `hire_worker certifications=...` | worker role, certifications array | `laborToolEntries` `src/farmbench/tools/registry/labor.ts:311` | persists worker certs; `evaluateWorkSafety` (`src/farmbench/engine/safety.ts:70`) gates tasks | Night rolls read certs | `OPERATOR_NOT_QUALIFIED` codes | source-verified |
-| `train_worker certification=...` | cert id, worker id | `laborTrainingToolEntries` `src/farmbench/tools/registry/labor-training.ts:26` | `attemptCertification` (`src/farmbench/engine/workforce.ts:957`) validates `CERT_EXAM_IDS`, dedupes, caps attempts, charges exam | seeded exam result persisted | `CERT_RETRY_COOLDOWN`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | source-verified |
-| `manage_workforce action=certify` | cert id, worker id | `workforceToolEntries` `src/farmbench/tools/registry/workforce.ts` | same engine authority as above | — | roster/gaps reads | source-verified |
-| `schedule_safety_inspection`, `complete_safety_inspection` | inspection id | `laborToolEntries` :2083, :2161 | engine helpers `safety.ts:233,268` | deadline and completion notices | WSP-2 closed | source-verified |
+| `hire_worker certifications=...` | certification list | labor registry | `attemptCertification` seeded exam outcomes; no caller-forgeable pass | roster persisted | cert allowlist and skill observable | source-verified |
+| `train_worker certification=...` | cert id, worker | labor-training registry | cost/skill gates; duplicate credentials rejected | roster updated | training result reported | source-verified |
+| `manage_workforce action=certify` | action, worker, cert | workforceToolEntries | same certification authority | none | standing roster read | source-verified |
 
 ## Complete trace
 
-`attemptCertification` checks the worker exists, the certification is in `CERT_EXAM_IDS`, that it is not already held, that the attempt cap is not exceeded, that the retry cooldown has elapsed and that cash covers the exam fee, then rolls a seeded exam outcome and posts a balanced ledger entry. `isSafetyCertified` (used by `rollInjury`) and `evaluateWorkSafety` are the enforcement readers, so a credential cannot be forged by a caller label. Task activation re-derives operator state through `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` and `src/farmbench/engine/task-assignments.ts#cdlGateForHaul`.
-
-## Findings raised in this stage
-
-- None. WSP-2 (missing inspection tools) is closed in current source.
+Certification ids are allowlisted, exams are seeded, cost/skill gates are enforced and duplicate credentials are rejected. The gate is consumed at spray/WPS/CDL and task activation (`activateOperationWorkOrder`, `cdlGateForHaul`), and injured workers are refused (`rollInjury`). No blocker.

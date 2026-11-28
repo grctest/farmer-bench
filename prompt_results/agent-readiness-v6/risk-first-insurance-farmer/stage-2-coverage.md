@@ -1,48 +1,48 @@
 # Stage 2 — Coverage
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F16-01 fixed and re-verified).
 
 ## Scope
 
-`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies.
+`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; crop profile/APH derivation, sales-closing and acreage deadlines, asset-backed non-crop policies, premiums/subsidies and lapse/re-enrollment.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies. | source-verified |
-| Reachable | Insurance tools (insurance.ts), programs acreage report (programs.ts). | source-verified |
-| Executed | Registered once; `enroll_insurance` ignores caller `premiumCents` and derives from catalog/state. | source-verified |
-| Effective | `createInsurancePolicy` derives APH/price from state; `encodeNonCropPolicy` requires a real machine/equipment/structure (`hasInsuredAsset`). | source-verified |
-| Observable/recoverable | Deadlines appear in `namedDeadlines`/`get_insurance_status`. | source-verified |
-| Settled/durable | Premiums and subsidies post to the ledger once; lapsed policies are refused. | source-verified |
-| Repeatable/economical | Enroll crop and non-crop policies before their deadlines; assert state-derived premiums and active coverage. / Enroll a non-crop policy on a nonexistent asset or past sales closing; assert `VALIDATION_ERROR` with no cash effect. | source-verified |
+| Exposed | coverage tools registered once with exact actions. | source-verified |
+| Reachable | Sales-closing/acreage deadlines; asset-backed policy gates. | source-verified |
+| Executed | `createInsurancePolicy` and `encodeNonCropPolicy` mutate policy state. | source-verified |
+| Effective | APH/price and policy limits derived from state, not caller labels. | source-verified |
+| Observable/recoverable | Deadlines and lapse notices with enabling tools. | source-verified |
+| Settled/durable | Premiums/postings once; policies persist across ticks. | source-verified |
+| Repeatable/economical | Late acreage report withholds payment; renewal lapses correctly. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies.
-- **Registration and availability predicate:** Insurance tools (insurance.ts), programs acreage report (programs.ts).
-- **Handler:** Registered once; `enroll_insurance` ignores caller `premiumCents` and derives from catalog/state.
-- **Engine mutation:** `createInsurancePolicy` derives APH/price from state; `encodeNonCropPolicy` requires a real machine/equipment/structure (`hasInsuredAsset`).
-- **Scheduler / Night caller:** Lapse/re-enrollment is evaluated from stamped application markers at claim time.
-- **Persisted state and invariants:** Policies and applications persist and pass insurance invariants.
-- **Observation / alert:** Deadlines appear in `namedDeadlines`/`get_insurance_status`.
-- **Ledger / NAV / settlement:** Premiums and subsidies post to the ledger once; lapsed policies are refused.
+- **Public tool / action and schema:** `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`.
+- **Registration and availability predicate:** `insuranceToolEntries`; policy/crop prerequisites.
+- **Handler:** `createInsurancePolicy`, `encodeNonCropPolicy`/`decodeNonCropPolicy` write policy state.
+- **Engine mutation:** Policies, premiums and subsidies persist.
+- **Scheduler / Night caller:** `insuranceBillingNight` debits premiums; `postFsaArcPlc` checks acreage deadline.
+- **Persisted state and invariants:** `assertStateInvariants` bounds policies.
+- **Observation / alert:** Deadline/lapse notices with enabling tools.
+- **Ledger / NAV / settlement:** Premiums post once to cash/payable.
 
-Exact source symbols: src/farmbench/engine/insurance-engine.ts#createInsurancePolicy; src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy; src/farmbench/engine/non-crop-insurance.ts#policyActive; src/farmbench/engine/programs.ts#acreageReportKey.
+Exact source symbols: src/farmbench/engine/insurance-engine.ts#createInsurancePolicy; src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy / #decodeNonCropPolicy; src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight; src/farmbench/engine/programs.ts#postFsaArcPlc.
 
 ## Positive path
 
-Enroll crop and non-crop policies before their deadlines; assert state-derived premiums and active coverage.
+Enroll a crop policy and an asset-backed non-crop policy, file acreage by the deadline and confirm premiums post once.
 
 ## Negative / guard path
 
-Enroll a non-crop policy on a nonexistent asset or past sales closing; assert `VALIDATION_ERROR` with no cash effect.
+File acreage late; assert payment withheld with unchanged cash.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

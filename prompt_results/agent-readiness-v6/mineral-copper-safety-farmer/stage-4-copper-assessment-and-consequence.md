@@ -1,28 +1,25 @@
-# Stage 4 — Copper assessment and consequence (partially functional)
+# Stage 4 — Copper assessment and consequence (Partially functional)
 
-Sheep × cattle-mineral dosing books toxicity, health/head loss and vet cost with a 100-head attribution cap; the read-side assessment is provisional and does not share a result object with the commit path.
+Read-only `assess_copper_risk` and commit-time `minerals` both book toxicity, but they run separate assessment calls.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `assess_copper_risk` (`w3-read-tools.ts:543`), `assessCopperRisk` (`livestock-nutrition.ts:615`) |
-| Reachable | Pass | source-verified | read tool; commit via `manage_livestock action=minerals` |
-| Executed | Pass | source-verified | `assessCopperPoisoning` (:503) and `applyCopperPoisoning` (:681); commit path calls them at `registry-livestock-followups.ts:667-690` |
-| Effective | Pass | source-verified | `COPPER_POISONING_MORTALITY_SHARE=0.2`, `INFECTED_SHARE=0.5`, `VET_BASE=5000`, `VET_PER_HEAD=750` cents; 28-day withdrawal; health/head/value debits |
-| Observable | Pass | source-verified | `outcome`, `warning`, per-head/capped/deaths counts returned |
-| Settled | Pass | source-verified | veterinary cash posting in dosing handler |
-| Repeatable | Pass | source-verified | seeded |
+| Exposed | Pass | source-verified | `assess_copper_risk` (`w3ReadToolEntries`), `copperRiskFollowup` (`followups.ts:1148-1174`) returns `readOnly:true` |
+| Executed | Pass | source-verified | commit path `assessCopperPoisoning` (`followups.ts:672`) then `applyCopperPoisoning` (`:679`) |
+| Effective | Pass | source-verified | sheep × cattle-mineral books head loss, health drop, vet cost, withdrawal; `capped` surfaced (`:723,:786`) |
+| Convergence | Fail | source-verified | read uses `assessCopperRisk:1159`, commit re-calls `assessCopperPoisoning:672` (MN-02) |
 
 ## Trace
 
-`assessCopperRisk` wraps `assessCopperPoisoning` and returns `provisional:true` plus a `recommendedProductId` for `sheep × mineral-mix`. The commit path calls `assessCopperPoisoning` again with the same inputs rather than consuming the read result, so the two are independent evaluations (currently identical inputs). `COPPER_DOSING_PER_HEAD_CAP=100`; a flock above the cap uses a group-level treatment and reports capped status.
+`COPPER_TOXICITY_WITHDRAWAL_DAYS=28` (`livestock-nutrition.ts:75`), `COPPER_DOSING_PER_HEAD_CAP=100` (`:86`). `applyCopperPoisoning` stamps at most 100 individuals or writes one group treatment. Both paths call the same helper but are not guaranteed to share inputs (MN-02 is a drift risk, not a current divergence).
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Provisional advisory helper | source-verified | `livestock-nutrition.ts#assessCopperRisk` :615-635 |
-| Commit path separate | source-verified | `registry-livestock-followups.ts:667-690` |
+| Toxicity books real consequences | source-verified | `livestock-nutrition.ts#applyCopperPoisoning:681` |
+| Separate read/commit calls | source-verified | `followups.ts:672` vs `:1159` |
 
-Finding: MN-02. No runtime probe.
+Finding MN-02 (low). No runtime probe.

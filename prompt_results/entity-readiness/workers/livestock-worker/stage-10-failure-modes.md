@@ -1,31 +1,33 @@
-# Stage 10 — Failure modes
+# Stage 10 — Failure Failure Modes
 
-**Stage verdict: Partially functional.** Late/no-show, stale bedding, sub-skill specialty, night overload and failed review all fail specifically and non-destructively.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | guard codes |
-| Reachable | PASS | guards first |
-| Executed | PASS | rollback |
-| Effective | PASS | no mint |
-| Observable and recoverable | PASS | rejection codes |
-| Settled and durable | PASS | persist fail-safe |
-| Repeatable and economical | PASS | reopen |
+| Exposed | PASS | guard tools once |
+| Reachable | PASS | reachable |
+| Executed | PASS | specific codes |
+| Effective | PARTIAL | no mint in source |
+| Observable/recoverable | PASS | codes specific |
+| Settled/durable | PASS | state intact |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `SKILL_TOO_LOW`/`SPECIALTY_REQUIRED`/`OPERATOR_EXHAUSTED` | `src/farmbench/engine/workforce.ts:239` | source-verified |
-| `CERT_EXAM_FAILED`/`CERT_RETRY_COOLDOWN` | `src/farmbench/engine/workforce.ts:988-1030` | source-verified |
+| Bedding staleness/neglect welfare via `daysSinceBedding`, `careStatus`, `herdIsNeglected`, `beddingStalenessPenaltyPerDay` | `src/farmbench/engine/care.ts:219,274,326,337` | source-verified |
+| `night_work` exposure adds +5/night chore; recovery −12 conditional | `src/farmbench/engine/labor-system.ts:109-110,1015-1035` | source-verified |
+| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` live | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
 
 ## Full trace
 
-- **Handler.** Guards return unchanged state with specific codes. _[source-verified]_
-- **Scheduler / Night.** Failed critical pay withheld then reopened via `verifyTask`. _[source-verified]_
+- **Handler.** no-show (`src/farmbench/engine/task-assignments.ts:422`), injury (`src/farmbench/engine/labor-system.ts:184`), quit (`src/farmbench/engine/labor-system.ts:979`) and stale-bedding penalty (`src/farmbench/engine/care.ts:337`). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Guard paths fail safely; see LW-03 for the fatigue/recovery edge.
+Guard paths coded; non-destructiveness not runtime-probed.

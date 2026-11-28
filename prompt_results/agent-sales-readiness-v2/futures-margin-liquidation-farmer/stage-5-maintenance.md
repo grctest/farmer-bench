@@ -1,25 +1,18 @@
-# Stage 5 — Maintenance
+# Stage 5 — Maintenance — futures-margin-liquidation farmer
 
-PARTIAL: call fires and liquidates, but threshold is spot-based..
+**Status: DEFECT — call threshold is right-sized but the P&L basis is spot, not the stored mark.**
 
 ## What works
+- `futuresMaintenanceFloorCents` (`engine/market-system.ts:968-977`) computes `notional × 6% × standingFactor`, where a poor broker standing widens the floor so reputation cannot defer a call. (**source-verified**)
+- `enforceFuturesMaintenance` (`:980-1032`) compares `equity = marginCents + unrealized` to that floor, force-closes below it, posts `futuresSettlementEntries`, resyncs cash, removes the position and emits `MARGIN_LIQUIDATION`. (**source-verified**)
+- Probe: `futuresSettlementEntries(800,-1200)` → margin credit 800, marketing debit 1200, accounts_payable credit 400 (balanced). (**runtime-probed**)
 
-- `futuresMaintenanceFloorCents` = notional × 6% × standing factor, widened for a low broker score (`market-system.ts:968-977`); `enforceFuturesMaintenance` liquidates when `margin + unrealized < floor`, posts balanced entries, removes the position and emits `MARGIN_LIQUIDATION` (`:980-1033`).
-- It is wired on every Night (`:328`).
+## Broken / missing
+- The equity uses a fresh spot `marketPrice` mark (`:988-994`), not the persisted deferred mark from stage 4. For a deferred position the call can trigger on spot P&L while the agent watched a different unrealized number. (**source-verified**)
+- The displayed `marginCallRisk` uses yet another floor (entry × 6%, no standing) — stage 1. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- P&L used for the call is spot-based (`market-system.ts:988-994`), while the displayed unrealized is deferred-mark-based; a position can be called or spared for the wrong reason.
-- `COUNTERPARTY.processor` score is read for the floor; if reputation state is absent the helper throws on `.processor` access in an isolated call (probe limitation of bare fixtures, not a live-run defect).
-
-## How to fix
-
-- Resolve the mark once per Night and reuse it in `markFuturesToMarket`, `settleExpiredFutures` and `enforceFuturesMaintenance`.
+## Fix
+- Use one mark for all three purposes (persist in `markFuturesToMarket`, read in enforcement and observation) and call `futuresMaintenanceFloorCents` in observation too.
 
 ## Evidence
-
-- Source-verified: `market-system.ts:968-1033,327-328`; `markets.ts:109-111`.
-
-Lens: Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
-
-Persona: Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
+- `engine/market-system.ts#enforceFuturesMaintenance`, `#futuresMaintenanceFloorCents`, `#futuresSettlementEntries`; `engine/observe-views.ts#buildSalesObservationSlices`.

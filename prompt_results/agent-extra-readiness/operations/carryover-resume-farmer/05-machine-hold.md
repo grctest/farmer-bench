@@ -4,18 +4,15 @@
 Is `MACHINE_HOLD_DAYS` honored before a held order can resume?
 
 ## Documented intent
-Docs: 5-day machine hold, `isStale` releases the binding after the hold.
+`lat.md/scheduler.md:53`: 5-day machine hold; `isStale` releases the binding after the hold.
 
 ## Source-verified trace
-`carry-over.ts#MACHINE_HOLD_DAYS`:27; `isStale`:280-289 uses `> MACHINE_HOLD_DAYS`; `releaseStaleMachine`:297-309 and `reassignStaleMachine`:319-338. Live callers: `scheduler/index.ts`:1369 (handover reassign), :1925 (nightly release). Resume loop at 1410 skips machine-less pauses until reassigned.
-
-## Runtime probe
-Not probed.
+`src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS:27 = 5`; `#isStale:280-289` uses strict `> MACHINE_HOLD_DAYS`; `#releaseStaleMachine:297-309` nulls `machineId`. Live callers: `src/farmbench/engine/scheduler/index.ts:1925` (nightly release), `:1369` (handover reassign via `#reassignStaleMachine:319-338`). The resume loop at `scheduler/index.ts:1410` skips machine-less pauses until reassigned.
 
 ## Verdict
-**WORKS** — the hold is a real state mutation (machineId nulled) that gates resume, not an advisory counter.
+**WORKS (source-verified).** The hold is a real state mutation that gates resume, not an advisory counter.
 
-## Finding and fix
-No defect.
+## Fix
+None.
 
-**Fix:**
+**Evidence:** source-verified (`carry-over.ts#MACHINE_HOLD_DAYS`, `#isStale`, `#releaseStaleMachine`, live callers `scheduler/index.ts:1925`, `:1369`). No runtime probe for a 5-day hold was run.

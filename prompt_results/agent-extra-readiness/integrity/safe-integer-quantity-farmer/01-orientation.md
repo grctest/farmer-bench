@@ -1,14 +1,19 @@
 # Stage 1 — Orientation
 
-## Question
+## Contract
 
-Do observation tools surface quantities and money fields with their units before conversion?
+Observation tools must surface quantities and money fields with units.
+
+## Implementation and live-caller chain
+
+`buildObservation` (`engine/observe.ts:2280`) and domain reads expose inventory lots, `finance.cashCents` and ledger accounts; units are carried on lot records (`unit`, `quantity`).
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/observe.ts#buildObservation:2280-2286` (live at `:676`) exposes inventory/finance state; `src/farmbench/tools/input-schema-fallbacks.ts:439` (imported by `tools/registry.ts:12`) closes handler-key drift. Inventory lots carry `unit`, `productId`, `quantity` (`state/types.ts`); canonical units are listed in `src/farmbench/core/units.ts#CANONICAL_UNITS:13-17`.
-- **Runtime-probed:** opening inventory `L-001..L-004` had integer quantities `1000, 2000, 1000, 1`.
+- **source-verified:** observation and registry tool definitions.
 
 ## Verdict
 
-**Works.** No finding at this stage.
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

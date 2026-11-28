@@ -1,18 +1,30 @@
-# Stage 4 — Compounding
+# Stage 4 — Compounding: do overlapping hazards amplify?
 
-**Question:** do overlapping hazards amplify through a compound factor rather than summing or being ignored?
+Purpose: verify stacked hazards multiply rather than sum or are ignored. **Verdict: event losses compound; incident losses do not.**
 
-## Source-verified mechanics
+## Design intent
 
-- `compoundEventFactor(activeCount)` (`src/farmbench/engine/events.ts:813-819`): `1` when `activeCount <= 1`, else `min(2, 1 + (activeCount - 1) * 0.25)`. This is multiplicative amplification, not summation.
-- `createEventSystem` computes it from `alreadyActive + triggered.length` and stamps every new event with `compoundFactor` (`events.ts:407-416`).
-- `eventLossCents` (`src/farmbench/engine/events-breadth.ts:121-142`) multiplies `exposure × eventMagnitude × min(2, compoundFactor)`; the generator uses it for priced event losses (e.g. `fire` at `events.ts:421-427`).
-- `get_disaster_campaign` publishes the same factor to the agent (`registry/events.ts:193`); the observation publishes `externalities.compoundFactor` (`observe-views.ts:1370-1378`).
-- `eventMagnitude` (`events-breadth.ts:56-67`) returns the midpoint of a per-family band and ignores its `severity` argument whenever a band exists, capped at 1.5.
+`lat.md/events-markets.md#Event magnitude and breadth`:39 defines the compound factor; `lat.md/compliance-trade.md#Compliance filings`:9 covers claim consequences.
 
-## Gaps / broken
+## Source verification
 
-- The factor is applied to **catalog event losses**, but `INCIDENT_PLAYBOOKS.lossPerDayCents` in `advanceIncidentsNight` (`emergency-response.ts:429-432`) is charged without any `compoundFactor`, so two stacked incidents do not amplify through the incident channel.
-- Campaign step severities (`weather-compound-disasters.ts:24`) are converted to high/medium/low bands (`events.ts:395-400`), then `eventMagnitude` uses only the midpoint — the prompt's "each stage carries a reachable magnitude" holds as an observation row, not as a severity-scaled loss.
+- `events.ts:813-819` stamps `compoundEventFactor` on events when hazards overlap; `events-breadth.ts` uses it in `eventLossCents` `[source-verified]`.
+- `emergency-response.ts:430-432` `advanceIncidentsNight` charges `lossPerDayCents * (1 - containment * 0.75)` with no factor (M4) `[source-verified]`.
+- `events.ts:552-551` emits a `COMPOUND_EVENT_FACTOR` notice with the computed factor `[source-verified]`.
 
-**Verdict:** works for event losses; incident losses and stage severity do not compound. **Runtime-probed: none.**
+## What works
+
+The event side of the model genuinely amplifies overlapping hazards through a stamped factor and discloses it to the agent.
+
+## What is broken or missing for an AI agent
+
+- **M4:** the larger, nightly incident losses ignore the same factor, so a correctly identified compound campaign still settles as independent losses `[source-verified]`.
+- **M5:** per-stage severity 0.4–0.9 is collapsed to a band midpoint, so severity differences between stages do not change magnitude `[source-verified]`.
+
+## How to fix
+
+Pass the campaign factor into `advanceIncidentsNight` and interpolate magnitude from raw severity. See `findings-and-fixes.md` M4, M5.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

@@ -1,42 +1,42 @@
-# Stage 2: Wait-or-go
+# Stage 2 — Wait-or-go
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** plant_field/harvest refuse untrafficable ground by default with an explicit trafficOverride; spray and work orders use different gates, so "one gate everywhere" is not established.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/field-work.ts#fieldWorkToolEntries + scheduler registry; schema: trafficOverride:true explicit path; default refusal/pause on untrafficable ground | source-verified |
+| Reachable | Partially functional | *; M/A/E mutation | source-verified |
+| Executed | Partially functional | maybeActivateCropWorkOrder, runScheduler (engine/scheduler/index.ts); Night caller: Work-order scheduler | source-verified |
+| Effective | Partially functional | Default refusal/pause; override adds priced mud wear/fuel; activate_work_order/resume recovery | source-verified |
+| Observable and recoverable | Partially functional | Notice enablingTool activate_work_order; source symbols: tools/registry/field-work.ts#fieldWorkToolEntries + scheduler registry | source-verified |
+| Settled and durable | Partially functional | Extra mud wear/fuel ledger posting; state/invariants: Trafficability + order state persisted | source-verified |
+| Repeatable and economical | Partially functional | planting/harvest crop paths check trafficable with override (field-work.ts:156); spray_field validates label/timing/scouting/window separately (CT-01). trafficOverride is accepted with no state-based severity bound (CT-02). source-verified. | source-verified |
 
-- **Public tool / action:** plant_field, harvest_field (*); spray_field, start_work_order (M/A/E); activate_work_order recovery
-- **Exact schema / aliases:** trafficOverride boolean; work-order effectData.trafficOverride.
-- **Registration & availability predicate:** fieldWorkToolEntries, schedulerToolEntries.
-- **Handler:** registry-work-order-planting.ts:665/1362 refusal; scheduler/index.ts:827, :1072, :1432 checks.
-- **Engine mutation:** Extra mud wear/fuel settlement on override; pause/resume work orders.
-- **Scheduler / Night caller:** runScheduler applies traffic checks each tick.
-- **Persisted state & invariants:** field.trafficable, workOrders status.
-- **Observation / alert:** Block reason and enabling tool.
-- **Ledger / NAV settlement:** Fuel/wear posted on allowed/override passes.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Several operation tools (source-verified). |
-| Reachable | Override is caller-controlled (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Refusal/pause before mutation (source-verified). |
-| Observable | Reason named (source-verified). |
-| Settled | Wear/fuel once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Default refusal + explicit override on planting | source-verified | registry-work-order-planting.ts:665, :1362 |
-| Scheduler trafficOverrideFor reads order/effectData | source-verified | scheduler/index.ts:592-594 |
-| Spray handler uses its own label/timing gates | source-verified | tools/registry/field-work.ts:147-175 |
-| Extra fuel/wear under override | source-verified | scheduler/index.ts:2090-2102 |
+| Public tool / action | plant_field (*), harvest_field (*), spray_field (M/A/E), start_work_order (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | trafficOverride:true explicit path; default refusal/pause on untrafficable ground | source-verified |
+| Registration entry (exactly one) | tools/registry/field-work.ts#fieldWorkToolEntries + scheduler registry | source-verified |
+| Availability predicate | *; M/A/E mutation | source-verified |
+| Handler | maybeActivateCropWorkOrder, runScheduler (engine/scheduler/index.ts) | source-verified |
+| Engine mutation | Default refusal/pause; override adds priced mud wear/fuel; activate_work_order/resume recovery | source-verified |
+| Scheduler / Night caller | Work-order scheduler | source-verified |
+| Persisted state and invariants | Trafficability + order state persisted | source-verified |
+| Observation / alert | Notice enablingTool activate_work_order | source-verified |
+| Ledger / NAV settlement | Extra mud wear/fuel ledger posting | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+planting/harvest crop paths check trafficable with override (field-work.ts:156); spray_field validates label/timing/scouting/window separately (CT-01). trafficOverride is accepted with no state-based severity bound (CT-02). source-verified.
+
+## Findings touching this stage
+
+- **CT-01 [Medium, OPEN]** — Trafficability gate is not uniform across field operations
+- **CT-02 [Medium, OPEN]** — trafficOverride is caller-supplied with no state-based severity bound
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

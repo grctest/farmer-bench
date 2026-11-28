@@ -1,12 +1,13 @@
 # Stage 5 — Mass-balance reconciliation
 
-**Verdict: BROKEN for the agent — the accounting helpers exist but are never invoked in production.**
+Applied N minus uptake, export and losses must reconcile with the measured pool.
 
-- `src/farmbench/engine/soil.ts#nutrientMassBalance` (`:902-966`) and `#assertNutrientMassBalance` (`:1003-1017`) correctly compute the N/P/K residual `before + applied − uptake − losses − after` and throw when it exceeds tolerance. `accumulateNitrogenProcessFlux` (`:987-997`) can total a season's mineralized/denitrified/leached flux.
-- **Finding (source-verified):** a grep across `src/` finds **no production caller** of `assertNutrientMassBalance` or `accumulateNitrogenProcessFlux`; they appear only at their definitions (and one stale `.tmp` copy). So no invariant check runs on the nightly soil write-back despite the helper's own doc saying "call from the nightly soil write-back."
-- **Finding:** no tool reports applied N, uptake, denitrification, leaching and measured pool side by side. `get_field_status` gives `soilNitrateKgHa` and a two-channel `nitrogenProcessFlux` (`observe-views.ts:1863-1886`), so the agent cannot reconcile applied-minus-losses against the measured pool.
-- `applyNutrientFlux` (`:700-741`) does clamp over-draws and is pool-conserving by construction, so silent drains are unlikely — but unverified by the published checker.
+**Design intent:** `lat.md/crops.md#Soil` states `nutrientMassBalance` reconciles pools; `lat.md/design-decisions.md#Evidence over claims` requires the read to be auditable.
 
-**Fix:** call `assertNutrientMassBalance(before, after, flux)` in `updateSoilWithFlux`, accumulate the season ledger on `FieldState`, and publish an `get_nitrogen_budget` read tool.
+**What works (source-verified):** the flux bookkeeping inside `updateSoilWithFlux` accumulates applied, uptake and loss terms (`soil.ts:994`) into a ledger, so the underlying data needed for a budget exists.
 
-Design intent: `lat.md/crops.md#Soil` ("nutrientMassBalance reconciles pools"); `lat.md/invariants.md`.
+**What is broken (source-verified, High):** `nutrientMassBalance` (`soil.ts:902-966`), `accumulateNitrogenProcessFlux` (`:987`) and `assertNutrientMassBalance` (`:1003-1017`) have no production caller in `src/` — only definitions and public re-exports. `get_nitrogen_balance` (`observability.ts:2407-2443`) returns a snapshot, not applied/uptake/denit/leach/measured reconciliation. The audit seam described in `lat.md/crops.md#Soil` is not enforced or exposed (F-2).
+
+**Fix:** call `assertNutrientMassBalance(before, after, flux)` inside `updateSoilWithFlux`; persist a per-field nitrogen ledger; extend `get_nitrogen_balance` with applied, uptake, denitrification, leaching and measured-pool fields.
+
+**Verdict:** data exists; reconciliation and assertion are dead code.

@@ -1,41 +1,31 @@
-# Stage 2 — Acquisition
+# Stage 2 — Acquisition — solo do-it-yourself farmer
 
-**Question:** Do `order_input`, `buy_machine`/`lease_machine` and the contractor boundary work for a no-hire owner, with delivery, condition/fuel, cash and owner operating hours?
+**Verdict: Fully functional. Evidence: source-verified.**
+
+The solo farmer orders inputs and buys/leases machinery; custom hire is evaluated against availability predicates and persona scope.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
-|---|---|---|---|
-| `order_input` registered | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | source-verified | Pass |
-| `buy_machine` / `lease_machine` registered at orders 44/68 | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`tool-catalog.md:47`) | source-verified | Pass |
-| `hire_contractor` additionally gated by run external-labor policy | `src/farmbench/tools/registry.ts#availableToolsForState` (`tool-catalog.md:47`) | source-verified | Pass |
-| `get_contractor_market` registered | `tools/registry/machinery.ts#machineryToolEntries` (v4 fix) | source-verified | Pass |
-| Delivery lead times and deposits; pending inputs | `inputsToolEntries`; `lat.md/tool-catalog.md:39` | source-verified | Pass |
-| Machine condition/fuel and owner hours tracked | `engine/machinery.ts`; `tools/registry/machinery.ts` | source-verified | Pass |
+| Gate | Tool / action | Registration & availability | Handler → state | Evidence |
+|---|---|---|---|---|
+| Exposed | `order_input`, `buy_machine`, `lease_machine`, `hire_contractor`, `get_contractor_market` | inputs/equipment/contractor groups registered | catalog quotes, caller price ignored | source-verified |
+| Boundary | `engine/labour-management.ts:164` | external labor disabled by run config → "use owner hours and rest_until_fit" | persona can decline custom work without a dead end | source-verified |
+| Delivery | `pendingInputs`, machinery condition/fuel | persisted | delivery dates, serviceable fleet feeds capacity | source-verified |
+| Ledger | `engine/ledger.ts#postLedgerEntry` | purchase/lease once | reconciled at commit | source-verified |
 
 ## Trace
 
-- **Tools/actions:** `order_input`, `buy_machine`, `lease_machine`, `get_machine_status`, `refuel_machine`, `get_contractor_market`, `hire_contractor` (out of persona).
-- **Availability:** `hire_contractor` disappears when external labor is disabled in run config; a solo agent can avoid it by policy or by choice.
-- **Handler:** catalog-priced machine purchase/lease, cash debit, machine record with condition/fuel; input order with due day.
-- **Engine mutation:** `state.machinery`, `state.pendingInputs`, `finance.cashCents`.
-- **Night caller:** input delivery absorption; machinery wear from `runScheduler` dispatch.
-- **Observation:** machine condition/fuel in status; `pendingInputs` with due day.
-- **Ledger/NAV:** purchase debit; machine resale basis in NAV.
+- **Exposed / reachable:** all tools registered; machine purchase/lease requires cash and delivery.
+- **Executed / effective:** serviceable fleet raises `capacityResourcesForState`; no phantom crew slot (`DEFAULT_CAPACITY_RESOURCES` is floor/fallback, remediation-state).
+- **Observable / recoverable:** machine condition, fuel and delivery dates published; rejections name enabling tools.
+- **Settled / durable:** cash posts once; machinery value enters NAV.
+- **Repeatable:** repeat purchases respect cash and capacity.
 
 ## What works
-
-The solo owner can buy or lease kit and inputs through ordinary public tools. Custom work is an explicit run-policy choice rather than a hidden helper, so a no-hire persona can be enforced by configuration as well as by agent discipline.
+Capacity grows with the serviceable fleet; custom hire is honestly gated and avoidable.
 
 ## What is broken or missing
+No acquisition-stage finding.
 
-Custom hire occupies a policy boundary: with external labor enabled, `hire_contractor` is provider-visible and can silently supplement the one-person crew, breaking the strict persona. No observation flag states whether external labor is enabled, so an agent cannot prove it has not used it. Machine purchases add owner-hours for setup that are not included in the acquisition result.
-
-## Fix
-
-Publish `externalLaborPolicy` in `get_action_capacity` and add `ownerSetupHours` to `buy_machine`/`lease_machine` results.
-
-## Regression scenarios
-
-- **Positive:** with external labor disabled, `hire_contractor` is absent from `availableToolsForState` and a solo run completes with owner-only dispatch.
-- **Negative:** with external labor enabled, the tool is visible and the observation flag warns the no-hire persona not to use it.
+## How to fix
+None required.

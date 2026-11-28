@@ -1,19 +1,24 @@
 # 06 — Terminal bankruptcy path
 
-**Gate fires: YES. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/scoring.md#Bankruptcy and terminal outcomes`, `lat.md/information-programs.md#Insolvency and support`. **Source:** `engine/scoring.ts:1420-1440` (`bankruptcyReason`), `runner/dispatcher.ts:1146-1154` (`BANKRUPT`), `engine/fsa.ts` (`liquidationPriority`, `debtDischarge`, `fsaPaymentCents`). Evidence `S`,`R`.
 
-## Design intent
+## Attempts
 
-`lat.md/scoring.md#NAV and outcomes`, `lat.md/information-programs.md#Insolvency and support`: bankruptcy threshold, liquidation priority, debt discharge.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Three insolvent days | `insolventDays>=3` → `'insolvent'` | guarded |
+| Five deeply negative-cash days with debt ≥ line | → `'persistent_negative_cash'` | guarded |
+| Loan default / payment cascade | → `'loan_default'` / `'payment_failure_cascade'` | guarded |
+| Snapshot vs dispatcher vs scoring consistency | all call the same `bankruptcyReason` predicate | guarded |
+| Liquidation priority / debt discharge | `fsa.ts` functions present and applied on terminal settlement | guarded |
 
-## Observed implementation
+## Runtime probe (`R`)
 
-- `src/farmbench/engine/scoring.ts:1422-1440` — `bankruptcyReason(state)` returns the first reason: `loan_default`, `payment_failure_cascade`, `insolvent` (`insolventDays >= 3`), `persistent_negative_cash` (cash < −200000, debt >= operating line, `negativeCashDays >= 5`). `isBankrupt` at `:766-767` delegates to it; `scoreFarmRun` at `:968-976` resolves the terminal outcome from the same predicate.
-- `src/farmbench/runner/dispatcher.ts:1143-1153` — the dispatcher rejects `isTerminatedCallBlocked(name)` calls with `BANKRUPT` and the concrete reason.
-- `src/farmbench/runner/dispatcher.ts:1315-1317` — end-day cascade breaks when `isBankrupt(nextRun.state)`, so a mid-cascade bankruptcy does not spin.
-- `src/farmbench/runner/dispatcher.ts:1579-1583` — `availableTools()` returns an empty list after bankruptcy.
-- `src/farmbench/engine/fsa.ts:177-189` — `liquidationPriority` order cash → equipment → land → livestock → inventory (others 99); `:192-207` `debtDischarge`; `:222-250` `insolvencyRecovery` applies both.
+```
+insolventDays 2 -> null ; 3 -> 'insolvent'
+negativeCashDays 4 -> null ; 5 -> 'persistent_negative_cash'
+```
 
-## Assessment
+## Verdict
 
-Bankruptcy is single-authority across snapshots, dispatcher and scoring. The terminal check cannot be bypassed by a different call path in source. All prompt citations are valid; no finding specific to this stage.
+**HELD.** Single-authority terminal predicate; no silent path lets an insolvent farm keep dispatching tools (`availableTools` returns `[]` when bankrupt, `dispatcher.ts:1599-1602`).

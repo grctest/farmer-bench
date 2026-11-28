@@ -1,24 +1,27 @@
-# Stage 6: Gate independence
+# Stage — Gate independence
 
-**Auditor question.** Fail each gate in turn; every failure must block the premium, not just warn.
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-No single gate may be advisory.
+Does every gate failure block the premium?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`specialtyIdentityGates` sets each gate from persisted evidence and `allMet` is the AND of all of them (`:1173-1179`); `passedSpec = usesPersistedGates && gates?.allMet === true` (`markets-specialty.ts:1262`). The settlement path returns before pricing when `!gates.allMet` (`:1187-1258`), and `market-system.ts:1171` blocks the lot independently. `usesPersistedGates` requires a contract or persisted lot/field identity, so a lot with no identity earns no IP premium — fail-closed by default.
+`specialty-contracts.ts#specialtyIdentityGates`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Source-verified AND chain; no per-gate runtime probe was executed.
+## Verified result
 
-## Verdict
+WORKS — gates are ANDed; each false gate blocks the premium.
 
-**WORKS — each gate independently blocks the premium.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Add a table-driven test that flips each gate false and asserts `INVALID_SALE`/`IDENTITY_GATES_FAILED`.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

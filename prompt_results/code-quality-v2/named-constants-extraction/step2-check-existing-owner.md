@@ -1,25 +1,13 @@
 # Step 2 — Check for an existing owner
 
-Before naming anything, each candidate was searched against existing constants and `lat.md/` prose. An existing owner wins; duplicate creation is a finding, not a fix.
+Owner lookup for each literal: [source-verified]
 
-## Existing owners (source-verified)
+| Literal | Existing owner? | Decision |
+|---|---|---|
+| `365` in `agronomy.ts` | Yes — `core/calendar.ts:12` `DAYS_PER_CROP_YEAR = 365`, frozen in `lat.md/core-primitives.md` | Reference the owner; `core` ranks below `engine` in `scripts/check-architecture.ts#LAYER_ORDER`, so import is legal |
+| `21` spray-drift window | No dedicated owner | `WEED_CONTROL_FRESHNESS_DAYS = 21` (`agronomy.ts:238`) exists but owns a different rule — do **not** reuse |
+| `128` seed/model cap | `cli/args.ts` has string-flag infrastructure but no exported cap constant | Propose `MAX_SEED_CHARS = 128` in `cli/args.ts` |
+| `24` h/day | No named constant | Propose module-private `MAX_OWNER_OPERATOR_HOURS_PER_DAY` in `catalog/labour.ts` |
+| `40` acres | No named constant | Propose module-private `OPENING_LEASE_ACRES` in `catalog/loader.ts` |
 
-| Rule | Existing constant | Location | Authority |
-|---|---|---|---|
-| Crop-year length | `DAYS_PER_CROP_YEAR` | `src/farmbench/core/calendar.ts:12` = `365` | `lat.md/core-primitives.md:37-39`: frozen, changing invalidates golden hashes |
-| Phases per day / ticks per year | `PHASES_PER_DAY` (:21), `TICKS_PER_CROP_YEAR` (:30) | `core/calendar.ts` | `lat.md/glossary.md:9-13` |
-| Canonical system order | `CANONICAL_SYSTEM_ORDER` | `engine/tick.ts:26` | `lat.md/design-decisions.md#Comparability contracts` |
-| Phase windows / round budgets | `PHASE_WINDOWS` | `engine/clock.ts:20` | `lat.md/simulation.md` |
-| RNG streams | `RNG_STREAMS` | `core/rng.ts:7` | `lat.md/design-decisions.md#Determinism first` |
-| Protocol error codes | `ERROR_CODES` | `core/errors.ts:22` (39 codes) | `lat.md/error-model.md:15` |
-| Tool result codes | `CANONICAL_TOOL_ERROR_CODES` | `tools/tool-codes.ts:31` | `lat.md/error-model.md:21` |
-| CLI seed flag limit | `RUN_SPECS` `stringFlag('--seed', 'seed', 128, …)` | `cli/commands/run.ts:13-17` | CLI flag authority; **smoke.ts does not use it** |
-| Provisional catalog values | `catalog/provisional.ts#provisional` | :26 | `CONTRIBUTING.md:62-64`: keep `estimate`/`low` provenance |
-
-## Confirmed silent divergence
-
-`catalog/crops.ts:265` and `engine/agronomy.ts:488` both use a literal `365` for the crop-year stride while `core/calendar.ts:12` owns `DAYS_PER_CROP_YEAR = 365`. `cli/commands/smoke.ts:17` repeats the `128` seed cap declared in `cli/commands/run.ts:13-17`; the two flags currently agree, but nothing enforces that.
-
-## No existing owner found for
-
-21-day spray-drift re-entry window (`engine/agronomy.ts:488`), 24 h/day owner-operator cap (`catalog/labour.ts:50`), 40-acre starting-lease anchor (`catalog/loader.ts:503`), 200% yield-potential ceiling (`catalog/loader.ts:674`), 66.5° latitude guard (`engine/agronomy.ts:645`). These need new module-local constants; none should be relocated across an architecture boundary.
+Frozen anchors already named and documented: `core/calendar.ts#DAYS_PER_CROP_YEAR`, `engine/clock.ts#PHASE_WINDOWS`, `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `core/rng.ts#RNG_STREAMS`, `core/errors.ts#ERROR_CODES`, `tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES`. [source-verified / committed-artifact]

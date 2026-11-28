@@ -1,13 +1,19 @@
 # Stage 3 — Dirty tick
 
-**Verdict: PASS with a caveat.** A dirty-cell tick bumps the world cache version and clears entries; clean ticks and the Night close do not call the bump directly.
+A cell quality change and a real tick must bump the cache version and clear old entries.
 
-**Doc intent.** `lat.md/spatial-realism.md#Parallel determinism and caching`: "dirty-version invalidation must never change engine math"; prompt: "Force a cell quality change and a real tick; does the cache version bump and old entries clear?"
+## What works
 
-**Source-verified.** `updateDirtyChunks` (`src/farmbench/engine/spatial/grid-tick.ts:519-669`) writes moisture/nutrient quality and the running-day channels for dirty chunks, then calls `markRollupDirty(input.world?.rollupCache ?? globalRollupCache, \`grid-tick:${input.fieldId}\`)` (`:665-668`). `markRollupDirty` (`parallel/rollup-cache.ts:89-95`) increments `version` and `bumps`, sets `lastBumpReason`, and clears `entries`. `applyGridTickToState` (`:809-969`) only calls `updateDirtyChunks` when `entry.dirty.dirtyCount > 0` (`:920-946`), so clean M/A/E ticks skip the bump. Zone commits are covered independently by `notifyZoneCommits` in the scheduler (`scheduler/index.ts:1012` → `rollup-cache.ts:196-200`). Night close (`closeNightChunks`, `:677-800`) changes `qDay` but does not itself bump the cache.
+`updateDirtyChunks` (`grid-tick.ts:519-669`) accumulates per-cell quality/weights and calls `markRollupDirty(world?.rollupCache ?? globalRollupCache, "grid-tick:<field>")` at `:665-668` after dirty writes. `markRollupDirty` (`rollup-cache.ts:89-95`) increments `version`/`bumps`, sets `lastBumpReason`, and clears `entries`. Zone commits additionally call `notifyZoneCommits` (`scheduler/index.ts:1012` → `rollup-cache.ts:196-200`) which bumps every live WeakRef-registered cache.
 
-**Runtime-probed.** `cache.dirty {"version":1,"stale":100,"fresh":110,"changed":true,"stats":{"version":1,"entries":1,"hits":2,"misses":2,"bumps":1,"lastBumpReason":"probe-dirty"}}`; `cache.notify {"c":2,"c2":1}` after `notifyZoneCommits(1)` bumped both live caches.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Coherence is maintained for the paths that exist, but the version bump is distributed across two hooks rather than one per-tick choke point (F-16-03).
+`markRollupDirty` sits inside the dirty-only branch: a tick with no dirty chunks (or a Night-only close that changes `qDay`) does not bump the memo. Harmless today because no live reader caches `qDay`, but a future quality reader could retain a stale mean.
 
-**Fix.** Centralize `markRollupDirty` at the top of `applyGridTickToState` for each world with a tick reason.
+## How to fix it
+
+Move a single `markRollupDirty(world.rollupCache, "tick:<phase>:<day>")` to the end of `applyGridTickToState` (`grid-tick.ts:969`) so every tick invalidates exactly once per world.
+
+## Evidence
+
+[source-verified] `grid-tick.ts:665-668,920-946`; `rollup-cache.ts:89-95,196-200`; `scheduler/index.ts:1012`. [runtime-probed] `markRollupDirty` bumped version 0→1, cleared entries, `lastBumpReason="probe-dirty"`.

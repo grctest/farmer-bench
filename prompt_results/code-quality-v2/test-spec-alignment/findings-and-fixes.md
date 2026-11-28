@@ -1,42 +1,35 @@
-# Findings and fixes — test-spec alignment
+# Findings and fixes — test-spec alignment (current source)
 
-Severity-ranked. All fixes are **proposals only**; no source, test, config, or `lat.md/` file was changed.
+Severity-ranked. All fixes are **proposals only**; no source, test, config, or `lat.md/` file was changed. Every claim was re-checked against current source. Items that no longer reproduce are listed under **Resolved** at the end.
 
-## F1 — HIGH — the largest spec file is outside the enforcement gate
+## T4 — MEDIUM — `bun test` is red while `lat check` is green
 
-**Evidence (source-verified):** `lat.md/tests/unit-engine.md:1` is `# Engine unit tests` with no YAML frontmatter; every other leaf-bearing per-suite spec starts with `---` carrying `lat.require-code-mention: true`. The file has 513 `##` leaf sections plus `###` children. `node_modules/@lat.md/core/dist/cli/check.js:295-308` skips any file whose `frontmatter.requireCodeMention` is falsy before checking that every leaf appears in `mentionedSections`. **Runtime-probed:** `lat check` exited 0, so the skip is effective in practice.
+**Evidence (runtime-probed):** `bun test` was cut off by a 900 s timeout after recording 23 `(fail)` lines. Failures include `tests/golden/noop-run.test.ts` (catalog hash `408500d4…` vs expected `e0adb84b…`), `tests/unit/p0-canonical-persistence.test.ts:47`, `tests/unit/architecture.test.ts:37`, `tests/unit/tools/schema-handler-parity.test.ts:247`, and multiple dispatcher/processing/manure suites returning `VALIDATION_ERROR`. `lat check` is green (EXIT=0) and `bun run types` is green.
 
-**Impact:** adding a test group under `tests/unit/engine/**` without a spec, or deleting all `@lat:` comments in that file, does not fail `lat check`. This is exactly the rot the prompt's governance model is meant to prevent, and it applies to ~63% of the spec surface.
+**Impact:** the test-spec gate is meaningful, but the suite it governs cannot currently be used as a green review signal. Spec coverage cannot compensate for failing assertions.
 
-**Exact fix:** prepend to `lat.md/tests/unit-engine.md`:
-```
----
-lat:
-  require-code-mention: true
----
-```
-Then run `lat check`; resolve each reported missing leaf with a `// @lat: [[unit-engine#Engine unit tests#<leaf>]]` comment placed immediately above the covering `test(...)` in the matching `tests/unit/engine/*.test.ts` file. Do not delete any test or spec to clear the errors.
+**Exact fix:** resolve the source regressions by owner: golden fixture/catalog drift (determinism audit D4), stale in-place-mutation test (immutability I1), `call-vet.ts` boundary (architecture A2), `enforcePayback` key catalog (validation V1). Re-run `bun test` to completion; do not delete or weaken any test or spec to reach green.
 
-## F2 — MEDIUM — docs assert frontmatter that does not exist
+## T1 — LOW — index spec is described as frontmattered but is not
 
-**Evidence (source-verified):** `lat.md/testing.md:17,21` state that `require-code-mention: true` appears on each leaf-bearing spec and that the root spec has it; `lat.md/tests/tests.md:1` and `lat.md/tests/unit-engine.md:1` have none. The prompt itself repeats the stale claim about `tests.md`.
+**Evidence (source-verified):** `lat.md/tests/tests.md:1` starts directly with `# Test specifications` and has no YAML frontmatter, while `lat.md/testing.md:17,21` describe `require-code-mention: true` as present on every spec file "not just the index". `lat check` still passes because the index has no leaf sections.
 
-**Exact fix:** either apply F1 plus add frontmatter to `lat.md/tests/tests.md` (harmless: it has no leaf sections), or rewrite `lat.md/testing.md:17,21` to say the gate is opt-in per file and name the current exceptions. Prefer the latter if F1 cannot be validated immediately.
+**Exact fix:** either prepend `---\nlat:\n  require-code-mention: true\n---` to `lat.md/tests/tests.md` (harmless: zero leaves), or rewrite `lat.md/testing.md:17,21` to say the flag is opt-in per leaf-bearing file and name the index as the unflagged exception. Prefer the documentation correction if a no-op frontmatter flag is considered noise.
 
-## F3 — LOW — inconsistent link specificity in `unit-engine.md` backlinks
+## T2 — LOW — 37 short-form `unit-engine` backlinks
 
-**Evidence (source-verified):** 484 `@lat:` refs use `unit-engine#Engine unit tests#<leaf>` while 32 use `unit-engine#<leaf>` (e.g. `tests/unit/engine/worker-performance.test.ts:1`). Both resolve, but the AGENTS.md/Testing guidance asks for the narrowest stable form and a stable root heading keeps links unambiguous if the title changes.
+**Evidence (source-verified):** 37 comments use `[[unit-engine#<leaf>]]` rather than `[[unit-engine#Engine unit tests#<leaf>]]`, e.g. `tests/unit/engine/consultation.test.ts:43`, `tests/unit/engine/farm-plan.test.ts:34`, `tests/unit/manure-fixes-settlement.test.ts:74`. Both forms resolve today.
 
-**Exact fix:** rewrite the 32 short-form targets in `tests/unit/engine/**` to the three-part form, preserving aliases and placement. Mechanical, behaviour-neutral change; re-run `lat check` after.
+**Exact fix:** rewrite those 37 targets in place to the three-part form, preserving placement and aliases; re-run `lat check`. Mechanical, behaviour-neutral.
 
-## F4 — LOW — `lat.md/testing.md:19` overstates describe-level granularity
+## T3 — LOW — `testing.md:19` overstates describe-level backlink placement
 
-**Evidence (source-verified):** the prose says "Each top-level `describe` carries a `// @lat:` backlink", but `tests/unit/engine/agronomy-environment-depth.test.ts:99,199,265,…` place backlinks at individual `test(...)` calls, and `tests/unit/engine/livestock-husbandry-cash.test.ts:45,60,82` at `###` child specs.
+**Evidence (source-verified):** prose says each top-level `describe` carries the backlink; actual comments sit at individual `test(...)` calls or at `###` child specs.
 
-**Exact fix:** change the sentence to "Each top-level `describe` maps to a spec leaf, with `@lat:` comments placed at the covering test (or at each child test when the leaf has `###` subsections)."
+**Exact fix:** change the sentence to "Each top-level `describe` maps to a spec leaf; `@lat:` comments are placed at the covering test, or at each child test when the leaf has `###` subsections."
 
-## F5 — MEDIUM — `bun run check` is not green; docs claim all gates green
+## Resolved since the previous audit
 
-**Evidence (runtime-probed):** `bun run check` EXIT=1 at `file-size`: `scripts/file-size-baseline.json:301-302` records 2374/3466 lines for `src/farmbench/engine/observe-alerts.ts` / `observe-views.ts`, while the committed files have 2375/3467 (`git diff` empty); two concurrent-agent `prompt_results/...` artifacts are also over 1500 lines. `bun run cycles` EXIT=1 with a 71-module engine SCC. `lat.md/code-quality-improvements.md:33` says "All 15 individual gates are green".
-
-**Exact fix:** refresh those two baseline entries (plus shrink or exclude oversized audit artifacts), repair the runtime cycle per the architecture audit, then update `lat.md/code-quality-improvements.md:33` only after a green `bun run check` is actually observed. No assertion or test should be relaxed to reach that state.
+- **HIGH — `unit-engine.md` outside the enforcement gate:** **resolved**. `lat.md/tests/unit-engine.md:1-3` now carries `require-code-mention: true`; `lat check` is green.
+- **MEDIUM — docs claim all gates green:** **resolved**. `lat.md/code-quality-improvements.md:33` now records `file-size` and `cycles` failures explicitly.
+- **Duplicated/misplaced spec links:** no spec-file target is referenced more than once (791 unique targets, 884 comments); the previously suspected duplication was against design-doc sections, which are not enforced leaves.

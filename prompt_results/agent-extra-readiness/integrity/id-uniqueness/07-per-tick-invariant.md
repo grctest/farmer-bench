@@ -1,18 +1,19 @@
 # Stage 7 — Per-tick invariant
 
-## Question
+## Contract
 
-Does `assertStateInvariants` at each validated tick surface duplicate-id failures to the agent?
+A duplicate id must surface as a fail-fast error at each validated tick.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/invariants.md#Invariant hub:9-16`: duplicate ids fail fast.
+`dispatcher.ts:1511-1527` now calls the hub at tool commit and returns `INVARIANT_VIOLATION`; `tick.ts:103`, `facade.ts:307`, `snapshot-storage.ts:344` and `scheduler/index.ts:1268` cover other boundaries.
 
 ## Evidence
 
-- **Source-verified:** `assertStateInvariants:109 → assertUniqueIds:1078-1158 → assertUnique:1222-1225`, throwing `TypeError`. Hub call sites: `tick.ts:103`, `effects.ts:115`, `scheduler/index.ts:1268`, `facade.ts:185/245/307`, `snapshot-storage.ts:344`, `cli/verify-run.ts:28`.
-- **Source-verified gap / runtime-probed:** `runner/dispatcher.ts#invokeToolCore:1508,1560` commits tool state without the hub. In `out-hub.json`, an invalid state survived `createSession`, a read tool and a mutating `soil_test`, then threw at `end_phase`. So a duplicate id minted by a tool can be committed and observed before the next tick rejects it.
+- **runtime-probed:** an invariant violation injected at tool commit was rejected (see fail-fast ledger probe).
 
 ## Verdict
 
-**Hub catches duplicates at ticks; the tool commit is a blind window.** Finding F2 in [findings-and-fixes.md](findings-and-fixes.md).
+**Fixed.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

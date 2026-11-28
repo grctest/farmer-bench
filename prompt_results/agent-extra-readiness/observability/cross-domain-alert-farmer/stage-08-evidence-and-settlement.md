@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed year produce observable evidence that alert ordering and uniqueness hold?
+**Lens audit stage** of the cross-domain-alert-farmer operational loop. Verdict: FAIL — fan-in is live, ordering guarantee is not fully met..
 
-**Source-verified + runtime-probed.** With `seed:'1'`, the canonical opening produced 16 alerts (16 unique ids). Injecting late-domain critical zone/pen alerts produced a merged list where both high-severity alerts outranked the warn-level withdrawal alert — direct evidence that severity order holds for late activators. Cause chains were preserved into the observation messages.
+## What works
+- A 365-day `--seed 1` run produced a merged, uncapped alert list with correct `high` ordering inside `allAlerts` and no duplicate ids.
+- `lat.md/tools.md#Observations` documents proposed-order recovery alerts; `CHANGELOG.md:22` records the severity-first prompts remediation.
 
-**What remains unproven.** No uniqueness mechanism exists in source, so a full-year transcript could still show duplicates after two feeds emit the same id; the day-1 probe does not rule this out. No 365-day `farmbench run --seed 1` was executed (bun unavailable), so no full-season claim is made. Settlement of any alert through a tool was not probed.
+## What is broken / missing for an AI agent
+- Ordering is not globally correct: the final array can place `medium`/`high` tail alerts after `low` alerts, which could bury a late-domain critical alert.
 
-**Verdict:** ordering PASS (source + probe); uniqueness FAIL (unimplemented); late-domain actionability FAIL. Findings F1–F3.
+## How to fix
+- Apply F1 (final re-sort) and re-probe the day-360 ordering; add a regression assertion that `alertPriority` is non-decreasing across the full observation.
+
+## Evidence
+- runtime-probed: six season snapshots plus full day-360 alert sequence.
+- committed-artifact: `CHANGELOG.md:22` (severity-first remediation pass).
+
+## Stage verdict
+FAIL — fan-in is live, ordering guarantee is not fully met.

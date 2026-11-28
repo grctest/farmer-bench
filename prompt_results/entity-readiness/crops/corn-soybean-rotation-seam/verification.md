@@ -1,26 +1,40 @@
-# Verification — Corn to soybean rotation seam
+# Verification — Corn to soybean rotation seam (`corn→soybean seam`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: History write, 4-season bound, rotation acceptance and the soybean N credit are live, but the advertised 5/10/15% continuous-corn penalty has no live caller in the harvest completion, and the once-per-crop-year dedupe helper is unwired.. Economics: No sale-price claim is audited here. The observed gap is biological/quality carry-over: a continuous-corn yield haircut is not applied to realised harvest in the path read, so a paper penalty does not move cash..
 
-## Symbols verified present and wired
+## Method
 
-- `engine/field-history.ts#withFieldHistory:17-29` appends and slices to the most recent four seasons; `#cropHistorySequence:65-69` and `#yearsSinceHistoryCrop:73-89` derive the sequence and elapsed years.
-- `engine/crop-completion.ts:2427-2440` ordinary harvest writes one history row with the crop id and year index; `:2398-2438` also sets plowRequiredNext where applicable.
-- `engine/yield.ts#CONTINUOUS_CORN_YIELD_PENALTY_PCT:318-323` 5/10/15 and `#continuousCornYieldFactor:326-340`, consumed at `:67`.
-- `engine/field-history.ts#rotationAcceptance:107-157` uses ROTATION_INTERVAL_YEARS (corn 1, soybean 1) and returns a bounded penalty factor; `#plantingRotationQuality:549-565` feeds planting quality.
-- `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest:336` called from crop-completion.ts:1349 and :1667; `#cropNitrogenFixationFraction` used at crop-nutrients.ts:242,352 and spatial-nutrients-spray-health.ts:362.
-- `engine/nutrient-demand.ts#cropNitrogenFixationFraction:522-545` suppresses fixation when soil N is abundant, so the soybean credit is state-derived rather than a caller-supplied mint.
-- `engine/crop-quality.ts:600-616` preceding soybean gives a x1.02 successor quality factor; `:1386-1407` gives -0.05 weed pressure.
-- `engine/state/invariants.ts#assertStateInvariants` and invariants-extra graded-lot/history bounds run at tick end.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- No absent symbols: every named helper exists in current source.
-- `withFieldHistoryOncePerCropYear` is present but has no live caller (CS-02).
-- `rotationAcceptance` never returns a >1 bonus (CS-01).
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent runs corn → soybean → corn → soybean on one field and audits the hand-off` / `four field-years; no runtime season executed`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- The High finding is derived from a caller search, not from a runtime yield observation.
+- RMA deadline structure is verified but the prevented-planting claim itself was not executed.
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

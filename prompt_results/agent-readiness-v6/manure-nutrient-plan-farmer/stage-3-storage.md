@@ -1,43 +1,45 @@
-# Stage 3: Storage
+# Stage 3 — Storage
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Registration, nightly fill, application drawdown and overflow fines are live; overflow fine appears re-chargeable nightly without a once-only guard.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/manure-storage.ts#manureStorageToolEntries; schema: register takes facility kind + capacityKg; status read needs no id | source-verified |
+| Reachable | Partially functional | manure domain; active with storage facilities | source-verified |
+| Executed | Partially functional | registerManureFacility (engine/manure-storage.ts:297), advanceManureStorageNight (:450); Night caller: advanceManureStorageNight called by createFinanceSystem (engine/finance-system.ts:147), after settlementSweepsNight | source-verified |
+| Effective | Partially functional | Writes extendedSystems.manureStorage.facilities: levelKg, capacityKg, kind | source-verified |
+| Observable and recoverable | Partially functional | manureAlerts (:942) emits MANURE_OVERFLOW notices with unique ids (:481); source symbols: tools/registry/manure-storage.ts#manureStorageToolEntries | source-verified |
+| Settled and durable | Partially functional | pay() posts overflow fine to fines/cash nightly while generation continues; state/invariants: Facility level clamped to capacity; MANURE_STORAGE_KINDS overflow fines 8k/12k/18k (:84-87) | source-verified |
+| Repeatable and economical | Partially functional | Fill uses the single herd-authoritative pool (generation = manureReconciliation(state).fillKg / facility count, :460-462) and drawdown consumes direct apply_manure records that are not double-debited (:440-445). The overflow fine recurs every night while over capacity because the level is clamped, not the generation stopped (MF-04). source-verified. | source-verified |
 
-- **Public tool / action:** manage_manure action=register|status|haul|sell|pile|turn|apply (M/A/E)
-- **Exact schema / aliases:** kind in pit/lagoon/stockpile; facilityId/facility_id; capacityKg (finite, >=1); action/verb alias.
-- **Registration & availability predicate:** manureStorageToolEntries (registry/manure-storage.ts:27), domain field_work, M/A/E, available pre-filing.
-- **Handler:** register case (registry/manure-storage.ts:45-60); status/haul/pile/turn/apply cases in same entry.
-- **Engine mutation:** registerManureFacility (engine/manure-storage.ts:291) charges priced registration and writes levelKg 0; advanceManureStorageNight (:444) fills from herd delta and draws applied records.
-- **Scheduler / Night caller:** createFinanceSystem (engine/finance-system.ts:147) calls advanceManureStorageNight after settlementSweepsNight (:143).
-- **Persisted state & invariants:** extendedSystems.manureStorage.facilities/windrows/hauls; extendedSystems.manureStorageLastHerdKg.
-- **Observation / alert:** manureAlerts (:919), daysToFull, manureReconciliation (:355); NOTICE-MANURE-OVERFLOW at :472-486.
-- **Ledger / NAV settlement:** pay() posts registration and overflow fine; ledger recomputes cash.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Single manage_manure entry with action switch (source-verified). |
-| Reachable | Cash and record-cap guards; no hidden prerequisite (source-verified). |
-| Executed | Handlers call engine mutations; no probe (source-verified). |
-| Effective | levelKg mutates; overflow posts fine and notice (source-verified). |
-| Observable | alerts + reconciliation disclose fill (source-verified). |
-| Settled | pay() posts once per invocation; repeated nightly fine not guarded (source-verified). |
-| Repeatable | No second-cycle probe (not probed). |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Registration cost 1.2/0.8/0.4 cents per kg capacity | source-verified | manure-storage.ts:265-287 |
-| Overflow fine by kind 12,000/18,000/8,000 cents | source-verified | manure-storage.ts:78-82 |
-| Nightly overflow fine re-evaluated; level clamped to capacity | source-verified | manure-storage.ts:458-488 |
-| AppliedTodayKg skips records flagged storageDrawn | source-verified | manure-storage.ts:424-441 |
-| MAX_MANURE_FACILITIES=12, MAX_COMPOST_WINDROWS=12, MAX_MANURE_HAULS=24 | source-verified | manure-storage.ts:95-97 |
+| Public tool / action | manage_manure action=register/status (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | register takes facility kind + capacityKg; status read needs no id | source-verified |
+| Registration entry (exactly one) | tools/registry/manure-storage.ts#manureStorageToolEntries | source-verified |
+| Availability predicate | manure domain; active with storage facilities | source-verified |
+| Handler | registerManureFacility (engine/manure-storage.ts:297), advanceManureStorageNight (:450) | source-verified |
+| Engine mutation | Writes extendedSystems.manureStorage.facilities: levelKg, capacityKg, kind | source-verified |
+| Scheduler / Night caller | advanceManureStorageNight called by createFinanceSystem (engine/finance-system.ts:147), after settlementSweepsNight | source-verified |
+| Persisted state and invariants | Facility level clamped to capacity; MANURE_STORAGE_KINDS overflow fines 8k/12k/18k (:84-87) | source-verified |
+| Observation / alert | manureAlerts (:942) emits MANURE_OVERFLOW notices with unique ids (:481) | source-verified |
+| Ledger / NAV settlement | pay() posts overflow fine to fines/cash nightly while generation continues | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-generation uses manureReconciliation fillKg (delta of herd pool), not dailyManureKg directly; dailyManureKg remains a published helper with no storage caller in this path.
+Fill uses the single herd-authoritative pool (generation = manureReconciliation(state).fillKg / facility count, :460-462) and drawdown consumes direct apply_manure records that are not double-debited (:440-445). The overflow fine recurs every night while over capacity because the level is clamped, not the generation stopped (MF-04). source-verified.
+
+## Findings touching this stage
+
+- **MF-04 [Medium, OPEN]** — Storage overflow fine re-charges every night while generation continues
+
+## Now-fixed items recorded here
+
+- **MF-06 [RESOLVED]** — Prior v6 finding that the MMP AU threshold was unreachable is stale
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

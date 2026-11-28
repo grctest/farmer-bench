@@ -1,41 +1,35 @@
 # Findings and fixes — `skid_loader_forks`
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc drift.
+## Open findings
+### FRK-02 — Medium — Configure-before-bind workflow refused
 
-## FRK-01 — High — attachment-specific construct gate unreachable from the public tool
+- **Finding:** `tools/registry/machinery-configure.ts:147-165` fails closed for a single-capability/loader attachment when neither `operation` nor a live bound order is present, returning `IMPLEMENT_INCOMPATIBLE` with `enablingTool: start_work_order`. `checkMachineConfigure` itself can validate `operation=construct` without a live order. **source-verified.**
+- **Fix (exact symbols):** In `registry/machinery-configure.ts:147-165`, treat an explicit `operation` as sufficient for loader attachments, or publish the required two-step ordering in the tool description.
+- **Positive regression:** `configure_machine` with `operation=construct` stamps the attachment with `switchHours=0.5`, `switchKm=4`.
+- **Negative regression:** No `operation` and no live order still returns `IMPLEMENT_INCOMPATIBLE`.
+### FRK-03 — Medium — Entity economics and repeatability not evidenced
 
-- **Finding:** `src/farmbench/tools/registry-work-orders.ts:320-332` reads the attachment selector; `src/farmbench/engine/scheduler/machine-capability.ts:347-386` enforces it with `IMPLEMENT_INCOMPATIBLE`. The closed generated schema key list for `start_work_order` in `src/farmbench/tools/input-schema-fallbacks.json` omits `requiredAttachmentId`/`attachmentKind`, and `src/farmbench/tools/registry/scheduler.ts:302-323` has no hand-written schema; validation happens at `src/farmbench/runner/tool-validation.ts:54-71`. A native call cannot scope a job to the forks.
-- **Fix:** add `requiredAttachmentId`, `required_attachment_id`, `attachmentKind`, `attachment_kind` to `tools.start_work_order` in `input-schema-fallbacks.json`; add `schemaWithExtraArgs('start_work_order', 'scheduler', {...})` in `registry/scheduler.ts:302-323`; refresh `api-manifest.json`.
-- **Positive regression:** fork-scoped job bound to forks runs and applies +10 condition once.
-- **Negative regression:** blade-bound order → `IMPLEMENT_INCOMPATIBLE`, structure unchanged.
+- **Finding:** No published fixed-seed 365-day path buys/uses/resells this attachment and no per-attachment profit figure exists. `README.md:3-5` limits the scripted-year artifact to reproducibility evidence. A source-only audit cannot establish economic viability. **source-verified / committed-artifact.**
+- **Fix (exact symbols):** Add a seed-1 entity driver and scored lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` buying the attachment, completing one construct order and reselling; publish entity margin and year-2 hours/condition in `docs/reference/scripted-year-baseline.json`.
+- **Positive regression:** Lens reports a positive recomputed entity margin with persistent hours/condition.
+- **Negative regression:** Caller-supplied price or condition gain cannot change the reported margin.
+### FRK-04 — Low — Fuel attribution and published-rate drift
 
-## FRK-02 — Medium — configure-before-bind refused
+- **Finding:** The prompt premise (5 L/h from a shared 70 L loader tank) is stale. `loaderFuelStamp` (`registry/machinery.ts:159-174`) stamps a 70 L default on every loader-family machine; the catalog `fuel_l_per_hour`/`fuel_capacity_l` are null; the effective 5 L/h comes from `machinery-system.ts#FALLBACK_BURN_L_PER_H.loader` and is debited against the attachment's own machine. Status publishes `pumpRateLPerHour: null`, hiding the fallback. **source-verified.**
+- **Fix (exact symbols):** Either resolve the power unit's published 5 L/h tank in `loaderFuelStamp`/`fuelRateLPerHour` and document shared-tank semantics, or publish the effective fallback rate in `get_machinery_status` via a state/catalog-derived field.
+- **Positive regression:** Status reports the rate actually debited and fuel draw matches it.
+- **Negative regression:** An empty attachment tank blocks work without charging wear or hours.
+### FRK-05 — Low — Prompt framing implies an operation the catalog does not expose
 
-- **Finding:** `registry/machinery-configure.ts:143-165` refuses loader attachments without `operation` or a live bound order.
-- **Fix:** accept explicit `operation` for loader attachments at `:147-165` or publish the two-step ordering in the description at `:35-36`.
-- **Positive regression:** configure with `operation='construct'` stamps forks and charges 0.5 h / 4 km.
-- **Negative regression:** no operation/order → `IMPLEMENT_INCOMPATIBLE` with `start_work_order`.
+- **Finding:** `equipment.json:493-518` publishes only `construct`; no material-handling operation exists (FRK-05, Low). **source-verified.**
+- **Fix (exact symbols):** Add a published operation with completion semantics, or correct the prompt/design doc to generic `construct`.
+- **Positive regression:** A operation-specific order binds only this attachment.
+- **Negative regression:** A different-attachment-bound order for that operation is refused.
 
-## FRK-03 — Medium — entity economics/repeatability not evidenced
-
-- **Finding:** no fixed-seed 365-day forks strategy or profit figure; `README.md:3-5` limits scripted baseline to reproducibility evidence.
-- **Fix:** seed-1 driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed margin and year-2 continuity.
-- **Positive regression:** positive recomputed entity margin, persistent hours; **negative:** forged price/gain cannot change it.
-
-## FRK-04 — Low — fuel attribution/premise drift
-
-- **Finding:** prompt says loader's tank; actual `loaderFuelStamp` (`registry/machinery.ts:159-174`) stamps each loader-family machine with 70 L; forks catalog `fuel_l_per_hour`/`fuel_capacity_l` are null (`equipment.json:504,517`); burn uses `FALLBACK_BURN_L_PER_H['loader'] = 5` (`machinery-system.ts:100-106`) against the forks' own record; status shows `pumpRateLPerHour: null` (`registry/machinery.ts:833-835`).
-- **Fix:** document per-attachment tanks or publish the effective rate.
-- **Positive regression:** status rate equals debited rate; **negative:** empty tank blocks work with no wear/hours.
-
-## FRK-05 — Low — "fixed-asset materials" has no distinct operation
-
-- **Finding:** `equipment.json:493-518` publishes only `construct`; no material-handling operation exists.
-- **Fix:** add the operation with completion semantics or correct the prompt/design doc.
-- **Positive regression:** handling-specific order binds only forks; **negative:** blade-bound handling order refused.
-
-## Additional low drift (no ID)
-
-`lat.md/machinery-labor.md:15` says repair quotes use the full-condition basis; `machinery.ts#dealerRepairQuoteCents` (`:875-885`) uses condition-scaled resale. Fix docs or unify basis; regression: quote and NAV uplift reconcile without compounding NAV.
+## Now-fixed / resolved items (verified against current source)
+- **FRK-01 (was High) — RESOLVED — attachment-specific construct gate unreachable from public tool:** Stale report claimed `start_work_order` schema omitted the attachment selector. Current `input-schema-fallbacks.json` `start_work_order` key set includes `requiredAttachmentId`, `required_attachment_id`, `attachmentKind` and `attachment_kind`; `registry-work-orders.ts:320-332` reads them and `machine-capability.ts:347-386` enforces them. **source-verified — fixed.**
+- **FRK-DOC (was Low) — RESOLVED — repair-quote basis documentation drift:** Stale report claimed `lat.md/machinery-labor.md:15` named only the full-condition basis. Current doc explicitly names both the full-condition basis and the resale-basis charged quote (`lat.md/machinery-labor.md:15,61`), matching `machinery.ts#dealerRepairQuoteCents` and `#repairValueGainCents`. **source-verified — fixed.**
 
 ## Verified present (no finding)
 
-Catalog identity/prices/lead, `EQUIPMENT_OPERATIONS` `construct`, used mint 58/2000 h, switch constants, wear/grounded/cold helpers, construct completion, per-machine NAV, lien/ledger guards — exact symbols in `verification.md`.
+Catalog identity/prices/lead (`equipment.json:493-518`), `EQUIPMENT_OPERATIONS` `construct` (`equipment.ts:28`), used mint 58/2000 h, switch constants (`machinery.ts:634,639`), wear/grounded/cold helpers, construct completion (`infrastructure-assets.ts#applyStructureConstruction`), per-machine NAV (`scoring.ts:549-550`), lien and ledger guards — all **source-verified**.

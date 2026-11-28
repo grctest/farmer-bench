@@ -4,20 +4,18 @@ Question: does the agent see grid state, fuel and automation rules?
 
 ## Design intent
 
-`lat.md/land-water.md#Farm utilities` names `report_grid_outage` and `get_power_status` as the power seam; `lat.md/tool-catalog.md#Info, compliance, and systems` places operations tools in the operations domain.
+`lat.md/land-water.md` and `lat.md/cli-and-operations.md` describe power status and Night automation controls as agent-visible.
 
 ## What works (source-verified)
 
-- `src/farmbench/tools/registry/operations.ts#get_power_status` (order 80, phase `*`, `:993-1044`) returns `power` (including `gridUp`, `generatorKw`, `generatorFuelL`, `outageDaysRemaining`, `cause`), `available: powerAvailable(state)`, `installedSwitchConditionPct`, `lowReserveAlert`, `loadWithinBackup`, `totalLoadKw`, `labour`, service/condition alerts and a dual-purpose advisory `standaloneSurplus` (`:1023-1043`).
-- `src/farmbench/tools/registry/operations.ts:950-961` publishes automation total load kW, backup capacity kW and labour within the same status block.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.power` with `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL` (`:1964-1969`) and `externalities.environmentalQuality.powerContinuityCents` (`:1986-1993`).
-- Generator purchase/transfer is exposed through `buy_automation` (`operations.ts:848`) and refuelling through `refuel_generator` (`infrastructure.ts:642`), both with closed schemas in `input-schema-fallbacks.json`.
+- `get_power_status` and `get_machinery_status` are registered phase `*` with fallback schemas (`tools/registry/operations.ts:966-1044`, `input-schema-fallbacks.json`).
+- Observation publishes `outageDaysRemaining`, `gridUp`, fuel and cause (`observe-views.ts:1598`; `observe.ts:1999`), with an alert pointing to `refuel_generator` (`observe-alerts.ts:1158`).
 
 ## What is broken / missing for an AI agent
 
-- `get_power_status` reports `lowReserveNights` and a `standaloneSurplus` computed from a **caller-supplied** `generatedKwh`; that number is explicitly advisory (`operations.ts:1035-1041`) and cannot be used to predict settlement without `settle_power_export`.
-- `powerAvailable` is a boolean; the rule-level check also depends on `automationLoadWithinBackup` (`automation.ts:545`), which is published as `loadWithinBackup` only in the *other* operations entry (`:952`), not repeated in the `get_power_status` data block shown at `:1023-1043`. An agent reading only that block cannot see why a rule would still skip on a fueled generator.
+- Last-night automation executions are not published, so the agent cannot verify that standing rules actually skipped.
+- The background 0.25 outage hazard is not disclosed alongside the catalog 0.2 probability.
 
 ## How to fix
 
-- Add `loadWithinBackup` and `automationLoadKw` to the `get_power_status` data block and label `standaloneSurplus` as advisory in the response.
+Expose `lastNightExecutions` in `get_power_status` and publish the combined outage probability.

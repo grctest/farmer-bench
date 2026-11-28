@@ -1,17 +1,13 @@
-# Stage 5 — Nightly decay and grade/spoilage
+# Stage 5 — Nightly decay and grade/spoilage (flower cooler)
 
+**Intent.** A nightly caller applies the temperature/RH decay curve from persisted cooler setpoints to the stored bunch lot.
 
-**Verdict: Pass for the flower-lot mechanic; not attributable to a cooler asset.**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Nightly decay has a live caller | source-verified | agronomy.ts:1599 -> crop-quality.ts:1014-1040 -> flower-quality.ts:134-179 |
-| Decay uses persisted temperature/RH and nights held | source-verified | flower-quality.ts:141-151, storage-state.ts:245-247 |
-| Grade monotonically downgrades | source-verified | flower-quality.ts:157-178 (`GRADE_ORDER`) |
-| Decay is persisted on the lot | source-verified | crop-quality.ts:1040 |
+| Nightly caller | `advanceFlowerQuality` (`flower-quality.ts` 134-151) reads `holdingTempC`/`holdingRhPct` from the lot and advances grade; lot-level only | Partial (F-C5) |
+| Cooler condition | no cooler asset condition feeds decay; `failedStorageSpoilageFactor` (infrastructure-assets.ts 700-719) is bin/silo only | Fail (F-C5) |
+| Grade outcomes | cool vs warm hold changes grade in the lot-level curve | Pass |
 
-## Trace
+**Evidence matrix:** advanceFlowerQuality [source-verified Pass]; no cooler-condition read [source-verified F-C5]; spoilage scope [source-verified F-C5].
 
-`advanceStoredCropQuality` branches ornamental bunches to `advanceFlowerQuality` (crop-quality.ts:1014-1040), called on the Night agronomy pass (agronomy.ts:1599). Temperature penalty `(temp-4)*0.18` capped [0,3] and humidity penalty `(80-rh)*0.03` capped [0,2] multiply the daily vase-life/turgor/damage loss (flower-quality.ts:141-155), downgrading florist_a/b/c/cull at the published thresholds (:157-171). A persisted `lastFlowerDecayOrdinal` prevents double decay. This is a genuine nightly decay loop, but it applies per lot wherever the lot sits — it is not caused by a cooler (**F-C5**). No failed-power spoilage applies to a cooler because no cooler asset exists.
+**Findings:** F-C5 (Medium). Decay is live for lots but has no cooler asset caller — the prompt's "cooler whose nightly decay has no live caller is a High finding" applies to the cooler entity. **Regression:** + (post-fix) failed/warm cooler accelerates decay; - repaired cooler restores curve without cash.

@@ -2,31 +2,30 @@
 
 ## Verdict
 
-**Guarded.** Contract payable and lot payable are recomputed from breach, delivery and grade state; a forged premium cannot survive settlement.
+**Guarded.** The contract payable is recomputed from breach, delivery and grade state; caller grade/price keys are not authoritative.
 
 ## Design intent (lat.md)
 
-- `lat.md/marketing-channels.md#Specialty contracts` (`:11-19`) says settlement clamps caller discounts and that acceptance is an AND gate of cleanout, isolation and tolerance — "a premium quote alone never pays a nonconforming lot".
-- `lat.md/enterprise-economics.md#Chains and sale paths` (`:35-41`) says `[[src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents]]` makes the engine's graded market quote the authoritative payable price: the payable is the lower of booked value and quote, and caller-supplied prices cannot override it.
-- `lat.md/livestock.md#Pollination booking-fee fallback` (`:59-63`) pins the booking kind and the invariant re-derivation.
+`lat.md/marketing-channels.md#Specialty contracts` covers settlement and breach consequences; `lat.md/scoring.md#NAV and outcomes` requires state-derived value; prompt §3.5 requires the premium not to survive breach/downgrade.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/bees.ts:1520-1565` — contract payable recomputes `coverage` from live `fulfilledColonies`, applies `feeFactor` only on the delivery branch, uses the 25% booking fallback otherwise, rejects unsafe integers, and stamps `status:'settled'`, `settlementKind`, `settlementCents`, `feeFactor`, `fulfilledColonies`, `beekeeperFeeDockShare`.
-- `src/farmbench/engine/state/invariants-livestock.ts:575` — a settled contract's `settlementCents` must equal `feeCentsPerHive × colonies × share` (booking) or `fulfilled × feeFactor` (delivery); a forged settled amount fails the invariant hub.
-- `src/farmbench/engine/market-sale-paths.ts:205` — `settledLotPriceCents` is used by sale handlers (`tools/registry/markets.ts:592`, `markets-tool-sell-spot.ts:522`, `markets-specialty.ts:1299`, `logistics.ts:1627`) and by `markets.ts:763`; caller price keys are ignored/echoed elsewhere.
-- `src/farmbench/engine/scoring.ts` applies grade/honey buckets through `environmentalQualityBreakdown`, so a downgraded honey lot cannot retain an A premium in NAV.
+- **source-verified** `bees.ts:1520-1565` — `beekeeperFallout`/`feeFactor` reduce the payable on a detected breach; the booking fallback caps undelivered settlements at 25%; `state/invariants-livestock.ts:575` re-derives the settled amount.
+- **source-verified** `market-sale-paths.ts:205` `settledLotPriceCents` recomputes from lot/grade state; the honey grade comes from `apiary-quality.ts:299-350`.
+- **source-verified** `apiary-gates.ts:127-158` supplies breach evidence; the settlement path (not the helper) posts cash.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** zero deliveries → booking payable capped at 25%; deliveries with a bloom breach → fee docked by `beekeeperFallout`; humid honey → lower grade and lower `settledLotPriceCents`. A caller-supplied `priceCents`/`grade` key is not read by the settlement helpers.
-- **Rejection codes:** `RangeError` for unsafe settlement amounts; specialty-contract rejection codes for nonconforming lots; no silent overwrite of a settled payable.
-- **Score effect:** cash and NAV follow the recomputed amounts; the premium cannot survive both the breach and the storage downgrade.
+- **source-verified:** a full premium cannot survive a detected breach (fee dock) or a humid-store downgrade (grade multiplier) or zero delivery (25% cap). The only imperfect case is the undelivered-spray breach record (`bloom-breach.md`), whose economics are still correct.
+- **Rejection codes:** contract record errors and sale-boundary blocks; no caller price override.
+- **Score effect:** payable and resulting cash/NAV follow state-derived factors only.
 
 ## Gap
 
-No functional gap. The only caveat is the delivery-coupling noted in `bloom-breach.md`: the breach annotation is absent when zero colonies are delivered, but the booking cap still prevents a full premium.
+No economic gap. The only caveat is documentation: `contractBloomSpray` returns evidence while `bees.ts` applies the fee change — a reader expecting the helper to post cash would misread the split implementation.
 
 ## Fix direction (prose only)
 
-None required. If the breach record is made delivery-independent (see `bloom-breach.md`), keep `settlementCents` on the booking branch unchanged so the 25% cap remains the authority.
+Cite the full settlement path (`apiary-gates.ts#contractBloomSpray` → `bees.ts#beekeeperFallout` → `invariants-livestock.ts`) in the prompt/lat cross-reference.
+
+**Evidence: source-verified.**

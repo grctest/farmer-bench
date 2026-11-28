@@ -1,28 +1,24 @@
-# Stage 7 — Cost, profit and repeatability (not verifiable)
+# Stage 7 — Cost, profit, and repeatability (Not verifiable)
 
-Costs and state effects are source-verified; no authorized fixed-seed second-dose/365-day comparison was run.
+Mineral purchase/consumption, vet bills and herd NAV are real in source, but persona profitability needs an authorized counterfactual.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | inventory lot values, vet bill constants |
-| Reachable | Pass | source-verified | dosing handler |
-| Executed | Pass | source-verified | handlers and Night tick |
-| Effective | Pass | source-verified | health/condition/survival and withdrawal change |
-| Observable | Pass | source-verified | read tools |
-| Settled | Pass | source-verified | cash/ledger; NAV via `scoreFarmRun`, `livestockNavValueCents` |
-| Repeatable | Not verifiable | — | no fixed-seed run; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Settled | Pass | source-verified | mineral purchases via inventory, vet bills posted, `postLedgerEntry`, `scoreFarmRun`, `livestockNavValueCents` |
+| Durable | Pass | source-verified | `assertStateInvariants` bounds treatment/notice ids and cash/ledger; second dosing cycle available |
+| Economical | Not verifiable | committed-artifact | no mineral lens in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; seeds 1–3 unprofitable (`README.md:3`) |
 
 ## Trace
 
-Dosing consumes purchased mineral lots (prorated value), copper toxicity adds a 5,000c base + 750c/head vet bill, health/head loss reduces herd NAV, and withdrawal blocks sales for 28 days. `MAX_COPPER_DOSE_STAMPS=16` bounds retained dose stamps; withdrawal itself lives on treatments, so stamp eviction does not unblock a sale. No measured NAV delta between balanced and neglected strategies exists.
+A second dosing cycle works after inventory debit and withdrawal elapse. MN-01/MN-02 are correctness/drift issues, not blockers. No fixed-seed balanced-vs-deficiency-vs-copper counterfactual exists, so economic viability is not established at runtime.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Vet bill constants | source-verified | `livestock-nutrition.ts:75-88` |
-| No counterfactual | — | no probe; `README.md:3` committed-artifact |
+| Cash/NAV settle | source-verified | `engine/ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `zone-observability.ts#livestockNavValueCents` |
+| No counterfactual | committed-artifact | baseline lens set; `README.md:3` |
 
-Finding: MN-03. No **runtime-probed** claim.
+Finding MN-03 (low). No runtime probe.

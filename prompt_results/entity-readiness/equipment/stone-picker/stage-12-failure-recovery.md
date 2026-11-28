@@ -1,47 +1,43 @@
-# Stage 12 — Failure modes and recovery (Stone picker)
+# Stage 12: Failure modes and recovery
 
-**Verdict:** Partially functional (source-only verification)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `stone_picker` (Stone picker). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-Guard codes and non-destructive returns are source-verified; no failure probe was executed.
-
-Guard probes specified by the prompt and traceable in source: `BELOW_STONE_CEILING`, `FROZEN_GROUND`, `MACHINE_GROUNDED`, `MACHINE_LAID_UP`, `DUE_SERVICE`, `FUEL_RESERVE_INSUFFICIENT`, `TIER_NOT_QUALIFIED` (T2/T3 only), `INSUFFICIENT_CASH`, `LEAD_TIME_EXCEEDS_HORIZON` (no lead here), cold start, rejected repair quote/sale. All are non-destructive returns of the unchanged `state` with a specific code.
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Partial | source-verified |
+| Executed | source-only | source-verified |
+| Effective | Partial | source-verified |
+| Observable/recoverable | Partial | source-verified |
+| Settled/durable | Pass | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Specific rejections | source-verified | tool-codes.ts#TOOL_RESULT_CODES; handlers cited in analysis | Each guard returns an unchanged state with a specific code and, where modelled, an enabling tool. | Pass |
-| No mint / no half-apply | source-verified | effects.ts:115; ledger.ts#postLedgerEntry (141-180) | Balanced postings only; work-order pauses do not settle partial production. | Pass |
-| Invariants | source-verified | engine/tick.ts:103; effects.ts:115 | Asserted at effect and tick boundaries; not per tool handler (COMMON-09). | Pass (with COMMON-09) |
-| Retry | source-verified | runner/dispatcher.ts#invokeTool (832-870) | Idempotency cache returns the cached result for identical calls; guards are non-destructive. | Pass |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `stone_picker` ('Stone picker'), stone_picker / T1, 75 hp, 2.4 m, 3 ac/h, capabilities `stone_pick`, crop scope (no crop scope published); prices 1,500,000¢ / 787,500¢ / 33,750¢ and 0 days lead (source-verified from `catalog/data/equipment.json`).
+- Guard codes are source-verified: `IMPLEMENT_INCOMPATIBLE` (machinery.ts:701-794), `CROP_SCOPE_MISMATCH` (machine-capability.ts:392-430, 589-618), `FUEL_RESERVE_INSUFFICIENT`/dry tank (registry-work-order-activation.ts:900+), `BELOW_STONE_CEILING` (registry-work-orders.ts:349-360), `HOE_NON_ROW_CROP`/`WEED_PRESSURE_BELOW_THRESHOLD`/`WEED_TOO_LARGE_FOR_MECHANICAL` (activation.ts:846-899), `LIME_SPREADER_REQUIRED` (registry-work-order-lime.ts:120-155), `OUTSIDE_LIFTING_WINDOW` (registry/machinery.ts:183-218).
+- Rejected tool calls return the original state; `assertStateInvariants` runs post-invoke (dispatcher.ts:1513) and at effect/tick boundaries (effects.ts:115, tick.ts:103).
+- Retry/un-lay-up/cold-start transitions are state writes behind explicit tools; non-destructiveness is source-verified, not runtime-probed.
 
-## Entity-specific analysis
+## Guard / probe note
 
-Guard probes specified by the prompt and traceable in source: `BELOW_STONE_CEILING`, `FROZEN_GROUND`, `MACHINE_GROUNDED`, `MACHINE_LAID_UP`, `DUE_SERVICE`, `FUEL_RESERVE_INSUFFICIENT`, `TIER_NOT_QUALIFIED` (T2/T3 only), `INSUFFICIENT_CASH`, `LEAD_TIME_EXCEEDS_HORIZON` (no lead here), cold start, rejected repair quote/sale. All are non-destructive returns of the unchanged `state` with a specific code.
+No runtime probe was executed; every rejection path here is a source-verified code path, not a demonstrated dispatcher outcome.
 
-## Findings for this stage
+## Findings touching this stage
 
-#### STONE-02 — Below-ceiling refusal is skipped when `stoneLoad` is undefined [Medium]
-
-Evidence class: source-verified. `createOperationWorkOrder` guards `stone_pick` only when `field.stoneLoad !== undefined` (`registry-work-orders.ts:351`). `applyFieldOperationCompletion` then computes `Math.max(0, min(3, load ?? 0) - 1)` (`crop-operations.ts:1521`) and still tramples a young stand, so a field with no stone seam can take a consequence-free pass.
-
-**Fix:** Refuse `stone_pick` when `field.stoneLoad === undefined` or `<= stoneCeilingByCrop(...)`, with a `BELOW_STONE_CEILING` code and enabling tool.
-
-**Positive regression:** Pick a field with load 3 and potato ceiling 2 → allowed; load 2 or undefined → refused.
-
-**Negative regression:** A mature stand on an above-ceiling field loses exactly one stone class and no yield potential.
-
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

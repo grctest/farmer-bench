@@ -1,13 +1,19 @@
 # Stage 7 — Profitability-floor probe
 
-**Verdict: PASS source-verified.** No floor rejects an unprofitable reference year; publication is a script, not a tool. The probe was not executed (bun absent).
+An unprofitable reference year must be accepted; publication is a script, not a public tool.
 
-**Doc intent.** Prompt: "try an unprofitable reference year; confirm no floor rejects it, and that publication is a script, not a public tool."
+## What works
 
-**Source-verified scenario.** `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` (`scripts/check-reference-year.ts:21`) is used only to test consistency of the `profitable` flag: `:48-55` rejects `profitable:true` with `profitCents < 1`; `:56-63` rejects `profitable:false` with `profitCents >= 1`. A year with `profitCents < 1` and `profitable:false` produces no problem entry — an unprofitable reference year is accepted. `README.md:3-5` confirms the published seeds 1–3 are unprofitable, so this is the shipped state, not a hypothetical. Publication is `scripts/release.ts#runReleaseWorkflow` (`:30-55,147`) and `cli.ts` validity/publish (`:213-241`); no `publish` tool exists in `tools/registry.ts` or `input-schema-fallbacks.json`.
+All three committed attempts have `profitable:false` with negative profit and are accepted by the check when numbers agree (`docs/reference/scripted-year-baseline.json`). The check only fails a `profitable` flag that disagrees with the one-cent floor (`check-reference-year.ts:21,48-63`). Publication runs through `scripts/release.ts#runReleaseWorkflow` (`dryRun:true`, no artifact emitted), not a dispatcher tool.
 
-**Runtime-probed.** Not executed (bun absent). No claim that `bun run reference:check` currently passes is made.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The deliberate absence of a profitability floor is preserved; do not add one without changing the documented contract.
+The current artifact is stale, so the "accepted" case is not observable until an operator regenerates it. No in-run tool exposes the reference verdict.
 
-**Fix.** None. Consider making the consistency rule explicit in the doc text (it reads like a floor but is not one).
+## How to fix it
+
+Regenerate the artifact and prose (operator action), then add a CI assertion that all three seeds remain unprofitable under the corrected cost model so the "no floor" policy stays explicit.
+
+## Evidence
+
+[committed-artifact] baseline attempts. [source-verified] `release.ts:25-38,122-198`; `check-reference-year.ts:21,48-63`.

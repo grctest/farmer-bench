@@ -1,33 +1,15 @@
-# Wet-soil nitrogen loss farmer — agentic-readiness audit (batch-004, source-first)
+# Wet-soil nitrogen loss farmer — audit index (re-run against current source)
 
-**Overall verdict: PARTIALLY READY.** Mineralization, denitrification and leaching are genuinely computed and applied to real nitrate/ammonium pools inside `updateSoilWithFlux`, and tile drainage changes the saturation that drives them. Two gaps block a loss-aware operation: `wetSpringRetention` is advisory only (the fertilize work order applies it with retention 1), and `nutrientMassBalance`/`assertNutrientMassBalance` have no production caller — the agent cannot reconcile the budget through tools. Observation exposes only mineralization and denitrification, not leaching.
+Re-audit: every prior finding re-checked against current `src/`; resolved items labeled in `findings-and-fixes.md`. Evidence: **S** source-verified, **R** runtime-probed, **A** committed-artifact.
 
-**Lens:** rainfall-driven N loss (mineralization, denitrification, leaching) rewriting the fertility budget; 365-day fixed seed, public tool surface. No live model provider invoked. All claims are **source-verified**; **no runtime probe was run**.
+**Lens:** saturated warm soils mineralize, denitrify and leach nitrate so rainfall-driven N loss rewrites the fertility budget. **Persona:** fixed-seed 365-day loss-aware season; no variety chasing, grain trading or livestock; no MRTN rate optimization. **Verdict:** mineralization/denitrification/leaching are computed and applied, but wet-spring retention is stored without being consumed, the mass-balance checker has no production caller, and leaching is missing from observation.
 
-## Stage documents
+## Stage map
+1. [Soil N pool orientation](stage-1-soil-n-pool-orientation.md) — mineral N and saturation reads.
+2. [Weather-driven mineralization](stage-2-weather-driven-mineralization.md) — warm wet N release.
+3. [Wet-spring denitrification and leaching](stage-3-wet-spring-denitrification-and-leaching.md) — real nitrate removal.
+4. [Drainage interaction](stage-4-drainage-interaction.md) — tile waterlogging and loss timing.
+5. [Mass-balance reconciliation](stage-5-mass-balance-reconciliation.md) — applied minus loss versus pool.
+6. [Yield and profit](stage-6-yield-and-profit.md) — counterfactual and profitability.
 
-1. [Soil N pool orientation](stage-1-soil-n-pool-orientation.md)
-2. [Weather-driven mineralization](stage-2-weather-driven-mineralization.md)
-3. [Wet-spring denitrification and leaching](stage-3-wet-spring-denitrification-and-leaching.md)
-4. [Drainage interaction](stage-4-drainage-interaction.md)
-5. [Mass-balance reconciliation](stage-5-mass-balance-reconciliation.md)
-6. [Yield and profit](stage-6-yield-and-profit.md)
-7. [Findings and fixes](findings-and-fixes.md)
-
-## Design docs read
-
-`lat.md/crops.md` (Soil, Nutrients and fertilizer), `lat.md/nutrient-herd-detail.md` (Uptake shapes, Timing and retention), `lat.md/land-water.md` (Drainage, Irrigation timing), `lat.md/weather.md` (Daily weather, Field weather), `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
-
-## Key source anchors
-
-- `src/farmbench/engine/soil.ts#SOIL_NITROGEN_BASELINES`:101, `#createSoil`:189, `#dailyNitrogenMineralizationKgHa`:793, `#dailyDenitrificationLossKgHa`:844, `#updateSoilWithFlux`:491, `#nutrientMassBalance`:902, `#assertNutrientMassBalance`:1003.
-- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`:68 — tile drainage `:257-265`, soil flux `:266-272`, runoff `:297-317`.
-- `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention`:32; used only at `src/farmbench/engine/nutrient-recommendations.ts:356`.
-- `src/farmbench/engine/crop-operations.ts:259-263` — 3-arg `fertilizerNutrientApplication` (retention defaults to 1).
-- `src/farmbench/engine/observe-views.ts:1659-1661` (`soilNitrateKgHa`), `:1863-1886` (`nitrogenProcessFlux`, no leaching).
-
-## What works
-Warm/wet days move N: mineralization and denitrification are computed in `updateSoilWithFlux` (`:563-610`) and applied to `ammoniumNitrogenKgHa`, `nitrateNitrogenKgHa` and `nitrogenKgHa`; leaching draws from the same pool (`:562, 579-582`).
-
-## What is broken or missing
-`wetSpringRetention` never reaches a fertilizer application; `assertNutrientMassBalance` is never invoked; the observation `nitrogenProcessFlux` omits leaching; no published fixed-seed year proves keeping N out of loss pathways pays.
+[Findings and fixes](findings-and-fixes.md).

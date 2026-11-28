@@ -1,23 +1,9 @@
-# Stage 1 — Identity, catalog and acquisition (layer)
+# Stage 1 — Identity, catalog and acquisition
 
-Intent: `layer` resolves as a distinct animal, 1,500-head cap is enforced by a live caller, purchase debits cash at 350¢/head.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+`parseAnimalCatalog:17-46` rejects duplicate ids and references; `catalog/data/animals/animals.json` defines `layer` / "Laying hen", `units:"60 starter, cap 1,500"`, `purchase_price_cents_per_head:350`, feed `layer-ration`, products eggs/spent-hens/manure. The catalog is loaded by `loadAnimalCatalog:9-14`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Catalog ID/name, 60 starter, cap 1,500, 350¢/head | source-verified/runtime-probed | `src/farmbench/catalog/data/animals/animals.json` entry `{"id":"layer","name":"Laying hen","units":"60 starter, cap 1,500","starter_head":60,...,"purchase_price_cents_per_head":350}`; `parseAnimalCatalog:17-46` validates unique ids. |
-| Buy cap enforced | source-verified | `registry-livestock-sales.ts#HERD_CAPACITY_CAPS:1315-1324` `layer:1500`; `buyLivestock:1403+` rejects unknown species (`UNKNOWN_SPECIES`) and reads catalog price. `livestock-constants.ts#HERD_HOUSING_CAPS:50-59` mirrors 1500; `divergentHerdCapacitySpecies:67-73` syncs them. |
-| Distinct from generic chicken | source-verified | `canonicalSpeciesId:1380-1383` maps `layer/layers/hen` → `layer`; `broiler/chicken/meat_chicken` → `broiler` (`:1384-1387`), so the species are separate. |
-| `createLivestockSystem` is only the tick system | source-verified | `engine/livestock.ts:345`; live herd creation is in `buyLivestock`. |
+`buyLivestock` (`tools/livestock/registry-livestock-sales.ts:1403-1600+`) canonicalizes `layer|layers|hen` → `layer` (`canonicalSpeciesId:1380-1383`), rejects unknown species, non-integer/≤0 head, enforces `HERD_CAPACITY_CAPS.layer = 1500` before any mutation (`1472-1485`), checks house headroom, prices at 350¢/head, rejects insufficient cash with `INSUFFICIENT_FUNDS`, and posts cash/inventory through the shared ledger. `createLivestockSystem` is only the tick system; `buyLivestock` creates the herd.
 
-## Works
-Catalog load, cap and alias separation are live and state-derived. No caller can mint birds without catalog-backed price.
-
-## Broken / drift
-The prompt asserts the 60-hen starter is "a scenario convention … not a catalog `starter_head` field". **Source contradicts:** `animals.json` declares `starter_head: 60` for `layer`. Record as documentation drift (Low).
-
-## Fix
-Either remove `starter_head` from the catalog if it is not consumed by a live caller, or update the prompt/doc to cite it as the authority. Verify a live consumer before keeping it.
-
-**Regression:** positive `buyLivestock layer head=60` debits 21,000¢; negative `head=1501` rejected before mutation. Not dispatcher-probed here.
+The 60-head starter is this prompt's scenario convention; `starter_head:60` is catalog data now exposed via `get_livestock_guide` (`tools/livestock/livestock.ts:50`) — the stale "no consumer" finding is fixed.

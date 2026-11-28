@@ -1,17 +1,24 @@
 # Stage 6 — Default fallback
 
-`DEFAULT_CAPACITY_RESOURCES` must be a fallback, not a value frozen into the session that overrides live state.
+Is `DEFAULT_CAPACITY_RESOURCES` a fallback rather than a value frozen into the session that overrides live state?
 
 ## Intent (docs)
 
-`lat.md/scheduler.md#Capacity` and the prompt's suspected seam both focus on this constant.
+`lat.md/scheduler.md#Capacity`: "(crew 2, machines 1, trucks 1) is a floor/fallback, never a phantom slot"; `lat.md/scheduler.md#Crew capacity caveat`: "is the floor".
 
 ## Source-verified
 
-- `capacity.ts:66-70` defines `{crew:2, machines:1, trucks:1}`.
-- In `capacityResourcesForState` the base is used as: `crew` — **not** used at all (`crew = 1 + employed`, `:228`); `machines` — a **floor** (`Math.max(base.machines, serviceable.length)`, `:232`); `trucks` — **not** used (`:236`); `ownerCapacityMultiplier` and `effectiveCrewHoursFactor` — an **override** when present (`base.x ?? derived`, `:229-231`, `:237-239`).
-- `createSession` stores the caller-supplied base (`dispatcher.ts:369, 425`), which is passed into every recomputation as `resources` (`scheduler/index.ts:603, 620`), so a non-default base persists for the session but is combined with live state.
+- `capacity.ts#DEFAULT_CAPACITY_RESOURCES:66-70` = `{crew:2, machines:1, trucks:1}`; `:227` sets `crew = 1 + employed` and never reads `base.crew`, so the published `crew:2` default is inert for any state-backed call. **[source-verified]**
+- `:228-230` keeps `base.effectiveCrewHoursFactor` when supplied instead of the derived onboarding factor; `:237-239` keeps `base.ownerCapacityMultiplier` when supplied instead of the injury-derived multiplier. `runner/dispatcher.ts#createSession:369,425` stores the caller-supplied base for the session. **[source-verified]**
+
+## Runtime probe (seed 1) — [runtime-probed]
+
+```
+node ... -e "const st={...,extendedSystems:{}}; console.log(capacityResourcesForState(st,{crew:2,machines:4,trucks:1,ownerCapacityMultiplier:1,effectiveCrewHoursFactor:1}));"
+→ {crew:1, machines:1, trucks:0, ownerCapacityMultiplier:1, effectiveCrewHoursFactor:1}
+```
+With an injured owner the derived multiplier is 0, but the supplied base forces it to 1; crew stays 1 despite `base.crew:2`. **[source-verified]**
 
 ## Verdict
 
-**Partially functional.** The constant is a fallback/floor, never a stale snapshot, but the base's numeric `machines` floor and multiplier overrides can mask live state changes — F1/F2. `crew: 2` in the default is effectively dead because `crew` is overwritten from payroll (F3).
+**Mixed.** Machines/trucks are correctly state-derived (F1 fixed); multipliers (F2, Medium) and `base.crew` (F3, Low) are not. The lat.md prose still calls the default a "floor", which is stale after the fix.

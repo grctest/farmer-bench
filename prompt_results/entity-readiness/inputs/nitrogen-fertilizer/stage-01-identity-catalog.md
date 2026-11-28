@@ -1,21 +1,13 @@
-# Stage 01 — Identity and catalog — fertilizer-n
+# Stage 01 — Identity and catalog (nitrogen fertilizer)
 
-**Verdict: Pass (source-verified).**
+**Intent.** `fertilizer-n` is a validated catalog product with state-derived price, units and provenance.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| `fertilizer-n` is a catalog product | source-verified | `src/farmbench/catalog/data/products/fertilizer.json` |
-| Catalog schema validates price/unit | source-verified | catalog/products.ts:177 `ProductCatalogSchema`; catalog/schemas.ts:43 `CROP_IDS` |
-| Product id is recognized by the engine | source-verified | fertilizer.ts:6-21 `isFertilizerProductId` |
-| Price is state/catalog-derived, not caller-supplied | source-verified | tools/registry/inputs.ts:154-161, 372-399; engine/input-market.ts:584-735 |
+| Catalog | `fertilizer.json` products = [fertilizer-n, fertilizer-p2o5, fertilizer-k2o]; `products.ts#loadProductCatalog` validates entries | Pass |
+| Engine identity | `fertilizer.ts#isFertilizerProductId` (17-21) via `FERTILIZER_PRODUCTS` map; `#isNitrogenFertilizerProductId` (24-29) | Pass |
+| Price/units | from catalog/`input-market.ts`, not caller; work order requires `category==='fertilizer'` and `unit==='lb'` (926-940) | Pass |
 
-## Trace
+**Evidence matrix:** catalog id [source-verified Pass]; isFertilizerProductId [source-verified Pass]; state-derived price [source-verified Pass]; caller price ignored [source-verified Pass].
 
-- **Catalog row:** 55 cents/lb, unit `lb`, price_index `fertilizer`, supplier `coop_standard` (fertilizer.json:6-16). Three fertilizer products share the `fertilizer` category; the engine narrows them via `isFertilizerProductId` and the work-order tool requires `category === "fertilizer"` and `base_price.unit === "lb"` (registry-work-orders.ts:917-934).
-- **Discovery tool:** `order_input` (inputs.ts:137-180) looks up `product` in `context.catalog.products.products` by `product`/`item` alias; an unknown id returns `UNKNOWN_ID` (:157-159). `get_input_market` (registry/markets.ts:1453+) publishes catalog-priced quotes with live stock and ETAs.
-- **Price authority:** `placeInputOrder` (input-market.ts:532+) derives `unitPriceCents` from `product.base_price.amount_cents` modulated by state-derived shocks/supplier standing/macro index (:685-735). No caller price key is accepted.
-- **Quantity:** `placeInputOrder` requires a positive safe integer (:548-555).
-
-No caller-forged price or fractional unit is accepted at the order boundary.
+**Findings:** none. **Regression:** + valid product + quantity dispatches; - unknown product/non-lb unit -> `UNKNOWN_ID`/`VALIDATION_ERROR`.

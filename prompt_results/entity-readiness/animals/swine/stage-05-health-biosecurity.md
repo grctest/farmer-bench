@@ -1,32 +1,30 @@
 # Stage 5 — Health and biosecurity
 
-**Verdict: Partially functional.** Treatments/withdrawals/quarantine are live; ASF/PRRS standstill and 30-day trace-back are **absent** from current source. Runtime not re-probed.
+**Verdict: Partially functional.** Source-verified; runtime not re-probed. Findings SW-01 (High), SW-06 (Medium).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `advanceHerdDisease` pathogen pool = respiratory/enteric/mastitis/lameness (+ dairy HPAI only) | `src/farmbench/engine/livestock-disease.ts:14-39` | source-verified |
-| No ASF/PRRS id in pathogen set | `livestock-disease.ts:14-39` (absence) | source-verified |
-| `arrivalStandstill` is a movement-based standstill helper | `src/farmbench/engine/livestock-husbandry.ts` (`arrivalStandstill`), used in `saleGateForHerd` `livestock-cohorts.ts:1552-1564` | source-verified |
-| Quarantine blocks sale; disease persists 14 days with severity decay | `livestock-disease.ts:170-233`; `livestock-cohorts.ts:1539-1547` | source-verified |
-| `recordTreatment`/`withdrawalTicksRemaining`/`feedHazardHealthFactor` | `livestock-health.ts:35`, `:66`, `:149` | source-verified |
-| No caller self-certification: `addVaccination` effects are persisted records | `livestock-disease.ts:237-265` | source-verified |
+| `HERD_PATHOGENS` has no ASF/PRRS; no standstill radius/trace-back lock | `engine/livestock-disease.ts:14-27` | source-verified |
+| `arrivalStandstill` is generic movement only | `livestock-husbandry.ts`, `livestock-cohorts.ts:1552-1564` | source-verified |
+| `recordTreatment`/`withdrawalTicksRemaining` gate sales | `livestock-health.ts:35/:66`, `livestock-cohorts.ts:678-710` | source-verified |
+| `feedHazardHealthFactor` (DON/mycotoxin) real health hit | `livestock-ration.ts:313-354` | source-verified |
+| Only generic `herd.disease.quarantined`, no dedicated quarantine tool | `livestock-disease.ts:146-148` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Treat/treat-herd/vaccinate/quarantine tools; sale gate reads persisted disease/treatment/movement state.
-- **Registration / availability.** Provider-visible husbandry tools.
-- **Handler / engine mutation.** Disease infection sets `disease:{pathogen,severity,daysRemaining:14,quarantined:true}`; quarantine blocks every sale outlet; treatments gate withdrawals.
-- **Scheduler/Night caller.** `advanceHerdDisease` runs at Night via `advanceHerdForTick`.
-- **Persisted state + invariants.** `herd.disease`, `vaccinations`, `treatments`, movements; invariants bound dates/coverage.
-- **Observation / alert.** Disease/quarantine and withdrawal alerts published with next tools.
-- **Ledger / NAV.** Vet/treatment fees post once; withdrawn stock excluded from sale cash.
-- **Exact source symbols.** `advanceHerdDisease` `livestock-disease.ts:151`; `herdQuarantined` `:146`; `saleGateForHerd` `livestock-cohorts.ts:1493`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `record_treatment`, `call_vet`, `get_livestock_movements`, `manage_livestock`; **no** `report_disease` or `quarantine_herd` tool.
+- **Registration/availability:** treatment tools reachable; reportable-disease capability has no entry point.
+- **Handler:** `advanceHerdDisease` (`:151`) rolls only generic pathogens; `arrivalStandstill` blocks movement generically.
+- **Engine mutation:** disease/treatment/withdrawal persist; no trace-back lock state exists.
+- **Scheduler/Night:** disease advanced nightly via `advanceHerdForTick` (`runTick`).
+- **Persisted state/invariants:** `disease`, withdrawal ticks; `state/invariants.ts:104`.
+- **Observation/alert:** arrival standstill notice only (`observe-alerts.ts:1896-1906`); no ASF/PRRS deadline.
+- **Ledger/NAV:** treatment/vet fee posts once; no disease-lock penalty.
+- **Exact symbols:** `HERD_PATHOGENS` `livestock-disease.ts:14`; `advanceHerdDisease` `:151`; `recordTreatment` `livestock-health.ts:35`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **ASF 3-mile standstill / 30-day trace-back (SW-01, High):** no such pathogen, radius or 30-day lock exists; `arrivalStandstill` only computes movement-based days remaining. This is an advertised-capability-dead finding at source.
-- **DON refusal:** `feedHazardHealthFactor` produces a real health factor at tick (`:1097`), not a cosmetic notice; "DON" is not a literal constant.
-- **Bought-in quarantine:** no dedicated quarantine tool state beyond `disease.quarantined`; SW-06 (Medium).
+Reportable-disease standstill/lock is **advertised but dead** (SW-01, High). Treatment/withdrawal and DON refusal live (pass). Bought-in stock cannot be quarantined independently (SW-06). No self-certification path exists (pass).

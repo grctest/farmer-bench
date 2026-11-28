@@ -1,22 +1,11 @@
-# Stage 7: Settlement
+# Stage 7 — Settlement (fourteen-day receivable)
 
-Does `settleDueProcessing` convert the fourteen-day receivable into real cash?
+**Works (source-verified).** `settleDueProcessing` (`src/farmbench/engine/market-system.ts:862-871`) is called by the Night market sweep at `:324`. It selects scheduled items with `kind:'processing'` whose `dueYearIndex*365 + dueDay` has passed and calls `settleProcessingItems` (`:874-911`), which posts `debit cash / credit receivables` for `item.amountCents` (`:883-895`), refreshes `finance.cashCents` from the ledger (`:896-903`), and removes the item (`:905-908`). The module comment at `:857-860` records that the old dead-letter behaviour was fixed.
 
-## Design intent
+So the receivable converts to real cash on the scheduled day; this is the central mechanic of the lens and it is live.
 
-lat.md/finance-night#Lending and covenants: due receivables collected on the Night sweep.
+**Broken / missing.** No settlement defect. The gap is that no committed scenario advances 14 days and asserts the cash delta (stage 8).
 
-## Source-verified evidence
+**Fix.** None in the engine.
 
-- `settleDueProcessing` (`src/farmbench/engine/market-system.ts:862-906`) is called at `:324`; it filters `kind: 'processing'` items due on/before `now`, posts `cash` debit / `receivables` credit and removes the scheduled item.
-- `send_to_processing` creates the matching scheduled item with `dueDay = slot.slotDay` and a 14-day default pickup day (`markets.ts:1082-1086,1364-1375`).
-
-## Verdict
-
-WORKS — the receivable is real and collected into cash on the Night path.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/finance.md`, `lat.md/finance-night.md`.

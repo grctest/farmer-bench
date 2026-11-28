@@ -1,32 +1,32 @@
 # Stage 06 — Yield effect and uniformity
 
-**Gate bottom line:** PASS with advisory duplicates.
+**Gate bottom line:** PASS with advisory duplicates
 
-Read the whole loop as: a stage-weighted mm decision is converted to litres, kWh and cents, persisted as field water, and priced once at the catalog tariff.
+a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
 
 ## Trace
 
-- **Exposed** — `inspect_pivot` (`tools/registry/field-work.ts:233`) and `manage_water_ops action=pivot` (`tools/registry/water-operations.ts:127-141`) are single registrations for inspection and service.
-- **Reachable** — `inspect_pivot` validates uniformity 0..100 and can meter a reading (`field-work.ts:246-263`); `servicePivot` requires cash and a non-100% pivot (`water-operations.ts:511-515`).
-- **Executed** — `pivotUniformityFactor` returns 1 at ≥85%, else `max(0.5, 0.55+pct/200)` with `clogged` below 70% (`water-rights.ts:601-619`); `walkPivotInspection` publishes the missed share (`:622-642`).
-- **Effective** — Settlement multiplies `stageWeight × uniformityFactor × setbackEfficacy` (`water-rights.ts:1198-1214`) and writes `PIVOT_UNIFORMITY` notice (`:1305-1322`); `servicePivot` raises uniformity by 8 pp for 6,000¢ (`water-operations.ts:504-538`).
-- **Effective (zones)** — `settleVariableIrrigation` applies 0.5..1.5 per-zone factors once (`variable-irrigation.ts:99-134`), and `applyIrrigateCompletion` writes per-zone `soilWaterMm` (`water-rights.ts:1271-1303`).
-- **Observable** — Live water stress is `soil.ts#waterStress:620`, read by agronomy/automation/observability; `yield.ts#waterStressFactor:89` is an unused alias — WF-06.
-- **Repeatable** — `timing-curves.ts#lodgingLossFactor:694` remains advisory-only (WF-07); no dispatcher season was run.
+- **Exposed** — `inspect_pivot` (`field-work.ts:272`) and `manage_water_ops action=pivot` (`tools/registry/water-operations.ts:127-141`); `schedule_irrigation` carries sensor advice.
+- **Reachable** — `servicePivot` requires an existing field, cash ≥6,000¢ and uniformity <100 (`water-operations.ts:504-515`).
+- **Executed** — Service applies `PIVOT_SERVICE_GAIN = 8` and posts one ledger entry; `pivotUniformityFactor` returns 1 at ≥85% else `max(0.5, 0.55+pct/200)` (`water-rights.ts:601-619`).
+- **Effective** — Uniformity multiplies settled field water (`water-rights.ts:1179-1214`); `walkPivotInspection` publishes the missed-share notice and `variableIrrigationFactor` applies zone factors.
+- **Observable** — Pivot uniformity is on `manage_water_ops action=status` and `get_field_status`.
+- **Settled** — Service cost posts once; uniformity persists on field state.
+- **Repeatable** — A second service at 100% returns `ALREADY_CONTAINED`. The `yield.ts#waterStressFactor` alias and `timing-curves.ts#lodgingLossFactor` remain advisory duplicates — WF-06/07.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Uniformity formula and clog threshold | `water-rights.ts#pivotUniformityFactor:601-619` | source-verified | PASS |
-| Uniformity notice and soil effect | `water-rights.ts:1198-1214,1305-1322` | source-verified | PASS |
-| VRI per-zone settlement writes zone water | `variable-irrigation.ts#settleVariableIrrigation:99-134` | source-verified | PASS |
-| Live stress is soil.ts, not yield.ts | `soil.ts#waterStress:620 vs yield.ts:89,175` | source-verified | PASS with duplicate alias — WF-06 |
-| lodgingLossFactor advisory only | `timing-curves.ts:694; validity/metamorphic.ts:120` | source-verified | PASS — WF-07 |
+| Uniformity factor reaches settlement | `water-rights.ts:601-619,1179-1214` | source-verified | PASS |
+| Service is live and priced | `water-operations.ts#servicePivot:504-538` | source-verified | PASS |
+| Yield stress duplicate is advisory | `yield.ts:89,175 vs soil.ts#waterStress` | source-verified | LOW — WF-06 |
+| Lodging helper advisory only | `timing-curves.ts:694; validity/metamorphic.ts:120` | source-verified | LOW — WF-07 |
 
 ## Findings raised in this stage
 
-- **WF-06 (Low)** — `yield.ts#waterStressFactor` remains a duplicate advisory alias with no production caller See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-07 (Low)** — `timing-curves.ts#lodgingLossFactor` is still advisory-only See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-06 (Low)** — yield.ts waterStressFactor is a duplicate advisory alias. See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-07 (Low)** — lodgingLossFactor remains advisory only. See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
 
 No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

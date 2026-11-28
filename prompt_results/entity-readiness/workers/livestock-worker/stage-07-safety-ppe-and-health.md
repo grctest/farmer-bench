@@ -1,33 +1,33 @@
-# Stage 7 — Safety, PPE and health
+# Stage 7 — Safety Safety Ppe And Health
 
-**Stage verdict: Partially functional.** Injury/PPE/filing/heat gates are real; injured workers are gated out, but night-work fatigue can keep a surviving worker exhausted.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | PPE tools |
-| Reachable | PASS | gates real |
-| Executed | PASS | rollInjury |
-| Effective | PARTIAL | conditional recovery |
-| Observable and recoverable | PASS | notices |
-| Settled and durable | PASS | comp posted |
-| Repeatable and economical | PASS | decrement |
+| Exposed | PASS | safety tools once |
+| Reachable | PASS | injured gated |
+| Executed | PASS | rollInjury live |
+| Effective | PARTIAL | biosecurity via care tasks, no PPE consumer |
+| Observable/recoverable | PASS | injury notice |
+| Settled/durable | PASS | state persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `rollInjury` private Night roll | `src/farmbench/engine/labor-system.ts:184` | source-verified |
-| `PPE_PROFILES`/`LABOUR_FILING_IDS` real | `src/farmbench/engine/labour-compliance.ts:132,20` | source-verified |
-| `workerAvailable` excludes injury | `src/farmbench/engine/labor.ts:270` | source-verified |
+| `night_work` exposure adds +5/night chore; recovery −12 conditional | `src/farmbench/engine/labor-system.ts:109-110,1015-1035` | source-verified |
+| `noShowProbFor`, `rollInjury`, `resignationRisk`, `moraleBand` live | `src/farmbench/engine/task-assignments.ts:422; src/farmbench/engine/labor-system.ts:184; src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `buy_ppe`, `get_worker_exposure`. _[source-verified]_
-- **Handler.** `rollInjury` uses fatigue/cert/PPE/heat. _[source-verified]_
-- **Observation.** `WORKER_INJURY` notice. _[source-verified]_
+- **Handler.** `rollInjury` (src/farmbench/engine/labor-system.ts:184), injury gate (src/farmbench/engine/labor.ts:270). _[source-verified]_
+- **Night caller.** Recovery only for survivors (src/farmbench/engine/labor-system.ts:845-871,1015+). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Welfare gates respond to duty completion; recovery caveat is LW-03.
+Injury gating is live; PPE profiles exist but are not consumed by a duty-specific gate.

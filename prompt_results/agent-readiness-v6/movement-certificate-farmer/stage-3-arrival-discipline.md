@@ -1,27 +1,23 @@
-# Stage 3 — Arrival discipline (fully functional)
+# Stage 3 — Arrival discipline (Fully functional)
 
-Purchases create a six-day arrival standstill and require a certificate; early sales are refused across all outlets with a named enabling tool.
+Purchases append movement records; arrival standstill and certificate prerequisites are state-derived and identical across sale outlets.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `buy_livestock` (`registry-livestock-sales.ts:1403`), `manage_livestock action=movement` |
-| Reachable | Pass | source-verified | livestock domain |
-| Executed | Pass | source-verified | `arrivalStandstill` (`livestock-husbandry.ts`), `livestockSaleGate` (`livestock-sale-gate.ts`) |
-| Effective | Pass | source-verified | `STANDSTILL_BLOCK` with `daysRemaining` before any cash/inventory change |
-| Observable | Pass | source-verified | `enablingTool:'manage_livestock action:standstill_status'` |
-| Settled | Pass | source-verified | non-destructive rejection |
-| Repeatable | Pass | source-verified | absolute ordinal |
+| Executed | Pass | source-verified | `arrivalStandstill` (`livestock-husbandry.ts`), purchase movement via `buyLivestock` |
+| Effective | Pass | source-verified | `livestockSaleGate` blocks early sale until standstill/certificate satisfied |
+| Recoverable | Pass | source-verified | enabling tool named by `livestockSaleEnablingTool` |
 
 ## Trace
 
-`arrivalStandstill(herd.movements, ordinal, herd.purchaseOnFile)` reads the retained earliest purchase row and the `purchaseOnFile` seam, so a cap rollover does not erase the standstill basis. `certificateForHerd` supplies the certificate prerequisite. The gate checks standstill before withdrawal/deadstock/certificate.
+Buying stock appends a purchase movement and certificate; `arrivalStandstill` derives the six-day block from state, not a caller label. All outlets read the same gate (stage 6). No bypass found.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Standstill is state-derived | source-verified | `livestock-husbandry.ts#arrivalStandstill`, `livestock-sale-gate.ts#livestockSaleGate` |
+| Standstill state-derived | source-verified | `livestock-husbandry.ts#arrivalStandstill`, `livestock-sale-gate.ts` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

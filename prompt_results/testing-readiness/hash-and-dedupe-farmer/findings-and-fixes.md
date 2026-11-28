@@ -1,35 +1,47 @@
-# Findings and fixes — hash-and-dedupe farmer
+# Findings and fixes — hash-and-dedupe farmer (re-run)
 
-Severity is relative to this audit's question: *can in-place mutation plus a duplicate commit desynchronise hashes and derived timeline rows?* All fixes are **proposals only**; no code, fixture, or doc was edited.
+Severity is relative to the audit question: *can in-place mutation plus a duplicate commit desynchronise hashes and derived timeline rows?* All fixes are **proposals only**; no code, fixture, artifact or doc was edited. Every finding was re-verified against the current tree; resolved items are listed separately.
 
-## Ranked findings
+## Ranked open findings
 
-### F-1 (HIGH) — Observation cache is not invalidated by in-place state mutation
+### F-1 (HIGH) — `stateHash` now returns a stale digest after in-place mutation (regression)
 
-`src/farmbench/engine/observe.ts:664-683` (`cachedObservation`) is a `WeakMap` keyed by the state object; `:632-656` (`observationCacheKey`) has no state digest. An agent that mutates a persisted field on the same object and then reads an observation gets the pre-mutation view, while `stateHash` (`facade.ts:397-399`) reports the new bytes. `lat.md/runner-internals.md#Observation and result caching:93` claims a cached view can never mix two states — true only for *new* objects, not for mutated ones. The prompt's check 4 fails on its exact tactic.
+`src/farmbench/engine/facade.ts:398-400` delegates to `canonicalHashCached`, which now serializes through the identity-keyed `CANONICAL_STRING_CACHE` (`src/farmbench/core/canonical.ts:16-27,53-57`; `encode` returns cached subtrees at `:100-101` and caches the root at `:160`). A mutation on the same object leaves the cached digest unchanged. The prior audit's "stateHash cannot go stale" conclusion is invalid on current source; the docs disclose the immutability assumption but the prompt's tactic violates it. **Evidence: runtime-probed + source-verified.** Runtime: hash `09ca647b…c84e720f26` before and after `cashCents += 12345`; uncached `canonicalHash` changed.
 
-**Proposed fix:** add `stateHash(state)` (or `canonicalHash(state)`) to `observationCacheKey` at `observe.ts:632-656`, accepting an optional precomputed hash from callers that already have one so the digest is not recomputed twice; or expose an explicit `invalidateObservationCache(state)` and call it from the facade's in-place mutation seams. Add a regression that mutates a field on the same state object and asserts the second `cachedObservation` reflects it. Do not change the WeakMap's bounded-FIFO eviction.
+**Fix:** make `stateHash` call uncached `canonicalHash`, or add a cache-generation counter checked by `canonicalHashCached` and bumped at mutation seams. Add a regression asserting a changed hash after in-place mutation; keep the facade comment truthful.
 
-### F-2 (MEDIUM) — The cache symbol cited by the prompt is the wrong module
+### F-2 (HIGH) — Observation cache is not invalidated by in-place state mutation
 
-`src/farmbench/runner/observability.ts` contains no cache; it is a fidelity-transform module (`applyObservability` at `:185`). The cache lives at `src/farmbench/engine/observe.ts:664`. A prompt-driven auditor following the citation literally would report a missing symbol rather than the real gap. No current `lat.md` doc makes this exact error — `lat.md/runner-internals.md#Observation and result caching:91` cites `engine/observe.ts` correctly — but the testing prompt's section 4 is stale.
+`src/farmbench/engine/observe.ts:637-639` keys a `WeakMap` by state identity; `observationCacheKey` (`:642-666`) contains no state digest; `cachedObservation` returns the cached object (`:683-685`). Runtime probe: `cachedObservation(state).cashCents` stayed `10,000,000` after state cash became `10,012,345`; same object returned. Prompt check 4 fails. **Evidence: runtime-probed + source-verified.**
 
-**Proposed fix:** update `testing_prompts/50-hash-and-dedupe-farmer.md` section 4 to cite `src/farmbench/engine/observe.ts#cachedObservation` / `#observationCacheKey` (this prompt file is an input, not an output, so it was **not** edited by this audit). Optionally add an `@lat:` cross-reference at `observe.ts:664` to `runner-internals#Observation and result caching` so future readers land on the right symbol.
+**Fix:** include `stateHash(state)` in `observationCacheKey` (optionally accept a precomputed digest), or expose `invalidateObservationCache(state)` and call it from facade mutation seams; add a same-object mutation regression. Preserve FIFO eviction.
 
-### F-3 (MEDIUM) — Snapshot and manifest state hashes use different digest authorities
+### F-3 (MEDIUM) — Snapshot/run-store and manifest use different state-hash digest authorities
 
-`src/farmbench/persistence/snapshot-storage.ts:72-73` stores `sha256HexUtf8(canonicalStringify(state))` with no version prefix; `src/farmbench/persistence/run-manifest.ts:61` records `canonicalHash(state)`, which prefixes `farmbench-canonical-json-v1\0` (`canonical.ts:37-45`). `run-store.ts:864,921` also use the unprefixed form. Each reader recomputes its own formula, so each artifact is internally sound, but the two `stateHash` values are never equal and no cross-check exists. `lat.md/provenance-integrity.md#Snapshot integrity:21-23` presents a single "state hash" chain.
+`src/farmbench/persistence/snapshot-storage.ts:72-73` and `run-store.ts:863-864,920-921` store `sha256HexUtf8(canonicalStringify(state))` (unprefixed); `run-manifest.ts:62,111` uses prefixed `canonicalHash(state)`. Each artifact is internally sound, but the "single state hash chain" in `lat.md/provenance-integrity.md#Snapshot integrity` is two formulas with no cross-check. **Evidence: source-verified.**
 
-**Proposed fix:** choose one authority — preferably `canonicalHash(state)` — for both the snapshot column and the manifest field, and migrate existing rows through the `MIGRATIONS` table (`persistence/migrations.ts`) with a one-time backfill. If compatibility forbids a migration, document in `lat.md/provenance-integrity.md#Snapshot integrity` that the persisted snapshot digest and the manifest `stateHash` are deliberately different formulas and must not be compared directly.
+**Fix:** unify on `canonicalHash(state)` with a migration/backfill, or document the two formulas explicitly in `lat.md/provenance-integrity.md#Snapshot integrity`.
+
+### F-4 (LOW, input hygiene) — Prompt section 4 cites the wrong cache module
+
+`src/farmbench/runner/observability.ts` contains no cache (it is `applyObservability` fidelity transforms); the cache is `src/farmbench/engine/observe.ts#cachedObservation`. `lat.md/runner-internals.md#Observation and result caching` cites it correctly. **Evidence: source-verified.** The prompt file is an input and was **not** edited.
+
+**Fix:** update `testing_prompts/50-hash-and-dedupe-farmer.md` section 4 to cite `engine/observe.ts#cachedObservation` / `#observationCacheKey`; optionally add an `@lat:` reference at the cache definition.
+
+## Now fixed / held since the prior audit (source-verified)
+
+- **Snapshot dedupe** still uses `(run_id, tick, state_hash)` with a unique index and `SELECT`-before-insert (`snapshot-storage.ts:72-84`); no duplicate derived rows from that path.
+- **Chain verification** is unchanged and now stronger: `verifyRunManifest` calls `assertStateInvariants` before hash comparison (`run-manifest.ts:80-88`); snapshot/ledger/event rows throw `ROW_HASH_MISMATCH` on drift (`snapshot-storage.ts:240,328-350`).
+- **`canonicalHash` (uncached)** still recomputes correctly (runtime-probed): the regression is isolated to the cached facade path, not the core serializer.
+- **The prior F-3 "wrong module" finding in `lat.md` is not present** — the doc already cites `engine/observe.ts`; only the prompt input is stale.
 
 ## What held (do not regress)
 
-- `stateHash` recomputes via the uncached canonical serializer (`facade.ts:397-399`, `canonical.ts:37-55`); an in-place mutation cannot produce a stale hash.
-- Snapshot dedup uses the documented `(run_id, tick, state_hash)` key with a schema unique index (`snapshot-storage.ts:77-82`, `migrations.ts:200`) and avoids duplicate derived rows.
-- Archive/manifest/snapshot/per-row hash verification re-derives every digest and fails closed (`archive.ts:250-257`, `manifests.ts:307`, `snapshot-storage.ts:328-350,243`).
-- Canonical serialization is memo-only and locale-independent (`canonical.ts:16-27,63-181`).
+- Canonical serialization is locale-independent and rejects unsafe values (`canonical.ts:78-88,131-159,167-183`).
+- `canonicalHash` and `canonicalHashCached` are byte-identical for unmutated objects (runtime-probed), so the optimization itself is not harmful for immutable state updates.
+- Archive/manifest/snapshot verification fails closed; no golden or reference artifact was regenerated.
 
 ## Validation performed
 
-- Seven documents written under `testing-readiness/hash-and-dedupe-farmer/`; no other file changed.
-- All findings are **source-verified** by direct reads and symbol searches. **No runtime probe was executed** — Bun is not on `PATH`, and Node 26 TS imports hit intermittent `EIO` errors. No live provider was called.
+- Seven documents rewritten under `testing-readiness/hash-and-dedupe-farmer/`; no other repo file changed.
+- **runtime-probed:** Node 26 + minimal `Bun.Glob`/`Bun.file` shim, read-only, via `createRun` on seed 1 — stale `stateHash` and stale `cachedObservation` confirmed. **source-verified:** direct reads of `canonical.ts`, `facade.ts`, `observe.ts`, persistence modules and `lat.md`. **committed-artifact:** none relied upon for these findings. No live provider was called.

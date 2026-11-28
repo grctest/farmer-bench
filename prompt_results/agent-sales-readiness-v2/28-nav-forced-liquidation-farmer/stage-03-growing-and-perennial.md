@@ -1,24 +1,27 @@
-# Stage 3: Growing and perennial value
+# Stage — Growing and perennial value
 
-**Auditor question.** Check growingCropValueCents and perennialStandValueCents; are they realized on sale?
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-Standing crop and perennial marks should convert to inventory value at harvest and then to cash.
+Are growing/perennial values realized on sale?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/scoring.ts:1114-1120` calls `perennialStandValueCents` and `growingCropValueCents` for the corresponding NAV buckets. `engine/crop-valuation.ts#growingCropValueCents:42-67` prices yield potential × cumulative quality × GDD progress × (reference − harvest cost), returning 0 for failed/non-annual stands; `perennialStandValueCents:70-98` caps at establishment cost. Realization is indirect: harvest converts the stand to a saleable lot (`engine/crop-completion.ts:2210+`), and sale posts cash. The 0.85 growing haircut is a legacy alias in `crop-valuation.ts:18`; scoring's `FORCED_LIQUIDATION_HAIRCUTS.growing=0.85` is the authority (`scoring.ts:785`).
+`src/farmbench/engine/crop-valuation.ts#growingCropValueCents`, `#perennialStandValueCents`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-Seed-1 probe shows `growingCrops=0` and `perennialStands=0` in both opening and terminal states — the crop-only driver never carried a priced stand at a scoring boundary.
+## Verified result
 
-## Verdict
+PARTIAL — the helpers are live and feed NAV, but no fresh seeded scenario with priced stands was observed; the prior run reported zero such buckets.
 
-**PARTIAL — valuation is live and realizable via harvest+sale, but the seed-1 run provides no realization evidence for these two buckets.**
+## Findings
 
-## Fix
+Linked findings: [F-04](findings-and-fixes.md#f-04)
 
-Add a mid-season scoring scenario with a priced stand and a post-harvest cash delta.
+## Fix pointer
 
+Add a mid-season scenario carrying priced stands and a verified sale.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

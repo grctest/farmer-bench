@@ -1,32 +1,31 @@
-# Hive-siting-environmental-hazards farmer — agentic-readiness audit
+# Hive-siting-environmental-hazards farmer — agentic-readiness audit (re-run vs current source)
 
-**Verdict: Ready on mechanics; profitability unproven.** Stock-route, water-point and sprayer-route siting hazards are scored, exposed through a read-only `assess_hive_siting` tool, and applied to colony health, honey value and drift exposure. Repositioning is real (labour cost + move stress). However, a hazardous `siteKind` persists in the apiary seam after a move unless the caller explicitly overwrites it, so relocating to a safe placement can leave the hazard active; and only sprayer-route hazard scales with neighbour proximity.
+**Verdict: Mostly ready, with a relocation seam and proof gaps.** Stock-route, water-point and sprayer-route hazards are scored and exposed; drift deposition is weather/site-dependent and poisons colonies. Remaining gaps: no published fixed-seed siting counterfactual, `manageBeesPlace` can leave a hazardous `siteKind` in the seam after relocation (reposition path now fixed), stock/water hazards ignore neighbour proximity, and current hazard/drift factors are absent from `get_apiary_quality`.
 
-**Lens/persona.** Score candidate sites, place/relocate hives to minimize drift and lethal hazards. Honey-only apiary, seed 1, public tools, no live provider.
+**Lens/persona.** Stock routes, water points and sprayer traffic make sites lethal; siting scores and drift exposure should decide relocation. Honey-only apiary, `--seed 1`, public tools, no live provider.
 
-## What works (source-verified)
+## Evidence legend
+- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/`.
+- **[R] runtime-probed** — Node v26 type-stripping on current pure functions.
+- **[C] committed-artifact** — baseline JSON as committed.
 
-- `apiary-quality.ts#assessHiveSiting:675` returns stock 0.25 hazard/1.5 health/day, water 0.2/1.5, sprayer 0.15×proximity/0.375 with `driftExposureFactor = proximity` (`:683-724`); `HIVE_SITE_CONSTRAINTS:615` includes all three. Runtime probe: stock 0.25, water 0.2, sprayer@1 km hazard 0.12/drift 0.8.
-- Read-only tool `assess_hive_siting` is registered (`tools/registry/quotes.ts:1081-1112`) for prospective scores; `nearestSensitiveNeighbour` (`community.ts:612`) is included.
-- `bees.ts:979-987` derives siting from the seam; `:1053-1055` seeds `sitingHazard`; `:1103-1123` scales nectar/forage by `(1-sitingHazard)`; `:1150-1180` debits health, applies herd hazard and emits `HIVE_*_HAZARD` notices; `:1338-1344` discounts hive value by `(1-sitingHazard)`.
-- Drift: `weather.ts#driftDepositionFactor:1340` (probe: aligned bearing 0.76, opposed 0) multiplies the catalog drift roll at `bees.ts:1000-1014`.
-- Placement/moves: `manageBeesPlace:58` and `manageBeesReposition:...` apply `hiveMoveStress:459` and `repositionCost:595`, charge cash, and require stand-plan briefings for paid pollination (`registry-apiary-upkeep.ts:119+`).
+## What works ([S] unless noted)
+- `apiary-quality.ts#assessHiveSiting:675-725` scores `stock_route` (hazard 0.25), `water_point` (0.2) and `spray_adjacent` (0.15×proximity, driftExposureFactor=proximity); exposed via the `assess_hive_siting`/quality surface. A water-point hazard **is** represented (older concern no longer reproduces).
+- `driftDepositionFactor` (`weather.ts:1340`) is used in `bees.ts:1000-1014` with seeded field geometry, wind and siting exposure; poisoning applies at `:1021-1051`.
+- `nearestSensitiveNeighbour` (`community.ts:612`) feeds `assessHiveSiting` proximity (`bees.ts:979-987`).
+- **Relocation fix verified:** `manageBeesReposition` now writes `siteKind: site` (`registry-livestock-bees-actions.ts:1140,1249`) — the older "hazardous siteKind survives relocation" claim is fixed for the reposition path.
 
 ## What is broken or missing
-
-1. **High** — No published fixed-seed season proving hazard-aware siting pays (`scripted-year-baseline.json:16-20`; no siting lens in `lifecycle-drivers-environmental.ts:13-19`).
-2. **Medium** — Hazardous `siteKind` survives relocation: `upsertApiarySeam` merges patch over prior (`registry-apiary-upkeep.ts:111`), and `bees.ts:980-987` reads `seam.siteKind`, not `entry.placement`. Moving a hive to `yard` without passing `siteKind:'yard'` leaves stock/water/sprayer hazard active. Fix: overwrite or clear `siteKind` on place/reposition when not explicitly supplied.
-3. **Medium** — Stock and water hazards are flat constants; only `spray_adjacent` uses `neighbourDistanceKm` (`apiary-quality.ts:679-682,705-714`). Fix: apply the same proximity weighting to stock/water.
-4. **Low** — `get_apiary_quality` omits `sitingHazardFactor`/`driftExposureFactor` (in `ApiaryObservation:948`). Fix: add them.
+1. **High** — No profitable fixed-seed hazard-aware siting season: [C] seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES:13-19` has no siting lens.
+2. **Medium (partially resolved)** — Hazardous `siteKind` can survive *placement*: [S] `manageBeesPlace:168-187` sets `placement` but its seam patch (`briefing.seam`/`seamFromPlan`) omits `siteKind`, and `upsertApiarySeam` merges over the prior seam (`registry-apiary-upkeep.ts:96-111`); `bees.ts:980-987` reads `seam.siteKind`, not `placement`. (Reposition path now fixed — F41-02 narrowed.)
+3. **Medium** — Stock/water hazards ignore neighbour proximity: [S]/[R] `proximity` is computed at `apiary-quality.ts:679-682` but only `spray_adjacent` uses it (`:711-712`); stock (`:683-692`) and water (`:694-703`) are flat.
+4. **Low** — Current hazard not in `get_apiary_quality`: [S] `foundation.ts:609-663` omits `sitingHazardFactor`/`driftExposureFactor` carried by `ApiaryObservation:948+`.
 
 ## Stage documents
-
 [1 Orientation](stage-1-orientation.md) · [2 Siting score](stage-2-siting-score.md) · [3 Water and neighbours](stage-3-water-and-neighbours.md) · [4 Placement and relocation](stage-4-placement-and-relocation.md) · [5 Drift exposure](stage-5-drift-exposure.md) · [6 Honey impact](stage-6-honey-impact.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
 
 ## Key docs / symbols
-
-`lat.md/community-welfare.md#Community standing`, `lat.md/weather.md#Field weather`, `lat.md/compliance-trade.md#Application label checks`; `apiary-quality.ts#assessHiveSiting`, `tools/registry/quotes.ts#assess_hive_siting`, `bees.ts#createApiarySystem`, `weather.ts#driftDepositionFactor`, `community.ts#nearestSensitiveNeighbour`.
+`lat.md/community-welfare.md`, `lat.md/weather.md`, `lat.md/compliance-trade.md`; `apiary-quality.ts#assessHiveSiting`, `#SITING_STOCK_HAZARD`, `#SITING_SPRAYER_ROUTE`, `bees.ts#createApiarySystem`, `weather.ts#driftDepositionFactor`, `community.ts#nearestSensitiveNeighbour`, `registry-livestock-bees-actions.ts#manageBeesPlace`, `#manageBeesReposition`.
 
 ## Method / constraints
-
-Source-first; pure-function probes via Node v26 type-stripping; no season run (Bun unavailable), no live provider, no files modified outside output folder.
+Design docs read first; every gap re-verified against current source. No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.

@@ -1,48 +1,48 @@
 # Stage 4 — Breeding and health
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`manage_livestock breed/parturition/colostrum/treat/report_disease/standstill_status`, castrate/tag_id, herd-work weigh/drench where real.
+`manage_livestock action=breed/parturition/colostrum/treat/report_disease/standstill_status`, `give_colostrum` alias if registered, routine `castrate`/`tag_id` skill gates, herd-work weigh/drench where real.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `manage_livestock breed/parturition/colostrum/treat/report_disease/standstill_status`, castrate/tag_id, herd-work weigh/drench where real. | source-verified |
-| Reachable | `manage_livestock` layered handlers: registry-livestock-husbandry.ts, registry-livestock-followups.ts, registry-livestock-depth.ts; `give_colostrum` separately registered in foundation.ts:128. | source-verified |
-| Executed | Aliases mapped and species windows enforced by `BREEDING_WINDOWS`; caller `skill` ignored by routine procedures. | source-verified |
-| Effective | `giveColostrum` gates on a birth inside the window; `recordTreatment` writes withdrawal; `advanceHerdDisease` runs at Night. | source-verified |
-| Observable/recoverable | Colostrum status, due parturition and withdrawal are observable with named enabling tools. | source-verified |
-| Settled/durable | Treatment and disease costs post once; withdrawal protects later sales. | source-verified |
-| Repeatable/economical | Breed, observe parturition, give colostrum in-window, treat with withdrawal; assert persisted litter, colostrum and treatment records. / Give colostrum outside the newborn window or castrate with unqualified labor; assert a specific rejection with unchanged state. | source-verified |
+| Exposed | breeding/health actions mapped in `manageLivestock` followups/depth tables. | source-verified |
+| Reachable | Species windows and state prerequisites gate each action. | source-verified |
+| Executed | `giveColostrum`, `recordTreatment`, `advanceHerdDisease` mutate live state. | source-verified |
+| Effective | Gestation/litter progression, colostrum timing, withdrawal and quarantine persist. | source-verified |
+| Observable/recoverable | Reportable-disease standstills and withdrawal dates observable. | source-verified |
+| Settled/durable | Treatment/paid procedure costs post once; records bounded by invariants. | source-verified |
+| Repeatable/economical | Seeded outcomes; caller `skill` ignored by `applyRoutineProcedure`. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_livestock breed/parturition/colostrum/treat/report_disease/standstill_status`, castrate/tag_id, herd-work weigh/drench where real.
-- **Registration and availability predicate:** `manage_livestock` layered handlers: registry-livestock-husbandry.ts, registry-livestock-followups.ts, registry-livestock-depth.ts; `give_colostrum` separately registered in foundation.ts:128.
-- **Handler:** Aliases mapped and species windows enforced by `BREEDING_WINDOWS`; caller `skill` ignored by routine procedures.
-- **Engine mutation:** `giveColostrum` gates on a birth inside the window; `recordTreatment` writes withdrawal; `advanceHerdDisease` runs at Night.
-- **Scheduler / Night caller:** Gestation/litter progression persists; colostrum mortality inputs feed reserve calculations.
-- **Persisted state and invariants:** Records bounded by `assertLivestock`; withdrawal and standstill are state-derived.
-- **Observation / alert:** Colostrum status, due parturition and withdrawal are observable with named enabling tools.
-- **Ledger / NAV / settlement:** Treatment and disease costs post once; withdrawal protects later sales.
+- **Public tool / action and schema:** `manage_livestock` breed/parturition/colostrum/treat/report_disease/standstill_status; `give_colostrum` alias; routine castrate/tag_id.
+- **Registration and availability predicate:** `MANAGE_LIVESTOCK_ACTIONS` and followups/depth action tables; species windows from `BREEDING_WINDOWS`.
+- **Handler:** `manageLivestockFollowups` and `manageLivestockDepth` route actions; aliases normalized.
+- **Engine mutation:** `giveColostrum`, `recordTreatment`, `advanceHerdDisease`, `applyRoutineProcedure` mutate live state.
+- **Scheduler / Night caller:** `advanceHerdDisease` runs in the animals Night system; withdrawal/quarantine persist across ticks.
+- **Persisted state and invariants:** `assertLivestock` bounds treatment and procedure records; skill state-derived.
+- **Observation / alert:** Standstill/withdrawal notices with enabling tools.
+- **Ledger / NAV / settlement:** Paid procedures and treatments post once to ledger/cash.
 
 Exact source symbols: src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS; src/farmbench/engine/livestock-nutrition.ts#giveColostrum; src/farmbench/engine/livestock-health.ts#recordTreatment; src/farmbench/engine/livestock-disease.ts#advanceHerdDisease; src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure.
 
 ## Positive path
 
-Breed, observe parturition, give colostrum in-window, treat with withdrawal; assert persisted litter, colostrum and treatment records.
+Breed a gilt, observe parturition, give colostrum in window, treat with withdrawal and confirm the standstill gate blocks an early sale.
 
 ## Negative / guard path
 
-Give colostrum outside the newborn window or castrate with unqualified labor; assert a specific rejection with unchanged state.
+Pass `skill: 99` for castration from a low-skill state or report a disease with forged evidence; assert state-derived gates still apply with unchanged cash.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

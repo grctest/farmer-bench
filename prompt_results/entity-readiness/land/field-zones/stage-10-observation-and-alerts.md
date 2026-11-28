@@ -1,31 +1,43 @@
-# Stage 10 — Observation and alerts (per-field `zones` state (1-6 management zones))
-**Stage verdict:** Partially functional
+# Stage 10 — Observation and alerts (field zones (spatial sub-field truth))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Zone briefing and status disclosure.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `observability.ts#get_field_status` (order 1.5, phase '*') and `land-auctions.ts#get_land_auctions` (order 106, phase '*') are registered and publish soil/zone/parcel data (source-verified).
-- `realism/zone-observation.ts#zoneBriefingAlerts` (36) and `realism/zone-nav.ts#zoneCropValues` (20) publish zone truth under realism_v1 (source-verified).
+Verify the 1–6 zone spatial model, next enabling tool and deadline are disclosed.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `get_field_status` and `describeFieldZones`/`describeManagementZoneSeam` expose per-zone truth (`field-zones.ts:491,517`; `observability.ts:477`) (source-verified).
+- `observe-views.ts#MAX_OBSERVED_NOTICES=100`/`#NEAR_TERM_DEADLINE_DAYS=3` (17/20) bound `buildObservation`; lease-notice alerts and `zoneBriefingAlerts` (`observe-views.ts:2914`) are live (source-verified).
+
+## Now-fixed vs dated audits
+- **FIXED (source-verified):** Field status and auction reads expose soil class and parcel features.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+| Zone model observable | engine/field-zones.ts#describeFieldZones:517; tools/registry/observability.ts:477 | source-verified | yes |
+| Observed-notice bounds + zone alerts | engine/observe-views.ts#MAX_OBSERVED_NOTICES:17/#NEAR_TERM_DEADLINE_DAYS:20; #zoneBriefingAlerts caller:2914 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Zone briefing and status disclosure.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify the 1–6 zone spatial model, next enabling tool and deadline are disclosed.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
-- F-04: Rotation-quality helper chain has no live caller
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

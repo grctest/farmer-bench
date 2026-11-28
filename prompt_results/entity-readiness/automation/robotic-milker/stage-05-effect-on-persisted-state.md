@@ -1,28 +1,29 @@
-# Stage 5 — Effect on persisted state (stamp-only)
+# Stage 5 — Effect on persisted state
 
-**Verdict: Mostly functional — honest stamp-only seam, no milk minted.** Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding RM-02 (stamp-only).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `autoMilking` stamps `missedMilkings:0`, `lastMilkDay`, `lastMilkYear` only | `src/farmbench/engine/automation-effects.ts:215-247` | source-verified |
-| No milk lot created; gated `collect` path is the milk authority | `automation-effects.ts:240-244` note | source-verified |
-| `missedMilkings`/`lastMilkDay` consumed by `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts:809`, `:821`, `:1397` | source-verified |
-| `applyAutomationEffect('robotic_milker')` branch | `automation-effects.ts:518-519` | source-verified |
+| `applyAutomationEffect` executes `autoMilking` branch | `automation-effects.ts:215-247`, `:519` | source-verified |
+| Effect stamps `missedMilkings:0`, `lastMilkDay`, `lastMilkYear`; mints no milk lot | `automation-effects.ts:233` | source-verified |
+| Gated collect path is milk authority | `dairy-operations.ts:659-682` | source-verified |
+| Stamp consumed by `advanceHerdForTick` | `livestock-tick.ts:809/:821/:1397` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Effect is internal Night; no caller milk quantity.
-- **Handler.** `scopedHerds` filters to `dairy_cow`; stamps reset missed sessions and record last milk day/year; emits `AUTOMATION_MILKING_DONE` note explaining the collect requirement.
-- **Night caller.** `executeAutomationAsset`.
-- **State + invariants.** `herd.missedMilkings`, `lastMilkDay`, `lastMilkYear` bounded; downstream tick reads them.
-- **Observation / alert.** Status/notes disclose the stamp-only seam.
-- **Ledger / NAV.** No cash or milk lot from the automation; milk value only via collect/settle.
-- **Exact source symbols.** `autoMilking` `automation-effects.ts:215`; `applyAutomationEffect` `:507`; tick consumer `livestock-tick.ts:809`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** no direct effect tool; effect at Night from bound rule.
+- **Registration/availability:** requires serviced, powered, bound asset + dairy herd.
+- **Handler:** `autoMilking` (`:215`) sets stamps and emits a note that it creates no milk lot.
+- **Engine mutation:** herd stamps only; collect path (`dairy-operations.ts:659`) produces graded milk.
+- **Scheduler/Night:** nightly via `runNightAutomations`/`runTick`.
+- **Persisted state/invariants:** herd stamps; `state/invariants.ts:104`.
+- **Observation/alert:** effect note + next enabling tool.
+- **Ledger/NAV:** no cash from stamp; collect sale posts cash.
+- **Exact symbols:** `autoMilking` `automation-effects.ts:215`; `milkAndBlock` `dairy-operations.ts:461`; `advanceHerdForTick` `livestock-tick.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- RM-02 (Medium): an 18,000,000¢ asset that only stamps a clock does not itself create saleable milk; the brief should state this explicitly rather than implying direct production.
-- Downstream read exists, so the stamp is consequential (missed-milking yield factor), not cosmetic.
+Effect mutates real herd state (pass). Does **not** mint saleable milk (RM-02, Medium). Stamp consequential via tick (pass). No message-only claim (pass — stamp is persisted).

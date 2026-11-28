@@ -1,30 +1,26 @@
 # Stage 1: Identity, catalog and discovery — winter wheat
 
-**Stage verdict: Fully functional.** The only vernalized row with year_offset=1, straw_yielding and a distinct 1.35M seeds/ac population.
+**Stage verdict: Fully functional.** `winter_wheat` is unique with vernalization and a discoverable `year_offset=1` harvest; no phantom straw lot.
 
-Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
+Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
-| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
-| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
-| Catalog row | catalog/data/crops/winter_wheat.json | source-verified | id/name = winter_wheat / Winter wheat; GDD 0/25/1650, vernalization_included=true; ceiling 80 bu/ac; price 600¢ |
-| Load / lookup | catalog/crops.ts#loadCropCatalog :15-43 / #findCropDefinition :220-225; catalog/schemas.ts#CROP_IDS | source-verified | loadCropCatalog + findCropDefinition resolve one row, no duplicate id |
-| Variety / SKU | engine/varieties.ts#VARIETIES :29-120 / #varietiesForCrop; engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS :638-731 | source-verified | `winter-wheat-early` variety matches the 1,650 °C-day catalog; straw byproduct is a persisted `straw-bedding` lot (`crop-completion.ts:2383,2504-2538`). |
+| Catalog row | `src/farmbench/catalog/data/crops/winter_wheat.json:1-72 / schemas.ts#CROP_IDS:43` | source-verified | GDD 0/25/1650, `vernalization_included:true`, 80 bu/ac, 600¢, 1.35M seeds/ac, 0.85 stand |
+| Flags/offset | `src/farmbench/catalog/data/crops/winter_wheat.json:45-58,72` | source-verified | `stubble_crop`, `storage_sensitive`, `straw_yielding`; harvest `year_offset:1` |
+| Horizon disclosure | `src/farmbench/tools/registry/observability.ts:1693-1707` | source-verified | `harvestHorizon` publishes `requiresMultiYear:true` and `enablingTool:'season --days 730'` |
 
 ## Complete end-to-end trace
 
-- `get_crop_guide` publishes the window, stages and forecast from the catalog; `get_field_status` reads the same row.
-- `waterStressCropIdFor('winter_wheat')='small_grain'` (`yield.ts:227-235`); no alias erases identity, harvest offset or vernalization.
-- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
-- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
-- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
+- Catalog: JSON row in `src/farmbench/catalog/data/crops/` validated by `src/farmbench/catalog/schemas.ts#CROP_IDS` and loaded by `src/farmbench/catalog/crops.ts#loadCropCatalog`/`#findCropDefinition` (`:15-43,220-225`).
+- Registration: `get_crop_guide`/`get_field_status` are single entries in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; crop work and sales register once via `src/farmbench/tools/registry.ts:49,135` and `exportToolSchemas` (`:802`). Provider-visible schema admits `crop_id`/`field_id`/order and lot args.
+- The harvest horizon is explicitly published, so an agent can discover the multi-year requirement before planting.
+- Observation: `get_crop_guide`/`get_field_status` from `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (`:884-928`, `:1528-1561`, `:1687-1707`) publish window, stage, stress, vernalization (winter wheat) and `harvestHorizon`/`requiresMultiYear` with enabling tool; `buildObservation` (`src/farmbench/engine/observe.ts`) carries alerts and opportunities.
 
 ## Findings at this stage
 
-No stage-specific defect found; every applicable gate is source-verified as passing.
+WW-01: the published horizon cannot be reached in the default 365-day run (see stage 6/13).
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -1,26 +1,20 @@
 # Upkeep debt
 
-**Verdict: GUARDED (bounded haircut), with a ruleset observability caveat.** Deferred work carries a capped valuation haircut; the nightly cash accrual is conditional on the seam/ruleset.
+**Docs:** `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`, `lat.md/machinery-labor.md#Acquisition and auctions`. **Source:** `engine/upkeep.ts#assetDebtHaircutPct:265`, `engine/upkeep.ts#deferUpkeepItem:155`, `engine/finance-upkeep.ts#applyUpkeepDeferredAccrual:13`, `engine/finance/obligations-night.ts:544`. Evidence `S`,`R`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/machinery-labor.md#Inputs and upkeep]]: deferred debt accrues at `UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK = 100` per point per week, is time-weighted, and haircuts asset value by up to `30%` through `assetDebtHaircutPct`. [[lat.md/enterprise-economics.md#Upkeep, insurance, and lending]]: `applyUpkeepDeferredAccrual` is a T8 Night observer posting and is **realism_v1 only**. [[lat.md/machinery-labor.md#Acquisition and auctions]] notes `get_upkeep` returns only the reserve proxy in `standard`, "so deferred-upkeep debt is cosmetic there."
+Deferring upkeep must haircut asset value while the job is outstanding, with a bounded cost.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/upkeep.ts:262` `ASSET_DEBT_HAIRCUT_PER_DEBT_POINT = 0.001`; `:265-269` `assetDebtHaircutPct(debtPoints)` returns `min(0.3, points × 0.001)` rounded to 4 decimals — a hard 30% ceiling.
-- `src/farmbench/engine/upkeep.ts:155-161` `deferUpkeepItem(item, day)` throws `TypeError` for an already-done item and stamps `deferredFromDay`.
-- `src/farmbench/engine/upkeep.ts:164-167` `completeUpkeepItem` removes `deferredFromDay` and sets `status:'done'`, stopping the accrual clock.
-- `src/farmbench/engine/upkeep.ts:149-152` `dueWindowOpen(item, day)` is the inclusive `[dueStartDay, dueEndDay]` gate; `:271-282` `deferralTradeoff` prices the hours-now/cost-later bargain.
-- `src/farmbench/engine/upkeep.ts:51-55` (doc) and [[lat.md/machinery-labor.md#Inputs and upkeep]]: done items and items still inside their due window accrue nothing.
-- `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` posts `repairs`/`cash` at `round(totalDebtPoints × 100 / 7)` cents on Night, gated to realism per the enterprise-economics doc.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Haircut bound | `assetDebtHaircutPct` is capped at 30% (`upkeep.ts:262-269`); probe: 1,000 debt points → 0.3, 99,999 → 0.3 `R` | guarded |
+| Double deferral | `deferUpkeepItem` throws for `status:'done'` (`upkeep.ts:155-161`) `S` | guarded |
+| Accrual wiring | `applyUpkeepDeferredAccrual` is called from `finance/obligations-night.ts:544` (realism-gated Night observer) `S` | guarded |
+| Standard ruleset | `get_upkeep` returns only a reserve proxy in `standard`, so the haircut is cosmetic there — **F-1 (Medium, design decision)** | gap |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Deferring a due item stamps `deferredFromDay`; haircut grows with debt points but never past 30%; the ledger accrual posts only where the realism seam is active.
-- Calling `deferUpkeepItem` on a done item is a `TypeError` (programmer/input boundary), not a silent re-deferral.
-- No cash is minted by the haircut: it is a valuation write-down, not a posting. Score effect: NAV asset buckets fall by at most the bounded haircut; the realism cash accrual is a separate, balanced debit.
-
-## Assessment
-
-The bounded-cost claim holds. The caveat is observability: in a `standard` run the deferred debt can be cosmetic in the tool view while the haircut authority still exists. Low/Medium finding recorded in [findings-and-fixes.md](findings-and-fixes.md).
+**PARTIAL** — the haircut authority and Night accrual are live, but the primary ruleset publishes only a proxy; one open Medium finding F-1.

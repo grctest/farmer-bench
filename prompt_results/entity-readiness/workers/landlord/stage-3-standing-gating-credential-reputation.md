@@ -1,29 +1,31 @@
-# Stage 3 — Standing as gating credential
+# Stage 3 — Standing as the gating credential, and reputation
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `get_reputation` score/band/defaults/violations | `src/farmbench/tools/registry/community.ts:289-352` | source-verified |
-| State-derived price/terms multipliers | `src/farmbench/engine/reputation.ts:96-114` | source-verified |
-| `landlordReputationKey` resolves first lease lessor | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
-| NAV prices named key | `src/farmbench/engine/scoring.ts:424-429` | source-verified |
+| Bounded 0..100 score, default 50 | `src/farmbench/engine/reputation.ts:71,83-85,393-400` | source-verified |
+| `adjustReputation` clamps, no caller score | `src/farmbench/engine/reputation.ts:199-242` | source-verified |
+| `landlordReputationKey` resolves named lessor | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
+| `get_reputation` reports landlord score | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
+| Standing priced into NAV | `src/farmbench/engine/scoring.ts:400-428` | source-verified |
 
 ## Complete trace
 
-- `adjustReputation` clamps 0..100 with reason/day; caller `relationshipScore` is an ignored arg (`advanced-systems.ts:393-395`).
-- `buildObservation` publishes reputation rows (`engine/observe.ts:1820-1824`).
-- `scoreFarmRun` adds `(landlordScore-50)*STANDING_CENTS_PER_POINT` using `landlordReputationKey(state)`.
-- No caller-supplied score/band accepted.
+- `get_reputation(key)` returns persisted record; `adjustReputation` is the only writer and clamps deltas; caller `relationshipScore` is ignored and listed in `ignoredArgs` (`advanced-systems.ts:393-395`).
+- Lease renewal/renegotiation read `landlordReputationKey`; `open_negotiation` reads the generic key (LD-01).
+- NAV: `scoreFarmRun` adds `(landlordScore-50)*STANDING_CENTS_PER_POINT` (`scoring.ts:426-428`).
+- Invariants preserve reputation records across ticks (`state/invariants.ts`).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Standing is bounded and persisted; both generic and named keys are seeded (`scenario.ts:589-593`).
-- Negotiation reads generic `COUNTERPARTY.landlord` (`advanced-systems.ts:384`) while NAV/leases read named key — LD-01.
-- Unknown ids fall back to neutral 50 rather than a caller value.
+- Standing bounded/persisted — yes. Caller cannot inject score — yes (`ignoredArgs`).
+- Bounded term band — yes for lease rent (`lease-engine.ts:609-640`); negotiation factor clamped (`negotiation.ts:149-178`).
+- Header contradiction with NAV — LD-05.
 
 ## Findings raised here
 
-- LD-01 (High)
+- LD-01 (High), LD-05 (Low).

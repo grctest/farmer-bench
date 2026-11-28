@@ -1,35 +1,27 @@
-# Stage 6: Postharvest interaction — cheese
+# Stage 06 — Postharvest interaction — cheese line
 
-**Verdict: Partially functional.**
+**Stage verdict:** Fully functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+The raw lot's booked value (set by `processHarvestLot` and its 7-day dated window) flows into the batch; the finished grade is engine-controlled, never caller-supplied.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Raw lot value is the batch's provenance | `src/farmbench/engine/value-added-processing.ts:693-701 (`NO_PROVENANCE`, consumedValueCents)` | source-verified | — |
-| Postharvest window and graded lots | `src/farmbench/engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS:136, #processHarvestLot:397-519` | source-verified | — |
-| Graded lot keeps its productId so produce aliases can accept it | `src/farmbench/engine/postharvest.ts:488-505; value-added-processing.ts#PROCESSING_LINES aliases` | source-verified | — |
+| Raw quality into value | `engine/value-added-processing.ts#processValueAddedBatch:687-694` | source-verified | PASS — output value derives from `source.valueCents` + actual labour/energy cost. |
+| Postharvest lines | `engine/postharvest.ts#POSTHARVEST_LINES:36-95 / #processHarvestLot:397` | source-verified | PASS — wash/pack, hydro/forced-air cooler, grader/sizer produce `*-GRADED` lots. |
+| Seven-day window | `engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS:136` | source-verified | PASS — graded lots expire in seven days before they can be booked. |
+| Engine grade | `engine/value-added-processing.ts#processValueAddedBatch:756-761` | source-verified | PASS — `profile.grade` (`artisan`) is used for non-flower lots; caller grade ignored. |
 
 ## Complete trace
 
-- **Engine boundary:** `processHarvestLot` prices a graded crop lot from `lot.valueCents/lotKg` (postharvest.ts:461-471); `processValueAddedBatch` consumes that booked value.
-- **Input aliases:** PROCESSING_LINES[kind].inputAliases + `rawInputProductId` map raw ids to line input ids (value-added-processing.ts:236-244).
-- **Caller label:** No caller quality/grade argument reaches the batch; grade comes from `profile.grade` or persisted flower grade.
+1. Public tools: `process_harvest_lot` (`crop-animal-expansion.ts:106`) upstream, then `process_value_added_batch`; both `field_work`, phase M/A/E.
+2. Registration/availability: postharvest lines are a separate optional seam (`MAX_POSTHARVEST_LINES = 8`); a graded raw lot is just an inventory lot with a `-GRADED` id and a valued packhouse premium.
+3. Handler: the processor resolves the raw lot by id, checks its input alias family, then carries `source.valueCents` (the quality-derived booked value) into `outputValueCents`; it never accepts a caller grade or price.
+4. Engine mutation: consume raw quantity, append finished lot with engine grade; the postharvest lot's value is preserved rather than re-marked at the register price.
+5. Scheduler/Night: `advancePostharvestNight` ages graded lots; `advanceProcessingNight` ages finished lots; both post cash-neutral write-downs.
+6. Observation/alert: `postharvestAlerts` discloses capacity/expiry for the raw side; `get_value_added_status` discloses the finished side. Ledger/NAV: `computeNav` inventory bucket includes both lots at booked value.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF6
-
-## Regression proposals
-
-- **Positive:** A graded raw lot's persisted value flows into the finished lot and sale price; no caller label upgrades it.
-- **Negative:** A lot with `valueCents<=0` is refused with `NO_PROVENANCE`; an incompatible product id is refused with `UNKNOWN_PRODUCT`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

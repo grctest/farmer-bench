@@ -1,36 +1,30 @@
-# Check 3 — Delta sign
+# Delta sign — lens-seed reconciler
 
-**Verdict: GUARDED. Every published lens delta is strictly positive, matching `pass: metric.delta > 0`.**
+审计路径 3: careful/control deltas must have the sign the prose claims for the mechanic.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/validity-evidence.md#Counterfactual lens harness:17-19` says `runLensCounterfactual` asserts a strictly positive NAV-or-cash delta and differing terminal hashes. `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence:35` says a lens `passes` when careful-minus-control NAV or cash delta is positive, "which is why the counterfactuals still demonstrate a relative steward advantage on an unprofitable baseline". The prompt's check 3 asks whether careful/control deltas have the sign the prose claims for the mechanic.
+`lat.md/validity-evidence.md#Counterfactual lens harness` states each lane asserts a strictly positive NAV-or-cash delta. `lat.md/v6-remediation.md#Evidence and counterfactual lanes` says `pass` is set only when careful minus control is strictly positive.
 
-## Artifact evidence (parsed, not replayed)
+## Current source
 
-`docs/reference/scripted-year-baseline.json#lensCounterfactuals` (120 rows):
+- `src/farmbench/runner/scenario-library.ts:766-785` — `lensMetric` computes `carefulValue - controlValue` on the spec's metric (`nav` or `cash`).
+- `src/farmbench/runner/scenario-library.ts:821-825` — `deltaCents: metric.delta`, `pass: metric.delta > 0`, plus `proxy` when the spec marks an advisory seam.
+- `scripts/check-reference-year.ts` — `assertLensCounterfactualDelta` re-checks recorded deltas against a fresh replay and fails on drift or non-positive delta.
 
-- `deltaCents`: **all 120 > 0**; minimum **4,946**, maximum **4,000,000**, sum **46,988,723**.
-- `metric` values: `nav` and `cash` (both families present).
-- `pass`: `true` on all 120 rows.
-- First row (`heavy-rain-crusting-farmer`): `deltaCents: 54,392`, `metric: nav`, `pass: true`.
+## Observed state / rejection codes / score effect
 
-## Source verification
+- **committed-artifact:** all 120 rows have `deltaCents > 0`; minimum is `4,946`; every row has `pass: true` (implied by positive delta). No negative or zero delta published.
+- **source-verified:** `pass` is derived from the recomputed delta, not stored independently; a sign error would fail the published gate.
+- **runtime-probed:** replay unavailable (Bun-only driver stack); conclusion is committed-artifact + source-verified.
+- **Rejection codes:** none emitted for a negative delta — `pass: false` would simply be published; the gate would fail closed on a committed mismatch.
 
-- `src/farmbench/runner/scenario-library.ts:766-785` (`lensMetric`) computes `carefulValue - controlValue` from either `cashCents` or `navCents` per `spec.metric`; `:821-825` sets `deltaCents: metric.delta` and `pass: metric.delta > 0`.
-- `:855+` (`publishLensCounterfactual`) trims the result to published fields; the artifact rows carry `lens`, `seed`, `metric`, `deltaCents`, `carefulHash`, `controlHash`, `pass` (proxy/family fields are not published in this artifact).
-- `scripts/check-reference-year.ts:202-217` recomputes all lenses and runs `assertLensCounterfactualDelta`, so a published non-positive delta would fail the reference check.
+## Verdict
 
-## Observed effect
+**GUARDED / PASS.** Delta signs match the prose claim and the code derivation. No finding on this path.
 
-The prose claim about delta sign holds in the artifact: careful minus control is positive for every published pair, including on an unprofitable baseline. This is a *relative* advantage only — it does not establish that seed 3 is profitable, which is the separate contradiction in [seed-selection.md](seed-selection.md). **No lens replay was executed**; the delta values were read from the artifact.
+## Fix (proposal only)
 
-## Classification
+None required. Keep `pass: metric.delta > 0` and the gate's drift check; do not edit the artifact to force a sign.
 
-| Check | Class |
-|---|---|
-| Published delta sign matches `pass` rule | guarded (artifact-parsed + source rule) |
-| Deltas prove a profitable seed | not claimed; deltas are relative only |
-| Live recomputation of all 120 pairs | not probed |
-
-**Runtime probe:** not run.
+**Evidence:** committed-artifact + source-verified.

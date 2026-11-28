@@ -1,19 +1,37 @@
 # Stage 7: Profit and repeatability — conservation-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially repeatable** (expiry sweep + re-enrollment work); economic viability **Not verifiable**.
+Technical support: **Not verifiable**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Payment posts once per enrollment | single `postLedgerEntry` at `:189-205`; no Night re-post verified | source-verified | pass |
-| Clawback posts once | `terminate` `:307-323` or breach Night `:459-478` | source-verified | pass |
-| Year-boundary release | `sweepExpiredLandEnterprises` `:250-285` | source-verified | pass |
-| 365-day fixed-seed run | no probe | not re-probed | cannot claim |
-| Seed-1/generic profitability | not used as proof | historical | cannot claim |
+| Enrollment→duty→termination in 365 days | `source structure only` | source-verified | not re-probed |
+| Cash/NAV recognize payment once | `engine/scoring.ts:680-702` | source-verified | partial: NAV bucket dead (F1) |
 
 ## Complete trace
-- **Repeatability**: `enrollLandEnterprise` sweeps expired first; new enrollment gets a new id unless previous was terminated in the same year (F3).
-- **Ledger/NAV**: cash credited at enrollment; NAV bucket excluded from total (F1) — do not claim NAV recognition.
+- **Public tool/schema**: Status/observation reads.
+- **Registration/availability**: Documented fixed seed required (design default; no run).
+- **Handler**: Enrollment/duty/termination handlers.
+- **Engine mutation**: Persisted across year boundary.
+- **Scheduler/Night caller**: Night event/Night passes each tick.
+- **Persisted state/invariants**: Invariants from `invariants-extra.ts`.
+- **Observation/alert**: Status/alerts live.
+- **Ledger/NAV settlement**: Ledger posts once; NAV bucket excluded (F1).
+- **Exact symbols/evidence**: Source-verified structure; runtime not re-probed.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Repeatability structurally present; economics not re-probed.
+
+## Findings
+F1/F2/F4; economic viability Not verifiable. Source-verified; no run.

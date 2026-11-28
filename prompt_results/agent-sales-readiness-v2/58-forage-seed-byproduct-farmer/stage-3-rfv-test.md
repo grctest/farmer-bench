@@ -1,16 +1,20 @@
-# Stage 3: RFV test
+# Stage 3: RFV test — The forage-seed-byproduct farmer
 
-Status: **Tested RFV changes the quote through persisted lot state.**
+**Stage verdict: works.** A tested RFV changes the settled price through persisted lot state; the test is not advisory.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/crops.md#Forage enterprise` describes RFV testing; `lat.md/marketing-channels.md` describes the forage quote.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed-1 injected lots with `testedRfv:80` and `testedRfv:130` settled at 14c/kg and 22c/kg respectively for the same 100 kg and 100c/kg book value — RFV moves price.
+- **source-verified:** `src/farmbench/tools/registry/markets.ts:587-604` reads `lot.testedRfv`, clamps it to 0.6–1.2× catalog price and feeds `settledLotPriceCents`; `src/farmbench/engine/forage.ts#testForageLot` persists the tested value with a delayed noisy result.
+- **source-verified:** the test tool is exposed via `manage_forage action:"test"` at `src/farmbench/tools/registry-work-order-forage.ts:74-84`, so an agent can order it before sale.
 
-## What the source shows
-- `testForageLot` (`src/farmbench/engine/forage.ts:1040-1083`) charges a fee and schedules a seeded result; night resolution (`:560-590`) publishes `testedRfv` on the inventory lot and revalues it.
-- `sell_forage` reads `(lot as testedRfv).testedRfv ?? 100` and clamps the RFV factor to 0.6-1.2 (`src/farmbench/tools/registry/markets.ts:587,597-604`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe58b.ts`
+- Seed: `1`
+- Observed ledger delta: price 14c/kg (RFV 80) vs 22c/kg (RFV 130); cash +1,400 / +2,200
+- Source symbols inspected: `src/farmbench/engine/forage.ts#testForageLot`, `src/farmbench/tools/registry/markets.ts#sell_forage:587-604`, `src/farmbench/tools/registry-work-order-forage.ts#manage_forage`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

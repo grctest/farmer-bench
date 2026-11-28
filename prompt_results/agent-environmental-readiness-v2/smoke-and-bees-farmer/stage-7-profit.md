@@ -1,11 +1,13 @@
 # Stage 7 — Profit (smoke and bees)
 
-**Intent.** A fixed-seed year should reward avoiding smoke and punish ignoring it.
+**Intent.** A fixed-seed 365-day year should reward avoiding smoke and punish ignoring it.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20` seeds 1–3 all `profitable:false`; `mechanicScenarios:47+` have no smoke/apiary scenario; `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has no smoke lens. No paired smoke-avoidance vs ignore-honey season is published with NAV/profit deltas.
+**Source-verified [S].** Smoke affects profit through reduced honey gain (`forageIndex` smoke factor at `bees.ts:1096`), tainted/downgraded lots (`honeyGrade`), colony health debits (`bees-winter-storage.ts:99-105`) and reduced pollination settlement (`bees.ts:1516`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no smoke lens.
 
-**Runtime probe.** Pure functions: seed-1 smoke indices (83 on day 100), `smokeHoneyTaintRisk(80,3)=6.7 %`, `honeyGrade` A→C→processing with taint. No full season (Bun unavailable, no provider).
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
 
-**Finding (High).** No fixed-seed proof that smoke avoidance pays. **Fix:** add a `smoke_and_bees` careful/control driver (curtail forage/harvest and `clean_storage` on smoke days vs ignore) publishing taint, grade, lost honey and profit deltas.
+**Findings.**
+- **High (F40-01) [S]/[C]** — no published fixed-seed proof that smoke avoidance beats ignoring smoke; no smoke lens. **Fix:** add a careful/control `smoke_and_bees` season with taint/grade/profit deltas.
+- **Medium (F40-02)/(F40-03) [S]** — smoke taint hidden from the primary quality tool and stale in the food-safety view weaken the agent's ability to avoid smoke-profitably. **Fix:** see F40-02/F40-03.
 
-**Verdict:** mechanics are live and costly; season-level payoff unproven.
+**Resolved:** smoke is mechanically consequential for bees/honey — the gap is proof-of-profit and perception, not an inert flag.

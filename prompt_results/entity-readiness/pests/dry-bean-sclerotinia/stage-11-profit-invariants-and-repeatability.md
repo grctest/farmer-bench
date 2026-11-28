@@ -1,35 +1,27 @@
-# Stage 11: Profit, invariants and repeatability — dry_bean_sclerotinia
+# Stage 11 — Profit, invariants and repeatability — `dry_bean_sclerotinia`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Reconcile a fixed-seed season, report technical support and economics separately, and state what a source-only audit cannot prove. 
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `runTick` validates invariants each tick | `src/farmbench/engine/tick.ts#runTick:80-106` | source-verified | — |
-| `assertStateInvariants` recomputes resistance | `src/farmbench/engine/state/invariants.ts:500, #assertStateInvariants:104` | source-verified | — |
-| NAV includes inventory/structures | `src/farmbench/engine/scoring.ts#collectRawSums:540-565, #computeNav:757` | source-verified | — |
-| No runtime 365-day probe was authorized | `This audit` | source-verified | PF1/PF7/PF8 |
+| Tick survival | `engine/tick.ts#runTick / engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS at source level — pressure/quality fields persist in stand telemetry; no runtime replay. |
+| Scoring | `engine/scoring.ts#scoreFarmRun` | source-verified | PASS — inventory/NAV buckets include settled lots; no entity-specific liability unless booked by settlement. |
+| Economic result | `engine/pests.ts#PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE:343` | source-verified | NOT DEMONSTRATED — flat 100,000¢/acre band; no realised per-acre profit or second-season replay. |
 
 ## Complete trace
 
-- **Tick:** `runTick` advances phase, runs canonical systems, asserts invariants.
-- **Scoring:** `scoreFarmRun` calls `computeNav` on opening and terminal states (scoring.ts:968-990).
-- **Year boundary:** Beneficial releases are year-scoped (`isActiveBeneficialRelease`); resistance derives from completed work orders across years.
-- **Economics:** Not demonstrated: no fixed-seed 365-day probe; entity-specific cost/loss paths are absent or provisional as recorded above.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `dry_bean_sclerotinia`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF1
-- PF7
-- PF8
-- PF10
-
-## Regression proposals
-
-- **Positive:** With operator authorization, a fixed-seed 365-day season books the entity's control cost and loss, and a second season preserves resistance state with invariants holding.
-- **Negative:** Today no source path books the audited entity's published cost/loss for potato PVY/blackleg or waterhemp, and sunflower sclerotinia is unbooked (current defects).
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

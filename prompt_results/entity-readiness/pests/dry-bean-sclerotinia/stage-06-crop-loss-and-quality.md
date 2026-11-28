@@ -1,32 +1,28 @@
-# Stage 6: Crop loss and quality — dry_bean_sclerotinia
+# Stage 06 — Crop loss and quality — `dry_bean_sclerotinia`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Verify that surviving pressure reaches persisted lot quality/yield and is settled at every sale outlet, not only in a report. Dry-bean lots visibly lose grade/value from persisted infection pressure; sunflower lots do not, and fungicide efficacy is not stage-gated.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Pressure survives treatment only via `advancePestPressure` with caller efficacy 0 in seeded pressure | `src/farmbench/engine/pests.ts#advancePestPressure:23-52; agronomy.ts:531-533` | source-verified | PF7 |
-| Lot quality/value factor multiplies disease pressure at harvest | `src/farmbench/engine/crop-completion.ts#applyHarvestCompletion:2160-2171` | source-verified | PF8 |
-| All sale outlets price persisted lot value | `src/farmbench/engine/market-system.ts#counterpartySalePriceCents:1040-1191; market-channels.ts#sell_direct; markets.ts#sell_product` | source-verified | — |
+| Disease factor at harvest | `engine/crop-completion.ts:1990-2083` | source-verified | See entity-specific rows. |
+| Booked economics | `engine/crop-completion.ts:2195-2202` | source-verified | PARTIAL — `pestSettlementEconomics` books a provisional band at flat crop value. |
+| Sale outlets | `engine/market-sale-paths.ts / tools/registry/market-channels.ts` | source-verified | PASS — graded quality/value drives all outlets; no entity-specific pest discount. |
+| Fungicide timing | `engine/crop-completion.ts:1938-1944` | source-verified | FAIL — `hasFungicide` is any completed product id containing "fungicide"; no flowering/grain_fill gate (DB3). |
 
 ## Complete trace
 
-- **Persisted state:** `field.cropQuality`, lot `grade`/`valueCents` from `harvestToInventory`.
-- **Observation:** `readGrainLotQuality`, `get_value_added_status` style readouts expose grade/value.
-- **Ledger / NAV:** `computeNav` prices `inventory` from `lot.valueCents` (scoring.ts:540-548).
-- **Sale outlets:** sell_direct / sell_product / elevator all read persisted lot value, not a caller label.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `dry_bean_sclerotinia`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF8
-- PF10
-
-## Regression proposals
-
-- **Positive:** A severe outbreak lowers persisted lot grade and every sale outlet pays the lower value.
-- **Negative:** A severe PVY/blackleg potato outbreak (no branch) or waterhemp outbreak (species-agnostic seedbank) leaves lot value unchanged (current defects).
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

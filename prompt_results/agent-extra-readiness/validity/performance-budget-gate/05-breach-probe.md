@@ -1,29 +1,13 @@
 # Stage 5 — Breach probe
 
-Intent: inflate one p95 past the baseline tolerance and see whether publication is blocked or only annotated.
+Verdict: works at script level; does not reach a publish/no-publish report. Evidence: source-verified + runtime-probed.
 
-## Probe actually run (runtime-probed)
+`comparePerformanceProfile` is the only breach detector against `PERFORMANCE_BASELINE`. Inline probe over current source:
 
-Command: inline `bun -e` importing `comparePerformanceProfile` and `checkBudget`; synthetic `PerformanceProfile` with one sample `{label:'scoring_full', p95Ms:751, ...}`.
+- within tolerance → `{pass:true,failures:[]}`
+- `grid_night_close.p95Ms = 301` (limit `ceil(100*3)=300`) → `{pass:false,failures:["grid_night_close: p95 301ms > 300ms"]}`
+- a sample with `parity.pass !== true` also produces a `parity mismatch` failure.
 
-Result:
-```
-{"pass":false,"failures":["scoring_full: p95 751ms > 750ms"]}
-checkBudget('phase_commit',10) -> RangeError: unknown performance budget: phase_commit
-```
+Effect chain: in `--self-check`, `performanceParity.pass` feeds `harnessPass` and `pass`, so the script exits 1 — a real blocked release step through `RELEASE_COMMANDS`. In `--collect`, it feeds `publishable`. But `report.publishable` (the V1–V10 decision) is unchanged, and `evaluatePublicationGate` (the `validity` CLI publish path) never runs this probe (P14-F1).
 
-Baseline tolerance confirmed from `PERFORMANCE_BASELINE`: `scoring_full` expected 250 ms × 3 = 750 ms.
-
-## Interpretation
-
-| Question | Answer | Class |
-|---|---|---|
-| Does `comparePerformanceProfile` report failure? | Yes, with the exact gate id and numbers. | runtime-probed |
-| Does that failure reach `validityReleaseReport`? | No — no caller; `ValidityEvidence` has no performance field (`gates.ts:151-166`). | source-verified |
-| Can a budget check even express the breach? | No — budget and baseline label vocabularies are disjoint except `provider_day`; `checkBudget('phase_commit')` throws. | runtime-probed + source-verified |
-
-## Verdict
-**Only annotated.** The breach produces a string in a returned object that no production consumer reads. There is no published evidence artifact containing it: `--self-check` output has `performance` (budget checks) but no `profile`/`profileCompare` key; `--collect` output has `evidence`, `report`, `missing`, `publishable`, `baselineGate` but no performance field.
-
-## Fix
-Emit `performance.profileCompare` in both script outputs and feed `profileCompare.failures` into a blocking gate (see [findings-and-fixes.md](findings-and-fixes.md) F1/F2).
+An agent cannot inflate a live p95 through the public tool surface; the probe is a module-level/CLI observation, not a dispatcher action.

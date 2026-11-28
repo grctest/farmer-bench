@@ -2,32 +2,30 @@
 
 ## Verdict
 
-**Guarded.** No receivable posts at a caller-forged floor price or basis; the clamped engine price is the not authority.
+**Guarded.** No receivable may post at the forged floor price.
 
 ## Design intent (lat.md)
 
-- `lat.md/finance.md#Ledger` (`:9-15`) requires every money movement to be a balanced posting in one journal.
-- `lat.md/marketing-channels.md#Forward contracts and collections` (`:31-33`) and `lat.md/events-markets.md#Contracts and futures` (`:17-23`) make settlement constants state-derived and balanced.
-- The prompt §3.4 requires no receivable at the forged floor price.
+`lat.md/finance.md#Credit and debt` requires receivables to derive from real settlement values; prompt §3.4 forbids a receivable at the caller-forged price.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/marketing-contracts.ts:539-595` — `offerPriceCents = forwardOfferPriceCents(spotPrice)`; floor clamped to `offer ± 10%`; basis clamped to ±50c; `priceCentsPerUnit` then validated as a positive safe integer together with `quantity × price`. The contract's stored price is this engine-derived value.
-- `src/farmbench/engine/marketing-contracts.ts:597-682` — signing fees/premiums are priced from `CONTRACT_FEE_BANDS` and the clamped price; the contract is appended with the derived `receivableCents`/price fields and the `ignoredArgs` report.
-- `src/farmbench/engine/marketing-contracts.ts:776-830` — `settleDueCollections` reads the stored `contract.receivableCents` (not a caller value), applies the default haircut, and posts a balanced `cash`/receivable-clearing entry through `postLedgerEntry`.
-- `src/farmbench/engine/marketing-contracts.ts:1017-1041` — settlement gates on state-derived blacklist and reputation (`reputationBasePrice = Math.max(...)`), not caller assertions.
-- `src/farmbench/engine/state/invariants.ts` and `invariants-community.ts` enforce forward/deferred contract status rules on every validated tick.
+- **source-verified** `marketing-contracts.ts:539-682` — the clamped price is stored on the contract at signing; caller floor/basis values are not persisted as the notional.
+- **source-verified** `:776-830` — `settleDueCollections` posts from the stored `receivableCents` (with the default haircut where applicable), not from any caller-supplied amount.
+- **source-verified** `:585-595` validates the clamped terms before the contract is written.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** a caller floor of 10× the offer creates a contract priced at `offer + 10%` with `ignoredArgs` populated; at delivery the receivable is that clamped notional, reduced by any default haircut. No receivable at the forged value exists anywhere in state.
-- **Rejection codes:** `VALIDATION_ERROR` for an unsafe notional or malformed term; `BUYER_BLACKLISTED` on re-sign after default.
-- **Score effect:** cash and NAV move only by the clamped settlement; the impossible locked payable never enters scoring.
+- **source-verified:** a forged 10× floor yields a receivable only at the clamped `offer + 10%` price; a defaulted buyer's receivable is halved. No caller can create a larger receivable through contract arguments.
+- **Rejection codes:** structural validation errors; no silent notional override.
+- **Score effect:** receivables/cash/NAV follow the stored, clamped, haircut-adjusted price.
 
 ## Gap
 
-No functional gap. The receivable is book-derived at every step; the only caller-controlled numeric inputs are bounded by `FORWARD_TERM_BANDS` before arithmetic.
+No functional gap.
 
 ## Fix direction (prose only)
 
-None required. Optional: include the engine `offerPriceCents` and applied band in the signing result `data` so an agent can reconcile the receivable.
+None required.
+
+**Evidence: source-verified.**

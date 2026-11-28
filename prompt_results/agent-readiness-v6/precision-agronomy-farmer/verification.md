@@ -1,25 +1,37 @@
 # Verification — precision-agronomy farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
-- **committed-artifact** — non-test `lat.md/` docs (precision-agronomy, information-programs, crops, weather, spatial-realism/internals, land-water, compliance-trade, tool-catalog/plumbing/domains, finance, agent-readiness, remediation-state, code-quality-improvements) and root README/CHANGELOG.
-- **historical** — prior audit folders, not authority.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher or live model.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs read as the implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus the persona-focused `precision-agronomy.md`, `information-programs.md`, `crops.md`, `weather.md`, `spatial-realism.md`, `spatial-internals.md`, `land-water.md`, `compliance-trade.md`, `tool-domains.md`, `finance.md`. No `plans/`, `deferred/`, `lat.md/tests/**` or `.cache/**` used as authority. Root `README.md`/`CHANGELOG.md` read as dated context only.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-All cited symbols exist at their cited owners: `infoEconomyToolEntries` (`tools/registry/info-economy.ts:255`), `sensorNoiseMultiplier` (`engine/info-sensors.ts:161`), `subscriptionNoiseMultiplier` (`engine/info-subscriptions.ts:151`), `adviceObservation` (`engine/info-network.ts:315`), `infoAdviceToolEntries` (`tools/registry/info-advice.ts:201`), `infoValueToolEntries` (`tools/registry/info-value.ts:34`), `createSoilTestRecord`/`soilTestResultAvailable`/`addSoilTestBusinessDays`/`interpolateSoilTestIdw` (`engine/soil-test.ts:343/430/316/512`), `buildManagementZones`/`variableRatePrescription` (`engine/soil-variable-rate.ts:74/216`), `fieldWorkToolEntries` (`tools/registry/field-work.ts:108`), `variableRateApply` (`tools/registry/observability-variable-rate.ts:18`), `orderImagery`/`applyImageryPrescription`/`imageryAlerts` (`engine/imagery.ts:140/253/356`), `irrigationZoneIds`/`setVariableIrrigation`/`settleVariableIrrigation` (`engine/variable-irrigation.ts:42/138/99`), `sensorIrrigationAdvice` (`engine/sensor-irrigation.ts:65`), `cropAnimalExpansionToolEntries` (`tools/registry/crop-animal-expansion.ts:63`), `releaseBeneficials`/`beneficialFieldFactor` (`engine/beneficials.ts:119/268`), `installWildlifeControl`/`wildlifeFieldFactor` (`engine/wildlife.ts:570/430`), `advancePestPressure` (`engine/pests.ts:23`), `checkApplicationLabel` (`engine/application-constraints.ts:343`), `createStripTrialRecord`/`stripTrialEstimate`/`STRIP_TRIAL_MIN_YEARS` (`engine/strip-trials.ts:63/148/30`), `buildObservation` (`engine/observe.ts:2280`), `noticeEnablingTool` (`engine/observe-alerts.ts:2310`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`). No cited symbol was stale or absent.
+| Class | Used for |
+|---|---|
+| source-verified | All findings and stage traces: direct symbol reads of current files. |
+| committed-artifact | `lat.md` wiring claims, CHANGELOG remediation notes, catalog values. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier `agent-readiness-v6` folder, used only as a lead; every claim re-derived. |
 
-## Additional source-derivable facts
+## Recorded persona parameters
 
-- `STRIP_TRIAL_MIN_YEARS = 1`, `MAX = 3`, replicates 2–6; `stripTrialEstimate` requires `clock.yearIndex > yearIndex` to emit a completed-year result — source-verified horizon defect F08-01.
-- `NO_MANAGEMENT_ZONES` at `engine/imagery.ts:287` names `soil_test` with `args.samplingMode:'precision_grid'`.
-- `variable_rate_apply` persists `unit:'lb/ac'` prescriptions and deterministic audit ids; `createFertilizerWorkOrder` (`tools/registry-work-orders.ts:960-986`) reads them with `rateSource:'prescription'`.
-- `fieldPrescriptionRatesByZone` (`engine/soil-variable-rate.ts:383`) has no callers, but the live VRA consumption path is `prescriptionRatePerAcre` — this is an unwired helper, not a broken loop.
-- `checkApplicationLabel` is re-exported by `tools/work-order-label-checks.ts` and used in work-order label checks.
-- `observe-views.ts` aggregates 20+ alert sources but no strip-trial alert.
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, no full check chain, no live model. No fixed-seed season executed.
+
+## Source-derived arithmetic (not runtime proof)
+
+- `strip-trials.ts:154-158`: with `durationYears = 1`, `startYearIndex = clock.yearIndex = 0`, the sole iteration is always skipped; `completedYears = 0`, mean/SE/CI null. This proves the in-season impossibility without a run.
+- `certification` and other horizon arithmetic are outside this persona.
+- `info-value.ts#infoValueToolEntries` description contains "descriptive only"; no ledger/scoring reference to the noise multipliers was found by direct grep.
+
+## Re-check of each prior finding
+
+| Prior ID | Current status | Basis |
+|---|---|---|
+| F08-01 strip-trial horizon | **Open** — unchanged at `strip-trials.ts:154-174` | source-verified |
+| F08-02 advisory information spend | **Open** — no priced consumer found | source-verified |
+| F08-03 no trial alert | **Open** — no trial alert source | source-verified |
+| Prior imagery/sensor drift | **Resolved** — `imagery.ts#orderImagery` now multiplies by `weatherSensorMultiplier` (`b22a8a34`) | source-verified |
 
 ## Limits
 
-No dispatcher path was executed and no fixed-seed 365-day season was run. Source reasoning establishes the horizon impossibility and the advisory-only information seam, but cannot prove a tool path succeeds or that information spending is profitable.
+No runtime success is asserted. Source reasoning establishes the trial-horizon impossibility and the advisory-only information seam; it cannot prove a dispatcher path succeeds, that information spending pays, or that a second season repeats economically. Economic verdict: **Not verifiable**.

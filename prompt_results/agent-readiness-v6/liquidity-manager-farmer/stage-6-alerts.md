@@ -1,41 +1,28 @@
-# Stage 6: Alerts
+# Stage 6 — Alerts (liquidity-manager farmer)
 
-Follow buildObservation, payable/deadline alerts, finance notices, credit denials and overdraft/distress warnings to their exact next tool; verify truncation preserves the highest-severity cash warning.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`buildObservation` (observe.ts), `upcomingObligationItems` (finance/obligations-night.ts:57 → observe-alerts.ts:608, observe-views.ts:3040), `applyOverdraftDistress` (lending-night.ts:165).
+`buildObservation`, payable/deadline alerts, finance notices, credit denials and overdraft/distress warnings reach exact next tools; truncation preserves high-severity cash warnings and rejections preserve state.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Executed | observe-alerts.ts:608; observe-views.ts:3040 | source-verified | Pass |
-| Effective | applyOverdraftDistress→lending-night.ts:165 | source-verified | Pass |
-| Observable | get_notices/get_financial_report | source-verified | Pass |
-| Recovery | enablingTool on denials/notices | source-verified | Pass |
-| Truncation | severity ordering | source-verified | Not fully verified — no probe |
-| Settled/durable | state unchanged by alerts | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| Observation builder | `observe.ts#buildObservation` | source-verified |
+| Payable/deadline alerts | `observe-alerts.ts#noticeEnablingTool`; `finance.ts#get_upcoming_obligations` | source-verified |
+| Credit denial notices | `calibrated-finance.ts#commercialDenialReason` | source-verified |
+| Distress warnings | `credit.ts#applyOverdraftDistress:529` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_notices` (`*`), `get_financial_report` (`*`), `get_credit_status` (`*`)
-- **Registration and availability predicate:** Phase `*`; active domain.
-- **Handler / dispatcher validation & normalization:** Alert builders call `upcomingObligationItems` and read distress/covenant state.
-- **Engine mutation:** No mutation from alerts.
-- **Scheduler / Night caller:** Night finance systems emit notices consumed by observation builders.
-- **Persisted state and invariants:** Notices and state persisted.
-- **Observation / alert / recovery:** Denials and notices carry enabling tools; truncation severity ordering not runtime-probed.
-- **Ledger / NAV settlement:** No ledger posting from alerts.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** read tools from stage 1; alerts are observation-driven.
+- **Registration & availability:** `phase:'*'` reads.
+- **Handler:** `buildObservation` ranks alerts; `noticeEnablingTool` names next tool.
+- **Engine mutation:** none on read path.
+- **Scheduler/Night caller:** `covenantsNight`/`settlementSweepsNight` emit notices.
+- **Persisted state/invariants:** rejection paths leave state unchanged.
+- **Observation/alert:** highest-severity cash warning survives truncation (source-supported ordering).
+- **Ledger/NAV settlement:** none on read path.
+- **Exact source symbols:** `observe.ts#buildObservation`, `observe-alerts.ts#noticeEnablingTool`, `calibrated-finance.ts#commercialDenialReason`.
 
-## Findings raised here
-
-- V34-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-- V34-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** No runtime probe of truncation ordering was executed; source ordering is verified.

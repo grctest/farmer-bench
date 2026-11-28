@@ -1,14 +1,19 @@
-# Stage 3 — Calendar windows
+# Stage 3 — Calendar windows (bloom calendar)
 
-**Question:** are nectar windows real, visible and date-bounded?
+## Intent
 
-**Source-verified mechanics:**
-- `src/farmbench/engine/calibrated-livestock.ts:264-293` — `APIARY_BLOOM_CALENDAR`: dandelion (Apr 15–May 20), white/alsike clover (Jun 1–Jul 15), sweetclover/alfalfa (Jun 20–Aug 10), goldenrod/aster (Aug 25–Oct 15). Loaded from calibrated-livestock and re-exported via `bees.ts` (`:3,32`).
-- `src/farmbench/engine/bees.ts:562-571` — `apiaryBloomActive(day)` checks `(startMonth-1)*30+startDay <= day <= (endMonth-1)*30+endDay` with wrap-around; used at `:730,1080,1297` for forage, honey flow and reporting.
-- `src/farmbench/engine/observe-views.ts:2311-2322` publishes the same windows with `active` flags to the agent.
-- `src/farmbench/engine/apiary-quality.ts:746` — `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45`; `:764-775` — a cut within 45 days returns dearth (`nectarMultiplier = 0.3`, `blooming: false`).
-- Catalog season: `apiary.json:14-16` — `nectar_season_start_day = 60`, `end_day = 240`, `daily_nectar_flow_kg = 0.08`; consumed at `bees.ts:877-878,1107` — all live.
+`lat.md/catalog-domains.md` intends nectar season start/end and `FORAGE_CUT_NECTAR_WINDOW_DAYS` to be real, visible and date-bounded.
 
-**Assessment:** Both the wildflower calendar and the catalog nectar season are real, visible and bounded. The cut window is live in code but not exposed in observation (F2).
+## Verified implementation
 
-**Fix:** publish `FORAGE_CUT_NECTAR_WINDOW_DAYS` and `cutBlackoutUntilDay` in the apiary view.
+- Catalog fields `nectar_season_start_day`/`nectar_season_end_day`/`daily_nectar_flow_kg` are live: schemas (`catalog/schemas.ts:544`) and consumers (`bees.ts:854-877,1107`; `registry-apiary-contracts.ts:144,252`). `source-verified`.
+- `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` (`apiary-quality.ts:746`) bounds the cut blackout (`:764-775`). `source-verified`.
+- `APIARY_BLOOM_CALENDAR` windows are converted with `(month-1)*30 + day` both in `bees.ts:565-566` and in the published `bloomCalendar` (`observe-views.ts:2356-2357`). `source-verified`.
+
+## Verdict
+
+**Partial.** Windows are real and published, but they use 30-day months rather than the engine calendar's month-offset table ("Apr 15" = day 105, not the real ordinal). Observation and simulation agree with each other, so this is a calibration/date-fidelity issue. Finding **F4** (LOW).
+
+## Fix
+
+Use the month-offset table from `src/farmbench/core/calendar.ts` in both `apiaryBloomActive` and the observation projection.

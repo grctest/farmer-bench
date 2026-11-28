@@ -1,28 +1,29 @@
 # Stage 14 — Year-boundary lease continuity
 
-**Verdict: Mostly functional (source-only).** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Renewal sets next-year indices | `src/farmbench/engine/lease-engine.ts:1239-1247` | source-verified |
-| Standing persisted in reputation state | `src/farmbench/engine/reputation.ts:223-241` | source-verified |
-| Lease/field uniqueness across years | `src/farmbench/engine/state/invariants.ts:1132-1147` | source-verified |
-| NAV from persisted key | `src/farmbench/engine/scoring.ts:424-429` | source-verified |
+| Lease agreements persisted in `state.leases` | `src/farmbench/engine/lease-engine.ts:47-83` | source-verified |
+| Term window 1..365 | `src/farmbench/engine/lease-engine.ts:269-307` | source-verified |
+| Renewal from persisted standing | `src/farmbench/engine/lease-engine.ts:1189+`, `scoring.ts:426` | source-verified |
+| Duplicate lease/parcel rejected | `src/farmbench/engine/state/invariants.ts:1147-1163` | source-verified |
+| Renegotiation expiry closed at boundary | `src/farmbench/engine/lease-engine.ts:1409+` | source-verified |
 
 ## Complete trace
 
-- `runTick`/Night passes carry `leases`, `reputation`, `programsState.applications` forward; renewal sets `noticeYearIndex/renewalYearIndex = clock.yearIndex+1`.
-- Invariants reject duplicated leases or malformed installment schedules at commit boundaries.
-- Next-season negotiation reads persisted standing (generic key in `open_negotiation`, named key in leases/NAV — LD-01).
+- `leaseTermWindow`/`leaseNoticeSchedule` wrap on 365-day year; renewal writes a new term into the same persisted agreement rather than duplicating it.
+- `assertStateInvariants` rejects a second active lease on the same parcel/field and an installment that vanished.
+- Next-season negotiation opens from persisted named-lessor score via `landlordReputationKey` for lease paths; `open_negotiation` still reads generic key (LD-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Lease, standing and crop-share obligation carry forward in state shape; no duplication/erasure path found.
-- `assertStateInvariants` would reject a duplicated lease or lost installments.
-- Cross-year execution not probed.
+- Lease/standing/crop-share obligation carry across boundary — source supports. No duplication/erasure — invariant supports.
+- Next season negotiation starts from persisted standing — lease path yes, `open_negotiation` no (LD-01).
 
 ## Findings raised here
 
-- LD-01 (High)
+- LD-01 (High).

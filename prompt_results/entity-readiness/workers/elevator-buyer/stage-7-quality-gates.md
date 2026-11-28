@@ -1,27 +1,27 @@
-# Stage 7 — Moisture, dockage and grade haircuts
+# Stage 7 — Safety and compliance analogue: moisture, dockage and grade haircuts
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `elevatorMoistureDisposition`/`buyerDispositionForMoisture` | `src/farmbench/engine/elevator.ts:460-487` | source-verified |
-| `gradeDiscountFromPriceCents` live rate | `src/farmbench/engine/market-sale-paths.ts` | source-verified |
-| `inspectionDefectReveal` downgrade | `src/farmbench/engine/elevator.ts` | source-verified |
-| Grain-handling profiles | `src/farmbench/catalog/data/grain-handling/receiving.json` | source-verified |
+| `buyerDispositionForMoisture` gate | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
+| Canonical grade discount table | `src/farmbench/engine/elevator.ts:301-362`; `grade-discounts.ts` | source-verified |
+| Cracked grain / bin mixing dockage | `src/farmbench/engine/elevator.ts:319-362` | source-verified |
+| Ticket reflects deductions | `src/farmbench/engine/elevator.ts:871-935` | source-verified |
+| Observation before delivery | `src/farmbench/tools/registry/logistics.ts:241,625-636` | source-verified |
 
 ## Complete trace
 
-- Severe moisture returns `ELEVATOR_REJECTED` with `manage_storage/dry_batch`; grade discounts/dockage are ticket lines; inspection can reveal a hidden defect that only downgrades.
-- Gates read persisted lot fields, not caller labels.
-- Live grade discount is the rate-based `gradeDiscountFromPriceCents`; the `elevator.ts` discount table is an advisory legacy lookup.
+- `elevatorMoistureDisposition` returns reject/dry/dock dispositions; `assertLotSaleable` blocks unsaleable lots; grade/dockage deductions printed on the ticket.
+- Gates are state-derived and observable via slot/delivery tools; a caller cannot pass a held/unsafe lot as clean.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Wet/docked/defective grain is rejected or reduced in settled cash.
-- Gates persist on the settlement and are observable before delivery.
+- Real haircuts/rejections — yes. Shrink/dockage reduce settled amount — yes. Gates persist on settlement — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

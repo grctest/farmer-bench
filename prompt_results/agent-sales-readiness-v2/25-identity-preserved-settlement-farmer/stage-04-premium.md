@@ -1,24 +1,27 @@
-# Stage 4: Premium
+# Stage — Premium
 
-**Auditor question.** Trace ipPremiumCents and identityPreservedSettlementCents; is the cap enforced in real cash?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-A conforming lot should earn at most the published 500c/bu cap, paid at settlement.
+Is the cap enforced in real cash?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/specialty-contracts.ts#ipPremiumCents` (`:194-203`) is called by `identityPreservedSettlementCents` (`:323-343`). `tools/registry/markets-specialty.ts:1349-1354` caps the per-bushel premium with `Math.min(MAX_IP_PREMIUM_CENTS_PER_BU, specialtyProgrammePremiumCentsPerBu(...))` and converts pounds-denominated oilseed lots via `oilseedLbPerBushel`; `:1380-1386` passes `passedSpec` derived from `gates.allMet` (`:1262`), ignores caller `passedSpec`/`ipPremiumCentsPerBu` (`:1366-1373`), and posts `ipPayableCents` through `postSpecialtySettlement`.
+`specialty-contracts.ts#ipPremiumCents`, `#identityPreservedSettlementCents:323`; `markets-specialty.ts:~1349`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Pure-helper probe: 100 bu at 500c commodity + 500c premium → conforming 100,000c, failed 46,000c (commodity less 40c/bu). Runtime-probed pure helper.
+## Verified result
 
-## Verdict
+WORKS — `MAX_IP_PREMIUM_CENTS_PER_BU` (500) is applied and the premium reaches cash.
 
-**WORKS — cap and failed-lot discount are real and reach the settlement posting.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

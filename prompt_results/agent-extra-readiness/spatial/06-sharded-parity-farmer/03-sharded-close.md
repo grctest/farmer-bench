@@ -1,10 +1,17 @@
-# 3 — Sharded close
+# Stage 3 — Sharded close
 
-`nightCloseShardedInline` is bit-identical to the reference on the tested input, but it is an independent implementation rather than a call into the reference.
+`src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline:61-99` now takes a caller-selected `shardCount` (default 1) and reports it in `NightCloseResult.workers`. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/pool.ts:60-94`: plans grid shards with `planGridShards(fieldId, raster.length, 1)` (`:67`) and herd shards with `planHerdShards(herdId, herd.length, 1)` (`:79`), accumulates `gridShardSum`/`herdShardSum`, then calls `recombineNightClose` (`:90`). Result: `{workers:1, fallback:false}`.
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/kernels.ts:60-76` is **not** called by this path; repo-wide grep finds `referenceNightClose` only at `pool.ts:43` (plus the bench import chain). The "single authority" wording in `lat.md/spatial-internals.md#Shards and reference close:27` is therefore true of the reference path only.
-- `[SOURCE]` `recombineNightClose` (`pool.ts:97-115`) uses `mergeScalarPartials` (`shards.ts:125-131`), which sorts by zero-padded key via `sortByKey` (`shards.ts:109-119`). Grid and herd partials are merged separately, then divided identically to the reference.
-- `[PROBE]` Same synthetic input as stage 2: `sharded.value = 0.8499602575533354`, `Object.is(sharded.value, sync.value)` true, `checksumScalar` `0.84996`; function arity 1; input arrays unchanged.
+## Behavior
 
-**Works:** exact agreement on the tested ramp and a deterministic sorted merge. **Broken for an agent:** the equality is internal to the harness (stage 8), and the sharded path has no way to accept a worker count > 1 (stage 4). **Fix:** make the sharded path take a validated `shardCount` argument and publish `Object.is` equality plus both digests.
+- `const shardCount = input.shardCount ?? 1` with a positive-safe-integer guard (`:64-67`); grid shards via `planGridShards(fieldId, raster.length, shardCount)` (`:72`), herd shards via `planHerdShards(herdId, herd.length, shardCount)` (`:84`). `[SOURCE]`
+- `recombineNightClose:102-119` is the shared sorted merge; it splits grid/herd partials, runs `mergeScalarPartials` on each, then divides identically to `referenceNightClose`. `[SOURCE]`
+- `lat.md/spatial-internals.md#Shards and reference close:29` describes zero-padded shard keys and `sortByKey` as the deterministic choke point. `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+On the harness ramp (1,024 cells), `shardCount = 0,1,2,4,8` all returned `value === 0.8499602575533354` and equal `hashF32([value])` (`c0b0ac4e`). On a 32-cell ramp with values `(i%7)/7`, `shardCount = 2,4,8,16` each differed from the sync value by exactly `-1.1102230246251565e-16` while shard 1 matched. The divergence is a float accumulation-order effect of the sorted partial merge.
+
+## Works / broken / fix
+
+Works: shard count is no longer hard-coded and the default single shard agrees with the reference. Broken: unconditional bit-identical sharding is false on at least one legal input, and the harness never tries `shardCount > 1` (F1). Fix: compare `0/1/2/4/8` in `runPerformanceProfile` with raw `Object.is` — [findings-and-fixes.md](findings-and-fixes.md) F1.

@@ -1,27 +1,27 @@
-# Seedbed and plant-population farmer — agentic readiness audit (v6)
+# Seedbed and plant-population farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** Stand establishment is live: population/downforce/depth arguments feed plantingSeedbedFactor at completion, work orders bind through the scheduler, and growingCropValueCents is NAV-backed. Frost/crusting/replant advice is partly read-only and no season was run.
+**Partially functional.** Population, seedbed/downforce, trafficability-bound planting, work-order queueing and stand valuation are live; target population remains advisory and not observable as an achieved value, plate/meter/cleanout mismatches are warnings only, and zone-fanout effect parity has no explicit invariant.
 
-- **Technical support:** Partial-to-strong. seedRateSeedsPerAcre, plantingSeedbedFactor/downForceEstablishmentFactor, work-order binding/activation, crop stand creation, trafficability gates and NAV valuation all have live callers; replant triggers are partly advisory.
-- **Economic viability:** Not demonstrated. Seed, machine/operator, establishment loss and replant effects are modeled, but no fixed-seed profitability result was probed. Technical support and economic viability are reported separately.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/57-seedbed-plant-population-farmer.md` §3 stages 1–7: orientation, populations, seedbed and downforce, planting settlement, early threats, stand value, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config fields with soil state, no stands, 365-day season horizon.
+Prompt `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening fields, planting/scheduler/observability/w3-read domains active; horizon: 365 days / four phases; work orders can queue across ticks within the season.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Source-first over every prompt section 4 symbol, then focused lat.md/README/CHANGELOG. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
-| 0 | 0 | 2 | 2 |
+| 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
@@ -37,9 +37,12 @@
 
 ## Top open issues
 
-1. SP-01 — targetPopulation is advisory and capped without a binding emergence target on the completed stand
-2. SP-02 — Plate/meter mismatch and cleanout claims are warnings, not enforced gates
-3. SP-03 — timing-curves retains a legacy wrapper that hardcodes loam
-4. SP-04 — Work-order fanout must preserve plant-effect fields across zones
+1. SP-01 — [Medium] Target population is advisory and not observable as an achieved value
+2. SP-02 — [Medium] Plate/meter mismatch and cleanout claims are warnings, not enforced gates
+3. SP-04 — [Low] No invariant asserts plant-effect parity across zone fanout
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- SP-03 (legacy wrapper documented)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

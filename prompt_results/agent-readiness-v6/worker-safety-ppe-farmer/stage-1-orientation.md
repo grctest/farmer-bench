@@ -1,23 +1,23 @@
-# Stage 1 — Orientation (worker-safety and PPE farmer)
+# Stage 1 — Orientation — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional (technical).** All four status reads are provider-visible, phase `'*'`, and state-derived; `get_safety_status` now discloses PPE stock, heat factor and strain exposure. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_safety_status` | read | `observeToolEntries` `src/farmbench/tools/registry/observe.ts:1359` | `hazards`, `ppeStock`, `heatFactor`, `strainExposure`, `enablingTool:'buy_ppe'` (:1381-1387) | — | names enabling tool | source-verified |
-| `get_labour_compliance_status` | read | `complianceToolEntries` `src/farmbench/tools/registry/compliance.ts` | filing/coverage/payroll truth | Night compliance pass | deadlines | source-verified |
-| `get_wellbeing_status` | read | `observeToolEntries` | owner/worker wellbeing | Night wellbeing pass | recovery guidance | source-verified |
-| `get_bin_safety_status` | read | `src/farmbench/tools/registry/infrastructure.ts` | bin oxygen/crust/harness/observer state | — | `enablingTool` hints | source-verified |
-| `get_observation` | read, paged | `observeToolEntries` order 0 | `buildObservation` (`src/farmbench/engine/observe.ts:2280`) | — | v6 observation views include PPE readiness (`lat.md/v6-remediation.md`) | source-verified |
+| `get_safety_status`, `get_labour_compliance_status`, `get_wellbeing_status` | phase `*`, read-only | observe + compliance registries | `buildObservation` reads persisted safety/labour/wellbeing state | none | certification needs, incidents, PPE stock, filings, enabling tools | source-verified |
+| `get_bin_safety_status` | phase `*`, read-only | infrastructure registry | reads bin air/entry hazards | none | entry hazards disclosed | source-verified |
+| `get_observation` | phase `*`, read-only | observeToolEntries | projects alerts and opportunities | none | item budget; no safety opportunity (WSP-7) | source-verified |
 
 ## Complete trace
 
-Each status entry resolves through the single `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) and is provider-visible because `placeholder !== true` (:736). `invokeTool` normalizes aliases and validates before invoking at `dispatcher.ts:1434`. `get_safety_status` derives its heat factor from live `weather.tMaxC` via `heatInjuryFactor` (`src/farmbench/engine/safety-system.ts:73`) and per-worker strain via `workerStrainExposure` (:42), so the readout and Night rolls share one authority. No caller-supplied hazard label is trusted.
+All four status tools are registered and state-derived, with required certifications, worker coverage, incidents, PPE stock, filing deadlines and entry hazards disclosed; `buildObservation` names enabling tools for actionable items. The absence of a safety opportunity (WSP-7) is an observability gap, not a status-tool defect.
 
 ## Findings raised in this stage
 
-- None. WSP-6 is closed in current source.
+- **WSP-7 (Low) — no safety opportunity points at the levers.**

@@ -1,52 +1,33 @@
-# Stage 8 — Winter lay-up and cold start
+# Stage 8: Winter lay-up and cold start — Planter (16-row)
 
-**Scope:** the single `planter_16row` machine (`Planter (16-row)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+Verdict: **Partially functional** for this stage (overall entity verdict; no runtime probe). Evidence classes below are **source-verified** unless marked otherwise.
 
-**Stage verdict:** Partially functional — see notes and evidence matrix
+Entity facts: `planter_16row`, planter, tier T2, operation(s) `plant`, 150 hp tractor, 12.2 m, 9 ac/h (published acres_per_hour), 21 days lead, 6,500,000¢ new / 3,412,500¢ used / 146,250¢ lease.
 
-## Gate matrix
+## Complete trace
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
-| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
-| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
-| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
-| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
-| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
-| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
+| Gate | Reality in current source | Exact source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `lay_up_machine` sets `layUpRequested`; `applyMachineLayUp` posts 8,500¢ to `repairs`/`cash` and stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`. | `src/farmbench/tools/registry/machinery-logistics.ts; src/farmbench/engine/machinery-system.ts#applyMachineLayUp:1582-1681` | source-verified |
+| Reachable | Night lay-up requires a covered, serviceable shed (`machine_shed`) and no busy order; cold exposure only spares a covered machine. | `src/farmbench/engine/machinery-system.ts#coveredShedForNightLayUp:1567-1580,#layUpCoverActive:1548-1559` | source-verified |
+| Executed | `isFreezingSeason` (temperature-driven, calendar fallback) gates the pass; `MACHINE_LAID_UP` notice posted once. | `src/farmbench/engine/machinery.ts#isFreezingSeason:1248-1253; src/farmbench/engine/machinery-system.ts:1657-1666` | source-verified |
+| Effective | `coldStartFailureRisk` = 0.25 for summer diesel in a freeze; `machineColdExposureLossPct` caps at 8%/night and `applyMachineColdExposure` caps 6 nights/year. | `src/farmbench/engine/machinery.ts#coldStartFailureRisk:1307-1313,#machineColdExposureLossPct:1331-1348; src/farmbench/engine/machinery-system.ts:1728-1734` | source-verified |
+| Observable/recoverable | `MACHINE_COLD_EXPOSURE` and `FUEL_GELLING_RISK` notices name lay-up/winterised fuel; spring calibration is refused while `laidUp` for the year. | `src/farmbench/tools/registry/machinery-logistics.ts:162-177` | source-verified |
+| Settled/durable | Lay-up cost posts once; exposure writes condition via `withRecomputedResale` and persists year/day counters. | `src/farmbench/engine/machinery-system.ts:1737-1744` | source-verified |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|
-| planter_16row catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
-| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
-| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
-| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
-| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
-| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
+| Claim | Class | Basis |
+|---|---|---|
+| Catalog literals, price/lead/hp/width/capacity | committed-artifact + source-verified | read from `src/farmbench/catalog/data/equipment.json` through `parseEquipmentCatalog` |
+| Handler → engine → Night → observation → ledger → invariant chain | source-verified | direct reads of the files named in the trace |
+| Dispatcher success for this stage | not re-probed | no fixed-seed public-dispatcher probe was authorised |
+| Published reference economics | committed-artifact | dated artifact, not proof of today's behaviour |
 
-## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
+## Findings in this stage
 
-1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
-2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
-3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
-4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
-5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
-6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
-7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
-8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
-9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
-10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
-11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
+- **PLANTER-S3 (Low, open):** `get_machinery_status` description contradicts its cold-exposure readout — see `findings-and-fixes.md`.
 
-## Stage notes
+## Recently fixed items relevant to this stage
 
-- `applyMachineLayUp` charges 8,500¢ once and stamps `laidUp`/`layUpYearIndex`/`layUpThroughYearIndex` (`src/farmbench/engine/machinery-system.ts:1455,1541-1640`); in `standard` runs only machines explicitly opted in via `lay_up_machine` are laid up (`:1542-1552`).
-- Cold exposure is capped at 8%/night and 6 nights/year (`src/farmbench/engine/machinery.ts:1331-1348`, `src/farmbench/engine/machinery-system.ts:1687-1699`); `winterExposureEligible: true` is stamped at purchase (`src/farmbench/tools/registry/machinery.ts:1196`).
-- `coldStartFailureRisk` returns 0.25 for summer diesel in a freeze (`src/farmbench/engine/machinery.ts:1306-1313`); a laid-up or frozen implement cannot be calibrated until the next season (`src/farmbench/tools/registry/machinery-logistics.ts:162-201`).
-
-## Linked findings
-
-See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.
+- None re-opened as fixed for this specific stage; see `findings-and-fixes.md` for the entity-wide resolved list.

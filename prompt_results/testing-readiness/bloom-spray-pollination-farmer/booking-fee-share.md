@@ -2,31 +2,30 @@
 
 ## Verdict
 
-**Guarded.** With no delivered colonies, only the documented 25% booking share is payable; the fee factor from bloom/forage cannot inflate it.
+**Guarded.** Only the documented fraction of the pollination fee is payable before delivery.
 
 ## Design intent (lat.md)
 
-- `lat.md/livestock.md#Pollination booking-fee fallback` (`:57-63`) pins `[[src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE]]` at `0.25` and describes `settlementKind: 'booking'` for an undelivered contract.
-- `lat.md/invariants.md#Livestock and community` (`:27-29`) says a settled contract must equal `feeCentsPerHive × colonies × share` for bookings, derived from the persisted kind.
+`lat.md/enterprise-economics.md#Apiary quality` describes the pollination booking-fee fallback; prompt §3.2 requires `[[src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE]]` to pay only the documented fraction before delivery.
 
-## Source verification (source-verified + runtime-probed constant)
+## Current-source verification
 
-- `src/farmbench/engine/apiary-booking-fee.ts:2` — `export const POLLINATION_BOOKING_FEE_SHARE = 0.25`, with a `@lat` backlink to `livestock#Apiary#Pollination booking-fee fallback`.
-- **Runtime-probed (pure constant, no model provider):** importing the module returned `0.25`.
-- `src/farmbench/engine/bees.ts:1525-1535` — `settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking'`; the booking branch is `Math.round(contract.feeCentsPerHive * contract.colonyIds.length * POLLINATION_BOOKING_FEE_SHARE)` and deliberately does not use `feeFactor`.
-- `src/farmbench/engine/bees.ts:1536-1540` — rejects an unsafe-integer payable with `RangeError`.
-- `src/farmbench/engine/state/invariants-livestock.ts:575` — re-derives `settlementCents` from the persisted kind and fee factor, so the 25% cannot drift between settlement and validation.
+- **runtime-probed** `POLLINATION_BOOKING_FEE_SHARE` → `0.25` (`apiary-booking-fee.ts:2`).
+- **source-verified** `bees.ts:1531-1535` applies the share when no colonies were delivered; `state/invariants-livestock.ts:575` re-derives the settled amount from state, so a caller cannot post a full premium through an argument.
+- **source-verified** `market-sale-paths.ts:205` `settledLotPriceCents` is the shared price authority used by the sale handler.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** a contract for 10 hives at 10,000c/hive with zero deliveries settles at `10 × 10,000 × 0.25 = 25,000c` regardless of bloom spray, forage or coordination flags. Delivering even one colony switches to the factor-based delivery branch.
-- **Rejection codes:** `RangeError` for an unsafe settlement amount (defensive), no tool-level rejection for claiming a booking.
-- **Score effect:** the booking cash is a real posting but bounded at a quarter of the contracted value; the agent cannot obtain the full premium without delivering colonies.
+- **source-verified:** a signed contract with zero deliveries settles at 25% of the booked fee; delivering colonies lifts the payable toward the full fee subject to breach/grade factors.
+- **Rejection codes:** none at fee calculation; contract-state errors (`UNKNOWN_RECORD`) are separate.
+- **Score effect:** no full premium without delivery; NAV/cash reflect the capped settlement.
 
 ## Gap
 
-No functional gap. The 25% payment is intended compensation for holding the contract slots (`lat.md/livestock.md:63`), not a leak.
+No functional gap. The constant is runtime-probed this pass, closing the prior evidence-labelling caveat for the sibling forward-floor constant set.
 
 ## Fix direction (prose only)
 
-None required. Optional: echo `bookingShare` and the formula inputs in the settlement `data` so an agent can verify why the fee is partial.
+None required.
+
+**Evidence: runtime-probed + source-verified.**

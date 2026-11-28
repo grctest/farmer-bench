@@ -1,7 +1,7 @@
 # Stage 6 — Booking-fee fallback (pollination-contract timing)
 
-**Intent.** Does misalignment really collapse settlement to a booking fee?
+**Intent.** Misalignment should collapse settlement to a booking fee (`lat.md/events-markets.md`).
 
-**Source-verified chain.** When `fulfilledColonies === 0`, `bees.ts:1531-1535` pays `round(feeCentsPerHive * colonyIds.length * POLLINATION_BOOKING_FEE_SHARE)` with `settlementKind:'booking'`. `POLLINATION_BOOKING_FEE_SHARE = 0.25` lives in its dependency-free module (`apiary-booking-fee.ts:2`) and is re-exported by `bees.ts:370`. The settlement note records why (`:1545-1547, 1572-1580`): no flowering overlap vs no live colony, and flags an offered-risk mismatch. `state/invariants-livestock.ts:575` re-derives `settlementCents` from the persisted kind/fee factor, so the share cannot drift. Delivery basis and dock share are persisted (`:1563-1571`).
+**Source-verified [S].** `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts`, with `// @lat:` backlink). `bees.ts:1530-1538`: when `fulfilledColonies === 0`, settlement is `round(feeCentsPerHive × colonyIds.length × 0.25)` and `settlementKind: 'booking'`; the `deliveryBasis` explains "no flowering overlap during the rental window" or "no live delivered colony". The constant is invariant-checked at settlement (`:1539-1542`).
 
-**Verdict:** the fallback is live, cash-bearing and invariant-checked; misaligned rentals are punished by losing 75 % of the fee. No finding at this stage.
+**Findings.** No open finding specific to the fallback — the 25 % booking-fee branch is live and applied on misalignment, confirmed this run (previously reported resolved; verified).

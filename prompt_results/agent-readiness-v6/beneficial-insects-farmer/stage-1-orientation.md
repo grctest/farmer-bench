@@ -2,42 +2,38 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-Discovering target guilds, field pressure, active releases, remaining persistence and the next enabling tool from public reads rather than hidden constants.
+Discover target pest guilds, field pressure, active releases, remaining persistence and the next enabling tool from public reads rather than hidden constants.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Read surface | `buildObservation` publishes a `v6` block with `catalogues.beneficials` (id, targets, efficacy, cost/acre, persistence) and `enablingTool: 'release_beneficials'` | source-verified |
-| Static authority | `BENEFICIAL_PROFILES` is the single source for those catalogue rows | source-verified |
-| Field projection | `fieldDecisionProjection.beneficialReleases` uses `activeBeneficialReleaseView` with id, targets, `daysRemaining`, suppression and enabling tool | source-verified |
-| Pest pressure | Pests/observability reads publish field pressure; release suppression is not published as hidden truth | source-verified |
-| Freshness | Active view uses `isActiveBeneficialRelease` (same predicate as settlement), so expired records disappear | source-verified |
-| Dispatcher | Reads are phase `*` and `readOnly`; `providerVisibleTools` includes them | source-verified |
-| Ledger / NAV | Reads post nothing | source-verified |
+| Exposed | `get_observation`/field projection reads are single provider-visible registrations | source-verified |
+| Reachable | No hidden prerequisite for reads | source-verified |
+| Executed | `buildObservation` builds field/pest/beneficial projections | source-verified |
+| Effective | Profiles from `BENEFICIAL_PROFILES` and active releases from `field.beneficials` share the settlement authority | source-verified |
+| Observable | Pest pressure, active releases and profile bands disclosed; alerts carry enabling tools | source-verified |
+| Settled | Read-only; no ledger effect | source-verified |
+| Repeatable | Stable across ticks | source-verified |
 
 ## Positive path
 
-An agent lists the four beneficials with targets/cost/persistence and reads each field's active releases and days remaining before spending.
+An agent reads pest pressure, beneficial profiles, active releases and persistence windows before spending, with an enabling tool for the next release.
 
 ## Negative / guard path
 
-A field with no release publishes an empty active list and no suppression claim. The prior v6 finding that no public read exposed profiles or active releases is **closed**.
+No active release yields neutral suppression (factor 1); absent seams stay neutral.
 
 ## Exact source citations
 
-- src/farmbench/engine/observe.ts#buildObservation#catalogues
-- src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection
-- src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView#isActiveBeneficialRelease#BENEFICIAL_PROFILES
+- src/farmbench/engine/observe.ts (BENEFICIAL_PROFILES import and projection, line 285)
+- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES#isActiveBeneficialRelease
+- src/farmbench/engine/pests.ts#PEST_PROFILES#advancePestPressure
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

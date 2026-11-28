@@ -2,44 +2,38 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior L-63-1 resolved.
 
 ## Scope
 
-`get_field_status`, `get_drainage_status`, `manage_water_ops action=status` and `get_infrastructure_status` exposing waterlogging, outlets, blowouts, condition and inspection dues with enabling tools.
+`get_field_status`, `get_drainage_status`, `manage_water_ops action=status`, `get_infrastructure_status`: waterlogging, outlets, blowouts, condition and inspection dues with enabling tools.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry entries | `get_field_status`/`get_drainage_status` observability reads; `manage_water_ops` (`water`, action `manage_water`, `M/A/E`) with `status` action | source-verified |
-| Status payload | `get_drainage_status` reports `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `blowoutProbability` and `enablingTool: 'repair_tile'` | source-verified |
-| Water status | `manage_water_ops action=status` reports outlet and drainage status | source-verified |
-| Compact observation | `buildObservation` declares `tileInstalled`, `outletBlocked`, `outletControl`, `effectiveDrainageMmPerDay` fields but no producer writes them | source-verified |
-| Enabling tools | Blowout alert names `repair_tile`; infrastructure notices name repair tools | source-verified |
-| Dispatcher | Reads are `readOnly` and phase-agnostic | source-verified |
-| Ledger / NAV | Read-only | source-verified |
+| Exposed | Single registrations for field/drainage/infrastructure/water status | source-verified |
+| Reachable | No hidden prerequisite for reads | source-verified |
+| Executed | Read-only handlers | source-verified |
+| Effective | `get_drainage_status` publishes outlets, blowout and `enablingTool: 'repair_tile'`; observation now fills drainage fields via `projectFieldBlocks` | source-verified |
+| Observable | Alerts and enabling tools disclosed | source-verified |
+| Settled | Read-only | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent reads raw drainage status, sees a blowout probability and the named `repair_tile` enabling tool, and can act.
+An agent sees waterlogging, outlet state, blowout status, condition and the `repair_tile` enabling tool.
 
 ## Negative / guard path
 
-**L-63-1:** an agent relying on the compact `buildObservation` field projection sees no outlet or inspection data even though the type declares it and `get_field_status` exposes raw drainage.
+No drainage record yields neutral/default outlet fields; unknown field returns `UNKNOWN_FIELD`.
 
 ## Exact source citations
 
+- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries (get_drainage_status, line 818)
+- src/farmbench/engine/observe-views.ts#projectFieldBlocks (drainage fields, lines 1855-1874)
 - src/farmbench/tools/registry/observability.ts#observabilityToolEntries
-- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries
-- src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **L-63-1 (Low):** declared-but-unpopulated drainage fields in compact observation.
+**source-verified** throughout; no **runtime-probed** claim.

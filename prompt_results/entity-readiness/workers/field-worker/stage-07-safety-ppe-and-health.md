@@ -1,40 +1,35 @@
-# Stage 7 — Safety, PPE and health
+# Stage 7 — Safety Ppe And Health
 
-**Stage verdict: Partially functional.** Injury rolls and PPE/filing/heat factors are live, and `workerAvailable` excludes injured workers; night −12 recovery is nevertheless conditional on the same day's work, so an injured/overtime field hand may not recover as advertised.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | `buy_ppe`, `schedule_safety_inspection` exposed (source-verified) |
-| Reachable | PASS | Employed worker, stocked PPE (source-verified) |
-| Executed | PASS | `rollInjury` runs at Night for worked hands (source-verified) |
-| Effective | PARTIAL | PPE/fatigue/heat change rate; recovery conditional (source-verified) |
-| Observable | PASS | `WORKER_INJURY`/`WORKER_COMP_CLAIM` notices (source-verified) |
-| Settled | PASS | Comp claim posts insurance/cash once (source-verified) |
-| Repeatable | PASS | Injury days decrement nightly (source-verified) |
+| Exposed | PASS | `rest_worker`/injury tools once |
+| Reachable | PASS | injured gated out |
+| Executed | PASS | rollInjury real |
+| Effective | PARTIAL | no field PPE-specific gate |
+| Observable/recoverable | PASS | injury notice specific |
+| Settled/durable | PASS | injury days persist |
+| Repeatable/economical | PARTIAL | guard paths unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `rollInjury` private, uses fatigue/cert/PPE/heat | `src/farmbench/engine/labor-system.ts:184-241` | source-verified |
-| `workerAvailable` excludes injury | `src/farmbench/engine/labor.ts:270-277` | source-verified |
-| `PPE_PROFILES` / `LABOUR_FILING_IDS` real | `src/farmbench/engine/labour-compliance.ts:132,20` | source-verified |
-| `heatInjuryFactor` real | `src/farmbench/engine/safety-system.ts:73` | source-verified |
-| Night injury recovery decremented only when `isNight` | `src/farmbench/engine/labor-system.ts:845-852` | source-verified |
+| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
+| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
+| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `get_worker_exposure`, `buy_ppe`, `schedule_safety_inspection`. _[source-verified]_
-- **Handler.** `rollInjury` draws ergonomic then safety incidents; serious if uncertified and fatigue>60. _[source-verified]_
-- **Engine mutation.** `WorkerState.injury` with `daysRemaining`; comp claim posted. _[source-verified]_
-- **Scheduler / Night.** Injury roll and recovery are Night-only; `runNightDomainPasses` advances compliance. _[source-verified]_
-- **Observation.** `get_worker_exposure` reports worker injury and exposure. _[source-verified]_
-- **Ledger / NAV.** Comp claim debits insurance/credits cash once. _[source-verified]_
-- **Exact symbols.** `rollInjury`, `workerAvailable`, `PPE_PROFILES`, `LABOUR_FILING_IDS`, `heatInjuryFactor`, `ppeHazardFactor`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `rest_worker` (src/farmbench/tools/registry/labor.ts:775), `schedule_safety_inspection` (src/farmbench/tools/registry/labor.ts:2083). _[source-verified]_
+- **Handler.** `rollInjury` (src/farmbench/engine/labor-system.ts:184+) and `workerAvailable` injury gate (src/farmbench/engine/labor.ts:270). _[source-verified]_
+- **Night caller.** Injury days decrement and recovery only for survivors (src/farmbench/engine/labor-system.ts:845-871,1015+). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Safety mechanics are consequential; queued field work stays recoverable because binding is non-destructive. The recovery caveat is recorded as FW-04.
+Injury and availability gating are live; field work has no dedicated PPE gate beyond generic safety systems.

@@ -1,25 +1,19 @@
 # Single posting
 
-**Verdict: GUARDED.** Cash posts once when the job opens; completion applies only the physical condition change and sets no new charge.
+**Docs:** `lat.md/finance.md#Ledger`, `lat.md/machinery-labor.md#Shop, parts and preventive maintenance`. **Source:** `engine/shop.ts#openRepairJob:233`, `engine/shop.ts#completeRepairJob:330`, `engine/ledger.ts#assertLedgerBalanced:223`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/finance.md#Ledger]]: every money movement is a balanced posting; `postLedgerEntry` rejects unbalanced entries. [[lat.md/crop-operations.md#Operation handlers]] describes the same per-id single-writer pattern for field work. The prompt expects "parts, labour and the condition change must post once per job."
+Parts, labour and condition change post once per job; completion must not re-charge or double-apply the condition gain.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/shop.ts:314` `pay(state, clock, quoteCents, 'Repair job: <machineId>')` is the single cash posting; the posted state feeds both `withShop` and `machinery` (`:315-325`).
-- `src/farmbench/engine/shop.ts:330` `completeRepairJob(state, jobId, clock)`: validates job existence (`NOT_FOUND`, `:338`), completion (`ALREADY_CONTAINED`, `:339`) and `readyOrdinal` (`NOT_READY`, `:341-343`).
-- `:344-361` marks the job complete, calls `repairMachine(machine, job.conditionGain ?? 20, 0)` (`:348`), clears `outOfService`/`readyTick`, and resets engine-hour/odometer clocks only for a `service` job (`:353-359`).
-- `:362-369` returns `data: { id: jobId, costCents: 0 }` — explicitly no second charge.
-- `src/farmbench/engine/ledger.ts:223` `assertLedgerBalanced` guards every state check; `src/farmbench/tools/registry/shop.ts:92-99` routes the engine result code to the tool envelope.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Open the job | One part decremented (`shop.ts:276-278`), one balanced cash posting via `pay` (`:314`), machine marked `outOfService` with `workshopJobId` (`:302-313`) `S` | guarded |
+| Complete the job | Marks job complete once, applies `repairMachine` once, returns `costCents: 0` (`shop.ts:344-368`) `S` | guarded |
+| Complete twice | `ALREADY_CONTAINED` (`shop.ts:339`) `S` | guarded |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Open: one balanced ledger pair, one part decremented, job record appended, machine `outOfService` until `readyTick`.
-- Complete before `readyDay`: `NOT_READY`, no state change. Complete twice: `ALREADY_CONTAINED`, no second condition gain and no cash.
-- The quiet `costCents: 0` at completion is intentional and is the evidence that no double posting occurs. Score effect: NAV machinery bucket changes only through `repairMachine`'s `withRecomputedResale`, not through a second ledger credit.
-
-## Assessment
-
-Single-posting holds. No finding. `needs runtime confirmation` only for a concrete ledger-row count in a fixed-seed run.
+**HELD.** No open finding on this path.

@@ -1,9 +1,20 @@
 # Stage 5 — Interrupt modes
 
-**Claim under test:** confirm `critical` wakes for critical alerts while `none` never wakes, and single-phase sleeps are unchanged.
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS — interrupt modes behave as documented..
 
-**Source-verified.** `src/farmbench/engine/realism/zone-observation.ts#shouldWakeEarlyForAlerts` line 76 returns `false` immediately for `interrupt === 'none'`; otherwise it checks the same critical-withdrawal predicate (lines 77–82). `src/farmbench/runner/phase-controller.ts#parseSleepRequest` lines 56–69 returns `null` for a missing/≤1/out-of-range `wake_in_days`, so single-phase sleeps never enter the wake path; `interrupt` defaults to `'critical'` unless explicitly `'none'`. `src/farmbench/tools/registry/clock.ts` lines 71–78 sets `wakeAlerts = []` and `wouldWakeNow = false` for single-phase sleeps. `lat.md/simulation.md#Sleep and multi-day advance` documents exactly this.
+## What works
+- `interrupt: 'critical'` wakes with zero simulated days when a critical alert is present (`phase-advance.ts` 280–292); `interrupt: 'none'` returns false in `shouldWakeEarlyForAlerts` (80).
+- Single-phase sleeps (`wake_in_days` omitted) never build an alert list — `clock.ts` 71–78 sets `wakeAlerts = []` and `wouldWakeNow = false`.
 
-**Runtime-probed.** In the realism-style state: `shouldWakeEarlyForAlerts(cw, 'critical') === true`, `shouldWakeEarlyForAlerts(cw, 'none') === false`. Single-phase behaviour was source-verified (no sleep tool round executed).
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — both modes probed at helper level; single-phase path source-verified.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/realism/zone-observation.ts#shouldWakeEarlyForAlerts`, `runner/phase-advance.ts#advanceSleepDays`, `tools/registry/clock.ts` (65–78).
+- runtime-probed: `critical=true`, `none=false` on stressed state; opening standard run `wouldWakeCritical=false`.
+
+## Stage verdict
+PASS — interrupt modes behave as documented.

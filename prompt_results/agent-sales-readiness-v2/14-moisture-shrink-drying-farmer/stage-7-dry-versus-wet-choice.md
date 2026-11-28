@@ -1,19 +1,7 @@
 # Stage 7 — Dry versus wet choice
 
-Check: Compare the two routes under `--seed 1`; both must settle real cash, not just print a notice.
+Design intent: both routes must settle real cash under a fixed seed, not just print a notice.
 
-## What works
+Current source: selling wet routes through `sell_spot` (`markets-tool-sell-spot.ts:103`), which applies buyer-term moisture dockage (`elevator.ts:604`), scale shrink and drying fee (`:453-467`) and grades the lot via `effectiveGradeForLot` (`drying.ts:803-831`). Drying first routes through `store_grain action:dry` (`storage.ts:1538,1285-1293`), which calls `grainGradeAfterDrying` (`crop-quality.ts:1837`) and writes the regraded lot (`storage.ts:717,915`); the regraded lot then settles through the same `sell_spot` chain at a different haircut.
 
-Both routes reach cash in source: wet sale via `sell_spot` -> `sellSpotLot` (fee/shrink in `markets.ts:857-910`); dry sale via `store_grain` -> `dryGrainLot` (`storage.ts:707-724`, `drying.ts:457-489`) then the same `sell_spot` path on the regraded lot. The dry route charges dryer fuel through `dryerFuelLedgerLines` (`storage.ts:895-897`) and reduces bushels by dry-matter math (`drying.ts:149-151`).
-
-## What is broken or missing for an AI agent
-
-No runtime `--seed 1` comparison was executed, so no cash-gap number is asserted. Observation does not expose projected post-dry payable price, and the elevator may charge shrink/drying again after drying (`markets-tool-sell-spot.ts:390-393`).
-
-## How to fix
-
-Add a preview combining `estimateDrying` cost, post-dry grade haircut and expected elevator terms into one net-proceeds estimate, with a seed-1 counterfactual lane.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works** — both routes are real settlements with different cash. Committed artifact `docs/reference/scripted-year-baseline.json` records lens `14-moisture-shrink-drying-farmer`, seed 3, cash delta 33482, `pass: true`. [source-verified + committed-artifact]

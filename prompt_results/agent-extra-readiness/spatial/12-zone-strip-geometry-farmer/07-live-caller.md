@@ -1,10 +1,21 @@
-# 7 — Live caller
+# Stage 7 — Live caller
 
-The strip builder is live in Night close and in the grid status tool; zone means reach the agent through the tool rather than the close path.
+Night close and zone means both consume these strips. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks:700-723` calls `zoneStripsForField(entry.field, input.fieldAcres, input.zones)` to build cached per-zone cell lists, then `qDayRollup` over the closed `qDay` values (`:779-788`). `applyGridTickToState:861-865` calls `closeNightChunks` for cropped fields at Night.
-- `[SOURCE]` `src/farmbench/tools/registry/grid.ts#liveGridSummary:56-67` calls `zoneStripsForField(entry.field, field.acres, zones)` and `cachedZoneMean(...)` for each zone's moisture. Persisted strip/delta geometry reappears via `persistence/grid-snapshots.ts#getGridStatus:127-153` (layer + dirty chunk ids).
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean:133-156` is the live reader; its cache key is `scope|field|zone|layer|v<version>` (`:117-125`), and `notifyZoneCommits` (`scheduler/index.ts:1012`) plus grid-tick `markRollupDirty` (`:665`) invalidate it. `[PROBE]` prompt-13 probe confirmed two worlds carry distinct scopes and version bumps are isolated.
-- `[PROBE]` `bun test tests/unit/engine/grid-tick-wiring.test.ts` passed 17/17; the 70/30 strip probe shows the live builder's geometry.
+## Caller chain
 
-**Works:** no dead-strip-builder seam; both Night close and the public tool use it. **Broken for an agent:** the strip objects are discarded by the tool, and empty strips can throw through `cachedZoneMean` (stage 5). **Fix:** return strips/counts in the tool payload and guard empty zones.
+```
+agronomy.ts → grid-tick.ts#applyGridTickToState:859-877 (night)
+  → closeNightChunks:677
+      → zoneStripsForField:700-704 (when zone-index cache misses)
+      → strip walk to cell indices :710-715, cached by id:acres signature :694-722
+      → qDayRollup :788 → state.gridQuality.fields[fieldId] :871-877
+tools/registry/grid.ts#liveGridSummary:56-68
+  → zoneStripsForField(...) for zoneMoistureMm via cachedZoneMean
+```
+
+`grid.ts#hashCells` covers the rasters at commit (`snapshotGrid`, `refreshChecksum`, `gridLiveChecksum`). `[SOURCE]`
+
+## Verdict
+
+PASS — the strip builder has two live callers (Night close and the grid tool), and zone index lists are cached by zone signature so the strip walk pays once per stable zone set.

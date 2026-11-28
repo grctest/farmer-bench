@@ -1,17 +1,33 @@
-# Stage 3 — Seasonal capacity windows
+# Stage 3: Seasonal capacity windows
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe (no seeded weekly values are claimed).
+This document audits the **seasonal capacity windows** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Pool draw | `contractorPoolCrewDays` `contractor-capacity.ts:121-142` bases 0.85–1.15 variation | source-verified |
+| Booked share | `contractorBookedShare:150-175` Gaussian around peak week with 3-week spread | source-verified |
+| Hint | `nextWeekWithCapacityFor:238-260` verifies the hinted week can absorb requested crew-days | source-verified |
+| Exhaustion | `CONTRACTOR_UNAVAILABLE` from `bookContractor:409-414` and handlers `machinery.ts:2369-2383,2528-2542` | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Peak week 30, 3-week Gaussian share | `contractor-capacity.ts:74,86,150-175` | source-verified | Present |
-| Pool 24 × 0.85–1.15 weekly | `contractor-capacity.ts:89-99,121-142` | source-verified | Present |
-| Booked share visible before week 30 | `machinery.ts#contractorMarketView:531-581`; `get_contractor_market:1967-2002` | source-verified | Present (9 weeks) |
-| Peak exhaustion → `CONTRACTOR_UNAVAILABLE`, not invisible queue | `machinery.ts:2483-2497,2325-2339`; `contractor-capacity.ts:398-415` | source-verified | Present |
 
-## Trace
-`contractorBookedShare` uses `exp(-0.5*((week-30)/3)^2) * (0.55+0.45*noise)` clamped to 0..1 (`contractor-capacity.ts:162-175`); `contractorWeekQuote` rounds `pool*share` into `bookedCrewDays` (`321-323`). An early low-share week therefore has real free crew-days, and a peak week can reach zero. `bookContractor` refuses at `remainingCapacityPct <= 0` or insufficient crew-days and names `nextAvailableWeek` from a 9-week crew-day-aware scan (`400-414`). The refusal notice is appended via `withContractorRefusalNotice` (`machinery.ts:448-471`) and is non-destructive. Maturity and capacity must be reconciled by the agent: the maturity gate (`2579-2593`) is independent of the quote window.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Pool draw | `contractorPoolCrewDays` | source-verified |
+| Booked share | `contractorBookedShare:150-175` | source-verified |
+| Hint | `nextWeekWithCapacityFor:238-260` | source-verified |
+| Exhaustion | `CONTRACTOR_UNAVAILABLE` | source-verified |
 
-## Verdict
-**Partially functional** — the capacity mechanics are source-verified; the prompt's 8-week surface differs from the shipped 9-week surface (CH-01).
+## Findings raised by this stage
+
+None.

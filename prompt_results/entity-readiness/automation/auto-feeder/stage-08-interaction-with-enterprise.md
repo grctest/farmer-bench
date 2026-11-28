@@ -1,27 +1,29 @@
 # Stage 8 — Interaction with the enterprise it serves
 
-**Verdict: Mostly functional.** Control Night is inert; the delivered delta is consumed by herd feed reserves. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding AF-04.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Control Night with no asset/power/input changes no state | `runNightAutomations` `automation.ts:374-640` (guards) | source-verified |
-| Feeder mutates inventory −2 kg/head and herd reserve +2 kg/head | `automation-effects.ts:66-128` | source-verified |
-| `feedReserveKg` consumed downstream | `engine/livestock-reserves.ts`, `engine/livestock-tick.ts` | source-verified |
+| Control Night with no asset/power/input leaves state unchanged | `automation.ts:531-562` (advisory/power-unavailable) | source-verified |
+| Downstream read consumes persisted delta: inventory −2 kg/head vs herd reserve +2 kg/head | `automation-effects.ts:66` (`autoFeed`) | source-verified |
+| Failed/unpowered feeder does not silently leave enterprise unserved | `automation.ts:547-562` notice + advisory | source-verified |
+| Unbound feeder scope spreads draw | `automation-effects.ts:61` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** No direct tool; downstream reads are `get_herd_status`, ration status.
-- **Handler.** Effect applies only with a bound, serviced, powered asset and feed inventory.
-- **Night caller.** `runNightAutomations`.
-- **State + invariants.** Reserve/inventory deltas persist across ticks.
-- **Observation / alert.** Feed-delivered note names herd(s) and kg.
-- **Ledger / NAV.** Inventory value transfers to herd reserve; no double count.
-- **Exact source symbols.** `autoFeed` `automation-effects.ts:66`; `herdRationStatus` `livestock-ration.ts:1321`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `get_automation_status`, `get_herd_status`, `get_inventory`.
+- **Registration/availability:** control state reachable; no hidden asset requirement.
+- **Handler:** `autoFeed` draws from real inventory and credits herd reserve; control Night with no asset emits advisory, no state change.
+- **Engine mutation:** paired inventory/herd reserve delta.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** inventory/reserve; `state/invariants.ts:104`.
+- **Observation/alert:** advisory/effect notices disclose why not served.
+- **Ledger/NAV:** inventory value shift once; no cash mint.
+- **Exact symbols:** `autoFeed` `automation-effects.ts:66`; `scopedHerds` `:54`; `runNightAutomations` `automation.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- `scopedHerds` with no `linkedId` targets **all** herds, so an unbound feeder can draw feed for every herd on the farm. AF-04 (Medium) — document binding or require `linkedId` for feeders to avoid unintended inventory drain.
-- Failed/unpowered feeder does not silently "serve" the herd: no note, no reserve delta. Pass.
+Control Night unchanged (pass at source). Downstream delta real (pass). Unbound scope friction (AF-04). Failed feeder disclosed, not silent (pass).

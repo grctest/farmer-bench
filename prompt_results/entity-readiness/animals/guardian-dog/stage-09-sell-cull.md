@@ -1,28 +1,29 @@
-# Stage 9 — Sell/cull/price: not applicable
+# Stage 9 — When to sell, cull and price by grade (N/A)
 
-**Verdict: Fully functional (no legitimate sale path).** Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No money-mint path.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `livestockSaleGate` has no guardian-specific price/grade branch | `src/farmbench/engine/livestock-sale-gate.ts:274` | source-verified |
-| No guardian product → no sale price | `registry-livestock-sales.ts:104-129`, `animals.json:139` | source-verified |
-| Disposal/transfer is the removal path | `src/farmbench/engine/predation.ts:519-551` (`chooseDisposalMethod`) | source-verified |
-| `transportWelfare` applies only to a live transfer | `src/farmbench/engine/livestock-welfare.ts:320` | source-verified |
+| Sale attempt rejected with specific, non-destructive code | `registry-livestock-sales.ts:1403`, `livestock-sale-gate.ts:274` | source-verified |
+| Removal is disposal/transfer, not a graded sale | `engine/care.ts` disposal, `livestock-sale-gate.ts:274` | source-verified |
+| Replacement priced at 40000¢/head acquisition cost | `registry-livestock-sales.ts` ledger path | source-verified |
+| `transportWelfare` applies only if a live transfer occurs | `livestock-welfare.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Any direct sale attempt resolves to `UNKNOWN_ID`/unmapped product rather than cash; removal uses disposal tools with a real cost.
-- **Handler / engine mutation.** No cash credit for a dog; disposal posts a fee.
-- **Night caller.** None for sale.
-- **State + invariants.** Dog removed from working count on death/disposal.
-- **Observation / alert.** Specific unmapped-product rejection.
-- **Ledger / NAV.** No receivable; disposal cost reduces cash.
-- **Exact source symbols.** `livestockSaleGate` `livestock-sale-gate.ts:274`; `chooseDisposalMethod` `predation.ts:519`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** no `sell_product` grade for dog; buy/dispose/transfer actions only.
+- **Registration/availability:** no graded sale path; sale attempt refused.
+- **Handler:** sale gate refuses dog; disposal carries a cost, no cash.
+- **Engine mutation:** removal reduces working count; no receivable.
+- **Scheduler/Night:** Night disposal cost post (`tick.ts:80`, `ledger.ts`).
+- **Persisted state/invariants:** no dog lot/receivable; `state/invariants.ts:104`.
+- **Observation/alert:** none specific.
+- **Ledger/NAV:** no cash from dog removal; replacement debits capital.
+- **Exact symbols:** `livestockSaleGate` `livestock-sale-gate.ts:274`; `buyLivestock` `registry-livestock-sales.ts:1403`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- "Aging/injury/ineffectiveness leads to replacement priced at acquisition cost": replacement is a new `buy_livestock` purchase at 40000, not a resale credit. Pass.
-- No Critical money-mint: no path pays cash for a dog.
+No legitimate sale price (pass). Sale attempt specific/non-destructive (pass at source). No path pays cash for a dog (pass — a Critical money-mint defect would be required otherwise).

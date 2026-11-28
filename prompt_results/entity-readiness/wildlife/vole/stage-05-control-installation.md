@@ -2,51 +2,42 @@
 
 ## Auditor stance
 
-Persona recorded for this entity: seed `farmbench-audit-049-vole` (analysis seed only, not executed), ruleset `standard`, opening scenario = planted host crop with positive cash and no existing wildlife seam, horizon = 365 days / M-A-E-N phases. The animal is treated as pressure and damage state, not a strategy.
-
-**Stage verdict: Functional with advisory payback.** Evidence class for all rows below: source-verified unless noted. Runtime behavior was not re-probed.
+Seed `farmbench-audit-049-vole`, ruleset `standard`, planted host field, 365 days. **Stage verdict: Functional with advisory payback and schema gap (WLD-vole-09 High OPEN, WLD-vole-05 Medium PARTIALLY FIXED, WLD-vole-04 Medium OPEN).** Evidence: source-verified; fix commit committed-artifact. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Catalogue | WILDLIFE_CONTROLS (wildlife.ts:89-126); wildlifeControlCatalogue (:166-184) | source-verified | `rodent_control` only: 1400c/acre, eff 0.62, 60 d, habituation 0.002 |
-| Handler | installWildlifeControl (wildlife.ts:570-662) | source-verified | validates field/product, filters active controls, duplicate check, cap 4, cash check, optional payback, unique WC id, ledger post, seam update |
-| Cost | wildlife.ts:593-596 | source-verified | cost = max(1, round(field.acres x costCentsPerAcre)); For a 40-acre alfalfa field: rodent_control cost 40x1400=56,000c. |
-| Habituation/expiry | controlEfficacy (wildlife.ts:262-281) | source-verified | rodent_control habituates 0.002/day and expires after 60 d |
-| Suppression | wildlifeDamageRemainingForSpecies (:357-376) | source-verified | active species-targeting control reduces damage by its efficacy; non-targets ignored |
-| Cap | MAX_WILDLIFE_CONTROLS_PER_FIELD = 4 (:132) | source-verified | RECORD_CAP_EXCEEDED before ledger post |
+| Catalogue | `WILDLIFE_CONTROLS` (`:117-125`), `wildlifeControlCatalogue` (`:166-184`) | source-verified | rodent_control targets vole; cost/efficacy/persistence/habituation published |
+| Cost charge | `installWildlifeControl` (`:593-596,619-651`) | source-verified | acres × cost, min 1c, one ledger entry, cash from ledger |
+| Cap/duplicates | 4 (`:132`); checks (`:584-592`) | source-verified | `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` before ledger |
+| Habituation/duration | `controlEfficacy` (`:262-281`) | source-verified | daily decay, 0 after persistence |
+| Suppression | `wildlifeDamageRemainingForSpecies` (`:357-376`) | source-verified | reduces vole damage |
+| Payback flag | `wildlife.ts:562-565,607-609`; `tools/registry/wildlife.ts:122` | source-verified + committed-artifact | opt-in now forwarded (commit `d65e9624`) |
+| Schema admission | `input-schema-fallbacks.json` | source-verified | `enforcePayback` not admitted (WLD-vole-09) |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `wildlifeToolEntries` (src/farmbench/tools/registry/wildlife.ts:24) declares exactly three entries: `scout_wildlife` (order 91.1, domain `field_work`, phase `M/A/E`, action `scout_wildlife`), `install_wildlife_control` (91.2, `field_work`, `M/A/E`), `get_wildlife_status` (91.3, `field_work`, phase `*`, `readOnly`). Imported at src/farmbench/tools/registry.ts:99 and spread at :147; `TOOL_REGISTRY` (:578) sorts and asserts unique names (:635-644). `providerVisibleTools` (:736) hides only `placeholder === true`; none of the three are placeholders. `exportToolSchemas` (:802) publishes their schemas. No duplicate or shadow registration found. |
-| Reachable | `availableToolsForState` (src/farmbench/tools/registry.ts:714) filters by phase then `available`/`prerequisite` and the `LIVESTOCK_ONLY_TOOLS` set (:701); the wildlife tools declare none of these, so `scout_wildlife`/`install_wildlife_control` are callable in M/A/E and `get_wildlife_status` in all phases. Aliases `noiseMultiplier`/`noise_multiplier` are declared at src/farmbench/tools/input-schema-fallbacks.ts:95-96; `normalizeToolArgKeys` is src/farmbench/tools/registry-types.ts:325. Only real prerequisites are cash for the two paid tools and a valid field id. |
-| Executed | Dispatcher path src/farmbench/runner/dispatcher.ts:832 (`invokeTool`), :857 (`invokeToolInternal`), :915 (`invokeToolCore`); argument validation src/farmbench/runner/tool-validation.ts:39. Handlers are inline in src/farmbench/tools/registry/wildlife.ts:34 (scout), :110 (install), :149 (status) and call engine functions directly — no work orders or Night calls are needed for install/scout. |
-| Effective | Scout mutates `field.wildlife.observations` via `recordWildlifeObservation` (wildlife.ts:668) and posts a debit `crop_protection`/credit `cash` entry (:73-85). Install mutates `field.wildlife.controls` and posts a debit/credit pair (wildlife.ts:619-651). Damage reaches persisted crop state through `wildlifeFieldFactor` (wildlife.ts:430) -> `fieldPestQuality(..., wildlifeFactor, ...)` (agronomy.ts:571,589-590,1171) -> `advanceFieldCrop({ pestQuality: pestQ })` (agronomy.ts:1516) -> phenology quality accumulation (phenology.ts:788-904). |
-| Observable/recoverable | `get_wildlife_status` (registry/wildlife.ts:149) publishes observed pressure, age, staleness, last values and each control's efficacy/threshold/net benefit. `wildlifeAlerts` (wildlife.ts:710) emits species, pressure, severity and an enabling tool; top-level catalogue is at observe.ts:550-561 and :597. Rejections are specific codes: `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD` (only when the caller opts in). |
-| Settled/durable | Both paid tools use `postLedgerEntry` (ledger.ts) and derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')`. `field.wildlife` is a persisted seam (field-state.ts:223, 345-363). `src/farmbench/engine/tick.ts` contains no wildlife-specific mutation, so no tick path was found that clears the seam (source-verified non-interference); runtime survival across a tick was NOT probed. |
-| Repeatable/economical | Pressure is seeded by `rngPhaseCoordinate(...,'wildlife',...)` and `uniform(seed,'wildlife',day,phase,index)` (wildlife.ts:203-221); controls decay by day (`:262-281`). Repeat-season determinism follows from source; a fixed-seed 365-day run was NOT executed (no operator authorization). |
-| Evidence class | Every statement above is **source-verified** by direct file read. **No runtime probe was run.** Earlier audit folders are **historical** and were not used to establish status. |
-
-## Findings that apply to this stage
-
-See `findings-and-fixes.md` for IDs, exact fixes and regression scenarios; stage-local items are listed below.
-
+| Exposed | `install_wildlife_control` registered once (`tools/registry/wildlife.ts:101-139`), M/A/E, provider-visible. |
+| Reachable | Valid field + product + cash; no certification gate. |
+| Executed | Guard order field→product→duplicate→cap→funds→payback→ledger (`wildlife.ts:577-631`); unique `WC-` id. |
+| Effective | Persisted control changes suppression and field damage; ledger posts once (`:619-631`). |
+| Observable/recoverable | Result includes cost/targets/threshold/per-acre benefit/payback flags (`:652-660`); specific codes. |
+| Settled/durable | Cash recomputed from ledger; controls persisted (`field-state.ts:223,361`). |
+| Repeatable/economical | Efficacy decays deterministically; cap counts active only; re-install after expiry works. |
 
 ## Stage-specific trace
 
-The public install handler (tools/registry/wildlife.ts:110-136) validates the control id then delegates to installWildlifeControl. It returns economicPaybackAdvisoryOnly true in current dispatch because the tool does not set requireEconomicPayback. Duplicate check ignores expired controls, so re-install after expiry is an actionable recovery path.
+A 40-acre `rodent_control` install charges `40 × 1400 = 56,000c`; efficacy 0.62 − 0.002/day up to 60 days. The tool reports **per-acre** net benefit (`:341-342,654-657`) while cash cost is acre-scaled — WLD-vole-04.
 
 ## Stage findings and fixes
 
-- WLD-vole-05 (High): advisory payback; add enforcement flag at src/farmbench/tools/registry/wildlife.ts:117-122.
-- WLD-vole-06 (Medium): wildlifeTreatmentDecision netBenefit is per-acre while installWildlifeControl cost scales with acres; returned netBenefitCentsPerAcre can misprice multi-acre fields. Fix: multiply decision loss by field.acres (or label explicitly) at wildlife.ts:338-342,601-606.
+WLD-vole-09 (High), WLD-vole-05 (Medium, partially fixed), WLD-vole-04 (Medium). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: a planted host field with the published seed yields the expected species-pressure and control behavior recorded above.
-- Negative: an unplanted or non-host field returns wildlife factor 1 and an all-zero observation; a blocked install leaves cash and ledger unchanged.
-- Probe status: **not run** (no public-dispatcher authorization); all conclusions are source-derived.
+- Positive: above-threshold rodent_control install posts 56,000c once, reports payback true, reduces peak damage ~62%.
+- Negative: duplicate/5th-control/insufficient-cash leaves cash/ledger unchanged; enforced below-threshold install returns `BELOW_ECONOMIC_THRESHOLD` after schema fix.
+- Probe status: **not run**.

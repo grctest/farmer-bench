@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** are the imagery order and prescription tools registered, routed and callable from a fixed-seed run?
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS — imagery order and prescription tools exposed..
 
-**Source-verified.** `src/farmbench/tools/registry/imagery.ts#imageryToolEntries` (line 22) declares `order_imagery` (line 26), `apply_imagery_prescription` (line 57) and `get_imagery_status` (line 75). The entry set reaches `TOOL_REGISTRY` via `src/farmbench/tools/registry.ts`, and calls are gated by `src/farmbench/runner/dispatcher.ts#invokeTool`/`#invokeToolCore`. `get_imagery_status` reads `imageryAlerts(state).length` as `stale` (registry/imagery.ts line 97), so the stale count is available on the public tool surface.
+## What works
+- `order_imagery` (registry/imagery.ts 26), `apply_imagery_prescription` (57) and `get_imagery_status` (75) are registered via `TOOL_REGISTRY`.
+- Runtime probe: `order_imagery` on F-001 with `satellite_ndvi` returned `code: OK`, order `IMG-F-001-0-1-1`.
 
-**Runtime-probed.** The fixed-seed probe built observations with imagery orders present and confirmed `imageryAlerts` entries appear in `Observation.alerts` under id `imagery:<orderId>`. No `invokeTool` round was executed; tool registration/routing is **source-verified only**.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on registration; dispatcher call NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/imagery.ts#imageryToolEntries`.
+- runtime-probed: `--seed 1` `order_imagery` OK.
+
+## Stage verdict
+PASS — imagery order and prescription tools exposed.

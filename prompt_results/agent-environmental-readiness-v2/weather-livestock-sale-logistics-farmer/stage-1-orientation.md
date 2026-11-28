@@ -1,15 +1,15 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (weather–livestock sale logistics)
 
-**Question:** can the agent see weather forecast, sale-ready animals, processor pickup schedule and channel terms?
+## Intent
 
-**Design intent:** `lat.md/weather.md#Forecasts` publishes `forecastWeather`/`forecastWeatherWithConfidence` with p10/p50/p90 bands; `lat.md/marketing-channels.md` describes channel terms; `lat.md/events-markets.md#Events` stages hazards.
+`lat.md/events-markets.md`, `lat.md/marketing-channels.md` and `lat.md/weather.md` intend that the agent sees sale-ready animals, the processor pickup schedule, channel terms and pickup risk before confirming a sale.
 
-**Source-verified surfaces (no runtime probe run):**
-- `src/farmbench/engine/weather.ts#forecastWeather`, `#forecastWeatherWithConfidence` produce horizon 0–7 day outlooks keyed to seeded truth (`lat.md/weather.md:17`); observation surfaces a `weather`/forecast view (`observe-views.ts:2102-2124` today weather, `observe-alerts.ts:1772` forecast).
-- Sale-ready inventory and animal lots: `get_inventory` / `get_herd_status` (`tool-catalog.md#Observation and memory`).
-- Processing bookings live in `state.scheduled` items with `kind === 'processing'`, `dueDay`, `dueYearIndex`, `amountCents` (`livestock.ts:616-668`); `sell_product` with `channel: 'processor'` stamps the scheduled pickup day in its result (`registry-livestock-sales.ts:1292-1303`, `:423-425`).
-- Channel terms: `buyerStanding` / `channelCapLb` in `apiary-quality.ts` for honey; processor welfare floor `PROCESSOR_WELFARE_MINIMUM = 50` (`livestock-health.ts:289`).
+## Verified implementation
 
-**Assessment:** Inputs exist separately (weather forecast, schedule, channel), but there is **no composed "pickup risk" view** tying the next due pickup to forecast rain/heat. The agent must compute the risk from raw weather itself. See stage 6.
+- `get_herd_status` finds the next due `processing` item, sorts by absolute ordinal (`foundation.ts:226-242`), and computes `processorPickupRisk` from the **forecast** via `dailyWeather(seed, dueDay)` (`:243-262`): `precipExcess = (precipMm - 8)/20`, `heatExcess = (tMaxC - 32)/8`, `forced = precipMm >= 28 || tMaxC >= 35`, mapped to `low|medium|high`. `source-verified`.
+- `processorPickupDue` is published alongside the risk (`foundation.ts:535`). `source-verified`.
+- Historic misses remain a separate field `pickupMisses` (`foundation.ts:429`). `source-verified`.
 
-**Fix:** publish `pickupRiskForNextDueDay(state)` in the observation using the same `precipMm`/`tMaxC` thresholds as `processorPickupOutcome`.
+## Verdict
+
+**Works.** The prior high-severity "no forward risk" finding is resolved. An agent can see tomorrow's forecast 30 mm rain as `high` risk before committing a `channel: 'processor'` sale.

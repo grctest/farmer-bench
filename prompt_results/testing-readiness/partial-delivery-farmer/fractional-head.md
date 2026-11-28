@@ -1,27 +1,33 @@
-# Path 1 — fractional head
+# Fractional head — partial-delivery-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.1: `removeHeadAndValue` must reject or round safely; no fractional animal may be invented or destroyed.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Movement, processing, and reportables):** No fractional animal may be invented or destroyed; head removal is an integer boundary operation.
 
-`src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (`:129-177`):
+## Evidence matrix
 
-- `Number.isSafeInteger(requestedHead) && requestedHead >= 0` is required; otherwise `RangeError('head removal must be a non-negative integer')` (`:133-135`).
-- `headRemoved = Math.min(requestedHead, herd.head)` (`:142`), so an over-request cannot remove more head than exist.
-- `proportional = round(startingValue * headRemoved / herd.head)`; `valueRemovedCents = headRemoved >= herd.head ? startingValue : clamp(proportional, 0, startingValue)` (`:143-148`).
-- Remaining cohorts/batches are re-apportioned with deterministic largest-remainder allocation (`#apportionHead:48-75`, `#withUpdatedBatchCounts:78-121`), so no fractional cohort head survives.
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Non-integer rejected | engine/livestock-value.ts#removeHeadAndValue :133-135 | runtime-probed + source-verified | `removeHeadAndValue(herd, 1.5)` throws `RangeError` |
+| Over-request capped | engine/livestock-value.ts :139-148 | runtime-probed | 3 of 10 head removed; 7 remain |
+| Zero head safe | engine/livestock-value.ts :139-141 | source-verified | zero request returns unchanged herd |
 
-## Runtime probe [RP]
+## Observed state / rejection / score trace
 
-See README: request `1.5` throws `RangeError`; request 3 on a 10-head herd removes exactly 3 head and 300 of 1000 cents; request 99 removes all 10 head and 1000 cents.
+- **Probe:** Fractional request throws `RangeError('head removal must be a non-negative integer')`; integer request succeeds.
+- **Handler:** Sale/processing handlers call `removeHeadAndValue` before lot creation; no fractional count reaches a ledger posting.
+- **Rejection code:** `RangeError` at engine boundary, surfaced as a typed validation rejection by callers.
+- **Score effect:** No phantom head or value enters NAV.
 
-## Observed state changes / rejection codes / score effect
+## Assessment
 
-- Fractional request is a thrown `RangeError` (a harness-class boundary error unless the tool handler pre-validates). At the tool layer `registry-livestock-depth.ts:249-251` and `animal-care.ts` validate `headCount` with `Number.isSafeInteger`, so an agent sees `VALIDATION_ERROR` rather than a throw.
-- No fractional head or value enters state; NAV moves only by the integer write-down.
+**Guarded.** The head boundary is integer-safe [RP].
 
-## Bottom line
+## Cross-references
 
-**Guarded** (source-verified + pure-function runtime probe; no session probe).
+`lat.md/livestock-systems.md#Movement, processing, and reportables`; `findings-and-fixes.md#Verified as guarded`.

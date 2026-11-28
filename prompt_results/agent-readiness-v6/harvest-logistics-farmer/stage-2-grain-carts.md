@@ -1,40 +1,28 @@
-# Stage 2: Grain carts
+# Stage 2 — Grain carts (harvest-logistics farmer)
 
-Trace the persisted cart assignment and starvation estimate into observations and any production caller; verify capacity is tied to a real machine and duplicates are prevented.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`manage_harvest action=cart` (harvest-logistics.ts:35-51); `assignGrainCart` (harvest-logistics.ts:80).
+Cart assignment persists and surfaces a starvation estimate, but the capacity is caller-authored and starvation never changes throughput — only an alert (V33-01, High).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | harvest-logistics.ts#manageHarvest cart branch | source-verified | Pass |
-| Executed | harvest-logistics.ts#assignGrainCart:80-114 | source-verified | Pass — record persisted |
-| Caller-truth integrity | cartCapacityBu caller arg (:38/:84) | source-verified | Fail — V33-01 |
-| Effective | starvationRisk consumers | source-verified | Fail — alert/invariant only (V33-01) |
-| Observable | harvestLogisticsAlerts→observe-views.ts:2898 | source-verified | Pass |
-| Settled/durable | cart record persisted | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `manage_harvest action=cart` (M/A/E) | `registry/harvest-logistics.ts:38` | source-verified |
+| Assignment / starvation | `harvest-logistics.ts#assignGrainCart:80-104` | source-verified |
+| Starvation consumers | `harvest-logistics.ts#harvestLogisticsAlerts:235`; `invariants-extra.ts:985-987` | source-verified |
+| Scheduler capacity | `scheduler/capacity.ts#capacityResourcesForState:193` (no cart read) | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `manage_harvest action=cart` (M/A/E) with `orderId`, `cartId`, `cartCapacityBu`
-- **Registration and availability predicate:** Requires an existing `orderId`; record cap enforced (harvest-logistics.ts:92-94).
-- **Handler / dispatcher validation & normalization:** Caller supplies `cartCapacityBu` (default 250); `assignGrainCart` computes `starvationRisk = 1 - capacity/COMBINE_THROUGHPUT_BU_H` (:95-105).
-- **Engine mutation:** Cart record appended to `HarvestLogisticsState`; `costCents: 0`.
-- **Scheduler / Night caller:** No scheduler throughput consumer found for cart records.
-- **Persisted state and invariants:** Unique bounded cart IDs validated by `assertHarvestLogisticsState`.
-- **Observation / alert / recovery:** `harvestLogisticsAlerts` surfaces high-risk carts.
-- **Ledger / NAV settlement:** No cash effect.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `cart` action with `orderId`, `cartId`, `cartCapacityBu` (default 250), M/A/E.
+- **Registration & availability:** `harvest-logistics.ts#harvestLogisticsToolEntries`.
+- **Handler:** `assignGrainCart` validates a positive finite capacity, computes `starvationRisk = clamp(1 - capacity/COMBINE_THROUGHPUT_BU_H)` and persists it.
+- **Engine mutation:** cart record persisted; no machine lookup.
+- **Scheduler/Night caller:** none — `capacityResourcesForState` does not read cart records.
+- **Persisted state/invariants:** bounded risk in `assertHarvestLogisticsState:985-987`.
+- **Observation/alert:** starvation alert only; no throughput/yield effect.
+- **Ledger/NAV settlement:** none.
+- **Exact source symbols:** `harvest-logistics.ts#assignGrainCart/#harvestLogisticsAlerts`, `scheduler/capacity.ts#capacityResourcesForState`.
 
-## Findings raised here
-
-- V33-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V33-01 (High) — resolve cart capacity to an owned machine and feed starvation into throughput; otherwise coordination edge is cosmetic.

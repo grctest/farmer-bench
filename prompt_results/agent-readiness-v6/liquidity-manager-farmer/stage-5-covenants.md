@@ -1,40 +1,28 @@
-# Stage 5: Covenants
+# Stage 5 — Covenants (liquidity-manager farmer)
 
-Trace document prerequisites, borrowing base, collateral headroom, lien-sale guards, review windows, covenant tests/remedies and operating-line rollover.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`file_lender_package`, `pledge_collateral`, `release_lien` (finance-credit.ts M/A/E), `get_lender_status` (`*`); `checkLenderCovenants` (lender.ts:795 → lending-night.ts:163), `lienSaleGuard` (lender.ts:661).
+`file_lender_package`, `pledge_collateral`, `release_lien` and `get_lender_status` cover documents, borrowing base, collateral headroom, lien-sale guards, review windows, covenant tests/remedies and rollover. The read tool's what-if path can display caller-fabricated covenant state (V34-02).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | finance-credit.ts#financeCreditToolEntries | source-verified | Pass |
-| Executed | lending-night.ts:163; lienSaleGuard across 15 sale sites | source-verified | Pass |
-| Effective | borrowingBaseCents/covenantRemedy live | source-verified | Pass |
-| Observable | get_lender_status whatIf | source-verified | Partial — V34-02 |
-| Settled/durable | nightly covenant posting | source-verified | Pass |
-| Repeatable | operatingLineRollover | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `file_lender_package` / `pledge_collateral` / `release_lien` (M/A/E) | `finance-credit.ts#financeCreditToolEntries` | source-verified |
+| `get_lender_status` what-if | `finance.ts:1065-1098` | source-verified |
+| Covenants / base / lien | `lender.ts#checkLenderCovenants:795/#covenantRemedy:401/#borrowingBaseCents:199/#lienSaleGuard:661` | source-verified |
+| Night covenants | `finance/lending-night.ts#covenantsNight` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `file_lender_package` (M/A/E), `pledge_collateral` (M/A/E), `release_lien` (M/A/E), `get_lender_status` (`*`)
-- **Registration and availability predicate:** Require active finance domain and filed documents.
-- **Handler / dispatcher validation & normalization:** `get_lender_status` whatIf path accepts caller filed docs, breaches, tier cap, rating and guarantee values (finance.ts:1070-1098).
-- **Engine mutation:** `recordCollateralPledge`/`recordLienRelease` update applications; `lienSaleGuard` gates every crop/machine/inventory sale.
-- **Scheduler / Night caller:** `covenantsNight` runs after interest and sweeps (lending-night.ts:147).
-- **Persisted state and invariants:** Applications and lien markers persisted; invariants validated.
-- **Observation / alert / recovery:** Covenant breach/remedy and enabling tools reported.
-- **Ledger / NAV settlement:** Lien enforcement posts no duplicate charge.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** three M/A/E mutations plus one `*` read.
+- **Registration & availability:** `finance-credit.ts`/`finance.ts`; gated by documents/collateral.
+- **Handler:** collateral/lien mutations persist; `get_lender_status` default uses state-derived values, what-if recomputes from caller inputs (V34-02).
+- **Engine mutation:** pledge/release and package filings mutate programs state.
+- **Scheduler/Night caller:** `covenantsNight` tests breaches and remedies.
+- **Persisted state/invariants:** unique collateral IDs; lien guards on all sale outlets.
+- **Observation/alert:** `get_lender_status` discloses line limit/standing; what-if not clearly distinguished.
+- **Ledger/NAV settlement:** no direct posting; base/lien gates affect sales.
+- **Exact source symbols:** `lender.ts#checkLenderCovenants/#lienSaleGuard`, `finance.ts#get_lender_status`, `finance-credit.ts#financeCreditToolEntries`.
 
-## Findings raised here
-
-- V34-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V34-02 (Medium) — add `basis:'hypothetical'` and separate recorded/what-if sub-objects. Lien enforcement parity across sale outlets is source-supported.

@@ -1,31 +1,29 @@
 # Stage 7 — Daily chores (`walk_guardian_dogs`)
 
-**Verdict: Mostly functional.** The chore exists, binds labour and stamps the predation seam; it lives in `SPECIES_CHORES`, not `CARE_TASK_SPECS`. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings GD-02, GD-05.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `walk_guardian_dogs` spec: cost 800¢, 7-day interval, health +1 | `src/farmbench/engine/species-husbandry.ts:136-142` | source-verified |
-| Chore exposed via `perform_species_chore` | `src/farmbench/tools/registry/species-husbandry.ts:44` | source-verified |
-| Not in `CARE_TASK_SPECS` | `src/farmbench/engine/care.ts:19-35`, `:54-135` (absence) | source-verified |
-| Dead dog cannot be walked (`PRECONDITION_FAILED`) | `species-husbandry.ts:287-296` | source-verified |
-| Walk stamp refreshes guardian efficacy | `species-husbandry.ts:297-329`; `guardianWalkReduction` `:387` | source-verified |
-| Wage posted once | `species-husbandry.ts:347-363` | source-verified |
+| `walk_guardian_dogs` in `SPECIES_CHORES`, not `CARE_TASK_SPECS` | `species-husbandry.ts:136-142`, `care.ts:19-35` | source-verified |
+| Chore exposes exact schema, binds labour, charges 800¢ once | `tools/registry/species-husbandry.ts:44`, `species-husbandry.ts:287` | source-verified |
+| Chore mutates persisted state the seam consumes (`guardianWalk*` stamp) | `species-husbandry.ts:287-311`, `predation.ts:406-413` | source-verified |
+| Redundant legacy control refresh | `species-husbandry.ts:302-311` vs `predation.ts:399-401` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `perform_species_chore` with `choreId:'walk_guardian_dogs'`; no caller-forged efficacy.
-- **Handler / engine mutation.** Stamps `lastGuardianWalkYearIndex/Day` on `speciesDetail` and `guardianWalkYearIndex/Day` on the predation seam, adds health delta, posts 800¢ `labor`/`cash` once.
-- **Night caller.** `predationRisk` reads `guardianWalkReduction` from the same stamp.
-- **State + invariants.** Stamps persist; unworked dog decays to 0 over 30 days (`GUARDIAN_WALK_FRESH_DAYS=30`).
-- **Observation / alert.** `speciesChoreAlerts` names `walk_guardian_dogs` when stale.
-- **Ledger / NAV.** Wage charged once; no cash minted from walking.
-- **Exact source symbols.** `SPECIES_CHORES` `species-husbandry.ts:100`; `performSpeciesChore` `tools/registry/species-husbandry.ts:44`; `guardianWalkReduction` `species-husbandry.ts:387`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `perform_species_chore choreId=walk_guardian_dogs` (`tools/registry/species-husbandry.ts:44`).
+- **Registration/availability:** requires an owned dog herd and worker capacity.
+- **Handler:** `performSpeciesChore` (`species-husbandry.ts:287`) stamps the walk, charges wages once, and also refreshes a legacy `guardian_dog` control (GD-05, ignored by `predationRisk`).
+- **Engine mutation:** `guardianWalk*` stamp → `assignedGuardianReduction` → predation risk.
+- **Scheduler/Night:** stamp persists; risk recomputed nightly (`predation.ts:364`).
+- **Persisted state/invariants:** walk stamp; `state/invariants.ts:104`.
+- **Observation/alert:** chore due state in `buildObservation`.
+- **Ledger/NAV:** wage once per walk; blocked chore posts nothing and is recoverable.
+- **Exact symbols:** `SPECIES_CHORES` `species-husbandry.ts:100/:136`; `performSpeciesChore` `:287`; `assignedGuardianReduction` `predation.ts:268`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- GD-02: prompt's `CARE_TASK_SPECS` claim is stale; correct authority is `SPECIES_CHORES`.
-- GD-05 (Low): the walk handler also refreshes a legacy `guardian_dog` *control* in `herd.predation.controls` (`species-husbandry.ts:302-311`), but `predationRisk` filters that control out (`predation.ts:399-401`), so the refresh is redundant for risk; the live effect is the walk stamp via `guardianHerdIds`.
-- Blocked chore is recoverable (no charge on `PRECONDITION_FAILED`). Pass.
+Walk chore live and consequential (pass). `CARE_TASK_SPECS` citation wrong (GD-02). Redundant legacy refresh (GD-05). Blocked chore recoverable (pass at source).

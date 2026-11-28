@@ -1,9 +1,27 @@
-# Stage 7 — Release decision
+# Stage 07: Release decision — does the gate reach a publish decision?
 
-Trace the recomputed-baseline release gate and confirm a mismatch blocks release.
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `scripts/validity-gates.ts#runCollection:336-353` and `#runSelfCheck:222-243` both call `evaluateRecomputedBaselineReleaseGate`; `runCollection:393` returns exit 1 when `baselineGate.pass` is false, and `runSelfCheck:238-242` folds `baselineGate.pass` into `pass`, with `main:83` returning exit 1. So a mismatch is a blocking status, not a notice. `validityReleaseReport` (`:373`) is evaluated independently and its `missing` gate ids are exposed.
+## What works
 
-**What is broken [S/R].** The actual release step is `scripts/release.ts#RELEASE_COMMANDS:37-48`: `validity:gates -- --self-check --baseline committed`. Runtime probes: that command exits **1** (stale sentinel); plain `--self-check` also exits **1** because `runSelfCheck:209-213` calls `collectAutomatedValidityEvidence()` with no base, so V1–V5 and V8 are always missing and `release.publishable` is always false. `harnessPass` is `true`, but `pass` is `false` regardless. Consequently `runReleaseWorkflow:79-87` always stops at `validity-gates` and `dist/release.json` records a nonzero exit for that step. There is no clean release path in the current tree, baseline or no baseline.
+`scripts/release.ts#RELEASE_COMMANDS` (`:94-119`) includes a `validity-gates -- --self-check --baseline committed` step; `runSelfCheck` computes `baselineGate` and folds `baselineGate.pass` into `pass` (`:309-327`), so a failing baseline gate returns exit 1 and `runReleaseWorkflow` stops at that step ([S]). `--collect` likewise returns 1 on a failing baseline gate (`:603`) ([S]).
 
-**Fix.** Give `--self-check` a supplied evidence base so V1–V5/V8 can be satisfied, or change `RELEASE_COMMANDS` to a `--collect` invocation with real archive/calibration evidence and a freshly emitted baseline file; make `runSelfCheck.pass` not depend on `release.publishable` when the mode is explicitly a harness self-check, and regenerate `COMMITTED_BASELINE_GATE_INPUT`.
+## What is broken or missing for an AI agent
+
+Self-check's `pass` field does **not** include `release.publishable`: `bun run validity:gates -- --self-check` (no baseline) exits **0** while `release.publishable:false` and V1,V2,V3,V4,V5,V8 are missing ([R], `selfcheck-nobase.json`). The release path is saved from that hole only by always passing `--baseline committed`, which currently fails for the beatability reason — so the release seam never demonstrates a clean pass ([S]/[R]).
+
+## How to fix it
+
+Include `release.publishable` in `runSelfCheck.pass`, or split the output into `harnessPass` and `publicationReady` with the CLI exit reflecting the latter. Then supply externally-derived V1-V5/V8 evidence or switch the release step to a fully evidenced `--collect` invocation ([S]).
+
+## Evidence
+
+`selfcheck-nobase.json`: `pass:true`, `release.publishable:false`, `missing:[V1..V5,V8]` ([R]). `selfcheck.json` with baseline: exit 1, `baselineGate.pass:false` ([R]).
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

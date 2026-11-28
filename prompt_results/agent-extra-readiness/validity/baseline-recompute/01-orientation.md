@@ -1,11 +1,27 @@
-# Stage 1 — Orientation
+# Stage 01: Orientation — does the agent see the committed seed?
 
-The baselines doc defines operator baselines and heuristic beatability; the agent must see which committed seed defines each baseline before it can re-run them.
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `lat.md/validity-evidence.md#Baselines:9-11` names the helpers and states that supplied evidence is parsed by `src/farmbench/validity/baselines.ts#parseBaselineGateInput` and independently recomputed by `#evaluateRecomputedBaselineReleaseGate` before it can pass. The shipped code now carries an in-source committed sentinel, `src/farmbench/validity/baselines.ts#COMMITTED_BASELINE_GATE_INPUT:110-133`, with `driverId: 'null'` / `'cash_out'`, `seed: '1'`, explicit `navCents`, `finalHash` and `outcome`, plus `survivalistNavBySeed: {'1': 21_840_453}`. This is the only committed baseline definition visible in the repo; `scripts/reference-year-common.ts#REFERENCE_SEEDS` holds separate reference seeds, not baseline-gate input.
+## What works
 
-**What is broken [S].** The doc's names are only partly live. `runOperatorBaselines` (`:31-50`) and `compareBaselines` (`:74-92`) have **zero callers** anywhere in `src/`, `scripts/` or `tests/` (caller grep found definitions only). `src/farmbench/public/ops-validity.ts:1-46` does not re-export any baseline symbol, so the curated public surface cannot reach the gate. The word "committed" is honored by `scripts/validity-gates.ts:339-343` as a magic string that swaps in the sentinel, but there is no committed-seed manifest binding engine version, catalog hash or horizon.
+`COMMITTED_BASELINE_GATE_INPUT` (`src/farmbench/validity/baselines.ts:110-133`) publishes null:1 and cash_out:1 rows with `navCents`, `finalHash` and `outcome`, plus `survivalistNavBySeed['1']`. `lat.md/validity-evidence.md#Baselines` names the recompute path explicitly. A fixed-seed probe re-ran all three drivers: null:1 = 12,083,605c / `26d5020f…`, cash_out:1 = 17,243,161c / `ccf2fa4d…`, survivalist:1 = 15,075,711c — the committed sentinel values now match the engine exactly ([R], `probe.json` via `runLifecycleDriver`).
 
-**Agent visibility [S].** `src/farmbench/engine/observe.ts#buildObservation` has no baseline or validity field (grep found zero occurrences); `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`/`#toolArgSchema` have no baseline/validity keys. The only matching tool name is `get_human_baselines` (`src/farmbench/tools/registry/advanced-systems.ts:1827`), which exposes human cohort records, not operator baselines. So an agent orienting through its own tools cannot discover the seed set at all.
+## What is broken or missing for an AI agent
 
-**Fix.** Export `COMMITTED_BASELINE_GATE_INPUT`, `evaluateRecomputedBaselineReleaseGate` and `parseBaselineGateInput` from `src/farmbench/public/ops-validity.ts`; add a `baselines` field to `buildObservation` and a `get_baseline_manifest` read tool; wire or delete the two dead helpers.
+The agent cannot *discover* the sentinel through its tool surface. `scripts/baseline-emit.ts:15-21` defaults its output to `docs/reference/committed-baselines.json`, but that artifact does not exist in the tree ([A]: file absent). `buildObservation` (`src/farmbench/engine/observe.ts`) and `input-schema-fallbacks.ts` contain no baseline/validity fields; the only baseline-ish tool is `get_human_baselines`, which is human-cohort data, not the committed operator baseline ([S]).
+
+## How to fix it
+
+Commit the emitter output at `docs/reference/committed-baselines.json`, add a `baseline:emit`/`baseline:check` package script, and expose a `baselines` block (driver, seed, navCents, finalHash, engineVersion, rulesHash) in `buildObservation` plus a read-only registered tool that returns the committed manifest ([S]).
+
+## Evidence
+
+Run-lifecycle probe: `null|cash_out|survivalist` at seed 1 / 365 days → 12,083,605 / 17,243,161 / 15,075,711 ([R]). Sentinel match confirmed; artifact absence confirmed by directory read ([A]).
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

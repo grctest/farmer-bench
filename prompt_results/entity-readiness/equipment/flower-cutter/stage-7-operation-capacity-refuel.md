@@ -1,25 +1,37 @@
-# Stage 7 — Operation, capacity, buffers and refuel (`flower_cutter`)
+# Stage 7: Operation, capacity, buffers and refuel — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified; FC-05 attribution note).**
+Cooler capacity gates the cut; the cutter has no on-board tank and diesel is debited against the bound tractor, a documented boundary.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** FC-05.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `start_work_order`/`harvest_field`, `manage_harvest` (crew), `hold_flowers` (`registry/storage.ts:1057,1525`), `refuel_machine` (`registry/machinery-logistics.ts`). |
-| Schema | `start_work_order` admits `fieldId`, `acres`, `machineId`; storage `hold_flowers` admits lot/structure/capacity keys. |
-| Engine | `storageCapacityAvailable` bounds intake (`storage-logistics.ts:371`); `flower_cutter.acres_per_hour = 2.5` catalog rate; `machineWorkRateFactor` scales by condition; partial-acre orders report `partial`; `fuelCapacityFor` returns null for implements (`machinery-system.ts:668-674`); `workOrderFuelBurnL` returns 0 when no tank/rate and no refuel (`machinery-system.ts:718-725`). |
-| Scheduler/Night | `bookCustomCrew` crew window gate (stage 4); scheduler posts fuel/wear from the **bound power unit**; cooler capacity is enforced in the storage tool. |
-| State/invariants | Cut lots carry integer bunch quantities and flower grade (`flower-contract.ts`); no fractional-bunch mint found. |
-| Observation/alert | Full cooler rejects with a next step; empty tractor tank queues refuel via reserve alert. |
-| Ledger/NAV | Crew cost and tractor fuel post once; held bunches stay inventory. |
-| Symbols | `storage-logistics.ts#storageCapacityAvailable`; `machinery-system.ts#fuelCapacityFor/#workOrderFuelBurnL`; `registry/storage.ts#hold_flowers`. |
-
+| Public actions | `start_work_order`, `refuel_machine`, cooler/transfer tools. |
+| Handler | `storage-logistics.ts#storageCapacityAvailable` gates acceptance; `machinery-system.ts#fuelCapacityFor` returns null for the tankless implement and `#workOrderFuelBurnL` returns 0. |
+| Engine mutation | Fuel burn is charged to the tractor; cut lots are gated by cooler capacity. |
+| Night caller | Night refuel queue and storage-decay pass. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Cut-stem/cooler capacity gates bunch intake | source-verified | `hold_flowers` and storage capacity checks. |
-| Partial field stops at stored boundary | source-verified | Harvest work-order partial acres supported. |
-| Empty tank queues refuel instead of silent pass | source-verified for fuel-regime machines | Reserve gate applies to the tractor; see FC-05. |
-| Diesel debited against the cutter | **source-verified refutation** | The cutter has no catalog tank or burn rate (`equipment.json:751,765`); `fuelCapacityFor` returns null and `workOrderFuelBurnL` returns 0 for it; fuel is debited against the bound tractor. FC-05 (Low). |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Cooler full blocks the cut with a next step | source-verified | storage-logistics.ts#storageCapacityAvailable | present |
+| Cutter has no on-board tank | source-verified | equipment.json:751,765; machinery-system.ts#fuelCapacityFor, #workOrderFuelBurnL | present — tractor is power unit |
+| Tractor dry queues refuel rather than free completion | source-verified | machinery.ts#machineFuelBurnL / fuel gate | present |
+## Stage verdict
 
-**Findings:** FC-05. **Regressions:** positive — a full cooler refuses `hold_flowers` with an actionable next step; negative — a fuel-dry tractor pauses the order with no free cut.
+**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

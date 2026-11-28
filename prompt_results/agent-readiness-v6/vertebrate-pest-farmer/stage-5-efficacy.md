@@ -2,42 +2,41 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium M-62-1.
 
 ## Scope
 
-Control decay and stage-weighted damage through crop quality and harvest; a control must suppress only existing loss and never create damage.
+Trace control decay and stage-weighted damage through crop quality and harvest; verify a control suppresses only existing loss and never creates damage.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Decay | `controlEfficacy` applies `habituationPerDay` over the elapsed year-aware window | source-verified |
-| Targeted suppression | `wildlifeControlSuppressionForSpecies` and `wildlifeDamageRemainingForSpecies` reduce damage only for target species | source-verified |
-| Vulnerability windows | `wildlifeVulnerableOnDay` gates by crop stage and seasonal window | source-verified |
-| Damage factor | `wildlifeFieldFactor` caps total loss at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` and returns `1 - capped` | source-verified |
-| No seam | Absent `field.wildlife` or negative planted days returns exactly 1 | source-verified |
-| Quality path | `createAgronomySystem` multiplies `wildlifeFieldFactor` into `fieldPestQuality` | source-verified |
-| Negative control | A control cannot increase damage; helpers only subtract from remaining loss | source-verified |
-| Ledger / NAV | Quality flows to yield and crop value; cost already settled at install | source-verified |
+| Exposed | Field quality factor and control efficacy published | source-verified |
+| Reachable | Wildlife seam active for damage | source-verified |
+| Executed | `createAgronomySystem` calls `wildlifeFieldFactor(field, clock, seed)` | source-verified |
+| Effective | Decay/habituation reduce damage; factor bounded `<= 1`; no-seam factor exactly 1 | source-verified |
+| Observable | Efficacy and pressure disclosed | source-verified |
+| Settled | Quality feeds sale gates | source-verified |
+| Repeatable | Stage/vulnerability windows are day/year aware | source-verified |
 
 ## Positive path
 
-An installed, non-habituated target-specific control reduces the seeded damage multiplier on a vulnerable crop stage.
+An installed efficacious control reduces stage-weighted damage relative to an unprotected field.
 
 ## Negative / guard path
 
-A never-scouted field stays at factor 1. **M-62-1:** once scouting creates the seam, an unprotected field takes real seeded damage from a paid information action.
+Controls never create damage (factor never > 1). **M-62-1:** scouting alone activates seeded damage before a control exists, so observation changes yield.
 
 ## Exact source citations
 
-- src/farmbench/engine/wildlife.ts#controlEfficacy#wildlifeVulnerableOnDay#wildlifeDamageRemainingForSpecies#wildlifeControlSuppressionForSpecies#wildlifeFieldFactor#MAX_WILDLIFE_DAMAGE_SHARE
+- src/farmbench/engine/wildlife.ts#wildlifeFieldFactor#controlEfficacy#wildlifePressure#wildlifeDamageRemainingForSpecies
 - src/farmbench/engine/agronomy.ts#createAgronomySystem#fieldPestQuality
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **M-62-1 (Medium):** scouting activates hidden damage on the field.
+- **M-62-1 (Medium):** observation-only fields are not neutral.

@@ -1,17 +1,15 @@
 # Stage 4 — Weighting change
 
-Does changing a standing band actually change the advice weighting, not just the displayed text?
+**Question:** does changing a standing band actually change the advice weighting, not just the displayed text?
 
 ## What works
 
-- Advice from a real source is weighted by published source properties: `adviceObservation` (`src/farmbench/engine/info-network.ts:315-354`) pulls value toward `source.bias` with noise scaled by `1 - accuracy`, and `adviceQualityMultiplier` (`info-network.ts`) folds bias/conflict scores into fidelity. **[source-verified]**
+- Within `advisorAdvice`, changing the band changes `STANDING_WEIGHT` and the qualifier line (`advisories.ts:69-96`) — the weighting value genuinely changes. **[source-verified]**
 
 ## What is broken / missing
 
-- None of these weights is the `standingRating` band. `advisorAdvice` ignores standing entirely (02-advice-shaping.md), and `get_advice` never calls `standingRating`. A band change can only alter displayed text in `get_standing`, not any advice recommendation or its confidence. **[source-verified]**
-- `get_info_network` does not call `advisorAdvice` at all (`observe.ts:1438-1442`), so it cannot reflect a weighting change. **[source-verified]**
-- No runtime standing-variation probe was executed (`bun` unavailable). **[environment-verified]**
+- **F1 (MEDIUM, residual):** the weighting changes only the advice *text*. The caller supplies only cash (Stage 2), and no downstream consumer reads `standingWeight` to alter a recommendation the agent acts on. `lat.md/information-programs.md#Advice and rumours` describes source accuracy/bias/conflict weighting (`adviceQualityMultiplier`), which is a separate authority from standing. So "standing changes the recommendation you act on" is not true on the live path. **[source-verified]**
 
-## Fix
+## How to fix
 
-Thread `standingRating(...).standing` into both `advisorAdvice` and the source-shaped path (`adviceQualityMultiplier`), and publish the applied multiplier in the advice payload so a verifier can observe the change.
+- Publish `standing` and `standingWeight` in `get_advice` (F3) and have the advice consumer apply the weight to a concrete recommendation (e.g. a spending bound on an `enablingTool`), recording the basis so a band change is observable in `get_field_status`.

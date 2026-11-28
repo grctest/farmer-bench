@@ -1,16 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation: does the agent see the scheduled campaign and its stages?
 
-**Question:** does the agent see the scheduled campaign and its stages?
+Purpose: the agent needs the campaign schedule, active stages and overlap factor before hazards land. **Verdict: the read surface exists; its hazard count can be inflated.**
 
-## Source-verified reads
+## Design intent
 
-- `get_disaster_campaign` (`src/farmbench/tools/registry/events.ts:149-199`) returns, when `state.runConfig.activeDisasterCampaign` exists: `campaignId`, `startDay`, the sorted `schedule` (from `compoundDisasterSchedule`), `activeStages` (from `activeCompoundDisasters`), `activeHazardCount` and `compoundFactor`, with `enablingTool: 'respond_to_incident'`.
-- With no campaign armed it returns `{ active: false, availableCampaigns: Object.keys(COMPOUND_DISASTER_CAMPAIGNS) }` (`events.ts:156-166`).
-- `get_events` / `get_events_summary` expose staged events with magnitude and affected systems (`events.ts:42-91,257-272`); `get_incident_status` exposes open playbooks and remaining actions (`registry/emergency-response.ts:84-102`).
-- The observation publishes `externalities.campaignId`, `compoundFactor`, `activeHazardCount` and `incidents[]` (`src/farmbench/engine/observe-views.ts:1367-1416`, `observe.ts:2018-2040`).
+`lat.md/events-markets.md#Events`:25 describes multi-day hazard sequences; `lat.md/tool-domains.md#Registry groups`:9 lists event tools; `lat.md/weather.md#Climate regimes`:37 frames the baseline.
 
-## Gap
+## Source verification
 
-- Orientation is only available **after** a campaign is armed. A default seeded run has `activeDisasterCampaign === undefined`, so the morning read says `active: false` and lists the four available ids.
+- `tools/registry/events.ts:150-190` `get_disaster_campaign` returns `active`, `campaignId`, `startDay`, full `schedule`, `active` stages and `activeHazardCount` `[source-verified]`.
+- `engine/observe-views.ts:1380` resolves the campaign id from `state.runConfig?.activeDisasterCampaign` for observation `[source-verified]`.
+- `activeHazardCount` sums live events and schedule stages (`registry/events.ts:177-182`), double-counting fired steps (M6) `[source-verified]`.
 
-**Verdict:** works, conditional on arming. **Runtime-probed: none.**
+## What works
+
+A registered read-only tool exposes the whole schedule and current stages, so an agent can see which hazard is active today and plan responses.
+
+## What is broken or missing for an AI agent
+
+- **M6:** the overlap factor displayed to the agent is computed from a double-counted hazard total `[source-verified]`.
+- **H1:** on an unarmed seeded run, the tool reports `active: false` and only `availableCampaigns`; the prompted sequence is not among them `[source-verified]`.
+
+## How to fix
+
+Deduplicate the hazard union and ship/arm the prompted campaign. See `findings-and-fixes.md` M6, H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

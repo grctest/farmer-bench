@@ -1,19 +1,7 @@
 # Stage 3 — Published discount helpers
 
-Check: Find live callers for `moistureDiscountCents`; is it used anywhere in a real sale?
+Design intent: `moistureDiscountCents` should reach a real sale or be labelled advisory.
 
-## What works
+Current source: defined at `engine/harvest.ts:193-218`. Live callers: `moistureSettlementPreview` (`harvest.ts:702`), observation (`observe-views.ts:645,670`) and a logistics preview (`logistics.ts:1759,1983`). No settlement caller exists. Cash wet-grain dockage instead comes from `buyer.moistureDiscountCentsPerPoint` (`elevator.ts:495,604`) and `elevatorDryingFeeCents` (`:185`). The public `observability.ts:1776-1777` note now states this explicitly.
 
-`moistureDiscountCents` (`harvest.ts:193-216`) is called only by `moistureSettlementPreview` (`:702`) and is exposed through `observe-views.ts:669` and `logistics.ts:1983`. There is no call from `settledLotPriceCents`, `sellSpotLot`, `buildSettlementTicket`, or any tool that posts cash.
-
-## What is broken or missing for an AI agent
-
-This is the suspected dead seam, confirmed: an agent applying the published 2c/point rule to expected cash will miss the ticket, because payable wet-grain money comes from `elevatorDryingFeeCents` and `elevatorScaleShrink` using catalog buyer rates. The separate `moistureDiscountCentsPerPoint` field (`elevator.ts:495`) is a different authority.
-
-## How to fix
-
-Remove `moistureDiscountCents` from the documented cash path or wire it into a preview explicitly labelled advisory in docs and observation payloads.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **advisory, now disclosed.** Prior High finding resolved by disclosure; residual F14-01b is Low and recommends renaming the helper output to `previewOnlyMoistureDockageCents` in observation and documenting it in `lat.md/enterprise-economics.md`. [source-verified]

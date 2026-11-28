@@ -1,19 +1,7 @@
 # Stage 1 — Orientation
 
-Check: Does `buildObservation` show stored days, current grade and expected degradation before the agent decides?
+Design intent: `lat.md/crops.md#Crop quality and rotation memory` requires stored days, current grade and expected degradation to be visible before the agent decides.
 
-## What works
+Current source: the storage slice in `buildSalesObservationSlices` (`observe-views.ts:445-476+) publishes `grade` (`:467`), `moisturePct` (`:464-466`), storability/curing/loss fields (`:468-476`) and a risk summary with `sampleGradeSuspected`/`wetHolding` (`:433-441`). The sales slice publishes the authoritative `spotQuoteCentsPerUnit` (`:672-673`). However `storedYearIndex`/`storedDay` and `daysInStorage` are **not** published — F17-02.
 
-Grain sale rows show `grade`, `gradeDiscountRate`, `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `netQuoteCentsPerUnit` and `spotQuoteCentsPerUnit` (`src/farmbench/engine/observe-views.ts:620-680`). [[lat.md/crops#Crop quality and rotation memory]]
-
-## What is broken or missing for an AI agent
-
-The lot's stored date (`storageQuality.storedYearIndex`/`storedDay`, used by `market-system.ts:113-129`) is not published in the sales slice, so the agent cannot compute `daysInStorage` or the next grade threshold without a separate read. No `expectedGradeNextTick` field exists.
-
-## How to fix
-
-Publish `daysInStorage`, `nextGradeThresholdDays` and a dry-to-price projection in the grain sale observation.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **partial.** Current grade is observable; stored-day count and a projected post-dry settlement price are missing. Fix: add `daysInStorage`, `nextGradeThresholdDays`, `projectedSettlementCentsPerBu` to the storage/sales slice. [source-verified]

@@ -1,16 +1,21 @@
-# Entity readiness audit — fence (`fence`, infrastructure)
+# Entity readiness audit — fence (`fence`, infrastructure asset, due day 140)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional** (registration, inspection, seeded Night failure, repair and NAV are source-verified; construct-based restoration, storm damage to the asset, the structured scheduler block and full observation disclosure have gaps). Economic viability: **Not verifiable** by source alone — no fixed-seed 365-day dispatcher run was executed, and no runtime claim is made.
+**Partially functional.** Technical support: **Partially functional** — registration, the 140-day inspection clock, seeded Night failure, direct repair, field blocking, NAV write-down and a live theft-deterrence service consumer are source-verified; the construct-work-order restoration path, storm damage to the asset, the structured scheduler block and full observation disclosure have gaps. Economic viability: **Not verifiable** by source alone — no fixed-seed 365-day dispatcher run was executed and no runtime success is asserted.
 
-The audited question is whether ONE fence asset is simulated end to end. Source verification shows a live loop for register -> inspect -> Night-fail -> field block -> repair -> NAV, plus a live service consumer for this kind (perimeter containment / theft deterrence). Four advertised capabilities are not fully wired for this kind (see findings). Source-derived arithmetic cannot prove a dispatcher path succeeds, so no runtime success is asserted.
+The audited question is whether ONE fence asset is simulated end to end. Current source shows a live loop `register -> inspect -> Night-fail -> field block -> repair -> NAV`. Four advertised capabilities are not fully wired (F-01..F-05), plus schema/helper drift (F-06) and a registration NAV asymmetry (F-07). Source arithmetic can prove a defect; it cannot prove a dispatcher path succeeds.
 
 ## Persona and evidence basis
 
-Fixed seed: run seed is required by `inspect_infrastructure_asset` (tools/registry/infrastructure.ts:199-205) and supplied to `advanceInfrastructureNight` by `runNightAutomations` (automation.ts:374-385, default `'farmbench'`). Ruleset: `standard`. Opening scenario: canonical opening registers only structures (scenario.ts:83-130; `perimeter_fence` is a structure, not an infrastructure asset) — the fence asset must be registered by the agent. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live model provider or full check chain was run.** All behavioral claims are **source-verified**; committed artifacts are treated as dated evidence only, never as proof of today's source behavior. No claim is **runtime-probed**.
+Fixed seed: the inspection tool requires `context.seed` (`tools/registry/infrastructure.ts#inspect_infrastructure_asset`); `runNightAutomations` supplies a seed (default `'farmbench'`, `engine/automation.ts#runNightAutomations`). Ruleset: `standard`. Opening scenario: the canonical opening carries `perimeter_fence` as a `state.structures` row, not an infrastructure asset; a `fence` asset must be registered by the agent. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or full check chain was run** (no explicit operator authorization). All current claims are **source-verified**; prior audit files are **historical/committed-artifact** only. Nothing is **runtime-probed**.
+
+- Due day 140: `infrastructure-service.ts#infrastructureDueDay` (`case 'fence': return 140`).
+- Registration basis 100,000c: `infrastructure-service.ts#infrastructureRegistrationCostCents`.
+- Registration condition 80: `tools/registry/infrastructure.ts#register_infrastructure_asset`.
 
 ## Stage index
+
 1. [Stage 01 — Identity, registration and discovery](stage-01-identity-registration-discovery.md)
 2. [Stage 02 — Inspection and condition decay](stage-02-inspection-condition-decay.md)
 3. [Stage 03 — Night failure and notices](stage-03-night-failure-notices.md)
@@ -28,23 +33,26 @@ Fixed seed: run seed is required by `inspect_infrastructure_asset` (tools/regist
 
 ## Results by gate (summary)
 
-| Gate | Result | Basis |
+| Gate | Result | Basis (all source-verified) |
 |---|---|---|
-| Exposed | Pass | one provider-visible entry per tool; engine-derived due day; required args declared |
-| Reachable | Pass | phase `M/A/E` / `*`, cash gate, no hidden prerequisite; seed from dispatcher context |
-| Executed | Partial | direct handlers and Night caller live; construct work-order path not reachable for this kind |
-| Effective | Partial | generic field block + service consumer live; storm damage and structured gate incomplete |
-| Observable and recoverable | Partial | status tool rich; observation view omits assets; due/kind notices lack enabling-tool map |
-| Settled and durable | Partial | single NAV bucket, ledger and invariants live; divergent unused NAV helper |
-| Repeatable and economical | Not verifiable | state persists across year boundary in source; no runtime season executed |
+| Exposed | Pass with drift | One provider-visible entry per tool; engine-derived due day/cost; fallback schema over-advertises ignored keys (F-06) |
+| Reachable | Pass | Phase `M/A/E` / `*`, cash gate, seed from dispatcher context; no hidden prerequisite |
+| Executed | Partial | Direct handlers and Night caller live; construct-work-order path not reachable for a non-structure asset (F-01) |
+| Effective | Partial | Theft-deterrence consumer live; storm damage to asset unwired (F-02); scheduler hides cause (F-03) |
+| Observable and recoverable | Partial | Status tool rich; observation view omits assets and notice enabling map incomplete (F-04) |
+| Settled and durable | Partial | Single NAV aggregator + ledger + invariants live; divergent uncalled helper (F-06); opening NAV asymmetry (F-07) |
+| Repeatable and economical | Not verifiable | State persistence source-verified; no runtime season executed |
 
-## Top findings
+## Ranked findings
 
 - **F-01 [High]** `construct` work orders cannot restore this asset through the normal order path
-- **F-02 [High]** Storm damage reaches structures/machines but not this infrastructure asset
-- **F-03 [Medium]** Scheduler field-block pause reports a generic weather reason, not the named asset
-- **F-04 [Medium]** Observation view omits infrastructure assets; due/kind notices have no enabling tool
-- **F-05 [Medium]** `protect_flood_assets` rejects infrastructure asset ids
-- **F-G1 [Medium]** (generator only) registering the infrastructure generator does not create power capacity/fuel
+- **F-02 [High]** storm damage reaches structures/machines but not this infrastructure asset
+- **F-03 [Medium]** scheduler field-block pause reports a generic weather reason, not the named asset
+- **F-04 [Medium]** observation view omits infrastructure assets; due/kind notices have no enabling tool
+- **F-05 [Medium]** `protect_flood_assets` refuses infrastructure asset ids
+- **F-07 [Medium]** registration at 80% condition creates an immediate NAV/cash asymmetry
+- **F-06 [Low]** schema over-advertisement and stale/divergent helpers
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents carry the full TOOL_REGISTRY -> schema -> availability -> handler -> engine mutation -> Night/observation -> NAV -> invariants trace.
+Re-verification on current source: **no prior finding is fixed**. All seven remain source-verified. Prior line-number citations and the `field-work.ts` consumer path are documentation drift only; the live field-work consumer is `tools/registry/field-work-irrigation-gates.ts`.
+
+Evidence labels used: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents carry the TOOL_REGISTRY -> schema -> availability -> handler -> engine mutation -> Night/observation -> NAV -> invariants trace and an evidence matrix.

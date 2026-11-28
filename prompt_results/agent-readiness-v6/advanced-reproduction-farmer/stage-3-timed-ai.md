@@ -1,29 +1,26 @@
-# Stage 3 — Timed AI (partially functional)
+# Stage 3 — Timed AI (Partially functional)
 
-Night resolution is live, seeded on the `breeding.conception` stream, weather-derived and one-time; its interval is wrong for year-end protocols and it ignores genetics sire selection.
+Night timed-AI resolves on the recorded AI date with weather, efficacy and seeded outcome, but sire selection is advisory and year-end intervals are compressed.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | no separate tool — Night system `advanceReproductionNight` `engine/advanced-reproduction.ts:214` |
-| Reachable | Pass | source-verified | live caller `src/farmbench/engine/labor-system.ts:6,690` |
-| Executed | Pass | source-verified | `advanceReproductionNight` loops incomplete protocols where `now >= aiYearIndex*365+aiDay` |
-| Effective | Pass | source-verified | `chance = conceptionProbability({semenSku:'standard',heatDetection:'synchronized',tMaxC:aiWx.tMaxC}).probability`; `succeeded = draw < chance*efficacy`; sets `breeding:{status:'bred',daysBred:0,species}` only if still open |
-| Observable | Pass | source-verified | protocol marked `completed:true,succeeded` on the seam |
-| Settled | Pass | source-verified | no Night cash posting for AI itself (fee was booked at scheduling) |
-| Repeatable | Pass | source-verified | draw at index 0 with `rngPhaseCoordinate(aiYearIndex,'night','sync_ai',herdId)` |
+| Executed | Pass | source-verified | `advanceReproductionNight:215-265` skips uncompleted protocols and compares absolute ordinal to `aiDay` |
+| Effective | Partial | source-verified | `conceptionProbability({semenSku:'standard',heatDetection:'synchronized',tMaxC})` (`:230-235`); draws on `breeding.conception` stream (`:247`) |
+| Economics | Pass | source-verified | fee debited at booking; one-time completion (`completed:true`) |
+| Sire effect | Fail | source-verified | `syncProtocolConception` has no Night caller (`livestock-genetics.ts:793-808`) |
 
 ## Trace
 
-Weather is read via `weatherForRunDay({seed, climate?, yearIndex: protocol.aiYearIndex, day: protocol.aiDay})`, so a hotter AI day lowers `chance` even with the best protocol. `uniform(seed,'breeding.conception',protocol.aiDay,phase,0)` isolates the draw. A natural service in the meantime is not overwritten (`stillOpen` check).
+`weatherForRunDay` supplies `tMaxC`; `succeeded = draw < chance * profile.efficacy`. `RNG_STREAMS` isolates `breeding.conception`. AR-02 means a protocol booked near day 365 gets `aiDay=365`, so resolution can be the next Night rather than 7/10/14 days later. AR-03 means a selected sire cannot change the draw.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Live Night caller | source-verified | `labor-system.ts:690` |
-| Conception stream isolation | source-verified | `advanced-reproduction.ts#advanceReproductionNight` :~245 |
-| Genetics helpers not on live path | source-verified | `advanced-reproduction.ts` imports `conceptionProbability` from `livestock-ration.ts`, not `syncProtocolConception` |
+| Night resolution live | source-verified | `advanced-reproduction.ts#advanceReproductionNight:215` |
+| Standard semen regardless of selection | source-verified | `:230-235` |
+| Sire helpers uncalled | source-verified | `livestock-genetics.ts:775,793,808` |
 
-Findings: AR-02, AR-03. No runtime probe.
+Findings AR-02 (high), AR-03 (medium). No runtime probe.

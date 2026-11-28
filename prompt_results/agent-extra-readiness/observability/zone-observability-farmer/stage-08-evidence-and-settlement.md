@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed 365-day year produce observable evidence of correct zone reads?
+**Lens audit stage** of the zone-observability-farmer operational loop. Verdict: PASS — zone observability is live, observable and correct..
 
-**Source-verified + runtime-probed.** With `seed:'1'`: standard opening produced zero zone alerts; a realism-style state produced three cause-chained alerts with correct severity mapping into `Observation.alerts`; a 60-row cursor walk returned all rows once in stable order over 6 pages; `pagingError(0,99)` returned `BATCH_TOO_LARGE`. These are direct observations of the zone-read mechanics — they are live, not cosmetic.
+## What works
+- `--seed 1` standard/realism paired probes produced empty-vs-populated zone slices, exact pagination and preserved cause chains.
+- No evidence found that the additive realism module perturbs standard runs.
 
-**Limits.** No 365-day `farmbench run --seed 1` was executed (bun unavailable); no real grid raster was paged through a registered tool; no dispatcher read or settlement round was performed; no byte-level standard-with/without-module comparison was made. Findings about those are explicitly labelled source-verified or unprobed.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** read mechanics PASS (source + probe); actionability FAIL. Findings F1–F2.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- runtime-probed: standard/realism comparison and 73-row cursor walk.
+- committed-artifact: `lat.md/engine-support.md#Zones and spatial readers`, `lat.md/spatial-realism.md#Field zones`.
+
+## Stage verdict
+PASS — zone observability is live, observable and correct.

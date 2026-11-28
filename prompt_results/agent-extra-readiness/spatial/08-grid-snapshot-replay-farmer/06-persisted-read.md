@@ -1,9 +1,17 @@
-# 6 — Persisted read
+# Stage 6 — Persisted read
 
-`readLatestGridSnapshots` reads the newest snapshot's rows, verifies hashes, and orders by field.
+`src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots:81-109` reads the newest snapshot, verifies its hash, and orders rows by `field_id` (`:88`). `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots:81-109`: resolves the newest `state_snapshot.id` (`latestGridSnapshotId:112-125`), selects `grid_snapshot WHERE snapshot_id = ? ORDER BY field_id`, decodes JSON through `decodeJsonArtifact`, recomputes SHA-256 over canonical JSON and throws `PersistedDataError('INVALID_PERSISTED_DATA', 'grid snapshot record hash does not match its stored digest')` on mismatch.
-- `[PROBE]` After commit, `readLatestGridSnapshots` returned 1 record with `fieldId 'F-001'` and `gridStatus.snapshotId:2`. Overwriting `record_hash` with `'bad'` and re-reading threw the documented `PersistedDataError` (`hashTamperRejected:true`).
-- `[SOURCE]` `src/farmbench/persistence/run-store.ts:578-579` exposes `readLatestGridSnapshots(runId)` on the store facade; `grid-snapshots.ts:141,173` consumes it for status and replay. `lat.md/persistence-formats.md#Grid snapshots:53-55` matches the implementation.
+## Behavior
 
-**Works:** newest-frame reads, hash verification, and field ordering are runtime-proven. **Broken for an agent:** the tool only surfaces dirty chunk ids, not the record hash or raster checksum needed to compare two replays. **Fix:** add `recordHash` and `liveChecksum` to each `snapshotLayers` row in `tools/registry/grid.ts:160-167`.
+- `latestGridSnapshotId:112-125` selects `ORDER BY id DESC LIMIT 1` from `state_snapshot`.
+- Each row's `record_json` is decoded with `decodeJsonArtifact`, then `sha256HexUtf8(canonicalStringify(...))` is compared to `record_hash`; a mismatch throws `PersistedDataError('INVALID_PERSISTED_DATA', ...)` (`:97-107`). `[SOURCE]`
+- `gridSnapshotStatus:127-153` flattens the persisted `deltas` into `{fieldId, seed, layer, dirtyChunkIds}`; `getGridStatus` is an alias (`:156`). `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+After the real commit, `readLatestGridSnapshots` returned one record for `F-001` with 18 deltas and `snapshotId: 2`; `gridSnapshotStatus` reported 18 layer rows with dirty chunk ids. `restoreGridSnapshotsForReplay` restored the world and its checksum matched `gridLiveChecksum(world)`.
+
+## Verdict
+
+PASS — newest-record selection, hash verification, field ordering and live checksum agreement are all verified.

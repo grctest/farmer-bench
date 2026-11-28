@@ -1,16 +1,15 @@
 # Stage 7 — Settlement
 
-Do cash, NAV and outcomes match across all perturbation profiles?
+**Question:** do cash, NAV and outcomes match across all perturbation profiles?
 
 ## What works
 
-- Perturbation is confined to prompt/schema naming (`src/farmbench/runner/perturbation.ts`) and provider call translation (`src/farmbench/providers/session.ts:828-830`); `scoreFarmRun` takes canonical `FarmState` only. **[source-verified]**
-- `ToolEnvelope` settlement fields (`navCents`, `stateHash`) derive from canonical session state, not from the advertised name. **[source-verified]**
+- Perturbation never enters settlement math; `scoreFarmRun` and `ToolEnvelope.navCents`/`stateHash` are canonical. The `renamed` profile's translated calls mutate canonical state through the same path as baseline. **[source-verified]**
 
 ## What is broken / missing
 
-- No published multi-profile settlement table and no runtime probe, so equality is a code-path guarantee, not an observed result. **[environment-verified]**
+- No runtime parity diff was produced (bun unavailable). The committed `docs/reference/scripted-year-baseline.json` is a single-profile scripted artifact. **[committed-artifact]**
 
-## Fix
+## How to fix
 
-Add a fixed-seed parity artifact `{profile, canonicalHash, navCents, cashCents}` and assert equality across `baseline`, `reordered`, `renamed`, `reworded` (excluding `units` until F1 is fixed).
+- Add the Stage 5 probe and assert equal terminal cash, NAV, canonical hash and outcome across profiles; commit the diff as evidence.

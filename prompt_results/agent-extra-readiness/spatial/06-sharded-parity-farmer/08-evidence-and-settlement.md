@@ -1,10 +1,21 @@
-# 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement
 
-The harness computes a comparison internally but publishes only a timing sample; there is no trustworthy two-implementation verdict.
+The parity verdict is published and can fail a gate; what it proves is narrower than the design promise. `[SOURCE][RUNTIME]`
 
-- `[SOURCE]` `src/farmbench/validity/performance.ts:367-382`: computes `syncClose` and `shardedClose`, throws on `Math.abs(syncClose.value - shardedClose.value) > 1e-9` (`:370`), then emits a `grid_night_close` sample that measures only `nightCloseShardedInline` (`:378`). `PerformanceSample` (`:194-207`) has 12 timing/CPU/heap fields and no parity field.
-- `[PROBE]` `runPerformanceProfile({samples:2,warmupSamples:1})` → 7 labels including `grid_night_close`; that sample's keys are exactly `label,p50Ms,p95Ms,maxMs,minMs,stdevMs,samplesMs,cpuUserMs,cpuSystemMs,heapDeltaBytes,heapPeakBytes,category`; `hasParityField:false`. `comparePerformanceProfile` checks only `PERFORMANCE_BASELINE.expectedP95Ms.grid_night_close = 100` (`:504-513`) and returns `{pass:true,failures:[]}` (`:516-533`).
-- `[SOURCE]` A divergence is an exception, not a recorded failing verdict; there is no `parity.pass`, no digest pair, no worker counts, and no `ValidityEvidence` field carrying the comparison. `nightly-harness.ts#runNightlyHarness` samples randomized examples and driver determinism, not close parity.
-- `[SOURCE]` `runPerformanceProfile` and `comparePerformanceProfile` have no callers in `src/`, `scripts/`, `tests/`; the former is listed in `scripts/unused-exports-baseline.json:245`. So the "nightly parity result" described in `lat.md/validity.md#Nightly harness` and `#Performance profile evidence` has no publisher at all.
+## Published artifact
 
-**Works:** the arithmetic comparison is real and fires loudly on divergence. **Broken for an agent:** the artifact cannot be obtained through the public surface and cannot be audited as a two-implementation comparison. **Fix:** add `parity?: {syncValue, shardedValue, bitIdentical, syncDigest, shardedDigest, workerCounts, pass}` to `PerformanceSample`, replace the throw with `parity.pass=false`, require `parity.pass` in `comparePerformanceProfile` and `validityReleaseReport`, and publish the profile via a CLI command.
+- `src/farmbench/validity/performance.ts#NightCloseParity:195-206` — `{syncValue, shardedValue, bitIdentical, syncDigest, shardedDigest, workerCounts, pass}`.
+- `PerformanceSample.parity?: NightCloseParity` (`:222`) is attached to the `grid_night_close` sample at `:407`. `[SOURCE]`
+- `comparePerformanceProfile:541-563` pushes a failure when `parity.pass !== true` (`:547-551`). `[RUNTIME]` Injecting `pass:false` yielded `{pass:false, failures:["grid_night_close: parity mismatch (...)"]}`.
+- `scripts/validity-gates.ts` puts the comparison in `runSelfCheck` output (`:258,279`) and in the collection output (`:590`), and gates `harnessPass` (`:308`) and `publishable` (`:584`). `[SOURCE]`
+
+## What is not settled
+
+- The verdict covers only `shardCount = 1`, so it cannot detect multi-shard accumulation-order drift (F1).
+- The two digest fields are float32-rounded and agree even on a 1-ULP mismatch (F2).
+- The input is a fixed 1,024-cell ramp with no seed threading (F3).
+- `lat.md/validity.md:41` calls the parity figure "not a release gate" although source gates on it (F6).
+
+## Fix priority
+
+F1 → F2 → F3 → documentation alignment (F6), then the bookkeeping/doc nits (F4/F5/F7). See [findings-and-fixes.md](findings-and-fixes.md).

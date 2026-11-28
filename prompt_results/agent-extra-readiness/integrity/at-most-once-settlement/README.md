@@ -1,32 +1,39 @@
-# At-most-once settlement farmer — readiness audit index
+# At-most-once settlement farmer — audit deliverables
 
-Audited the narrow systems lens: **can ecosystem credits be paid twice by the explicit settlement tool and the Night auto-settlement path?** Persona: a fixed-seed (`--seed 1`) agent driving a verified record through explicit settlement then Night, reading the ledger for duplicate `credits settled` postings. No hand-edited finance state; no live model provider.
+**Lens:** ecosystem credits cannot be paid twice by the explicit settlement tool and the Night auto-settlement path.
 
-## Method and evidence labels
+**Overall verdict:** **PASS WITH ROBUSTNESS FINDINGS** — no double credit was observed at seed 1; the lens passes. Residual findings concern duplicated guard logic, payment-source divergence, and silent Night duplicates.
 
-- **Source-verified** = live-caller chain traced in current `src/`.
-- **Runtime-probed** = `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-integ2 bun /tmp/opencode/fb-probes/probe-integ.ts` → `/tmp/opencode/fb-probes/out-integ.json`. Probe setup injected a **synthetic verified ecosystem record** (not finance state) as an explicit precondition; each state was checked with `assertStateInvariants` before use.
+This folder is a current-source re-audit. Every claim below was re-verified against `src/` and `lat.md`; gaps resolved by recent source changes are listed as **now-fixed** rather than reported as open findings.
 
-## Stage documents
+## Stage index
 
-1. [Orientation](01-orientation.md)
-2. [Explicit settlement](02-explicit-settlement.md)
-3. [Night auto-settlement](03-night-auto-settlement.md)
-4. [Record-completion guard](04-record-completion-guard.md)
-5. [Dual-path probe](05-dual-path-probe.md)
-6. [Related controls](06-related-controls.md)
-7. [Ledger reconciliation](07-ledger-reconciliation.md)
-8. [Evidence and settlement](08-evidence-and-settlement.md)
+| Stage | Document |
+|---|---|
+| 1 | [Orientation](01-orientation.md) |
+| 2 | [Explicit settlement](02-explicit-settlement.md) |
+| 3 | [Night auto-settlement](03-night-auto-settlement.md) |
+| 4 | [Record-completion guard](04-record-completion-guard.md) |
+| 5 | [Dual-path probe](05-dual-path-probe.md) |
+| 6 | [Related controls](06-related-controls.md) |
+| 7 | [Ledger reconciliation](07-ledger-reconciliation.md) |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) |
+| — | [README.md](README.md) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Verdict
+## Findings at a glance
 
-**IDEMPOTENT — no double credit observed.** All three paths (`settle_ecosystem_credits`, `expireEcosystemRecordsForState`, `advanceFinancialLifecycles`) check the `note:'credits settled'` marker before posting, and the dual-path probe counted exactly one payment/posting in both orders. Findings concern duplicated guard logic and an unvalidated stored quote, not a double pay. See [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Sev | One-line |
+|---|---|---|
+| A1 | Medium | `credits settled` guard duplicated across three paths |
+| A2 | Low | Auto paths pay differing payment sources; stored quote unvalidated |
+| A3 | Low | Night duplicate attempts emit no idempotency notice |
 
-Top three findings:
-1. **Medium** — the completion guard is copy-pasted in three places; no shared settlement helper.
-2. **Low** — auto paths pay from `settlementQuoteCents`, which the invariant sweep does not validate; explicit tool pays from the catalog program price.
-3. **Low** — Night guard hits are silent (no idempotency notice), unlike the explicit tool's `ALREADY_SETTLED`.
+## Now-fixed (were open in the prior audit)
 
-## Documentation grounding
+- **Lens passes:** seed-1 probe posted exactly one `credits settled` posting and one cash credit per verified record; a second sweep added zero postings and zero cash.
+- **Stale F2 partial fix:** `financial-lifecycle.ts:257-260` now recomputes payment from the catalog program (previously the stored quote); `ecosystem-markets.ts:501` still uses the stored quote — residual A2.
 
-All non-test `lat.md/*.md` plus root `README.md` read. Anchors: `lat.md/marketing-channels.md#Ecosystem markets`, `lat.md/finance-night.md#Lifecycle and household`, `lat.md/enterprise-economics.md#Diversified enterprises`.
+## Evidence convention
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.

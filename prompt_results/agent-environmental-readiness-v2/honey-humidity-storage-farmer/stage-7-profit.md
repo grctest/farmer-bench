@@ -1,11 +1,12 @@
-# Stage 7 — Profit (honey-humidity-storage)
+# Stage 7 — Profit (honey-humidity storage)
 
-**Intent.** A fixed-seed year should reward good storage and punish humid/crystallized honey.
+**Intent.** A fixed-seed 365-day year should reward good storage and punish humid/crystallized honey.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20` seeds 1–3 are unprofitable; `mechanicScenarios:47+` include `grade_moisture_settlement` (seed 1 `profitCents:-6309`) but no apiary storage scenario. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` includes `honey_grade`, but `applyEnvironmentalLens` (`:88-103`) merely patches `honeyGrade` to A vs processing at NAV time — a static counterfactual, not a season in which storage humidity is managed. No paired cool-vs-humid apiary season is published.
+**Source-verified [S].** Profit flows from graded lot sales (`registry-livestock-sales.ts:420,877`) and storage costs (`registry-livestock-bees-storage.ts:80-113`). The published counterfactual registry `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) includes `honey_grade` as a static A/processing patch (`:88-103`) but no weather-driven `honey_storage` lens.
 
-**Runtime probe.** Only pure storage functions were probed (humid → processing/60 % loss; cool → A/0 %), confirming per-lot price sensitivity. No full season was run: Bun is unavailable in this shell and the catalog loader is Bun-dependent; no live provider was used.
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3: `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`.
 
-**Finding (High).** There is no published fixed-seed 365-day result showing careful storage beating humid/crystallized storage. **Fix:** add a `honey_storage` careful/control lens to `environmentalLensCounterfactual` (drive `storageTempC/HumidityPct/Days` through the live `apiaryStorageQuality` path) and publish NAV/profit deltas in the reference baseline.
+**Findings.**
+- **High (F35-01) [S]/[C]** — no published fixed-seed proof that careful storage beats humid/crystallized storage; the generic scripted year is unprofitable and no storage lens exists. **Fix:** add a `honey_storage` careful/control counterfactual driven through `apiaryStorageQuality` with NAV/profit deltas.
 
-**Verdict:** mechanics are consequential; season-level profitability is unproven.
+**Resolved:** good vs bad storage is mechanically price-relevant (0.4×–1.0× grade multipliers) — the gap is proof-of-profit, not dead mechanics.

@@ -1,13 +1,15 @@
-# Stage 2 — Placement
+# Stage 2 — Placement (bee foraging weather)
 
-**Question:** do siting and nearby bloom set the weather-exposed nectar baseline?
+## Intent
 
-**Source-verified mechanics:**
-- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:58` — `manageBeesPlace`; at `:141-167` it resolves a bloom field from `briefing.seam`/move plan/existing seam, checks `BLOOM_CROPS` (`apiary-quality.ts:728-735`), computes `apiaryGeographyFromLandscape` → `geographyForageFactor` (`apiary-quality.ts:512-538`), multiplies by `apiaryPlacementFactor(site, catalog.near_bloom_placement_factor)`, and writes `placementFactor` to the apiary seam.
-- Caller-supplied `distanceToBloomKm`/`waterDistanceKm`/`shadePct`/`windbreak` are echoed as ignored (`:153-158`) — landscape truth only.
-- `apiary-quality.ts:675-724` — `assessHiveSiting` grades `stock_route`/`water_point`/`spray_adjacent` with `hazardFactor` 0.25/0.2/0.15×proximity; `safe` siting 0. `bees.ts:983,1052,1123` applies the hazard to honey flow and forage weather.
-- `apiary-quality.ts:754-798` — `bloomBonusForField` returns `nectarMultiplier` 1.25 for anthesis/grain_fill `BLOOM_CROPS`, 0.3 dearth otherwise; `bees.ts:1061-1081` applies it plus `apiaryBloomActive(day) ? 1 : WILDFLOWER_GAP_FACTOR (0.55)`.
+`lat.md/catalog-domains.md` intends `manage_bees place`, `assessHiveSiting`, `geographyForageFactor` and `bloomBonusForField` to set the weather-exposed nectar baseline.
 
-**Assessment:** Exposed, reachable, and persistently consequential: `placementFactor` and `hazardFactor` feed every subsequent day's `nectarFlow` (`bees.ts:1103-1124`), so placement sets the baseline rather than being a one-time notice.
+## Verified implementation
 
-**Fix:** none.
+- Placement persists `placementFactor` / `hazardFactor` (`registry-livestock-bees-actions.ts:141-167`; `apiary-quality.ts:512,675`). `source-verified`.
+- `bloomBonusForField` (`apiary-quality.ts:754-793`) returns 1.25 for a blooming `BLOOM_CROPS` stand in `flowering`/`grain_fill`, and `FORAGE_DEARTH_FLOOR` inside a cut window. `source-verified`.
+- The daily tick consumes both (`bees.ts:1052-1082`), multiplying nectar flow by `placementFactor × bloomMultiplier × (1 - sitingHazard)`. `source-verified`.
+
+## Verdict
+
+**Works.** Placement and siting are real persisted multipliers reaching honey gain, not a notice.

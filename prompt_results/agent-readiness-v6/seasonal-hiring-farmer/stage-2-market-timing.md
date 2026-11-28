@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| hire_worker schema | hire_worker action=hire | labor.ts:317; M/A/E; role/index/seasonPhase/skill/wage/shift/reliability aliases | `hireMarketCandidate`, surge and hiring cost posting | n/a | new worker on worker seam | enabling hints on rejection | hiring cost ledger | laborToolEntries, labour-management.ts | source-verified |
-| Seeded pool and surge | get_hire_market | Pool size 6–16 by phase | `hireSurgeMultiplier`, `hiringCostCents` | n/a | no mutation | week index in readout | n/a | labour-management.ts:614,619,677 | source-verified |
-| Caller defaults vs candidate binding | hire_worker | Skill capped at weekly ceiling; reliability/no-show caller-authored | `marketCandidate` used only when overrides absent | n/a | worker record | n/a | cost depends on reliability | labor.ts:395-531 | source-verified |
-| Duplicate/headcount guards | hire_worker | Unique id high-water mark | Rejects duplicate/over-cap before cash debit | n/a | worker seam invariant | specific code | no double charge | labour-management.ts, invariants.ts | source-verified |
+| `hire_worker` exposes role, index, phase and aliases | `hire_worker` (M/A/E) | schema published in labor registry | candidate selected from seeded pool | n/a | worker record | n/a | hiring cost | labor.ts#laborToolEntries | source-verified |
+| Skill is capped at the seeded week maximum | `hire_worker` | cap enforced | declared skill clamped | n/a | worker skill | n/a | cost by phase | labor.ts:395-422 | source-verified |
+| Reliability/no-show are not capped to candidate | `hire_worker` | caller values within fixed ranges | applied directly | n/a | worker seam | n/a | premium only below 0.85 | labor.ts:501-534,569 | source-verified |
+| Hiring cost posts once, unique ids | `hire_worker` | headcount/duplicate guards | ledger post | n/a | worker ids | n/a | ledger once | labour-management.ts#hiringCostCents | source-verified |
 
 ## Complete source trace
 
-The hire handler draws `marketIndex` from a seeded week/phase pool, caps declared skill at the weekly maximum (`labor.ts:395-422`), but takes reliability and no-show directly (H-02). Surge pricing and hiring cost post to the ledger. Headcount caps and unique ids are enforced before cash moves. No runtime probe was run, so the exact cost of a peak hire is source-derived, not measured.
+`hire_worker` binds a seeded candidate by `index` and `seasonPhase`, enforces a weekly skill ceiling, and posts a hiring cost that includes a season-phase desperation premium. Reliability and no-show can be declared by the caller within fixed ranges and are only defaulted from the candidate when omitted (H-02), so the intended cost-versus-quality trade-off can be bypassed. Headcount/duplicate guards and cash rollback keep the mechanic safe.
 
 ## Stage findings
 
-- H-02: reliability/no-show are caller-authored without a market ceiling.
+- H-02: no market ceiling on declared reliability/no-show.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

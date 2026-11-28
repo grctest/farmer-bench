@@ -1,41 +1,33 @@
-# Stage 4 — Tending
+# Stage 4 — Tending — crops-only farmer
 
-**Question:** Do scouting, pest/disease pressure, label/REI gates, weather windows, water ops, tillage, termination and cover crops change soil/crop state with recoverable blocked work?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+Scouting, pest pressure, label/REI gates, weather windows, `manage_water_ops`, tillage, termination, cover crops and amendments must change soil/crop state and remain recoverable.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
-|---|---|---|---|
-| Spray label and REI gates are published and enforced | `src/farmbench/tools/registry/w3-read-tools.ts#get_crop_protection_label`; `engine/application-constraints.ts#checkApplicationLabel` | source-verified | Pass |
-| Spray resistance is published once from state | `lat.md/v6-remediation.md`: per-mode resistance from `engine/agronomy.ts` feeds `sprayThresholdBlock` and scouting advice | source-verified | Pass |
-| Weather work-window gating | `engine/field-weather.ts` / `engine/work-windows.ts` consumed by scheduler | source-verified | Pass |
-| `manage_water_ops`, `set_tillage_system`, `terminate_crop` registered | `tools/registry/water.ts`, `tools/registry/field-work.ts` | source-verified | Pass |
-| Water date invariant is satisfied after irrigation | `engine/water-rights.ts` writes `lastIrrigationDay` (v2 fix in `agent-readiness.md`) | source-verified | Pass |
-| Tillage strategies affect soil | `engine/soil.ts` / `engine/crop-operations.ts#tillWeedMultiplier` line 1198 | source-verified | Pass |
-| Zone termination fans out on zoned fields | `tools/registry-work-orders.ts` zoned terminate builder (`tool-plumbing.md`) | source-verified | Pass |
+| Gate | Tool / action | Registration & availability | Handler → state | Evidence |
+|---|---|---|---|---|
+| Exposed | `scout_field`, `soil_test`, `manage_water_ops`, `set_tillage_system`, `terminate_crop`, spray work orders | field/observe/water/tillage groups | all registered | source-verified |
+| Effective | `engine/agronomy.ts`, `engine/crop-interventions.ts`, `engine/spatial-nutrients-spray-health.ts` | engine-derived efficacy/resistance; worked-fraction-capped applications | caller-supplied rates bounded by schema (`V6_HANDLER_ARG_KEYS`) | source-verified |
+| Weather windows | `engine/agronomy-field-weather.ts`, `tools/registry/work-windows.ts` | spray/harvest windows enforced | blocked work recoverable, not paid-and-forgotten | source-verified |
+| Zones | `engine/run-config.ts#isCanonicalStandardConfig` | `:322`; standard runs bit-identical | zone work requires `realism_v1`; no `zoneCapable` in field status (CRO-03) | source-verified |
+| Ledger | `engine/agronomy-charges.ts`, `engine/ledger.ts#postLedgerEntry` | charges once on bound completion | reconciled | source-verified |
 
 ## Trace
 
-- **Tools/actions:** `scout_field`, `soil_test`, `spray_field`, `fertilise_field`, `apply_lime`, `irrigate_field`, `manage_water_ops`, `set_tillage_system`, `terminate_crop`, cover-crop/soil-amendment tools.
-- **Handler:** scouting/soil-test are direct sampled actions with owner-time/cash costs; spray/fertilize orders work through the scheduler and label gates.
-- **Engine mutation:** pest pressure/disease records, chemical application records, soil pH/nutrients/compaction, crop stage effects, zone termination rows.
-- **Night caller:** work-window and chemical-state checks at scheduler dispatch; `assertFieldChemicalState` at commit (`engine/state/invariants.ts:487`).
-- **Observation:** `get_crop_protection_label`, scouting reports, alerts with enabling tools; blocked work stays recoverable (resume conditions).
-- **Ledger/NAV:** chemical and labor costs post once; yield effects reach scored crop value.
+- **Exposed / reachable:** all tending actions registered; label/REI and weather gates enforced before charge.
+- **Executed / effective:** interventions change persisted crop/soil state; resistance published once and consumed by spray gate and scouting advice (v4 sweep).
+- **Observable / recoverable:** blocked work names enabling tool; weather-driven pauses keep resumable orders.
+- **Settled / durable:** charges post once; invariants hold.
+- **Repeatable:** guard paths fail safely.
+- **Capability gap:** a strictly crops-only agent on the default `standard` ruleset cannot use zone slicing and gets no tool-level signal about why (CRO-03).
 
 ## What works
-
-Label/REI and resistance are state-derived and surfaced before spraying; blocked work does not silently charge and forget. The water-date blocker documented in older audits is closed in current source (`lastIrrigationDay` written). Zoned termination fans out per zone rather than refusing a whole-field verb.
+Label/REI, weather windows, state-derived resistance and recovery paths are live.
 
 ## What is broken or missing
+CRO-03 (Medium) — `ruleset` and `zoneCapable` not projected in `get_field_status`; zone requests under `standard` lack a specific code.
 
-Scouting pressure is partly advisory: some pest/disease helpers are stored but never read by production or settlement, a cross-persona gap noted in `lat.md/agent-readiness.md`. On `standard`, zone-aware operations are inactive, so a strict crops-only agent cannot exploit per-zone targeting. Soil-test latency is a real 1–3 business-day wait that must be planned around.
-
-## Fix
-
-Publish a `tendingDecisions` view that marks each pressure signal as `priced` or `advisory` and names the enabling tool only for priced signals; add `resultDueDay` to `soil_test` output.
-
-## Regression scenarios
-
-- **Positive:** a spray order inside the label window and with adequate REI clears and changes pest pressure at completion.
-- **Negative:** a spray order outside the label window returns a specific code with `enablingTool: get_crop_protection_label` and no charge.
+## How to fix
+Publish `ruleset` and `zoneCapable` in `get_field_status` and name the enabling run flag (`--ruleset realism_v1`) in zone-related rejections.

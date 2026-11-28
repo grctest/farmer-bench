@@ -1,34 +1,30 @@
-# Path 2 — Snapshot identity
+# Snapshot identity — hash-and-dedupe farmer
 
-**Verdict: GUARDED. The `(run_id, tick, state_hash)` key is checked before insert, so a re-commit of identical state reuses the derived row.**
+审计路径 2: a `(run_id, tick, state_hash)` row must be unique.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/remediation-state.md#Canonical state and persistence` (lines 17-21) says snapshot writes deduplicate `(run_id, tick, state_hash)` in `writeSnapshotImpl` because reflection resolution and retries may re-commit identical state at the same tick, which would otherwise duplicate derived timeline ids. `lat.md/persistence.md#Run store` (lines 11-17) says snapshots are content-hashed.
+`lat.md/remediation-state.md#Canonical state and persistence` and `lat.md/provenance-integrity.md#Snapshot integrity` require snapshot writes to deduplicate `(run_id, tick, state_hash)` so reflection/retry re-commits of identical state do not duplicate derived timeline rows.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/persistence/snapshot-storage.ts:62-107` (`writeSnapshotImpl`):
-  - `:72-73` — one `canonicalStringify(state)` result feeds both the stored `state_json` and `sha256HexUtf8(stateJson)` for the hash. The comment at `:69-71` explicitly says serialization omits the identity cache so an in-place mutation cannot yield a stale digest.
-  - `:77-82` — `SELECT id FROM state_snapshot WHERE run_id = ? AND tick = ? AND state_hash = ? ORDER BY id LIMIT 1`; a hit returns the existing id **before** any insert or derived-row write.
-  - `:83-101` — insert is a fresh prepared statement with `lastInsertRowid`; `:102-105` writes tasks, memory and grid snapshots only for the newly created row.
-- `src/farmbench/persistence/migrations.ts:200` creates the unique index on `(run_id, tick, state_hash)`, so the dedup key is also enforced at the schema level.
-- `src/farmbench/persistence/run-store.ts:338,486,1160` route all phase commits and run creation through `writeSnapshotImpl`; no parallel snapshot writer was found.
+- `src/farmbench/persistence/snapshot-storage.ts:70-84` — `writeSnapshotImpl` computes `stateJson = canonicalStringify(state)` and `stateHash = sha256HexUtf8(stateJson)` (uncached), then `SELECT id FROM state_snapshot WHERE run_id = ? AND tick = ? AND state_hash = ? ORDER BY id LIMIT 1` and only inserts when no row exists (`:79-84`).
+- The unique index on `(run_id, tick, state_hash)` remains in the migration table (`persistence/migrations.ts`).
+- `src/farmbench/persistence/run-store.ts:863-869,920-922` uses the same unprefixed digest for its rows.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-Two commits of byte-identical state at the same tick cannot create two snapshot rows or two derived task/memory/grid id sets. This is the successful outcome expected by the prompt's check 2. **Source-verified only; no SQLite probe was executed** (Bun/`bun:sqlite` runtime unavailable in this shell).
+- **source-verified:** the documented dedupe key and unique index are intact; a repeated commit of identical state at the same tick reuses the existing row. No duplicate derived timeline id is produced by this path.
+- **runtime-probed:** no SQLite write probe was executed (would modify files outside the assigned folders); conclusion is source-verified.
+- **Caveat from F-1:** if a caller relies on the stale `stateHash` from `facade.ts` to decide *whether* to write, the dedupe key computed *inside* `writeSnapshotImpl` is still correct because that function re-serializes with uncached `canonicalStringify`. So the dedupe path itself is sound; the desynchronisation risk is upstream identity reporting (F-1), not row duplication here.
+- Rejection codes: none specific; dedupe is silent reuse.
 
-## Design note
+## Verdict
 
-The stored digest is `sha256HexUtf8(canonicalStringify(state))`, **not** `canonicalHash(state)` (which prefixes `farmbench-canonical-json-v1\0`). `run-manifest.ts:61` writes `canonicalHash(state)` as the manifest `stateHash`. The two values are different by construction; each artifact is internally consistent, but a reader must not expect the snapshot column and manifest field to match. See [chain-validity.md](chain-validity.md).
+**GUARDED / PASS.** Snapshot identity enforcement matches the doc. No finding on this path.
 
-## Classification
+## Fix (proposal only)
 
-| Check | Class |
-|---|---|
-| Dedup key matches documented triple | guarded |
-| Derived rows not duplicated on reused id | guarded |
-| Digest formula uniform across artifacts | partial (two authorities, documented) |
+None required for dedupe. When fixing F-1, keep `writeSnapshotImpl` on the uncached serializer so its digest remains independent of the facade cache, and add a regression that commits identical state twice at one tick and asserts a single row.
 
-**Runtime probe:** not run.
+**Evidence:** source-verified.

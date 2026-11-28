@@ -1,46 +1,40 @@
-# Stage 5: Guarantees — lender-covenant collateral farmer
+# Stage 5 — Guarantees
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`request_credit product=government_guaranteed` versus `get_lender_status whatIf=true guaranteePct=...`; underwriting, cap, lag, rate, fee posting and whether the calculator is quote-only.
+`request_credit product=government_guaranteed` versus `get_lender_status whatIf=true guaranteePct=...`; underwriting, cap, lag, rate, fee posting, quote-versus-mechanism.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `request_credit` (`finance-credit.ts`), `get_lender_status` preview | source-verified |
-| Provider schema / fallback | `product`, `guaranteePct`, `whatIf`, `collateralId` keys registered | source-verified |
-| Dispatcher validation | `creditDecision` underwrites A/B/C; D is denied (`finance-credit.ts:115`) | source-verified |
-| Handler | `guaranteePct = CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct/100` (`:313-316`); `guaranteePricingCents` (`:320`) sets effective rate and guaranteed cents | source-verified |
-| Engine mutation | Fee posted once with marker `guarantee_fee_paid:<scheduledId>` (`:346-377`); scheduled disbursement id from a monotonic sequence | source-verified |
-| Scheduler / Night caller | `settleDueCreditDisbursements` pays the guaranteed amount at the lagged due day | source-verified |
-| Persisted state / invariants | Fee marker prevents double charging; ids unique across settlements | source-verified |
-| Observation / alert | `whatIf` preview reports rate/fee without mutation | source-verified |
-| Ledger / NAV / scoring | Fee debits `professional_fees` and credits cash; guarantee increases approved amount | source-verified |
+| Exposed | credit/status tools registered once; `guaranteePct` admitted. | source-verified |
+| Reachable | underwriting/cash gates. | source-verified |
+| Executed | `request_credit` posts fee via marker; what-if previews it. | source-verified |
+| Effective | rate discount + fee from `guaranteePricingCents`. | source-verified — M-43-3 fixed |
+| Observable/recoverable | preview exposes `guarantee` object with `feeCents`. | source-verified |
+| Settled/durable | fee marker prevents double posting. | source-verified |
+| Repeatable/economical | quote matches request posting. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `request_credit product=government_guaranteed`, `get_lender_status whatIf=true guaranteePct=...`.
+- **Handler:** `tools/registry/finance-credit.ts:313-377`; `finance.ts#get_lender:1095,1174`.
+- **Engine mutation:** `guaranteePricingCents` posts fee once via `guarantee_fee_paid:` marker.
+- **Scheduler/Night caller:** `lending-night.ts` scheduled disbursement settlement.
+- **Persisted state/invariants:** monotonic `credit_request_seq`.
+- **Observation/alert:** `extras.guarantee` in what-if response.
+- **Ledger/NAV:** fee charged once; rate discounted by coverage.
+- Exact symbols: src/farmbench/engine/lender.ts#guaranteePricingCents:1007 / #lenderReadoutExtras:1081; src/farmbench/tools/registry/finance.ts:1095,1174; src/farmbench/engine/credit.ts#creditDecision:215 / #creditRateBps:677.
 
 ## Positive path
-
-A guaranteed request underwrites, posts the fee once, and settles the guaranteed disbursement at the catalog lag with a lower effective rate.
+Preview and request a guaranteed loan; assert quoted fee equals posted fee.
 
 ## Negative / guard path
+Request with insufficient cash; assert `INSUFFICIENT_FUNDS` with required cents and no posting (M-43-3 fixed).
 
-Insufficient fee cash returns `INSUFFICIENT_FUNDS` with pristine state; a denied rating never posts a disbursement.
+## Findings raised in this stage
+None. M-43-3 fixed.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/finance-credit.ts:300-400`
-- `src/farmbench/engine/lender.ts#guaranteePricingCents`
-- `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS`
-- `src/farmbench/engine/credit.ts#creditDecision`, `#creditRateBps`
-
-## Evidence labels
-
-**source-verified**; no runtime probe. The guarantee is a **live credit mechanism**, not a quote-only calculator.
-
-## Stage-specific findings
-
-- **M-43-3 (Medium):** `get_lender_status whatIf=true guaranteePct=...` returns a preview that does not show the fee that `request_credit` will post (the fee is only computed in the request handler at `finance-credit.ts:320`). An agent planning with the quote can understate the cash needed; include `estimatedFeeCents` in the preview.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

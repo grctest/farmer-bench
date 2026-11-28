@@ -1,31 +1,44 @@
-# Stage 01 — Identity, catalog and zone creation (`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`)
-**Stage verdict:** Partially functional
+# Stage 01 — Identity, catalog and zone creation (flower field zones (`flower_field_zones`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Flower crop ids and bounded zones.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- PREMISE CORRECTION: `catalog/schemas.ts#CROP_IDS` now includes `cut_flowers` and `sunflower_flowers` (lines 59-60) with `FLOWER_CROP_IDS` at line 68 and crop JSON in catalog/data/crops/ (source-verified + committed-artifact). The dated audit's 'no flower crops' Critical finding is stale.
-- `field-zones.ts#assertFieldZones`/`#createFieldZones` bound zones 1-6; `ZoneWithCrop`/`ZoneState` carry stands (source-verified).
+Verify flower crops resolve, zones are bounded and persisted, and a ZoneState can hold a cut counter.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- FIXED: `catalog/schemas.ts#CROP_IDS:59-60` now contains `cut_flowers` and `sunflower_flowers`, with `FLOWER_CROP_IDS` (68); the dated "no flower crops" premise is stale (committed-artifact/source-verified).
+- `assertFieldZones`/`createFieldZones` enforce 1–6 zones and yield 0–200 (`field-zones.ts:27-36,76-162`) (source-verified).
+- `flower-contract.ts#createFlowerCuttingState` (162-181) persists `cutsThisYear`, attached to zone/field stands by `crop-zones.ts:490` and `crop-completion.ts:1042` (source-verified).
+
+## Now-fixed vs dated audits
+- **FIXED (source-verified):** Flower crops, cut counters and bunch units now exist; the dated Critical "absence" premise is resolved.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Flower ids in CROP_IDS | catalog/schemas.ts:59-60 | source-verified | yes (stale premise corrected) |
+| Flower crop identities | catalog/schemas.ts#CROP_IDS:59; #FLOWER_CROP_IDS:68 | source-verified | yes — FIXED |
+| Bounded zones + cut state | engine/field-zones.ts#assertFieldZones:76; engine/flower-contract.ts#createFlowerCuttingState:162 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Flower crop ids and bounded zones.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify flower crops resolve, zones are bounded and persisted, and a ZoneState can hold a cut counter.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-07: Flower zone lot ids omit the cut ordinal; per-cut history and cross-zone parity are absent
-- F-08: There is no flower-cut work-order operation or crew specialty binding
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+flower field zones (`flower_field_zones`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

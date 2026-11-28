@@ -1,29 +1,14 @@
-# Stage 6: Yield and welfare
+# Stage 6 — Yield and welfare
 
-Do dressing yield and welfare multipliers change the dressed value posted as a receivable?
+**Works (source-verified).** `send_to_processing` derives dressed payout from live weight and persisted herd state:
 
-## Design intent
+- `weightLb = avgWeightKg × 2.20462`, with dressing shares 62% feedlot / 74% swine / 72% broiler and species-specific prices (`src/farmbench/tools/registry/markets.ts:1235-1265`).
+- Carcass grade is derived from the persisted pen (`beefCarcassGradeForHerd`, `:1238-1239`), and a caller `grade` argument is ignored (`:1285-1287`).
+- `processorDeliveryAcceptance` uses `herdWelfare(state, herd).score` (`markets.ts:1288-1303`), and `processorTransportSettlement` applies a transport/welfare multiplier (`:1319+`), so welfare changes the booked receivable.
+- `processorStanding` (`getBuyerStanding(state, COUNTERPARTY.processor)`, `:1268-1271`) gates/prices the payout.
 
-lat.md/livestock#Dairy and processing and lat.md/events-markets: dressed value derived from yield and welfare.
+**Broken / missing (finding F-03, LOW).** The dressing shares are inline literals at `markets.ts:1243-1257`. They are real (they change `amountCents` on the scheduled receivable) but cannot be calibrated or read from one authority, and the quote path may drift from the sale path.
 
-## Source-verified evidence
+**Fix.** Publish a `PROCESSOR_DRESSING_SHARE` register in `engine/livestock-processing.ts` and read it from both `markets.ts` and the quote helper.
 
-- Dressing shares are inline literals: feedlot 62% with `beefCarcassGradeForHerd` multiplier, swine 74%, broiler 72% (`markets.ts:1238-1258`); processor standing multiplier is applied at `:1268-1272,1344-1346`.
-- `processorDeliveryAcceptance` supplies `priceMultiplier` from `WELFARE_MINIMUM_STANDARD`-based welfare, and `processorTransportSettlement` supplies `effectiveHead`/`payoutMultiplier` (`markets.ts:1288-1343`).
-- The resulting `welfareAdjustedPayoutCents` is the receivable amount (`:1365-1369`) — a real cash effect, but dressing shares are not published constants.
-
-## Verdict
-
-PARTIAL — yields and welfare genuinely change the receivable; yield constants are hard-coded at the call site.
-
-## Finding (LOW)
-
-Dressing yields are magic literals in `send_to_processing`, so they cannot be inspected or calibrated as published band data.
-
-**Evidence:** markets.ts:1238-1258
-
-**Fix:** Move 0.62/0.74/0.72 into a published `PROCESSOR_DRESSING_SHARE` register in `src/farmbench/engine/livestock-processing.ts` and read it from both the tool and the quote path.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/livestock.md` (dressing yields, welfare at processing), `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.

@@ -1,32 +1,30 @@
-# Stage 10: Failure modes and recovery — waterhemp
+# Stage 10 — Failure modes and recovery — `waterhemp`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Enumerate out-of-stage, insufficient cash, blocked label/PHI, weather-washed spray, untreated outbreak, caller-forged efficacy and duplicate treatment; each must be specific and non-destructive. 
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Out-of-stage pressure is zeroed | `src/farmbench/engine/agronomy.ts#pestPressureComponents:539-549` | source-verified | — |
-| Insufficient funds / label / duplicate / calibration guards are specific | `src/farmbench/tools/registry/field-work.ts#spray_field:142-189; application-constraints.ts#checkApplicationLabel:343, #DUPLICATE_SPRAY:966, #LABEL_RATE_EXCEEDED:964` | source-verified | — |
-| Rejections return unchanged `state` | `src/farmbench/tools/registry/field-work.ts handler rejection branches` | source-verified | — |
+| Out-of-stage | `engine/agronomy.ts#pestPressureComponents:539-549` | source-verified | PASS — pressure zeroed outside `susceptibleStages`, no rejection needed. |
+| Insufficient cash | `tools/registry/field-work.ts:832,1054 / engine/beneficials.ts:162` | source-verified | PASS — `INSUFFICIENT_FUNDS` before post on priced field/beneficial actions. |
+| Label/PHI/REI | `engine/application-constraints.ts / engine/crop-interventions.ts#reiEntryOutcome` | source-verified | PASS — `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, REI block with logged override. |
+| Weather-washed spray | `engine/agronomy.ts#fieldPestQuality:591-609` | source-verified | PASS — drift reduces the canopy-reset ceiling; non-destructive. |
+| Caller-forged efficacy | `engine/pests.ts#pestTreatmentDecision:605-608` | source-verified | PARTIAL — overrides are advisory only; settlement reads profile values from state. |
+| Duplicate treatment | `engine/application-constraints.ts#DUPLICATE_SPRAY` | source-verified | PASS — same-product repeat refused before a second charge. |
 
 ## Complete trace
 
-- **Guard paths:** Out-of-stage -> zero pressure; no cash -> `INSUFFICIENT_FUNDS`; label/PHI -> `LABEL_VIOLATION`/state stamp; weather wash -> `sprayEfficacyForField`; duplicate -> `DUPLICATE_SPRAY`.
-- **Caller-forged efficacy:** No efficacy argument in `spray_field`/`process_value_added_batch`; advisory `pestTreatmentDecision.efficacy` cannot post state.
-- **Non-destructive:** All rejections return the original `state` with a specific code and enabling tool.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `waterhemp`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF2
-- PF7
-- PF8
-
-## Regression proposals
-
-- **Positive:** Each guard returns a specific code, leaves state untouched and names a recoverable next tool.
-- **Negative:** A rejected duplicate spray leaves no second work order and no cash movement; retry after the window succeeds once.
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

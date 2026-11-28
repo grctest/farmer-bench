@@ -1,9 +1,13 @@
 # Stage 5 — Replant or write-off
 
-**Verdict: FUNCTIONAL — drowned stands fail and a replant path exists, but no dedicated "write-off" tool.**
+Drowned stands must trigger a real replant or abandonment settlement.
 
-- `src/farmbench/engine/agronomy.ts:1360-1367` fails a young stand when `wfps >= DROWN_WFPS (0.75)`, `pondDepthMm >= DROWN_POND_MM (10)` or a flood event is active, and the stage is emergence/vegetative. `failedStand` sets `stage: 'failed'`, `dailyQuality: 0`, `deathCause: 'drown'` and caps `cumulativeQuality` at 0.02 (`:1417-1430`) — the economic write-off.
-- `replantRecommended` is published at `agronomy.ts:1104` and in the stand view (`observe-views.ts:1463`), and `crop-completion.ts:713` reads it for the stand record. Replanting is a normal `plant_field`/`plant` work order on the same field; there is no tool literally named `replant_field` (file scan), so "replant" is a standard planting settlement, not a separate action.
-- Waterlogging stress also cuts quality before death: `#waterloggingStressFactor` (`yield.ts:138-164`) / `#drainedWaterloggingFactor` feed `physicalQuality` (`agronomy.ts:1241-1255`).
+**Design intent:** `lat.md/crops.md#Planting timing and weather losses` documents replant triggers and failed stands; `lat.md/land-water.md#Drainage` covers recovery.
 
-**Caveat:** a failed stand's `cumulativeQuality` cap of 0.02 means a late-season flood leaves little recoverable value; an early flood can be replanted because the stage gate requires emergence/vegetative. Source-verified.
+**What works (source-verified):** drown kill sets the stand to `failed` when `pondDepthMm >= DROWN_POND_MM` (`agronomy.ts:1361`), and `get_replant_advice` (`tools/registry/observability.ts:2451`) now returns crusting/emergence loss, population versus trigger and season feasibility. `replant_field` exists as a flood playbook action id (`emergency-response.ts:138`) and `replantCostCents` is priced (`registry-work-order-planting.ts:608`).
+
+**What is broken (source-verified, Low):** the `replant_field` playbook action only charges cost and applies a playbook asset effect through `respondToIncident` (`emergency-response.ts:318-408`); it does not re-create the crop stand. Actual stand recovery still goes through a plain `plant_field` work order. The old "no dedicated replant tool" finding is therefore only partially resolved: an advice tool and an action id now exist, but no dedicated mutation-backed replant tool does (F-5).
+
+**Fix:** add a `replant_field` work-order alias that requires the failed-stand precondition and performs the real stand mutation, or document the standard `plant_field` path explicitly in `lat.md/tool-catalog.md`.
+
+**Verdict:** write-off is real; replant is advice plus a charged playbook action, not a dedicated stand mutation.

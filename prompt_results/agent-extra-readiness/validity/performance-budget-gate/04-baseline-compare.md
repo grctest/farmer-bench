@@ -1,24 +1,11 @@
 # Stage 4 — Baseline compare
 
-Intent: `comparePerformanceProfile` compares p95 against `PERFORMANCE_BASELINE` tolerances.
+Verdict: works in scripts; advisory to the publication decision. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`performance.ts#runPerformanceProfile:351-522` produces 7 labelled samples (scoring_full, grid_night_close with parity, phase_commit, archive_write, archive_verify, manifest_write, provider_day) with p50/p95/max, min/stdev, CPU, heap and machine metadata. `#comparePerformanceProfile:541-563` checks parity and `p95 > ceil(expectedP95Ms * 3)`, skipping labels with no committed expectation.
 
-- `performance.ts#PERFORMANCE_BASELINE:500-513` — 7 labels, `toleranceMultiplier: 3` (scoring_full 250 ms → 750 ms limit, phase_commit 500 → 1500, etc.).
-- `performance.ts#comparePerformanceProfile:516-533` — skips labels with no expected p95 (`if (expected === undefined) continue`), computes `limit = ceil(expected * 3)`, pushes `label: p95 Xms > Yms` failures, returns `{pass, failures}`.
-- `performance.ts#runPerformanceProfile:335-497` — the only producer of a `PerformanceProfile`; verifies `nightCloseSync`/`nightCloseShardedInline` parity (`:368-372`), isolates persistence samples (`:383-438`), records CPU/platform (`:486-496`).
+Live caller chain (new since the stale audit): `scripts/validity-gates.ts:38-41` import → `#runSelfCheck:278-279` and `#runCollection:576-577` → `performanceParity` field → `harnessPass:308` / `publishable:584`.
 
-## Evidence matrix
+Probe: profile labels and p95s `scoring_full 1, grid 1 (parity true), phase_commit 2, archive_write 2, archive_verify 1, manifest_write 2, provider_day 78`; `performanceParity={pass:true,failures:[]}`. Inflated probe: `grid_night_close p95=301` → `{pass:false,failures:["grid_night_close: p95 301ms > 300ms"]}`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Comparator exists and is correct | source-verified | `comparePerformanceProfile:516-533`. |
-| Comparator has no caller in `src/` or `scripts/` | source-verified | repo grep: only its definition and `tests/unit/zz-todo-v3-contracts.test.ts:279,1089` (synthetic `pass:true` + type check). |
-| `runPerformanceProfile` has no caller anywhere | source-verified | repo grep: only definition at `performance.ts:335`. |
-| Profile artifact is not produced by public surface | source-verified | `src/farmbench/public/*.ts` contain no `performance.ts` export. |
-
-## Verdict
-The committed baseline contract is **advisory/dead code**. `lat.md/validity.md:41` says "comparePerformanceProfile judges p95 against the committed baseline rather than one lucky sample" — true of the function, but no runtime path invokes it. The skip-unknown-label behavior (`526`) does satisfy "unlabelled cases skipped rather than invented" *if* called.
-
-## Fix
-Call both helpers from `scripts/validity-gates.ts#runSelfCheck` and `#runCollection`; attach `profile` and `profileCompare` to the emitted JSON and to a new `ValidityEvidence` gate. Delete both symbols from `scripts/unused-exports-baseline.json` once wired.
+Gap: `validityReleaseReport` and `evaluatePublicationGate` never see this comparison (P14-F1).

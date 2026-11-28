@@ -1,17 +1,17 @@
 # Stage 5 — Permanence and expiry
 
-**Verdict: Works — both helpers have live callers.** This is the key source check: clawback and expiry are not paper-only.
+**Verdict: works — both helpers have live callers.** This is the key source check: clawback and expiry are not paper-only. **[source-verified]**
 
-**Design intent.** `lat.md/marketing-channels.md` expects permanence reversals and contract expiry to settle; the prompt explicitly asks for live callers.
+**Design intent.** `lat.md/marketing-channels.md#Ecosystem markets` expects permanence reversals and contract expiry to settle; the prompt explicitly asks for live callers.
 
-**Source-verified trace (S).**
-- Clawback: `#ecosystemPermanenceClawback` (`ecosystem-markets.ts:586-...`) returns a bounded `clawbackCents`, `status:'verified'|'cancelled'` and `reason:'permanence_breach'|'reversal'|'none'`; it is called by `#cancelEcosystemEnrollmentRecord:412-431`, which has a live tool caller `tools/registry/programs.ts#cancel_ecosystem_enrollment:940`.
-- Expiry: `#ecosystemRecordExpired` (`:434-446`) compares `endsYearIndex`/`endsDay`; `#expireEcosystemRecords` (`:449-469`) flips enrolled/pending/verified to `expired`; `#expireEcosystemRecordsForState` (`:477-...`) additionally auto-settles verified records at their engine-derived `settlementQuoteCents` via `postLedgerEntry` (`:501-...`) and stamps note `'credits settled'`.
-- **Live Night caller:** `engine/compliance.ts:12,250` invokes `expireEcosystemRecordsForState(state, clock)` in the Night/compliance sweep, so expiry and auto-settlement run every day without an explicit agent call.
-- Manual settlement: `tools/registry/advanced-systems.ts#settle_ecosystem_credits:1593-1640` guards `NOT_VERIFIED`, `ALREADY_SETTLED`, `NOTHING_TO_SETTLE` and posts the payment.
+**Current source trace.**
+- Clawback: `ecosystem-markets.ts#ecosystemPermanenceClawback` (586+) returns a bounded `clawbackCents`, status and reason; called by `#cancelEcosystemEnrollmentRecord:412+`, which has a live tool caller `tools/registry/programs.ts:940`.
+- Expiry: `#expireEcosystemRecords:449+` flips records to `expired`; `#expireEcosystemRecordsForState:477+` additionally auto-settles verified records at their engine-derived quote via `postLedgerEntry` and stamps note `'credits settled'`. **[source-verified]**
+- **Live Night caller:** `engine/compliance.ts:12,250` invokes `expireEcosystemRecordsForState(state, clock)` in the Night/compliance sweep, so expiry and settlement run daily without an explicit agent call.
+- Manual settlement: `tools/registry/advanced-systems.ts#settle_ecosystem_credits` guards `NOT_VERIFIED`/`ALREADY_SETTLED`/`NOTHING_TO_SETTLE` and posts payment. **[source-verified]**
 
-**Runtime probe (R).** `ecosystemRecordExpired({endsYearIndex:0,endsDay:365},0,365) = true`.
+**Runtime probe.** `ecosystemRecordExpired({endsYearIndex:0,endsDay:365},0,365)=true`. **[runtime-probed]**
 
-**What works / gaps.** Clawback and expiry are both reachable and settled. Gap: `verifyEcosystemCreditsForYear` and the auto-settlement use different credit bases (contract years vs one year vs `settlementQuoteCents`), so a multi-year record's verified credits and its final payment can diverge unless the quote is recomputed at verification (it is, at `:277`/`:324`).
+**What works / gaps.** Clawback and expiry are reachable and settled; no paper-only seam remains. An optional consistency guard could assert the settlement quote equals `ecosystemCreditPaymentCents(program, creditsIssued)` before posting.
 
-**Fix.** None required; optionally assert in `expireEcosystemRecordsForState` that `settlementQuoteCents` equals `ecosystemCreditPaymentCents(program, creditsIssued)` before posting (Low, consistency guard).
+**Fix.** None required.

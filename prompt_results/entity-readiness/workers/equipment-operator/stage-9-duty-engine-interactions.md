@@ -1,46 +1,41 @@
-# Stage 9: Operator duties and interactions with crops, herds, machines and stakeholders
+# Stage 9: Operator duties and engine interactions
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-operator` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus hired operators as default capacity, horizon 365 days / M-A-E-N. Operator is working capacity only; no off-duty simulation.
-
-**Stage verdict: Partially functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-operator`, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Crop work | crop-completion.ts:1363,2171 uses workerSkillFactor | source-verified | operator work changes crop completion |
-| Machine setup | machinery-configure.ts:629-632 updates worker day at 1.5x | source-verified | machine configuration reaches operator hours |
-| Observation | observe-views.ts:2564-2607 publishes skill, fatigue, no-show, cdlExemptMiles, reviewScore | source-verified | agent can inspect why binding was blocked |
-| Cold start/calibration | not found in cited scheduler files | source-verified absence | first-job delay effect unverified |
+| Planting/spray/harvest work orders | `fieldWorkToolEntries`, `scheduler` gate (`scheduler/index.ts:270`) | source-verified | qualified binding changes crop state via agronomy |
+| Hauling changes inventory | `crop-haul.ts`, `harvest-logistics.ts` | source-verified | haul settlement moves lots |
+| Machine setup/calibration | `checkMachineConfigure` (`machinery.ts`), `machinery-system.ts` calibration | source-verified | gate machine setup |
+| Cold-start delay | `machinery-system.ts:320,1727` | source-verified | first job risk/cost (OPE-04) |
+| Observation disclosure | `buildObservation` (`observe.ts:2714-2739`), `get_worker_exposure` | source-verified | skill/certs/specialty/fatigue/hours/wage/no-show/calibration/blocked work |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | Field-work, scheduler, machinery and observation tools registered once. |
+| Reachable | Qualified operator + work order + serviceable machine. |
+| Executed | Dispatcher → handler → scheduler gate → engine mutation (crop/inventory/machinery). |
+| Effective | Operator work changes field crop state and inventory; machine risk affects wear/loss. |
+| Observable/recoverable | `get_action_capacity`/observation publish blocked bindings and enabling tools. |
+| Settled/durable | Mutations persist in field/inventory/machinery state; runtime survival not probed. |
+| Repeatable/economical | Deterministic bindings; no run executed. |
 
 ## Stage-specific trace
 
-The cited engines are reached; cold-start and overdue-calibration effects were not located in the cited scheduler file.
+`operatorQualifiedForOperation` is the single binding authority for planting/spray/harvest/haul (`scheduler/index.ts:270-393`); machine calibration and cold-start effects are consumed downstream in `machinery-system.ts` (OPE-04). Observation publishes a readiness view per hand (role/skill/fatigue/certs) plus owner/crew capacity, so a blocked spray or haul binding has a visible reason and enabling tool.
 
 ## Stage findings and fixes
 
-
+OPE-04 (Low). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: a qualified operator completes a haul and inventory lots increase.
+- Negative: a blocked spray binding reports which cert is missing and names `manage_workforce certify`.
+- Probe status: **not run**.

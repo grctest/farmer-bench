@@ -1,45 +1,38 @@
-# Stage 1: Orientation — input-bulk-buyer-farmer
+# Stage 1: Orientation — input bulk-buyer farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified) for reads; shock warnings regime-gated (IB-01).
 
 ## Scope
 
-`get_input_market`, `get_observation` and machinery/fuel reads exposing quotes, macro signals, stock, tank reserves, incoming deliveries and shock warnings before buying.
+`get_input_market`, `get_observation`, machinery/fuel reads: quotes, macro signals, stock, tank reserves, incoming deliveries and shock warnings before buying.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `get_input_market`, `get_observation` and machinery/fuel status reads are single provider-visible entries | source-verified |
-| Quote projection | Observation reads the same `macroAdjustedUnitPriceCents` authority used by orders and diesel quotes | source-verified |
-| Stock / tank | `INPUT_STOCK_CAPS`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L` and low-reserve observations are published | source-verified |
-| Incoming | Scheduled deliveries expose due day/ETA and quantity | source-verified |
-| Advice | `adviceObservation` publishes signals but is advisory | source-verified |
-| Shock warnings | Populated only when the `supplyShocks` seam exists | source-verified |
-| Ledger / NAV | Reads post nothing | source-verified |
+| Exposed | Market/observation/machinery reads are registrations | source-verified |
+| Reachable | No hidden prerequisite for reads | source-verified |
+| Executed | `buildObservation` and quote reads project stock/tank/quotes | source-verified |
+| Effective | Quotes derived from catalog + state | source-verified |
+| Observable | Stock, tank reserve and ETA published | source-verified |
+| Settled | Read-only | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent sees the quote, macro signal, tank reserve and delivery ETA from one observation before deciding to buy.
+An agent reads current quotes, macro signals, stock and tank reserve before a purchase.
 
 ## Negative / guard path
 
-In `standard`, shock warnings are absent because the shock system is never created (**IB-01**). No caller-echo quote defect remains.
+**IB-01:** in `standard`, shock warnings never appear because the shock system is not created.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/markets.ts#marketsToolEntries
-- src/farmbench/tools/registry/inputs.ts#inputsToolEntries
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/machinery.ts#lowFuelReserveObservation#YARD_TANK_CAPACITY_L#FUEL_TANK_RESERVE_L
-- src/farmbench/engine/info-network.ts#adviceObservation
+- src/farmbench/tools/registry/market-input-quote.ts#marketInputQuoteToolEntries; src/farmbench/tools/registry/machinery-logistics.ts
+- src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/systems.ts#catalogSystemOptions
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **IB-01 (High):** standard runs expose no shock signal.
+**source-verified** throughout; no **runtime-probed** claim.

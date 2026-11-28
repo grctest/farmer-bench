@@ -1,13 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-**Verdict: PARTIAL.** Engine evidence (cache invalidation, recomputation, `qDayRollup` sensitivity) is reproducible in-process; no seed-1 365-day coherence evidence was obtainable here, and the telemetry that would show it in-season is not agent-visible.
+A fixed-seed 365-day year must produce observable evidence that coherence holds.
 
-**Doc intent.** `lat.md/spatial-realism.md#Parallel determinism and caching` and `lat.md/validity.md#Calibration and performance` treat cache hits as memo-only so determinism is preserved; prompt asks whether a fixed-seed year produces observable evidence that coherence holds or the memo is never consulted.
+## What works
 
-**Source-verified.** The memo is consulted exactly once per live reader (`get_grid_status.zoneMoistureMm`, `grid.ts:60`) and invalidated on dirty ticks (`grid-tick.ts:665`) and zone commits (`scheduler/index.ts:1012`). `sessionSpatialTelemetry` (`session-commit.ts:45-58`) records `checksum`, `rollupCache` stats and all live scopes; this is persisted in season result `operatorTelemetry` (`season/attempt.ts:646`), which is harness evidence rather than agent input. `withObservationRounds` (`tools/tool-codes.ts:114-128`) strips everything except round counts from the agent's `get_observation` payload. Tests `tests/unit/parallel-rollup-cache.test.ts` cover miss/hit/bump/notify and are named by the prompt, but could not be run.
+`bun test tests/unit/parallel-rollup-cache.test.ts` passes 6/6; `bun scripts/bench/parallel-bench.ts` reports determinism true; `bun scripts/bench/tick-bench.ts` shows realism p95 0.907 ms with a live 3.7 MB raster. Session telemetry records `version`, `bumps`, `lastBumpReason`, `entries`, `hits`, `misses` per world scope.
 
-**Runtime-probed.** Init/hit/dirty/notify/recompute and `qDayRollup` sensitivity results are recorded in stages 2–5. No 365-day probe was run (bun absent; `bun:` ESM scheme failure under Node), so no claim about memo consultation frequency over 1,460 ticks is made.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Coherence holds in the engine, but the agent cannot observe a bump before `end_phase` — the exact window in which it would need to trust a zone mean.
+Evidence lands in operator telemetry/season results, not in an agent tool call. No seeded-season assertion compares `zoneMoistureMm` before and after a real tick through `invokeTool`, so an agent cannot prove coherence from the public surface.
 
-**Fix.** Forward `rollupCache` + `spatial.checksum` through `withObservationRounds` and add a seed-1 season assertion that `bumps > 0` and no cached value predates the latest version.
+## How to fix it
+
+Emit a `rollupCache` block in the `get_grid_status` tool result and add a fixed-seed dispatcher test that warms a zone mean, applies a real tick, and asserts the re-read value changed with a bump recorded.
+
+## Evidence
+
+[runtime-probed] test/bench results in probe log; harness `cacheInvalidation` block. [source-verified] `dispatcher.ts:538-572`; `session-commit.ts:49-58`.

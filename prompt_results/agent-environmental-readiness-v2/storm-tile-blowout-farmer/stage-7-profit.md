@@ -4,20 +4,21 @@ Question: does a fixed-seed 365-day year make drainage repairs consequential, or
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
+The lens asks for committed seasonal evidence that storm blowouts and repairs change drainage, fieldwork, cash and NAV.
 
 ## What works (source-verified)
 
-- Blowout is not advisory in-engine: it cuts drainage coefficient by 85%, triggers a repair work order, reduces soil-water drainage and raises published sediment; repair costs 8% of install cost and restores coefficient (`tile-drainage.ts:178-195,545-582`).
-- A lens id `storm-tile-blowout-farmer` exists with arms `['drained','blown-out']` (`lifecycle-drivers-environmental.ts:961-964`).
+- Blowout probability, capacity loss and repair cost are real, so the mechanics can be consequential.
 
 ## What is broken / missing for an AI agent
 
-- **High:** that lens is `soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ...)` (`lifecycle-drivers-environmental.ts:961-964`) — it patches soil fertility, never installs or blows out tile, never rolls storm weather and never calls `repair_tile`. `scenario-library.ts#runLensCounterfactual` (`:788`) defaults `days = 1`; `runAllLensCounterfactuals` (`:830-838`) uses the default. The published delta is unrelated to drainage.
-- No 365-day driver compares repaired vs unrepaired tile under storm weather.
-- Sediment loss is unpriced (stage 6), and the double-charge path (stage 4) means a careful agent can be penalized for repairing twice.
+- **F-01 (High):** this id is registered as `soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ...)` (`lifecycle-drivers-environmental.ts:961-964`), a 1-day soil-fertility proxy that never installs tile, rolls a blowout or repairs one. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
+- Combined with unpriced sediment (F-03) and double-charge/damage-persistence bugs (F-02/F-04), the economics are neither evidenced nor correctly settled.
 
 ## How to fix
 
-- Replace the lens with a `drainage_resilience` driver: install tile on a fixed seed, blow it out via storm weather in both arms, repair in the careful arm, and compare drainage coefficient, work operations completed, repair cash, soil water/trafficability days and NAV.
-- Fix sediment pricing and repair idempotency before publishing profitability claims.
+Replace the spec with a 365-day `drainage_resilience` driver comparing repaired vs unrepaired tile on drainage, completed fieldwork, cash (including sediment) and NAV.
+
+## Previously-reported-now-fixed
+
+None: the 1-day proxy finding still reproduces.

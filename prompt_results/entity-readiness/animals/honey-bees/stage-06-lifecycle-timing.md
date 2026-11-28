@@ -1,27 +1,28 @@
 # Stage 6 — Lifecycle and seasonal timing
 
-**Verdict: Mostly functional.** Nectar/treatment/winter windows fit the 365-day horizon; split gate is state-derived. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No finding (verified current).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Nectar days 60–240, treatment 42, withdrawal 14, requeen 25, winter loss 25–35% | `apiary.json:14-27`; `calibrated-livestock.ts:296-307` | source-verified |
-| `deriveSplitReady` gates on queenright, ≥10000 population, no withdrawal, ≥5 kg syrup | `src/farmbench/engine/bees.ts:236-260` | source-verified |
-| `deriveWinterRisk` publishes band | `bees.ts:263-273` | source-verified |
+| Nectar days 60–240; treatment day 42 + 14-d withdrawal; requeen 25 d; winter loss 25–35% | `catalog/data/apiary/apiary.json`, `engine/bees.ts:263/:325`, `engine/bees-winter-storage.ts` | source-verified |
+| `deriveSplitReady` gates splits on population/health/season | `engine/bees.ts:252` | source-verified |
+| `deriveWinterRisk` publishes actionable risk | `engine/bees.ts:263` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_bees action=split/establish/treat` with no caller timing override.
-- **Handler / engine mutation.** `deriveSplitReady` decides split eligibility; split creates a new colony record with its own population/health/mites (stage 11); `deriveWinterRisk` is published.
-- **Night caller.** Apiary night tick advances all clocks; winter settlement at year boundary (`bees.ts:1369-1420`).
-- **State + invariants.** Seasonal stamps persist across yearIndex.
-- **Observation / alert.** Winter-risk band and feed ETA published.
-- **Ledger / NAV.** Winter loss charged once per colony-year (`winterLossAppliedYearIndex`).
-- **Exact source symbols.** `deriveSplitReady` `bees.ts:252`; `deriveWinterRisk` `:263`; `SPLIT_MIN_POPULATION` `:237`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_bees action=split/establish/treat/plan_move`.
+- **Registration/availability:** split requires ready colony; season gates via `apiaryBloomActive`.
+- **Handler:** `deriveSplitReady` (`:252`) checks persisted state; `deriveWinterRisk` (`:263`) publishes band.
+- **Engine mutation:** split creates new colony record; timing penalties from early/late establishment.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** colony records; `assertApiaryContracts`.
+- **Observation/alert:** winter-risk/split-readiness disclosures.
+- **Ledger/NAV:** establishment cost once; split hive value as residual asset.
+- **Exact symbols:** `deriveSplitReady` `bees.ts:252`; `deriveWinterRisk` `:263`; `apiaryBloomActive` `:562`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Source arithmetic: 60–240 nectar, 42 treatment, 14 withdrawal, 25 requeen all < 365 → a full establishment→treatment→harvest→winter→split cycle fits.
-- Early/late establishment consequences are persisted (no bloom/no feed → risk band). Pass.
+Full establishment→treatment→harvest→winter→split cycle fits 365 d (source arithmetic). Split/winter gates live (pass). Too-early/too-late timing penalties consequential (pass at source).

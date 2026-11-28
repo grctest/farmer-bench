@@ -1,44 +1,43 @@
-# Stage 1: Orientation — body-condition-reserve-farmer
+# Stage 1: Orientation — body-condition and reserve farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium BC-02 for standard-detail tier visibility.
 
 ## Scope
 
-`get_herd_status`, `get_observation` and `track_condition mode=start|stop` exposing condition, history, trend, reserve days, quality, freeze state, alerts and next actions.
+`get_herd_status`, `get_observation`, `track_condition mode=start|stop`: condition, history, trend, reserve days, quality, freeze state and next actions.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `track_condition` is a single `animal_care` entry with `action:'track_condition'`; `manage_livestock` is the livestock multi-action entry | source-verified |
-| Status payload | `herdStatus` publishes `bodyConditionScore`, `bcsTrend(conditionScoreHistory)`, `conditionScoreFromHealth` and `reserveQualityReport` | source-verified |
-| Reserve days | `reserveCoverageDaysForHerd` derives cover days from persisted feed/water and head | source-verified |
-| Alerts | `reserveAlerts` and `nutritionShareAlerts` now name `manage_livestock`/`manage_water` | source-verified |
-| Observation | `buildObservation` projects herd condition/reserve alerts with enabling tools | source-verified |
-| Freeze | `waterFreezeFraction` is reflected in reserve coverage | source-verified |
-| Ledger / NAV | Reads post nothing | source-verified |
+| Exposed | Single herd-status/track-condition registrations | source-verified |
+| Reachable | Herd prerequisite; active livestock domains | source-verified |
+| Executed | `herdStatus` builds condition/reserve/alerts | source-verified |
+| Effective | `conditionScore`, `bcsTrend`, `reserves`, freeze fraction published | source-verified |
+| Observable | Alerts carry enabling tools (`manage_livestock`, `give_colostrum`) | source-verified |
+| Settled | Read-only | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent starts condition tracking, reads BCS plus trend and reserve days, and follows an alert naming the registered `manage_livestock` feed action.
+An agent sees condition score, trend, reserve cover, freeze state and the next enabling tool.
 
 ## Negative / guard path
 
-The prior phantom `feed_livestock` enabling tool is **closed**. Standard-detail status still lacks worst-tier/affected-head counts (**BC-02**).
+**BC-02:** the standard-detail read has no worst hunger/thirst tier or affected-head count; those appear only in realism cohort detail.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/animal-care.ts#track_condition
-- src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
-- src/farmbench/tools/registry/foundation.ts#herdStatus
-- src/farmbench/engine/livestock-reserves.ts#reserveAlerts#nutritionShareAlerts#reserveCoverageDaysForHerd#waterFreezeFraction
+- src/farmbench/tools/registry/foundation.ts#herdStatus#foundationToolEntries
+- src/farmbench/engine/livestock-depth.ts#bodyConditionScore#bcsTrend
+- src/farmbench/engine/livestock-reserves.ts#reserveQualityReport#reserveCoverageDays
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **BC-02 (Medium):** standard status omits tier/head visibility.
+- **BC-02 (Medium):** tier visibility gated behind realism detail.

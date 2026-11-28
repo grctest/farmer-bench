@@ -1,24 +1,31 @@
-# Path 1 — no mutation from a projection helper
+# No mutation from projection — genetics-projection-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.1: no birth, cull, replacement or death may be posted by a projection helper.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV + RP]
+**Design intent (lat.md/design-decisions.md#Evidence over claims):** No birth, cull, replacement or death may be posted by a projection helper.
 
-- `src/farmbench/engine/livestock-genetics.ts#projectHerdStructure` (`:389-432`) takes explicit `cohorts`, `cullRate`, `years` and returns an array of snapshot arrays. It clones each cohort (`:403-405`) and builds new arrays; it accepts no `FarmState` and returns no state patch.
-- `#selectMatings` (`:297-355`) returns `MatingRecommendation[]` (sire/dam/score/reasons) and has no state argument.
-- **Live-caller check [SV]:** repository-wide, `projectHerdStructure` occurs only at its definition in `livestock-genetics.ts` (zero callers). `selectMatings` has one tool caller, `src/farmbench/tools/livestock/registry-livestock-depth.ts:17,769,781`, whose handler returns `ReturnType<typeof selectMatings>` as `data` (`:236-240`) with no inventory/ledger mutation.
+## Evidence matrix
 
-## Runtime probe [RP]
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Pure helper | engine/livestock-genetics.ts#projectHerdStructure :389-432 | runtime-probed + source-verified | input JSON unchanged after call; snapshots returned |
+| No tool exposure | repository-wide call search | source-verified | definition only; `selectMatings` is the only exposed genetics helper |
 
-With 300 head across three cohorts and `annualCullRate:0.9, years:3`, the helper returned snapshot heads `[[100,100,100],[217,55,10],[347,30,1],[497,17,0]]` — a dramatic projected increase — while the caller's cohort array stayed `[100,100,100]`. No birth, cull or replacement was posted; no state object was involved.
+## Observed state / rejection / score trace
 
-## Observed state changes / rejection codes / score effect
+- **Probe:** `projectHerdStructure({cohorts:[{ageYears:1,head:300}], annualCullRate:0.1, years:3})` → 4 snapshots, final head 291, input unchanged.
+- **Rejection code:** n/a — the helper is pure and has no public tool; a caller cannot invoke it via `invokeTool`.
+- **Score effect:** No ledger, inventory or NAV field is touched.
 
-- No mutation of herd state, inventory, ledger or cash. No rejection code — a projection is a pure read.
-- A caller who "credits" the projected 497 head to inventory has no tool path that does so.
+## Assessment
 
-## Bottom line
+**Guarded.** Projection cannot mutate state [RP + SV]; see GP-1 for the stageability gap.
 
-**Guarded** (source-verified + pure-function probe; no tool/session probe).
+## Cross-references
+
+`lat.md/design-decisions.md#Evidence over claims`; `findings-and-fixes.md#GP-1`.

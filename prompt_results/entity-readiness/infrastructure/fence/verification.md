@@ -1,22 +1,48 @@
-# Verification — fence entity audit
+# Verification — fence
 
-## Scope
+## Method and evidence labels
 
-Single entity: infrastructure asset kind `fence`. Audit performed source-first on current working-tree files; no source, test, config or `lat.md/` file was modified. Only this output folder was written.
+This pack was rebuilt by **direct reads of current `src/farmbench/`** (and the designated `lat.md/` map) on 2026-11-28. No prior report was used to establish status; prior packs are labelled **historical**. No runtime dispatcher probe, `bun test`, full check chain or live provider was executed (no explicit operator authorization), so no claim is **runtime-probed** and no runtime success is asserted. No committed artifact (golden/reference output) is treated as proof of today's source behavior; such artifacts are **committed-artifact** evidence only. All findings are **source-verified**.
 
-## What was read (all direct reads)
+## Traced authority chain
 
-- Design docs: `lat.md/land-water.md` (Drainage, Farm utilities, Farm security, Parcels), `lat.md/scoring.md`, `lat.md/finance-night.md`, `lat.md/environmental-systems.md`, `lat.md/machinery-labor.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/crops.md`, `lat.md/flowers.md`, plus root `README.md`/`CHANGELOG.md`. These were used for design intent only; status was re-derived from source.
-- Source: `infrastructure-assets.ts`, `infrastructure-service.ts`, `tools/registry/infrastructure.ts`, `tools/registry-work-orders.ts`, `crop-operations.ts`, `scheduler/index.ts`, `events.ts`, `automation.ts`, `power-system.ts`, `farm-security.ts`, `water-operations.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `scoring.ts`, `scoring-nav-helpers.ts`, `state/invariants.ts`, `tick.ts`, `scenario.ts`, `tools/registry/operations.ts`, `tools/registry/housing.ts`, `tools/registry/field-work-irrigation-gates.ts`, `finance/transfers-night.ts`, `input-schema-fallbacks.json`, `tools/registry.ts`.
-- Live-caller searches for every named helper (`applyInfrastructureConstruction`, `infrastructureFieldGate`, `infrastructureAssetNavCents`, `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `protectAssetsFromFlood`, `STRUCTURE_DAMAGE_EVENT_IDS`, `theftExposureFactor`, `waterSystemStatus`, `generatorInfrastructureFactor`, `noticeEnablingTool`).
+| Step | Current symbol | Evidence |
+|---|---|---|
+| Tool registry | `tools/registry.ts#TOOL_REGISTRY` -> `tools/registry/infrastructure.ts#infrastructureToolEntries` | source-verified |
+| Schema / exposure | `tools/input-schema-fallbacks.json#tools.register_infrastructure_asset`; handlers derive due day/cost/condition | source-verified |
+| Availability | `tools/registry.ts#availableToolsForState`; phases `M/A/E` and `*`; operations domain | source-verified |
+| Validation / normalization | `tools/registry-types.ts#stringArg/stringArgAny/numberArg/asRecord`; `invokeTool` | source-verified |
+| Handler | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`, `protect_flood_assets` | source-verified |
+| Engine mutation | `engine/infrastructure-assets.ts#addInfrastructureAsset`, `#inspectInfrastructureAsset`, `#repairInfrastructureAsset`, `#applyInfrastructureConstruction`, `#applyInfrastructureServiceDerates`, `#protectAssetsFromFlood` | source-verified |
+| Night caller | `engine/automation.ts#runNightAutomations` -> `#advanceInfrastructureNight` (engine/infrastructure-assets.ts) | source-verified |
+| Observation | `engine/observe-views.ts#projectInfrastructureView`, `engine/observe-alerts.ts#noticeEnablingTool`, `get_infrastructure_status` | source-verified |
+| Ledger / NAV | `engine/ledger.ts#postLedgerEntry`, `engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `engine/scoring.ts#computeNav` | source-verified |
+| Invariants | `engine/infrastructure-assets.ts#assertInfrastructureState`, `engine/state/invariants.ts#assertStateInvariants` | source-verified |
 
-## What was verified vs not
+## Stage-by-stage verification result
 
-- **Source-verified:** registration, bounds, inspection formula, Night failure formula/notices, field block, direct repair, construct helper existence and reachability limits, flood path, observation surface, NAV bucket, invariants integration.
-- **Committed-artifact:** none relied upon to establish current status.
-- **Runtime-probed:** none. No dispatcher probe, `bun test`, full check chain, live model provider or fixed-seed 365-day run was executed (no operator authorization given). Any statement of a successful tool call or terminal state would be unsupported and is not made.
-- Stale/absent symbols recorded as findings: `STRUCTURE_DAMAGE_EVENT_IDS` (no caller), `infrastructureAssetNavCents` (divergent, uncalled), infrastructure assets absent from `projectInfrastructureView`, missing notice-code enabling-tool entries, construct effect arm absent for infrastructure assets.
+| Stage | Verdict | Evidence | Finding(s) |
+|---|---|---|---|
+| 01 Identity/registration/discovery | Functional (with drift) | source-verified | F-06, F-07 |
+| 02 Inspection/condition decay | Functional for direct path | source-verified | F-01 (work-order path) |
+| 03 Night failure/notices | Functional, notice gap | source-verified | F-04 |
+| 04 Field blocking/work gating | Functional, generic reason | source-verified | F-03 |
+| 05 Build/repair/restoration | Partial | source-verified | F-01 |
+| 06 Enterprise service interaction | Functional (theft) | source-verified | — |
+| 07 Storm/flood/weather | Partial (flood live, storm dead) | source-verified | F-02, F-05 |
+| 08 Observation/alerts | Partial | source-verified | F-04 |
+| 09 NAV/write-down/scoring | Functional with asymmetry | source-verified | F-06, F-07 |
+| 10 Failure modes/recovery | Partial | source-verified | F-03, F-04, F-05 |
+| 11 Profit/invariants/repeatability | Not verifiable (economics) | source-verified for invariants | F-07 |
 
-## Confidence
+## Guard-path checks (source-derived)
 
-Structural and formula claims are high-confidence source reads with exact symbol/line citations. Reachability claims (F-01, F-02, F-05) are source-derived from caller signatures and parameter omission, not runtime observations. Economic viability is explicitly Not verifiable.
+- `assertInfrastructureState` bounds condition 0-100, due day 1-365, count <= 100, unique ids, known fields; a caller-forged `dueDay`/`conditionPct` is ignored by the handler and echoed in `ignoredArgs`.
+- Rejected repair (`NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED`) mutates no state and posts no cash (verified in `repair_infrastructure_asset` and the tool).
+- Direct cash repair posts one `repairs`/`cash` pair at the stored `repairCostCents`; a construct-work-order repair posts `costCents: 0` and stamps one work-order id (idempotent).
+- No `flower_cooler` confusion: `INFRASTRUCTURE_ASSET_KINDS` is a closed 12-kind list; `fence` is present, `flower_cooler` is absent.
+
+## Limitations
+
+- A source-only audit can establish a defect (e.g., missing `assetIds` at the storm caller) but cannot assert that a dispatcher path succeeds, that a seeded 365-day run reaches terminal state, or that the entity is profitable. Those remain **Not verifiable**.
+- Every file in this pack was rewritten from current source; no golden/reference artifact was modified.

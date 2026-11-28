@@ -1,27 +1,47 @@
-# Verification — Field worker (source-only)
+# Verification — Field worker
 
 ## Method
-Adopted the persona of a 365-day agent hiring `field` workers. Read all cited `lat.md/` design docs (non-test) plus `README.md`/`CHANGELOG.md`, then re-derived reality directly from `src/farmbench/**` via direct reads. No `bun test`, no full check chain, no live model provider, and no public-dispatcher probe were run. **No seed, ruleset, opening scenario or horizon was used** because no runtime evidence was used.
 
-## Evidence classes used
-- **source-verified** — every material claim in the stage documents, traced to `file:line` symbols.
-- **committed-artifact** — NAV/`scoreFarmRun` role note (design docs), dated 2025-11, not proof of today's runtime.
-- **historical** — the prior field-worker audit (2025-11-25), used only to identify stale findings.
-- **runtime-probed** — none. All dispatcher-success statements are explicitly **not re-probed**.
+Source-first audit of current `src/`: registry entries → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live caller. Design intent was read from `lat.md/*.md` (non-test), `README.md` and `CHANGELOG.md`; `plans/`/`deferred/` were not used for current status. `lat search` was unavailable (no LLM key), so direct reads and `lat locate`-style lookup were used.
 
-## What was verified
-- Role string/wage band: `field` accepted; 1500–2600¢/hr from `labour.json`; per-role validation in `labor.ts:429-466` (`ROLE_WAGE_BAND` at `labour-management.ts:139`).
-- Fatigue `5×max(0,h−8)` (`labor.ts:104-109`), night recovery constant 12 (`labor.ts:141`) with its conditional application (`labor-system.ts:1017-1025`).
-- `ONBOARDING_RAMP_DAYS=14`, `FIELD_WORK_MIN_SKILL=0.5`, `ONBOARDING_HOURS_MULTIPLIER=1.25` (`labour-ramp.ts`); capacity consumes reciprocal (`scheduler/capacity.ts:194-207`).
-- Vague-instruction multiplier 1.5 (`task-assignments.ts:190,918`) — separate from ramp.
-- `TASK_KIND_SPECS`, `noShowProbFor`, `reliabilityScoreFor`, `cdlGateForHaul`, `FOREMAN_TASK_ALLOWLIST`, `delegateWorkOrder`, `verifyTask`, `ORG_OWNER_ID` all present and live.
-- `settleWorkerPay`, `payrollPenaltyCents`, `workersCompPremiumCents`, `moraleBand`, `resignationRisk`, `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy` all present.
-- `soil_test` latency: `createSoilTestRecord`/`availableAt`/`soilTestResultAvailable` real (`soil-test.ts`), read-gated in observe/w3 tools.
-- `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` all present.
+## Evidence classes
 
-## Stale / absent symbols
-- `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; live hiring authority is `labour-management.ts` plus tool handlers. Old citations are documentation drift.
-- Prior FW-01 (union-of-bands wage bug) is stale against current source.
+- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
 
-## Overall verdict
-**Partially functional** (technical support partial in source; economic viability not runtime-probed). Separate economic result: **not established** by a source-only audit.
+- **committed-artifact** — dated published artifact or NAV/ledger note; not proof of today's runtime behavior.
+
+- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
+
+- **historical** — prior-audit claim retained only to mark it stale/resolved.
+
+## Probe configuration
+
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain, or live model provider was run.
+
+## Recently resolved / now-fixed items
+
+- Prior FW-01 union-of-all-bands wage bug → FIXED (per-role band now applied). _[source-verified]_
+- Prior FW-06 'buildObservation omits ramp day' → FIXED (`readiness.crew[].rampDaysRemaining`). _[source-verified]_
+- Night recovery no longer skipped merely for having booked day hours → FIXED (still skipped on overtime/night-work). _[source-verified]_
+
+## Stale or absent citations checked
+
+- `src/farmbench/engine/labor-management.ts` (American spelling): **absent**; British `labour-management.ts` is the single live hiring authority (documentation drift retained).
+
+- Prior union-of-all-bands wage claim: **stale**; validation is per-role via `ROLE_WAGE_BAND` when the catalogue is in context.
+
+- Prior 'buildObservation omits ramp day' claim: **fixed**; `readiness.crew[].rampDaysRemaining` is published via `crewPayRampProjection`.
+
+- Soil-test latency is an `availableAt` read-gate, not a Night-resolved pending flag; this is documented rather than treated as a regression.
+
+- Night −12 recovery is no longer blocked by ordinary day order hours; it remains conditional on overtime, injury and night-work exposure.
+
+
+## Verified symbol coverage
+
+All symbols named in the prompt section 4 were located in current source and are cited in the stage evidence matrices. Claims of absence (American-spelling module, milker `SPECIALTY_FOR_OPERATION` mapping in the prior pack, stockperson work-order mapping, milker wage band, per-diem line) were verified as present/absent as stated in the findings.
+
+
+## Verdict basis
+
+Technical support: **Partially functional — role/band/ramp/fatigue/soil-test read-gate present; 1.5× capacity, conditional recovery and two-phase settlement remain.**. Economic result: **Not established — source-only; no fixed-seed 365-day dispatcher run.**. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.

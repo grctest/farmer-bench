@@ -1,35 +1,28 @@
-# Findings and fixes — evidence-chain integrity
+# Findings and fixes — evidence-chain integrity (current source)
 
-Severity-ranked; all fixes are prose proposals, none applied. **[S]** source-verified, **[R]** runtime-probed.
+Severity-ranked; all fixes are prose proposals, none applied. **[SRC]** source-verified, **[RT]** runtime-probed, **[ART]** committed-artifact.
 
-## F1 — High **[S][R]** `attemptContentHash` binds operator-local paths and diagnostic text
+## Previously reported — now resolved
+### RESOLVED (was F3, Low): incomplete exclusion list in docs
+`lat.md/code-quality-improvements.md:21` now lists the evidence-only exclusions (`latencyMs`, `attemptWarnings`, `telemetryErrors`, `observerErrors`, `contextError`) **and** the still-bound evidence fields (`archivePath`, `archiveDigest`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry`, `seed`), with an explicit note that exclusion requires a canonical-version bump and golden regeneration. [SRC]. No fix remains.
 
-**Locations**: `src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS` (lines 28-70) includes `archivePath`, `archiveDigest`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry`, `seed`; `season/attempt.ts:723-727` assigns `archivePath = join(opened.directory, 'archive.json')` where `opened.directory` derives from the operator's `dataDir` (`persistence/run-directory.ts#runDirectoryPath:36-50`).
+## Current findings
 
-**Runtime probe**: changing only `archivePath`/`archiveDigest` changes the hash (`6b134899…` → `5e439a01…`); `warnings` also changes it, while `latencyMs` does not.
+### F1 — High **[SRC]** `attemptContentHash` binds operator-local paths and diagnostic text
+**Locations**: `src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS:28-70` (includes `archivePath`, `archiveDigest`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry`, `seed`); `season/attempt.ts:723-727` derives `archivePath` from the operator `dataDir` via `persistence/run-directory.ts#runDirectoryPath`.
+The same scored outcomes with different diagnostics or a different `dataDir` seal differently, so `contentHash`/`archiveSeal` are not yet recomputable on another machine. The `:27` comment "wall clock is excluded" does not cover environment-dependent paths.
+**Fix**: split evidence-only fields out of the scored core — remove `archivePath`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry`; bind the archive by canonical `archiveDigest` (or a relative path). **Hash-changing**: require `CANONICAL_VERSION`/manifest-schema bump plus reference/golden regeneration in the same authorized change; update `lat.md/code-quality-improvements.md:21`.
 
-Consequence: `contentHash`/`archiveSeal` are not recomputable on a different machine or `dataDir`, and two runs with identical scored outcomes but different diagnostic detail seal differently. The field-list comment "wall clock is excluded" (line 27) is misleading because an absolute path is operator/environment-dependent.
+### F2 — Medium **[SRC]** bundle seal trusts a supplied `contentHash`
+**Location**: `src/farmbench/season/manifests.ts#sealManifestContentHashes:117` — `hash: manifest.contentHash ?? attemptContentHash(manifest)`.
+Unlike result provenance and validity gates, the read-time bundle seal does not verify that a supplied per-attempt hash matches its manifest body.
+**Fix**: add a verifier that recomputes every `attemptContentHash` and rejects mismatches before accepting `archiveSeal`; expose it as an optional hook in `validity/gates.ts#ValidityVerifiers` following the fail-closed V1/V3 pattern. Verification-only; no hash projection change.
 
-**Fix**: split evidence-only fields out of the scored core — remove `archivePath`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry` from `SCORED_ATTEMPT_FIELDS`; bind the archive by its canonical `archiveDigest` (or a relative path) instead of the absolute path. **This changes hashes when implemented**: require a `CANONICAL_VERSION`/manifest-schema bump plus reference/golden regeneration in the same authorized change, and update `lat.md/code-quality-improvements.md#Determinism and canonical shape` to list the new exclusions.
+### F3 — Info **[SRC]** What already works
+Seed commitment (`manager.ts#commitSeasonSeed/#assertUnchangedSeasonSeeds`), archive-root recomputation (`production-verifiers.ts#productionVerifiersSatisfied`), V1/V3 fail-closed behavior, result-provenance fingerprint recomputation/provider-model binding (`results.ts#verifySealedRunResultRecord`), and `runId`-sorted sealing all hold. No fix.
 
-## F2 — Medium **[S]** `sealManifestContentHashes` trusts a supplied `contentHash`
+### F4 — Info **[RT][ART]** Equivalence gate currently blocked
+`scoring-validity` 13/13 and `lat check` pass; `reference:check` fails on seed-2 profit drift and golden `noop-run.json` catalogHash drift (`e0adb84b…` committed vs `408500d4…` current). Do not regenerate artifacts as a shortcut.
 
-**Location**: `src/farmbench/season/manifests.ts#sealManifestContentHashes:117` uses `manifest.contentHash ?? attemptContentHash(manifest)`.
-
-Unlike result provenance (`verifySealedRunResultRecord` recomputes its fingerprint) and validity gates (recompute seed/archive roots), the bundle seal does not verify that a supplied per-attempt hash matches its manifest body.
-
-**Fix**: add a read-time verifier that recomputes every `attemptContentHash` and rejects mismatches before accepting `archiveSeal`; expose it as an optional hook in `validity/gates.ts#ValidityVerifiers` following the fail-closed V1/V3 pattern. Verification-only change; no hash projection change.
-
-## F3 — Low **[S]** Incomplete exclusion list in docs
-
-**Location**: `lat.md/code-quality-improvements.md#Determinism and canonical shape` lists `attemptWarnings`, `telemetryErrors`, `observerErrors`, `contextError` as excluded; `manifests.ts#SCORED_ATTEMPT_FIELDS` also includes `preflight`, `requestCount`, `providerRetries`, `contextTokens`, `contextDegraded`, `modelSettings` beyond the scored outcome.
-
-**Fix**: enumerate the full scored-core vs evidence-only split in the doc after F1 lands; keep the claim tied to the actual `SCORED_ATTEMPT_FIELDS` list with a narrow `[[src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS]]` link. Documentation-only.
-
-## F4 — Info **[S][R]** What already works
-
-Seed commitment (`season-seed.ts#commitSeasonSeed/#verifySeasonSeed`), archive root recomputation (`production-verifiers.ts#recomputeArchiveRoots`), V1/V3 fail-closed behavior (runtime-probed), result-provenance fingerprint recomputation and provider/model binding (`results.ts#verifySealedRunResultRecord`), and `runId`-sorted sealing (`manifests.ts#sealManifestContentHashes`) are all correct. No fix.
-
-## Validation note
-
-Full `bun run check`/`bun test` were blocked by unrelated parallel-work issues (see `step-5-validation.md`); no file was changed to force a gate green.
+## Verification posture
+Proposed F2 is verification-only and hash-preserving; F1 is deliberately hash-changing and must be bundled with a version bump and regenerated artifacts. No repository file was edited.

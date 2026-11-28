@@ -1,18 +1,7 @@
-# Stage 4 — Weather and thermal conditions (beef cow-calf)
+# Stage 4 — Weather and thermal
 
-Intent: THI suppresses intake, conception and gain; observation warns of heat windows.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Daily temperature/humidity reach `heatIntakeFactor` at `livestock-tick.ts:236-237`, so a hot spell cuts intake and gain; `observe-alerts.ts` raises `herd:heat_window` alerts for heat-sensitive herds using the seeded forecast, and `observe-views.ts:1469-1532` publishes `heatDome`/`heatStressIndex`. Drought empties forage through `forage.ts`; a wet cold snap raises maintenance energy through thermal bands (`thermalBandsForDay` in `livestock-ration.ts`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Heat intake | runtime-probed | `heatIntakeFactor(38)=0.7`, humidity uplift bands at `livestock-ration.ts:817-844`. |
-| Tick consumption | source-verified | `livestock-tick.ts:236-237,739`; `livestock-husbandry.ts:214`. |
-| Breeding impact | source-verified | `advanceHerdGestation:233`, `BREEDING_WINDOWS:36` and `advanceHerdDisease:151` consume herd state; heat-driven condition loss feeds `breedingReady`. |
-| Observation | source-verified | observe-alerts heat bands; no dispatcher probe. |
-
-## Works / gaps
-Thermal load is numeric; early embryonic loss is modeled through disease/condition state rather than a dedicated THI→loss symbol found by name. Record as partial (Medium) if the prompt requires an explicit THI conception penalty.
-
-## Fix / regression
-Add explicit `thiConceptionPenalty` to breeding state and observation. +: moderate THI → normal conception; −: heatwave → lower conception and intake.
+Gap (C-F1): although `conceptionProbability` is documented as weather-derived for advanced reproduction (`lat.md/livestock-systems.md#Advanced reproduction:101`), no dedicated THI→conception or early-embryonic-loss factor was found in `livestock-breeding.ts` for the natural service path. Breeding seasonality is not exposed as a specific agent-facing band.

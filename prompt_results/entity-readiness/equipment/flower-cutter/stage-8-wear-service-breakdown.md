@@ -1,17 +1,37 @@
-# Stage 8 — Wear, service and breakdown (`flower_cutter`)
+# Stage 8: Wear, service and breakdown — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Published wear, service interval and breakdown hazard run on live ticks against the cutter record.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Systems/tools | `machinery` and `scheduler` tick systems; `schedule_maintenance`, repair tools. |
-| Engine | `applyMachineWear` persists hours and condition with capped wear and resale recompute (`machinery.ts:232-255`); 100 h service (`#MACHINE_SERVICE_INTERVAL_HOURS`, `:208`); `machineHoursUntilService` (`:213-220`); `breakdownHazard` (`:266-276`); Night roll with cap 0.6 (`machinery-system.ts:367-381`). |
-| Scheduler/Night | Grounded/overdue machines paused (`machinery-system.ts:280-293`); `runScheduledMaintenance` debits the published fee (`:1724+`); alerts on breakdown. |
-| State/invariants | Condition/hours/service clocks persisted; money bounded. |
-| Observation/alert | Status publishes `hoursUntilService`, `grounded`, `outOfService`, `readyTick`; alerts name `repair_machine`. |
-| Ledger/NAV | Service/repair post balanced `repairs`/`cash`; condition change changes resale once. |
-| Symbols | `machinery.ts#applyMachineWear/#machineHoursUntilService/#breakdownHazard`; `machinery-system.ts#runScheduledMaintenance`. |
+| Public readouts | `get_machinery_status`, `get_upkeep`. |
+| Handler | `machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineHoursUntilService`; `machinery-system.ts#runScheduledMaintenance`. |
+| Engine mutation | Hours/condition persist; service debits published cost; breakdown notice disclosed. |
+| Night caller | `createMachinerySystem` per-tick pass and night service. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** published wear/service/breakdown helpers have live Night callers — source-verified; 100 h clock counts down truthfully — source-verified (`machinery.ts:213-220`). No finding at this stage.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Per-period wear persists hours/condition | source-verified | engine/machinery.ts#applyMachineWear | present |
+| Service interval counts down truthfully | source-verified | engine/machinery.ts#machineHoursUntilService, #MACHINE_SERVICE_INTERVAL_HOURS | present |
+| Breakdown evaluated on live tick with alert | source-verified | engine/machinery.ts#breakdownHazard, #rollBreakdown | present |
+## Stage verdict
 
-**Regressions:** positive — a cut at 95 engine hours reports 5 until service and a completed cut posts wear/hours; negative — a grounded cutter cannot be bound and its order pauses with `repair_machine`.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

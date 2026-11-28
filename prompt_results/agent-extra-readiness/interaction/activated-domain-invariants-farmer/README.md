@@ -1,17 +1,27 @@
 # Activated-domain invariants farmer — audit index
 
-Persona: an AI agent running a fixed-seed (`--seed 1`) season that activates only real optional domains — farm, livestock, apiary, bees, machinery, storage, manure, aquaculture — and checks, per domain, whether a validator, a visible opportunity and a night effect exist. This is a domain-conditional coverage audit, not a generic invariant/observability audit.
+**Verdict: FAIL (narrow lens).** Validators and opportunities have live hubs, but
+domain-conditional coverage is incomplete: `runNightAutomations` has no active-domain
+branch, `bees` has no capability row or named validator, and three opportunity gates
+advertise enterprises the state does not prove. The prior opportunity-cap mismatch is
+**now fixed** (published doc now says eight).
 
-## Overall verdict: PARTIAL — validators and opportunities exist per domain; night automation coverage is not domain-conditional
+Scope: coverage conditional on real optional domains (farm, livestock, apiary, bees,
+machinery, storage, manure, aquaculture). Generic invariant/observability audits and
+invented domains (energy, protected cultivation) are out of scope.
 
-`assertStateInvariants` (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`) has validators for all eight real domains (aquaculture inline in `assertExpansionState`). `visibleProfitOpportunities` recomputes from live state on every call and has a live prompt caller. But `runNightAutomations` (`src/farmbench/engine/automation.ts#runNightAutomations`) branches on rule kinds and assets, not on active domains, so domain activation alone adds no standing night effect there; domain night effects come from separate tick systems. Opportunity gating is also loose (`digester` and `pond` levers appear without the corresponding assets).
-
-Evidence classes: **source-verified** (symbol bodies/caller chains) and **runtime-probed** (seed-1 Node 26 type-stripping + Bun I/O shim; no Bun binary). No full 365-day domain-activation run was executed.
+Evidence labels: **source-verified** = file/symbol and live-caller chain traced in current `src/`; **runtime-probed** = fixed-seed `--seed 1` probe run for this audit; **committed-artifact** = committed design doc stating intent.
 
 ## Stage documents
+| Stage | File | Status |
+|---|---|---|
+| 1 Orientation | `01-orientation.md` | Partial |
+| 2 Domain activation | `02-domain-activation.md` | Works (bees caveat) |
+| 3 Invariant coverage | `03-invariant-coverage.md` | Partial |
+| 4 Opportunity coverage | `04-opportunity-coverage.md` | Partial |
+| 5 Automation coverage | `05-automation-coverage.md` | BROKEN |
+| 6 Per-domain seam matrix | `06-per-domain-seam-matrix.md` | 6/8 fully covered |
+| 7 Invisible-domain check | `07-invisible-domain-check.md` | Partial |
+| 8 Evidence and settlement | `08-evidence-and-settlement.md` | Partial |
 
-`01-orientation.md` through `08-evidence-and-settlement.md`, plus `findings-and-fixes.md`. Stage 6 (`06-per-domain-seam-matrix.md`) is the central coverage matrix.
-
-## Design docs read
-
-`README.md`; `lat.md/invariants.md#Invariant hub`; `lat.md/state-model.md#Active domains`; `lat.md/tools.md#Observations`; `lat.md/scheduler.md#Standing night automations`; `lat.md/simulation.md#Farm state and invariants`. No `plans/`, `deferred/` or test-doc folders were read.
+Ranked findings and exact fixes: `findings-and-fixes.md`.

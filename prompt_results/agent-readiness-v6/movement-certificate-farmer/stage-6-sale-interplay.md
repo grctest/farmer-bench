@@ -1,28 +1,23 @@
-# Stage 6 — Sale interplay (fully functional)
+# Stage 6 — Sale interplay (Fully functional)
 
-Certificate, standstill, quarantine, withdrawal and deadstock gates have all-outlet parity through the single authoritative gate with named recovery tools.
+`cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction|processor_delivery|sell` and `sell_product` enforce certificate, standstill, quarantine, withdrawal and deadstock parity with enabling-tool guidance.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `cull_livestock`, `process_livestock`, `send_to_processing`, `manage_livestock action=auction\|processor_delivery\|sell`, `sell_product` |
-| Reachable | Pass | source-verified | livestock/markets domains |
-| Executed | Pass | source-verified | `livestockSaleGate` (`engine/livestock-sale-gate.ts`) |
-| Effective | Pass | source-verified | `CERTIFICATE_REQUIRED` with `enablingTool:'manage_livestock action:movement'`; all other codes mapped by `livestockSaleEnablingTool` |
-| Observable | Pass | source-verified | `certificateId`, `daysRemaining`, `blockedIds` on results |
-| Settled | Pass | source-verified | rejection before cash/inventory change; evasion fine once-only |
-| Repeatable | Pass | source-verified | ordinal/tick arithmetic |
+| Exposed | Pass | source-verified | all five outlet tools registered |
+| Effective | Pass | source-verified | `livestockSaleGate` callers across `markets.ts`, `animal-care.ts`, `registry-livestock*.ts` |
+| Recoverable | Pass | source-verified | `livestockSaleEnablingTool` names recovery tool; rejection non-destructive |
 
 ## Trace
 
-`certificateForHerd(herd, ordinal)` returns a `CERT-NATIVE-<herdId>` certificate for a native herd with no purchase movements, or a persisted certificate from `purchaseOnFile`/movement rows after a purchase. A herd with movements but no certificate is blocked at every outlet before head removal. `livestockSaleEnablingTool` names real recovery actions for each code.
+Every outlet reads the same authoritative gate; forwarded codes and partial-scope handling are consistent. Caller-forged certificate IDs are ignored at both engine and handler. No parity gap found.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| All-outlet parity | source-verified | `livestock-sale-gate.ts#livestockSaleGate` and its tool callers |
-| Certificate recovery named | source-verified | `livestockSaleEnablingTool('CERTIFICATE_REQUIRED')` |
+| All-outlet parity | source-verified | `livestockSaleGate` callers under `tools/` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

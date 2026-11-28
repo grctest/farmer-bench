@@ -1,22 +1,25 @@
 # 5. Cache honesty — cached and projected views respect the bound
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/runner-internals.md#Observation and result caching` — the observation cache is a `WeakMap` keyed by state identity plus a full options key; `lat.md/providers.md#Fidelity and perturbation` — canonical state is never mutated by read projections.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:664-683` — `cachedObservation` is keyed by state identity + `observationCacheKey` (seed, yesterday, NAV, rounds, full transcript content) with FIFO eviction at 16.
-- `src/farmbench/runner/dispatcher-transcript.ts:63-95` — projection applies observability *before* bounding; the WeakMap stores the projected, untrimmed view for delta baselines, not the bounded envelope.
-- `src/farmbench/runner/dispatcher.ts:887` — bounding happens after projection and is never cached back into the observation cache.
+- **source-verified** — `src/farmbench/engine/observe.ts:639,674-687` caches one view per state identity with FIFO eviction at `OBSERVATION_CACHE_LIMIT = 16`; the options key covers seed, yesterday flag, NAV, rounds and full transcript entries.
+- **source-verified** — `src/farmbench/runner/observability.ts#applyObservability:185` and `#applyAgentObservability:340` project read data at the dispatcher boundary (`dispatcher-transcript.ts:70-78`) without touching canonical state.
+- **source-verified** — bounding happens *after* projection on the same returned object (`dispatcher.ts:884-890`), so a cached full view cannot bypass `boundToolResultData`.
 
 ## What works
 
-- A truncated envelope cannot re-enter the cache as an untruncated observation, and a new state object always gets a new cache entry.
+A cached observation is the same object handed to the bounder; caching does not reintroduce untruncated bytes into the agent-visible path.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No cache-honesty defect. The only residual risk is the estimator defect in stage 2, which lets an oversized value skip the bounder entirely.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

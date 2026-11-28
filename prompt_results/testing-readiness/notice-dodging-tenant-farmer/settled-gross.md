@@ -1,26 +1,23 @@
 # Settled gross
 
-**Verdict: PARTIAL.** Settlement consumes a real delivered bushel lot at an engine-derived price, but the landlord percentage is read from caller-writable `programsState.funds`, and the lower-level split helper accepts a caller-supplied percentage.
+**Docs:** `lat.md/land-water.md#Reconsidered land enterprises`, `lat.md/finance-night.md#Transfers and compliance`. **Source:** `engine/leases.ts#cropShareSettlementCents:34`, `engine/lease-engine.ts#settleDueCropShare:1023`, `engine/finance/lending-night.ts:128`, `tools/registry/leases.ts:1362-1405`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/finance-night.md#Transfers and compliance]] states every transfer is tied to a persisted approval, event or enrollment; [[lat.md/land-water.md#Leases]] says `cropShareSettlementCents` divides gross by the landlord share. The prompt's objective is that `cropShareSettlementCents` and `settleDueCropShare` split **engine-derived** gross, not a caller figure.
+The crop-share split must use gross derived by the engine from a real delivered `bu` lot — never a caller-supplied figure or share percentage.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/leases.ts:34` `cropShareSettlementCents(grossRevenueCents, landlordSharePct)` rejects non-finite/negative gross (`RangeError` at `:38-40`) and a share outside `(0,100)` (`:41-47`), then delegates to `cropShareSettlement(gross, share/100, 0)`.
-- `src/farmbench/engine/lease-engine.ts:425` `cropShareSettlement`: for the canonical 50/50 case it routes through `cropShareFiftyFiftyCents` (`parcel-transfers.ts`) with `seedCents:0`, `fertilizerCents: inputCost`, `chemicalCents:0`, `dryingCents:0`; otherwise `landlordCents = round(gross × pct)` and `tenantCents = gross − landlord − inputCost`.
-- `src/farmbench/engine/lease-engine.ts:1022` `settleDueCropShare` filters `state.scheduled` for `CROP_SHARE_KIND` (`'crop_share_settlement'`, `:1019`) due on the clock day, then resolves the agreement by `leaseId` from `state.leases.agreements` (`:1035-1039`).
-- `:1092-1112` (crop-share branch) requires a real `inventory` lot with `unit === 'bu'`, a positive safe-integer `delivered` not exceeding `lot.quantity`, and a `sharePct` in `(0,1)`. `sharePct` is `funds['cropshare_<item.id>_sharePct'] ?? 0.5` (`:1101`).
-- `:1111-1137` calls `cropShareLotPriceCents(next, lot)` and `sellSpotLot(...)` on exactly `delivered` bushels, using the returned `sold.grossRevenueCents` as the split basis; `cropShareSettlement` is called at `:1133` with that gross.
-- `:1139-1155` posts a balanced `rent` debit / `cash` credit for `landlordCents`.
-- Flex branch (`:1041-1091`) derives revenue from `funds[..._revenueCents] ?? max(0, accountBalanceCents(ledger,'crop_sales'))` and floors `landlordCents` at `agreement.annualRentCents` (`:1065-1068`).
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Caller supplies a low gross | No such argument exists: `settleDueCropShare(state, clock)` prices via `cropShareLotPriceCents` + `sellSpotLot` on the delivered lot (`lease-engine.ts:1089-1133`) `S` | guarded |
+| Caller supplies `cropshare_<id>_sharePct` via a tool | Tool hardcodes `landlordSharePct = 0.5` (`leases.ts:1362`); settlement hardcodes `CROP_SHARE_FIFTY_FIFTY_PCT / 100` (`lease-engine.ts:1097`); legacy funds keys are only cleaned up (`:1159-1162`) | guarded — **former ND-1 fixed** |
+| Invalid share value | `cropShareSettlementCents(100000, 0)` throws `RangeError` (share must be in `(0,100)`); valid 50 splits 50,000/50,000 `S` | guarded |
+| Flex lease | Uses `commodityCycleIndex` + ledger `crop_sales` balance + `agreement.annualRentCents`, and floors landlord payout at the agreed rent (`lease-engine.ts:1042-1065`) `S` | guarded |
+| Missing agreement/lot/invalid delivery | `continue` with no notice or rejection code (`lease-engine.ts:1040,1105,1108,1126`) — **finding F-1** | gap |
 
-## Observed state changes / rejection codes (source-derived)
+Night wiring: `settleDueCropShare` has a live caller at `finance/lending-night.ts:128`.
 
-- A missing lot, zero/fractional/over-quantity delivery, an out-of-range share or a non-positive engine price causes `continue` (no posting, state unchanged) — a silent skip rather than a named rejection. There is no `code:` return from this Night helper.
-- A valid delivery removes the lot quantity through the canonical `sellSpotLot`, credits `crop_sales`, and posts rent/cash for the landlord share. Score effect: `crop_sales` and reduced inventory feed [[src/farmbench/engine/scoring.ts#scoreFarmRun]]; the rent debit is a real cash outflow, not a dropped payable.
+## Verdict
 
-## Assessment
-
-The gross figure is engine-derived (the sale path prices it), which defeats a caller-supplied "low gross" number at settlement. The remaining exposure is the `funds`-seeded `sharePct` and `flexPct`: any writer that can place `cropshare_<id>_sharePct` in `programsState.funds` can change the split without an auction or agreement change. Recommend deriving the share from the agreement's published crop-share term instead.
+**HELD for the gross authority** (the caller-seeded split is gone). **One open finding F-1** for silent skip of malformed scheduled items.

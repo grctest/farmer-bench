@@ -1,28 +1,29 @@
 # Stage 9 — Specific duties: lease forms
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| fixed/grazing vs flex/crop-share paths | `src/farmbench/engine/lease-engine.ts:334-362,479-485` | source-verified |
-| Crop-share settlement | `src/farmbench/engine/lease-engine.ts:1022` | source-verified |
-| `lease_pasture` tool | `src/farmbench/tools/registry/leases.ts:942` | source-verified |
-| Flex trigger / crop-share split helpers | `src/farmbench/engine/parcel-transfers.ts` | source-verified |
+| Fixed / flex / crop-share / grazing structures | `src/farmbench/engine/lease-engine.ts:47-83,229-263,426-552,942+` | source-verified |
+| Rent bands per structure | `src/farmbench/engine/lease-engine.ts:86-119` | source-verified |
+| Crop-share settlement shares production | `src/farmbench/engine/lease-engine.ts:426-452,1023-1188` | source-verified |
+| Flex rent responds to published basis | `src/farmbench/engine/lease-engine.ts:538-551` | source-verified |
+| Grazing lease binds field/acres | `src/farmbench/tools/registry/leases.ts:942+` | source-verified |
 
 ## Complete trace
 
-- Tools: `create_lease`, `settle_negotiated_lease`, `settle_crop_share`, `lease_pasture`, `get_lease_status`.
-- `leaseRentDueToday` returns 0 for flex/crop-share; flex rent derives from a published trigger; crop-share divides gross by landlord share; grazing is per-acre/per-AUM.
-- Each form advances ledger/inventory/land state differently rather than collapsing to one cash amount.
+- `createLease` / `lease_pasture` select structure; `createLeaseAgreement` stores structure, installments, optional conservation restriction and crop-share terms.
+- `leaseStructureSettlement` and `cropShareSettlement` produce distinct cash/lot flows; `flexLeaseRentCents` uses index/yield basis; grazing uses `GRAZING_ACRES_PER_AUM`/rate band.
+- Four forms do not collapse to one amount — separate computation paths.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Four forms are distinct in structure and settlement path.
-- No cross-form premium escape found; settlement reads engine market truth and grade gates.
-- Numeric equivalence of forms not runtime-probed.
+- Distinct/selectable — yes. Crop-share shares risk/revenue — yes. Flex responds to basis — yes. Grazing affects land state via `pastureFieldId`.
+- Grade/price gates for crop-share output sale live in settlement path, not bypassed by lease creation.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md` (clawback applies when a lease carries a restriction — LD-03).

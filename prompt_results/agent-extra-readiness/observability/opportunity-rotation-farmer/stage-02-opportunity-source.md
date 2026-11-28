@@ -1,14 +1,20 @@
 # Stage 2 — Opportunity source
 
-**Claim under test:** trace `visibleProfitOpportunities` to see how candidates are built and ordered.
+**Lens audit stage** of the opportunity-rotation-farmer operational loop. Verdict: PASS — candidate set is relevance-built, not a fixed catalog prefix..
 
-**Source-verified.** `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` (lines 771–796) maps `PROFIT_OPPORTUNITIES` with `opportunityRelevance(item, state)`, filters via `opportunityAvailable`, sorts by `relevance` descending with the catalog index as tie-break (lines 780–783), then validates each advertised tool with `validateRegisteredToolReference` (lines 793–795) — a phantom tool makes a lever undiscoverable instead of sending the agent to `UNKNOWN_TOOL`.
+## What works
+- `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` (771–796) maps every `PROFIT_OPPORTUNITIES` entry to a relevance score, filters by `opportunityAvailable`, then sorts by descending relevance with catalog index as tie-break.
+- Live caller: `engine/observe.ts#buildObservation` via `visibleValidatedProfitOpportunities` (observe.ts 2523; observe-views.ts 240). A second live caller is `providers/prompt.ts#...` (285).
+- Every advertised tool is validated with `validateRegisteredToolReference` (793–794); sell_power_export swaps to the metered export tool when a meter exists (788–792).
 
-**Live caller chain (verified):**
-`src/farmbench/engine/profit-opportunities.ts#visibleValidatedProfitOpportunities` (line 803, delegates at 806) ← `src/farmbench/engine/observe-views.ts#buildObservationTail` line 3092 (`const visibleOpportunities = visibleValidatedProfitOpportunities(state)`) ← `src/farmbench/engine/observe.ts#buildObservation` line 2347 destructures it and line 2424 calls `selectObservedOpportunities(visibleOpportunities)`. A second live caller is `src/farmbench/providers/prompt.ts` line 285 (cheat-sheet levers). So the helper is **not** dead code.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-`lat.md/tools.md#Observations` says the list comes from "the same catalog the `get_profit_levers` tool publishes" — consistent with the shared `PROFIT_OPPORTUNITIES` authority.
+## How to fix
+- No change required; preserve the current behavior.
 
-**Runtime-probed.** On the `--seed 1` opening, raw `visibleProfitOpportunities` began `['poultry','crop','livestock_processing',...]`; after adding a pond it began `['poultry','crop','livestock_processing','herd','health','bootstrap_herd','pond',...]`.
+## Evidence
+- source-verified: `engine/profit-opportunities.ts#visibleProfitOpportunities` with two live call chains (`buildObservation`, provider prompt).
 
-**Verdict:** PASS — source and probe agree the source is live and relevance-ordered.
+## Stage verdict
+PASS — candidate set is relevance-built, not a fixed catalog prefix.

@@ -1,39 +1,34 @@
-# Stage 10 — Failure modes
+# Stage 10 — Failure Modes
 
-**Stage verdict: Partially functional.** Sub-skill, vague overrun, fatigue cap, review failure and soil-test latency all fail specifically and non-destructively; the ramp capacity shortfall is arithmetic rather than a specific rejection code.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | Guard codes emitted by assign/soil/delegation tools (source-verified) |
-| Reachable | PASS | Guards precede mutation (source-verified) |
-| Executed | PASS | Rejections return unchanged state (source-verified) |
-| Effective | PASS | No cash mint on rejection (source-verified) |
-| Observable | PASS | Codes such as `WAGE_OUT_OF_BAND`, `OPERATOR_EXHAUSTED`, `SKILL_TOO_LOW` (source-verified) |
-| Settled | PASS | Rollback is state-identity return (source-verified) |
-| Repeatable | PASS | No harness crash in guard paths (source-verified) |
+| Exposed | PASS | guard tools once |
+| Reachable | PASS | guards reachable |
+| Executed | PASS | specific rejection codes |
+| Effective | PARTIAL | no cash mint in source |
+| Observable/recoverable | PASS | codes specific |
+| Settled/durable | PASS | state intact |
+| Repeatable/economical | PARTIAL | guard paths unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `SKILL_TOO_LOW` / `OPERATOR_EXHAUSTED` / `SPECIALTY_REQUIRED` codes | `src/farmbench/engine/workforce.ts:239-254` | source-verified |
-| `WAGE_OUT_OF_BAND` code | `src/farmbench/tools/registry/labor.ts:461-466` | source-verified |
-| `CRITICAL_TASK_REVIEW_FAILED` withholding notice | `src/farmbench/engine/labor.ts:200-209` | source-verified |
-| `soil_test` unavailable result filtered, not errored | `src/farmbench/tools/registry/observe.ts:717` | source-verified |
+| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
+| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
+| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** Same public tools as stages 1–9. _[source-verified]_
-- **Handler.** Each guard returns `{state (unchanged), code, data}` before mutation. _[source-verified]_
-- **Engine mutation.** None on rejection. _[source-verified]_
-- **Scheduler / Night.** Failed review withheld at Night; reopen via `verifyTask`. _[source-verified]_
-- **Observation.** Rejection codes name enabling tools (`train_worker`, `rest_worker`, `manage_workforce`). _[source-verified]_
-- **Ledger / NAV.** No money minted on guard paths. _[source-verified]_
-- **Exact symbols.** `workerAvailable`, `settleWorkerPay`, `verifyTask`, `soilTestResultAvailable`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `noShowProbFor` (src/farmbench/engine/task-assignments.ts:422), `rollInjury`, wage band validation. _[source-verified]_
+- **Engine mutation.** Sub-skill binding rejected; out-of-band wage rejected only with catalog (src/farmbench/tools/registry/labor.ts:459-469). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Guard paths fail safely. The ramp shortfall is a capacity arithmetic effect rather than a named rejection — see FW-02.
+Guard paths are coded to fail specifically; runtime non-destructiveness is not probed (FW-07).

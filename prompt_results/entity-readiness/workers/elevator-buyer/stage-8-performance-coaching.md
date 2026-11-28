@@ -1,26 +1,27 @@
 # Stage 8 — Performance, coaching and autonomy
 
-**Verdict: Mostly functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `get_elevator_matrix` receiver capacities | `src/farmbench/tools/registry/logistics.ts:181` | source-verified |
-| `get_negotiation_status` | `src/farmbench/tools/registry/advanced-systems.ts:137-162` | source-verified |
-| Recovery tools | `src/farmbench/tools/registry/logistics.ts; tools/registry-work-order-activation.ts` | source-verified |
+| Slot/hours/standing observed | `src/farmbench/engine/observe.ts#buildObservation`; `competitor-arena.ts#elevatorSlotReport` | source-verified |
+| Buyer standing/terms in observation | `src/farmbench/engine/observe.ts:1573,1836` | source-verified |
+| `neg-buyer-standard` status/expiry | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-43`; `profiles.json:20-32` | source-verified |
+| Autonomy accept/dock/reject/price | `src/farmbench/engine/negotiation.ts:421-470`; `elevator.ts:362-487` | source-verified |
 
 ## Complete trace
 
-- Agent sees standing band, slot capacity/hours, receiving matrix and next enabling action.
-- Buyer autonomy: accept/dock/refuse through state-derived gates plus hidden seeded reservation price in negotiation.
-- A rejected lot does not silently become cash; recovery is drying, regrading or rerouting.
+- Agent reads slot report, standing, status and enabling tools (`schedule_delivery`, `dry_batch`, `regrade`, `make_negotiation_offer`).
+- Conforming deliveries improve standing via `recordBuyerSale`; rejected lots do not become cash.
+- Hours-vs-slots drift (EL-03) and missing staff identity (EL-01) limit coaching clarity.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Conforming deliveries raise `COUNTERPARTY.elevator` via `recordBuyerSale`.
-- No runtime claim about actual agent success.
+- Standing/slots/hours/next action visible — yes. Good dealing improves terms — yes. Autonomy simulated — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- EL-01 (Medium), EL-03 (Low).

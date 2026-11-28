@@ -1,19 +1,9 @@
 # Stage 3 — Standing and gate
 
-Check: Check `buyerStanding` and `buyerChannelGate`; does low standing actually block or shrink a channel?
+Design intent: low standing must block or shrink a channel, not only show status.
 
-## What works
+Current source: `buyerStanding` (`apiary-quality.ts:457-499`) computes score/band/premium; `buyerChannelGate` (`:867-897`) returns `allowed`, `saleableLb`, `code` and `priceMultiplier = buyerStandingPriceMultiplier(band, premiumPct)` (`:891`). The live sale calls the gate at `registry-livestock-sales.ts:877` and refuses on `!allowed` (`:883-894`) or `saleableLb < quantity` (`:895-907`). A new authority, `derivedApiaryBuyerStanding(state)` (`specialty-contracts.ts:104`, re-exported `bees.ts:445`, called `:859`), selects the authoritative band from state so a caller declaration cannot upgrade it.
 
-`buyerStanding` (`src/farmbench/engine/apiary-quality.ts:457-509`) is live at `registry-apiary-harvest.ts:271`, `registry-livestock-bees-actions.ts:606,1558-1560` and `tools/registry/foundation.ts:579`. `buyerChannelGate` (`:867-897`) is live at `registry-livestock-sales.ts:877`, returning `BUYER_SUSPENDED` with zero saleable pounds for a suspended band (`:883-894`). [[lat.md/enterprise-economics#Apiary quality]]
+Runtime probe: `buyerStandingPriceMultiplier('preferred')=1.06`, `('reliable')=1.02`, `('watch')=1`, `('suspended')=0.85`.
 
-## What is broken or missing for an AI agent
-
-The gate is a **rejection**, not a partial sale: `honeyGate.saleableLb < quantity` returns the original state with no cash posted (`registry-livestock-sales.ts:895-907`).
-
-## How to fix
-
-Offer a partial-fill path that sells `saleableLb` and reports the remainder, or expose a dedicated `"sell up to cap"` argument.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Standing changes price and capacity. [source-verified + runtime-probed]

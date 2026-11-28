@@ -1,81 +1,101 @@
-# Findings and fixes — waterhemp (pest-08-waterhemp.md)
+# Findings and fixes — waterhemp (waterhemp)
 
-**Verdict:** Partially functional. Technical support: Partial — generic weed pressure, seedbank and resistance machinery are live, but none of them is waterhemp-specific; the profile's 1,800¢ cost / 0.85 efficacy / 0.30 max loss are not charged or settled. Economic result: Not demonstrated (no runtime probe); source shows weed-pass charges of 800/1,400/2,800¢/acre from `WEED_TOOL_ECONOMICS`, not the advertised 1,800¢/acre.
+**Verdict:** Partially functional. Technical support: partial — generic weed pressure, seedbank and resistance machinery are live, but none is waterhemp-specific; the 1,800¢/0.85/0.30 band is never charged or settled at the species level. Economic result: **Not demonstrated** (no runtime probe); source shows weed-pass charges of 800/1,400/2,800¢/acre from `WEED_TOOL_ECONOMICS`, not the advertised 1,800¢/acre.
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live model provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; no result below is `runtime-probed`.
 
-## Ranked findings
+Evidence labels: **source-verified** (read directly from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated doc/test, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit material; may preserve finding IDs but cannot establish current status). Source-derived arithmetic can prove an impossibility; it cannot prove a dispatcher path succeeds.
 
-### PF1 — High — No engine writer for `field.cropQuality.settledPestProfileId`
+Every finding below is **source-verified** against current `src/farmbench` unless explicitly labelled `historical`. Each has an exact file/symbol fix and a positive/negative regression pair. Severity: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead or materially misleading), Medium (partial mechanic/hidden state/material friction), Low (localized schema/doc/helper drift).
 
-**Evidence (src/farmbench/engine/crop-completion.ts:147,2190-2192 (read); no assignment anywhere in `src/` (only hand-built tests at tests/unit/engine/finaleng-pest-economics.test.ts:188 and final-pest-economy.test.ts:143)):** The doc `lat.md/precision-agronomy.md:49` says settlement books the state-derived `settledPestProfileId`, but no engine code ever sets it. The override can therefore never select a provisional or advisory-named profile in a real run; the re-selection at harvest uses insertion-order tie-break.
+### WH1 — High — No engine writer for `field.cropQuality.settledPestProfileId`
 
-**Fix:** Add a writer in the nightly pest/telemetry path (`src/farmbench/engine/agronomy.ts#advanceAgronomy`/`cropWeatherStress` result patch) that records the profile id chosen by `profileForCropState` alongside persisted infection pressure, and have `crop-completion.ts:2190` consume it.
+**Evidence (source-verified):** `crop-completion.ts:2190-2192` reads the override; no `src/` assignment exists (only tests). `lat.md/precision-agronomy.md:49` claims a state-derived id is booked. Waterhemp is therefore never the settlement-named profile even if an agent scouts it.
 
-**Positive regression:** build a field with `cropQuality.settledPestProfileId='dry_bean_sclerotinia'` and confirm `pestSettlementEconomics` books that profile's 3,200¢/0.60/0.25.
+**Fix:** Add a nightly writer beside `infectionPressure` telemetry in `agronomy.ts#advanceAgronomy` recording the profile chosen by `profileForCropState`.
 
-**Negative regression:** run a season with no writer and assert the field is `undefined` (current defect) so settlement falls back to re-selection.
+**Positive regression:** A field with `settledPestProfileId="waterhemp"` books 1,800¢/0.85/0.30 at harvest.
 
-### PF7 — High — Waterhemp's published economics are advisory-only; live weed control uses a different ladder
+**Negative regression:** A real season leaves the field undefined; settlement re-selects a disease profile (current defect).
 
-**Evidence (src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp:223-236 (1,800¢/0.85/0.30); src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS:1428-1438 (800/1,400/2,800¢), #BLOCKING_WEED_SPECIES:1463-1469, #weedSeedBankEntryAfterControl:1496 (no production caller); src/farmbench/engine/soil.ts#advanceWeedSeedbank:1134 (species-agnostic)):** A spray/herbicide or mechanical weed pass charges the ladder price, never 1,800¢/acre, and `advancePestPressure`'s efficacy is a caller-supplied constant 0 in `pestPressureComponents`. The waterhemp-aware seed-return helper is test-only, so the species has no distinctive live effect on seedbank or yield.
 
-**Fix:** Thread the species id from field scouting into `advanceWeedSeedbank`/`weedSeedBankEntryAfterControl` and charge the profile cost through the weed tool handler when the chosen guild is waterhemp.
+### WH2 — High — Waterhemp's published economics are advisory-only; live weed control uses a different ladder
 
-**Positive regression:** a waterhemp pass on corn charges 1,800¢/acre and uses 0.85 efficacy in the persisted seedbank return.
+**Evidence (source-verified):** `PEST_PROFILES.waterhemp` (`pests.ts:223-236`) advertises 1,800¢/0.85/0.30, but `agronomy.ts#weedCompletionCharges:412-439` charges `WEED_TOOL_ECONOMICS` 800/1,400/2,800¢/acre (`application-constraints.ts:1428-1438`); `pestPressureComponents:531-533` hard-codes `herbicideEfficacy: 0`; `advanceWeedSeedbank` (`soil.ts:1134-1151`) is species-agnostic; `weedSeedBankEntryAfterControl` (`:1496`) has only test callers even though `weedSeedBaseReturn` recognises waterhemp in `BLOCKING_WEED_SPECIES`. At harvest `crop-completion.ts:2045-2064` passes disease-only pressure to `profileForCropState`, which cannot select a weed profile.
 
-**Negative regression:** today a herbicide pass charges 2,800¢ and `weedSeedbank` growth is identical for waterhemp and any cosmetic weed (current defect).
+**Fix:** Thread the species id from scouting into `advanceWeedSeedbank`/`weedSeedBankEntryAfterControl` and charge the 1,800¢/acre band through the weed-tool handler when the chosen guild is waterhemp.
 
-### PF10 — Medium — Ratios used to price settlement are fixed at 100,000¢/acre, not per-crop value
+**Positive regression:** A waterhemp pass on corn charges 1,800¢/acre and persists 0.85-efficacy seedbank return.
 
-**Evidence (src/farmbench/engine/pests.ts#PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE:343; src/farmbench/engine/crop-completion.ts:2201):** `pestSettlementEconomics` books preventable loss against a single fixed crop value, so the 'economic' figure attached to a harvested lot is a published band rather than the lot's own value. This is honest as provisional economics but must not be reported as realised per-acre profit.
+**Negative regression:** Today a herbicide pass charges 2,800¢ and seedbank growth is identical for waterhemp and a cosmetic weed.
 
-**Fix:** Pass the lot's settled crop value (`crop.base_price * yield`) into `pestSettlementEconomics` at harvest, or label the booked figure explicitly as a provisional band.
 
-**Positive regression:** two lots of different realised value price the same pressure differently.
+### WH3 — Medium — Settlement prices a fixed 100,000¢/acre crop value, not the lot's realised value
 
-**Negative regression:** today both price identically at 100,000¢/acre.
+**Evidence (source-verified):** `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` (`pests.ts:343`) is used at `crop-completion.ts:2201`, so any booked pest economics use a flat band rather than the corn/soybean lot's own value.
 
-### PF3 — Medium — `pestDegreeDayPressure` and `pestDailyGrowth` have no callers anywhere
+**Fix:** Pass the lot's settled crop value into `pestSettlementEconomics` or label the booking as a provisional band.
 
-**Evidence (src/farmbench/engine/pests.ts#pestDegreeDayPressure:543, #pestDailyGrowth:682; zero references outside their definitions (grep over `src/` and `tests/`)):** The design doc `lat.md/precision-agronomy.md:45-47` correctly calls these advisory, but they are exported with no tool, no live caller and no test caller. `pestLossBand` is likewise not directly called outside `pests.ts` (it is reached transitively through `pestSettlementEconomics` and `pestTreatmentDecision`).
+**Positive regression:** Two corn lots of different realised value price the same pressure differently.
 
-**Fix:** Either expose them through `field-work-advisory.ts#pestEpidemiologyAdvice` with an explicit advisory label, or delete the dead exports and update the doc so the advisory surface is honest.
+**Negative regression:** Today both price identically at 100,000¢/acre.
 
-**Positive regression:** an advisory tool returns a degree-day pressure and daily-growth band labelled `advisoryOnly:true`.
 
-**Negative regression:** assert no production module imports either symbol (current state) and that no settlement path prices them.
+### WH4 — Medium — `pestDegreeDayPressure` and `pestDailyGrowth` have no callers anywhere
 
-### PF5 — Medium — No beneficial organism targets the audited pest guilds
+**Evidence (source-verified):** `pests.ts#pestDegreeDayPressure:543` and `#pestDailyGrowth:682` have zero references in `src/` or `tests/`. `lat.md/precision-agronomy.md:45` correctly calls them advisory; the prompt treats this as a documented gap to expose, not a source defect.
 
-**Evidence (src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES:24-57 (targets only soybean_aphid, corn_rootworm, gray_leaf_spot), #beneficialSuppression:345-368, #cropRelevantBeneficialSuppression:320-342, #beneficialTargetsCrop:304-311; src/farmbench/tools/registry/field-work.ts:424):** `beneficialSuppression` and `cropRelevantBeneficialSuppression` are live and feed `fieldPestQuality`, but for these entities no profile lists their ids, so the factor is exactly 1 and `release_beneficials` refuses the crop before any charge. The scouting 'spray or beneficial release' enabling hint is therefore one-sided.
+**Fix:** Expose them through `field-work-advisory.ts#pestEpidemiologyAdvice` with an `advisoryOnly:true` label, or delete the dead exports and update the doc.
 
-**Fix:** Add target ids to `BENEFICIAL_PROFILES` where biologically defensible, or stop advertising `release_beneficials` as an enabling tool for crops with no targeted guild.
+**Positive regression:** An advisory tool returns a degree-day pressure and growth band explicitly labelled advisory.
 
-**Positive regression:** a release whose `targetPestIds` includes the entity id reduces `beneficialSuppression` below 1 and the settled quality rises.
+**Negative regression:** Assert no production module imports either symbol and no settlement path prices them.
 
-**Negative regression:** today a paid release on these crops is refused with `INCOMPATIBLE_BENEFICIAL` before any ledger post.
 
-### PF4 — Low — Advisory-only claim is stale for `projectResistanceTrajectory` and `pestLossBand`
+### WH5 — Medium — No beneficial organism targets the audited guilds
 
-**Evidence (src/farmbench/engine/agronomy.ts#fieldMoaResistance:333-337 (live via observe-alerts.ts:1515 and invariants.ts:500); src/farmbench/engine/pests.ts#pestSettlementEconomics:428 -> src/farmbench/engine/crop-completion.ts:2198):** The prompt's 'these helpers have no production callers' statement is no longer true for two of them: `projectResistanceTrajectory` seeds season-opening resistance in a production function, and `pestLossBand` prices real harvest settlement through `pestSettlementEconomics`. `lat.md/precision-agronomy.md:47` already reflects the former; the audit prompt text does not.
+**Evidence (source-verified):** `BENEFICIAL_PROFILES` (`beneficials.ts:24-57`) targets only soybean aphid, corn rootworm and gray leaf spot; `cropRelevantBeneficialSuppression` returns exactly 1 for waterhemp, and `release_beneficials` is refused by `beneficialTargetsCrop` before any charge.
 
-**Fix:** Update the stale prompt/reference text (not source) to name the live call paths, keeping `pestDegreeDayPressure`, `pestDailyGrowth` and `projectResistanceTrajectory`'s projection semantics correctly classified.
+**Fix:** Add a defensible waterhemp target to a beneficial profile, or stop advertising `release_beneficials` as an enabling tool for this guild.
 
-**Positive regression:** assert `fieldMoaResistance` returns a prior-year factor derived from `projectResistanceTrajectory`.
+**Positive regression:** A targeted release lowers `beneficialSuppression` below 1 on a corn field.
 
-**Negative regression:** assert `pestDegreeDayPressure` still has zero callers.
+**Negative regression:** Today a paid release is refused with `INCOMPATIBLE_BENEFICIAL` before any ledger post.
 
-### PF9 — Low — Provisional profile bands are not bound in `PROVISIONAL_REGISTER`
 
-**Evidence (src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER:53-985 (no pest-profile entries for the audited ids); src/farmbench/engine/pests.ts:93-94 (`provisional?: true`) and the inline comments at 187-191/237-238):** The entities are marked provisional only by the TypeScript flag and inline comments. No register row supplies an owner, tracking issue or `source-register` binding for their cost/efficacy/loss bands, so the provenance advertised by the flag is not machine-readable.
+### WH6 — Low — Waterhemp control bands are not bound as provisional machine-readable provenance
 
-**Fix:** Add one `PROVISIONAL_REGISTER` row per id (`pest-potato-pvy-cost-band`, `pest-waterhemp-control-band`, `pest-dry-bean-sclerotinia-loss-band`) with owner, issue and source-register binding.
+**Evidence (source-verified):** `PEST_PROFILES.waterhemp` carries no `provisional` flag and `PROVISIONAL_REGISTER` has no corresponding row, so the 1,800¢/0.85/0.30 bands are inline literals with no owner/issue/source binding even though they are estimate-grade.
 
-**Positive regression:** a provenance tool lists each band with its issue id and source binding.
+**Fix:** Add a `PROVISIONAL_REGISTER` row for the waterhemp control band and bind it to `SOURCE_REGISTER`.
 
-**Negative regression:** today a register lookup by these ids returns nothing (current defect).
+**Positive regression:** A provenance lookup returns the band with its issue id and source binding.
+
+**Negative regression:** Today the lookup returns nothing.
+
+
+### WH7 — Low — Advisory-only claim in the prompt is stale for three of five helpers (historical)
+
+**Evidence (historical):** `pestLossBand` is live via `pestSettlementEconomics` (`pests.ts:428`, `crop-completion.ts:2198`), `projectResistanceTrajectory` via `agronomy.ts:333`, and `pestTreatmentDecision` via `pests.ts:389`/`field-work-advisory.ts:163`. `lat.md/precision-agronomy.md:45-47` already reflects this; the prompt text does not.
+
+**Fix:** Update the stale prompt/reference text, keeping only `pestDegreeDayPressure` and `pestDailyGrowth` classified as dead advisory helpers.
+
+**Positive regression:** A reference re-read names the live call paths and confirms the two dead exports.
+
+**Negative regression:** Not a source defect — `historical`/stale-reference.
+
+
+
+## Now-fixed / resolved items (verified against current source)
+
+Predecessor finding **PF4** claimed the advisory helpers `pestLossBand` and `projectResistanceTrajectory` had no production callers. That claim is **resolved in current source** and is retained only as `historical`/stale-reference, not counted as a current defect:
+
+- `pestLossBand` now prices real harvest settlement via `pests.ts#pestSettlementEconomics:423-442` → `crop-completion.ts:2198`; `lat.md/precision-agronomy.md:45` already reflects this.
+- `projectResistanceTrajectory` now seeds season-opening resistance in `agronomy.ts#fieldMoaResistance:333-337` (live via `observe-alerts.ts:1515` and `invariants.ts:500`); `lat.md/precision-agronomy.md:47` already reflects this.
+- `pestTreatmentDecision` is live in `pests.ts#pestObservationAlerts:389` and `field-work-advisory.ts#pestEpidemiologyAdvice:163`.
+
+Only `pestDegreeDayPressure` and `pestDailyGrowth` remain genuinely caller-free, which the design doc declares advisory (`lat.md/precision-agronomy.md:45`) and the prompt explicitly treats as a documented gap to expose rather than a defect. `pests.ts` has mtime 2026-11-26 23:06, earlier than the dated pack (2026-11-27 18:45); no later source change to the pest engine was found, so the remaining findings were re-derived and re-verified rather than assumed from the prior report.
 
 ## Historical / stale-reference note
 
-Prior checked-in audit packs under `prompt_results/` are dated `historical` evidence. Where they disagree with current `src/farmbench`, the source is authoritative; stale claims are registered above with an exact fix and regression pair. No source, test, catalog, config, `lat.md/` or golden artifact was modified by this audit.
+Prior checked-in packs under `prompt_results/` are `historical` evidence; where they disagree with current `src/farmbench`, the source is authoritative. This re-run re-derived findings from current source first and only then checked the predecessor pack: the only predecessor claim resolved by later source is the advisory-only status of `pestLossBand`/`projectResistanceTrajectory`/`pestTreatmentDecision` (table above); all other predecessor gaps were re-verified as current and are restated here with exact current line numbers. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.

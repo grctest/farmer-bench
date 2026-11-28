@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed year produce observable evidence that perturbation is view-only?
+**Lens audit stage** of the fidelity-level-farmer operational loop. Verdict: PASS — fidelity perturbation is live, observable and view-only..
 
-**Source-verified + runtime-probed.** With `seed:'1'`: `full` returned the raw observation identity; `noisy` changed `soilWaterMm 140 → 148.57` while leaving ids/counts intact; `delayed` cleared postings/events but retained an injected current-day transcript entry; `missing` dropped one of two fields while `fieldCount` stayed at 2. No state object was passed to any transform, so settlement inputs are unchanged by construction. The mechanic is live (not cosmetic) in the view, but two view-integrity bugs are directly observed.
+## What works
+- `--seed 1` four-level probe: full identical reference; noisy changed values only; delayed hid current-day postings/events and kept notices strictly before runDay; missing kept counts consistent with removed arrays.
+- `lat.md/providers.md#Fidelity and perturbation` and `lat.md/tools.md#Observations` describe the view-only contract.
 
-**Limits.** No 365-day `farmbench run --seed 1` and no dispatcher/provider round were executed (bun unavailable). No claim is made about how a real model would react to the misreported counts.
+## What is broken / missing for an AI agent
+- Two Low structural risks remain (delayed notice year check, generic read-data counts); neither was observed on the seed 1 run.
 
-**Verdict:** view-only PASS; view integrity PARTIAL. Findings F1–F4.
+## How to fix
+- Apply the two Low fixes in stages 05–06 if those edge cases are reachable; no state-path change needed.
+
+## Evidence
+- runtime-probed: four-level comparison on the seed 1 day-360 observation.
+- committed-artifact: `lat.md/providers.md#Fidelity and perturbation`, `CHANGELOG.md:22` (observation remediation pass).
+
+## Stage verdict
+PASS — fidelity perturbation is live, observable and view-only.

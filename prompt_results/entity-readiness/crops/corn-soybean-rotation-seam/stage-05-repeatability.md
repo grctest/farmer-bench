@@ -1,29 +1,49 @@
-# Stage 5 — Repeatability and invariants (corn-to-soybean rotation seam)
+# Stage 5 — Repeatability
 
-**Stage verdict:** Not verifiable (runtime)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify bounds, invariant checks and replay safety.
 
-Repeat corn-soy-corn twice with safe failure and invariants.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / harvest / invariants |
+| Registration + availability predicate | field-work + market registry |
+| Handler | field-history.ts:17-29; state/invariants.ts#assertStateInvariants; state/invariants-extra.ts |
+| Engine mutation | Field history and ledger postings persist |
+| Scheduler / Night caller | Night settlement + invariant checks |
+| Persisted state + invariants | History + ledger + inventory |
+| Observation / alert | Specific rejection codes |
+| Ledger / NAV settlement | postLedgerEntry once |
+| Exact source symbols | field-history.ts:17-29; invariants.ts / invariants-extra.ts |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Invariants | source-verified | invariants.ts#assertStateInvariants; invariants-extra.ts#assertHistoryAndGradedLots | tick end | bounded records |
-| History bound | source-verified | field-history.ts#withFieldHistory:17-29 | four most recent seasons | out-of-order history is not explicitly rejected |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Four-season bound holds | field-history.ts:27 | source-verified | PASS |
+| 2 | Invariants run at ticks | invariants.ts / invariants-extra.ts | source-verified | PASS |
+| 3 | Replay can duplicate a crop-year row | field-history.ts:55 vs call sites | source-verified | GAP — CS-03 |
+| 4 | Fixed-seed four-year run | not executed | runtime-probed | NOT VERIFIED |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | CS-03 |
+| Repeatable and economical | GAP | NOT VERIFIED |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Not verifiable: no 365-day runs; out-of-order/missing history fails safe only insofar as helpers return null/0, not a named rejection code.
+- **CS-03 (Medium, open)** — Once-per-crop-year history dedupe helper has no external caller
+
+## Stage verdict
+
+Stage 5 verdict: repeatability is structurally supported but replay-deduped guard is unwired.

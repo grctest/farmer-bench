@@ -1,30 +1,49 @@
-# Stage 9 — Harvest execution, stems/bunches and grades (sunflower_flowers)
+# Stage 9 — Harvest execution, stem/bunch units and quality
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify handler, rollback and no oilseed conversion.
 
-Integer stem/bunch lot, unique id, florist grade, rollback.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `start_work_order` → harvest |
+| Registration + availability predicate | work-order registry + capability gate |
+| Handler | crop-completion.ts#applyFlowerHarvestCompletion:1250-1422; harvest.ts#harvestToInventory:547 |
+| Engine mutation | Bunch lot minted; soil debited; stand counter increments |
+| Scheduler / Night caller | Scheduler binds cutter/crew |
+| Persisted state + invariants | Inventory lot; field soil |
+| Observation / alert | Rejection codes + enablingTool |
+| Ledger / NAV settlement | Inventory posting |
+| Exact source symbols | crop-completion.ts:1347-1385; flower-contract.ts:25,87; market-sale-paths.ts:38-71 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Bunch lot | source-verified | crop-completion.ts:1347-1385 id L-<order id>, unit FLOWER_SALE_UNIT | harvestToInventory | integer bunch count |
-| Grade persisted | source-verified | flower-quality.ts grade ladder; crop-completion.ts:1331-1338 | quality overlay | a/b/c/cull on lot |
-| Rollback | source-verified | throw returns unchanged state | dispatcher | no lot minted |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Integer bunch lot | harvest.ts:582-588 | source-verified | PASS |
+| 2 | Florist grade persisted | crop-completion.ts:1375; grade-discounts.ts:61-64 | source-verified | PASS |
+| 3 | No bushel conversion | market-sale-paths.ts:38-71 | source-verified | PASS |
+| 4 | Rejected work rolls back | crop-completion.ts:1272-1282 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Caller cannot claim grade a for a damaged stem: grade is recomputed from persisted overlay.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 9 verdict: stem-cut execution is live and distinct from oilseed.

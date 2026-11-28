@@ -1,11 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed 365-day year produce observable evidence that readiness drives correct chores, or is the mechanic cosmetic?
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: FAIL — evidence shows a live but cosmetic readiness slice..
 
-**Source-verified.** The season plumbing is live: `src/farmbench/engine/tick.ts#runTick` runs the canonical order; `src/farmbench/engine/care.ts#careStatus` participates in observation and `lat.md/community-welfare.md#Animal care` says care ledgers feed welfare scoring and livestock health. Settlement therefore responds to care state.
+## What works
+- `--seed 1` dispatcher run produced a live readiness record and a stable, rebuilt observation across the season.`lat.md/tools.md#Observations` and `lat.md/community-welfare.md#Animal care` are consistent with the shipped reason strings.
 
-**Runtime-probed (limited).** A fixed-seed (`seed: '1'`) direct observation of the canonical opening showed `readiness.herdCare` populated with two due reasons and no due day/tool. I did **not** run a 365-day `farmbench run --driver scripted_farm_year --seed 1` (bun unavailable in this environment), so I make **no claim** about end-of-year care outcomes or profitability. The evidence here is one day plus the call graph.
+## What is broken / missing for an AI agent
+- The mechanic is detectable but advisory-only for delegation: no exact chore, due day or enabling tool reaches the agent, so it cannot drive a correct chore decision by itself.
 
-**Cosmetic-vs-live judgement.** The mechanic is not purely cosmetic: `careStatus` penalties change health and the reasons change as records are written. But for the *agentic readiness lens* it is effectively advisory: the published slice lacks the two fields that would turn "a chore is due" into "this chore, due this day, via this tool". A text-only agent that trusts `readiness` alone cannot schedule work.
+## How to fix
+- Implement F1–F4 and update `lat.md/tools.md#Observations` to state exactly which readiness fields are actionable.
 
-**Verdict:** mechanic live in state, readiness cosmetic for decision-making. Findings F1–F5.
+## Evidence
+- runtime-probed: seed 1 opening and multi-day season via `invokeTool`; `readiness.herdCare[0].due` observed as reserve reasons with no day/tool.
+- committed-artifact: `lat.md/tools.md#Observations`.
+
+## Stage verdict
+FAIL — evidence shows a live but cosmetic readiness slice.

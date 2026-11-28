@@ -1,11 +1,12 @@
-# Argument / schema fuzz farmer — testing readiness
+# Argument / schema fuzz farmer — re-audit (current tree)
 
-Role: fuzzing client enumerating the tool registry (no live provider). Send no args, wrong types, aliases, unknown keys, oversized arrays and blank required alternatives; predictable rejections are passes, crashes or silent acceptance are findings. Seed `1`.
+Re-run of testing prompt 15 against current `src/` and non-test `lat.md/` docs. Provider-free, fixed seed `1`; no live model provider. No source/test/config/schema/golden/`lat.md` edits.
 
-Docs consulted: `lat.md/tool-domains.md#Registry groups`, `#Schema fallbacks`, `#Argument normalization`, `#Result codes`, `lat.md/tools.md#Tool registry`, `lat.md/error-model.md#Error taxonomy`, `lat.md/public-api.md#Tool envelopes`, `lat.md/runner-internals.md#Guards, limits, and validation`, `lat.md/tool-catalog.md`, plus other non-test `lat.md/*.md` (headings pass) and `README.md`.
+## Bottom line
+The tool surface is robust: 502 registered tools, closed provider schemas, no crashes or half-applied mutations, stable `ok`/`rejected` envelopes. Runtime probing disproves the earlier claim that dispatch accepts arbitrary unknown keys — `get_observation{totally_unknown_key:1}` is now rejected. Remaining gaps: many declared argument keys have unbounded `{}` schemas in both views, `canonicalToolCode` is still not applied at the dispatch seam, alias normalization runs after validation, and `binId` is advertised but not aliased.
 
-Evidence labels: **S** source-verified; **R** runtime-probed on a source copy with seed 1; **STALE** earlier claim now contradicted by current code.
+## Evidence legend
+`[source-verified]`, `[runtime-probed]`, `[committed-artifact]`. All runtime results below were regenerated in this pass.
 
-Area docs: `schema-coverage.md`, `alias-normalization.md`, `error-stability.md`, `boundaries.md`, `envelopes.md`, `phase-availability.md`, `discoverability.md`; ranking in `findings-and-fixes.md`; probes in `verification.md`.
-
-Verdict: the provider facade is fully closed and hand-written schemas enforce types, but generated dispatch schemas remain permissive — the single highest-value defect. Canonicalisation is implemented but not applied at the dispatcher seam.
+## Areas
+[Schema coverage](schema-coverage.md) · [Alias normalization](alias-normalization.md) · [Error stability](error-stability.md) · [Boundaries](boundaries.md) · [Envelopes](envelopes.md) · [Phase/availability](phase-availability.md) · [Discoverability](discoverability.md) · [Verification](verification.md) · [Findings](findings-and-fixes.md)

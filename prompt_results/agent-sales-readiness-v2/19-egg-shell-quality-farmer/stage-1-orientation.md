@@ -1,19 +1,7 @@
 # Stage 1 — Orientation
 
-Check: Does `buildObservation` expose shell quality, housing tier and egg sale terms before marketing?
+Design intent: `lat.md/livestock.md` and `lat.md/community-welfare.md#Housing and pasture` require shell quality, housing tier and egg sale terms before marketing.
 
-## What works
+Current source: `shellQualityPct` is published by `tools/registry/poultry.ts:248` and alerted by `engine/poultry.ts:640-644` ("shell quality … eggs grade below top price"). However `buildObservation`'s sales slices (`observe-views.ts:602+`) carry no shell or housing multiplier — F19-02. The authoritative quote is available via `get_spot_quote` (`quotes.ts:109`) for lot-based sales.
 
-`buildObservation` (`src/farmbench/engine/observe.ts:2280-2287`; sales slices at `observe-views.ts:601`) publishes livestock/cull and credentials views but no egg-shell/housing sale slice. The `poultry` tool reports `shellQualityPct` on batch rows (`src/farmbench/tools/registry/poultry.ts:248`) and `housing` rows are exposed through `getHousingGuide` (`tools/registry/foundation.ts:240-316`). [[lat.md/community-welfare#Housing and pasture]]
-
-## What is broken or missing for an AI agent
-
-An agent cannot see `shellQualityPct`, `eggHousingPremium` or the payable `productQualityMultiplier` before calling `sell_product`. [[lat.md/livestock#Poultry lifecycle and hatchery]] describes shell drift but not a sale-facing readout.
-
-## How to fix
-
-Add an egg sale slice with `shellQualityPct`, `housingKind`, `eggHousingPremium`, `productQualityMultiplier` and enabling tool `sell_product`.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **partial.** Shell/housing data exist in tools but not in the sales observation. Fix: add an egg sale slice with `shellQualityMultiplier`, `housingTier`, `eggPremiumMultiplier` and `enablingTool: 'sell_product'`. [source-verified]

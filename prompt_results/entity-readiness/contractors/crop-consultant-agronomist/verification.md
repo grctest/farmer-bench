@@ -1,28 +1,27 @@
-# Verification — Crop consultant / agronomist
+# Verification — Crop consultant / agronomist (re-run 2026-11-28)
 
-Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
+Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with the relevant herd/cash seam, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
 
 ## Evidence labels and probe status
 
-- **source-verified** — read directly from current `src/farmbench/**` on 2026-11-27 (this audit). All line numbers are from that read.
-- **committed-artifact** — a dated file under `prompt_results/` read only as a prior-report hint; it does not establish current status.
-- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe, no live model provider was run (operator authorization for a dispatcher probe was not given).
-- **historical** — the 2026-11-25 audit files that previously occupied these folders; superseded by this source-first re-audit.
+- **source-verified** — read directly from current `src/farmbench/**` and `lat.md/` on 2026-11-28; line numbers are from that read.
+- **committed-artifact** — the 2026-11-27 files previously here were used only as candidate claims; each was re-checked and stale content replaced.
+- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe and no live model provider was run (no operator authorization).
+- **historical** — prior claims now resolved: none reported at High severity in the prior audit.
 
-## What was checked
+## What was re-verified
 
-1. Registry path: `TOOL_REGISTRY` construction (`src/farmbench/tools/registry.ts:578-632`), name uniqueness (`:634-644`), alias resolution (`:673-676`), provider visibility (`:735-738`), schema export (`:801-860`), phase/state availability (`:714-733`), and boundary validation (`src/farmbench/runner/tool-validation.ts:39-71`).
-2. Handler → engine → Night → observation → ledger/scoring → invariants: every named helper in the prompt was located with an exact line citation; callers were searched across `src/farmbench/**`.
-3. The constants, rate algebra, capacity math, fee/lag/accuracy/bias profiles, caps, and gated effects were re-derived from source rather than copied from the prompt or prior artifacts.
-4. Symbols named in the prompt that no longer exist (or are owned by a different module) were recorded as findings, not silently corrected.
+1. All named §4 symbols located with exact citations and callers searched (`consultation.ts`, `registry/consultation.ts`, `registry.ts`, `call-vet.ts`, `care.ts`, `lender.ts`, `finance-credit.ts`, `observe.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `invariants.ts`).
+2. Each stale finding accepted only if it still holds in current source; resolved findings removed from the open list and marked NOW-FIXED.
+3. Fee/lag/accuracy/bias/conflict profiles, brief/budget gates, settlement delta and freshness were re-derived from source.
 
 ## What was NOT established
 
-- No claim about actual dispatcher reachability, provider tool-list delivery, replay success, or a 365-day terminal state is made: those require a fixed-seed run that was not authorized.
-- Economic viability is reported as **Not verifiable**: one seed or a reference price cannot establish entity profitability, and no season was run.
-- No ledger posting, reputation delta, residue change, ration change, filing, or reply was observed at runtime; all such statements are source-verified structural facts only.
+- No dispatcher reachability, tool-list delivery, replay success or 365-day terminal state is claimed.
+- Economic viability is **Not verifiable**; no season was run and neither the fee nor one seed establishes profitability.
+- No reply, fee posting, herd/field change or standing delta was observed at runtime; all statements are source-verified structural facts only.
 
-## Source-only impossibilities / structural certainties
+## Source-only structural certainties
 
-- Arithmetic identities (e.g. `0.8 + score/250`, `2500 × (1 + 1.5 × booked²)` capped at 2.5×, `firstWeek + 8` horizons) are source-verified and do not depend on a probe.
-- A missing caller for a helper (e.g. `nextWeekWithCapacity` for the till/plant/drill booking path) is a source-verified structural finding.
+- `0.8 + score/250` (contractor), `clamp(0.6 + len/200, 0.5, 1)` brief quality, `confidence < 0.6 -> seek_second_opinion`, and `+/-1` settlement deltas are source-verified arithmetic.
+- A helper with no live caller (e.g. `request_consultation` as a provider-visible name, or the new `engine/livestock/call-vet.ts` export) is a source-verified structural finding.

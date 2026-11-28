@@ -1,14 +1,9 @@
 # Stage 6 — Sale call
 
-**Question.** Is `sellLivestock` exposed through the dispatcher with no counterparty and caller prices rejected? **Verdict: WORKS.**
+`manage_livestock action='sell'` is exposed, reachable through the dispatcher, and settles an engine quote. Caller prices and premium class assertions are refused or echoed as ignored.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV][RP]`.** The tool is registered in `tools/livestock/livestock.ts#livestockToolEntries` and dispatched through `LIVESTOCK_ACTION_HANDLERS.sell` (`registry-livestock.ts:2495-2503`). Provider schemas expose `action`, `herdId`, `head`, `animalIds`, `transport`, `transportHours`, `cullClass`, `monthsLate` (`tools/input-schema-fallbacks.ts:351,585,755,784,785`) and remove `priceCentsPerHead` (`:262`). A seed-1 probe with `priceCentsPerHead:99999999` returned `code:'OK'`, `priceSource:'cull-value-default'`, `priceCentsPerHead:120`, `ignoredArgs:['priceCentsPerHead']` and 335 cents net cash. Commission (`commissionBps:200`) and shrink are engine-owned; caller `commissionBps`/`shrinkPct` are echoed in `ignoredArgs`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Rejected args `[SV]`.** A caller `cullClass` with a discount >= the state class, or `monthsLate` earlier than state, is pushed to `rejectedCullArgs` (`:2191-2209`). Bad `head` (non-integer, <=0 or > herd head) returns `VALIDATION_ERROR` (`:2224-2230`).
 
-- `[SV]` `sellLivestock` (`registry-livestock.ts:2151`) is dispatched by `manage_livestock action='sell'` -> `LIVESTOCK_ACTION_HANDLERS.sell` (`:2495-2503`); `'sell'` advertised at `:2469-2493`; fallback schema admits `head`, `cullClass`, `monthsLate`, price/transport keys (`src/farmbench/tools/input-schema-fallbacks.json`, `manage_livestock`).
-- `[SV]` Caller prices parsed only into `ignoredArgs` (`:2161-2174`); commission/shrink marks ignored (`:2234-2245`); engine curve used (`:2211-2223`).
-- `[SV]` `counterpartyId` optional in movement note (`:2377-2379`); no counterparty path by design (comment `:2161-2163`).
-- `[SV]` Deadstock scoped ids rejected before cash (`:2268-2289`).
-
-No dispatch defect. **Fix (optional):** include `cullQuoteForHerd(...).priceCentsPerHead` in the result for quoted-vs-settled comparison.
+**Caveat `[RP]`.** The economic effect on a prime layer cull is small (120 cents/head before transport); the value flow is real but thin. This is economics, not a wiring defect.

@@ -1,22 +1,17 @@
-# Stage 07 — Failure modes and recovery — fertilizer-p2o5 / fertilizer-k2o
+# Stage 07 — Failure modes and recovery (P2O5/K2O)
 
-**Verdict: Partial (source-verified).**
+**Intent.** Insufficient inventory/cash, out-of-window, wrong crop/unit, forged rate, duplicate -> specific non-destructive rejection.
 
-## Evidence matrix
+| Guard | Result | Recovery |
+|---|---|---|
+| Insufficient cash/inventory | cash/inventory gates | `order_input` |
+| Out-of-window | window/cut-off gate in work order | replan |
+| Wrong crop/unit | `VALIDATION_ERROR` | corrected product |
+| Forged rate / expiry | caller-supplied values accepted | F-I1, F-I2 |
+| Duplicate | work-order/effect guards | replay-safe |
 
-| Guard | Code | Non-destructive | Source |
-|---|---|---|---|
-| Unknown product | `UNKNOWN_ID` | yes | inputs.ts:157-159; registry-work-orders.ts:913-919 |
-| Insufficient funds | `INSUFFICIENT_FUNDS`/`COD_REQUIRED` | yes | input-market.ts:764-771; inputs.ts:400-409 |
-| Invalid rate / unit | `VALIDATION_ERROR` | yes | registry-work-orders.ts:940-948, 967-985 |
-| Top-dress past cut-off | `TOP_DRESS_CUTOFF` | yes | registry-work-orders.ts:1012-1030 |
-| Expired stock | `EXPIRED_PRODUCT` (overrideable) | yes | registry-work-orders.ts:1036-1065 |
-| Duplicate application | consumed inventory gate | yes | crop-operations.ts:398-431/483-529 |
+**Non-destructive (source-verified):** validation returns original state; delivery-lot guard prevents double posting.
 
-## Trace
+**Evidence matrix:** state guards [source-verified Pass]; caller-label gaps [source-verified F-I1/F-I2]; non-destructive [source-verified Pass].
 
-- Insufficient inventory or cash, wrong crop/unit and caller-forged (non-positive/NaN) rates are rejected before any state change. A top-dress past cut-off is refused with a specific code.
-- **Caller-controlled expiry (F-I1):** `expiredStock`/`expiryDay` and `expiredOverride` are work-order args (nutrient-timing.ts:340-353), so an agent can omit the label or pass `expiredOverride:true` to bypass the block; persisted inventory lots are not consulted for expiry.
-- **No upper rate bound (F-I2):** any positive finite rate is accepted (subject to available inventory), so over-application is bounded only by cost/penalty, not by a published maximum.
-
-No runtime probe.
+**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + each guard named + enabling tool; - rejected application leaves soil/cash unchanged.

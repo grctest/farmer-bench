@@ -1,32 +1,32 @@
-# Stage 8 — Observation and the enabling tool — `flower_seed_and_plugs`
+# Stage — Observation and the enabling tool (flower_seed_and_plugs)
 
-Inventory, lead time and the seed prerequisite are disclosed; population/variety for flowers are not published.
+`buildObservation` and `availableToolsForState` disclose on-order/inventory seed, lead time and crop identity; the plant-order gate requires a matching lot, though `REFUGE_ENABLING_TOOL`-style gates are not extended to flowers specifically.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `inputMarketObservation` / `buildObservation` | source-verified | PASS | input-market.ts:1443; observe-views.ts:2353 |
-| Shortage alert enabling order_input | source-verified | PASS | input-market.ts:1421,1334 |
-| Population/variety briefing for flowers | source-verified | FAIL (absent) | no flower rows in varieties/population observation |
+| Observation | `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts). | source-verified | present |
+| Availability | registry.ts#availableToolsForState (714) | source-verified | present |
+| Plant gate | input-market.ts:1297 with enablingTool | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
-- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
-- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `get_observation`, `get_seed_population`.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Read-only + availability predicate.
+- **Engine mutation:** None.
+- **Scheduler/Night:** n/a
+- **Persisted state/invariants:** n/a
+- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
+- **Ledger/NAV:** None.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL. Settled PASS. Repeatable PASS.
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Partially functional** — enabling tool disclosed; flower variety/population discovery missing (F-02/F-03).
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

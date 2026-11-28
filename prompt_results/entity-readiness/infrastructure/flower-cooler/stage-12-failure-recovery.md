@@ -1,21 +1,15 @@
-# Stage 12 — Failure modes and recovery
+# Stage 12 — Failure modes and recovery (flower cooler)
 
+**Intent.** Force each guard: cash, duplicate build, over-capacity, failed cooler, warm hold, power/weather damage, out-of-window repair, cull sale and stale structure; each specific and non-destructive.
 
-**Verdict: Not functional (source-verified).** The prompt's required guards are mostly inapplicable because no cooler exists; where an adjacent guard exists it is partial.
-
-## Evidence matrix
-
-| Guard | Status | Source |
+| Guard | Current source | Result |
 |---|---|---|
-| Insufficient cash for cooler build | N/A (no build tool) | stage 2 |
-| Duplicate build | N/A | stage 2 |
-| Over-capacity entry | absent | stage 3 |
-| Failed cooler | absent | stage 7 |
-| Warm hold | partial: warm lots decay, no refusal | flower-quality.ts:141-151 |
-| Power/weather damage to cooler | absent | stage 7 |
-| Out-of-window repair | absent | stage 7 |
-| Cull-lot sale refusal | Pass: grade-aware sale | grade-discounts.ts:21 |
+| Insufficient cash / duplicate build | no cooler build path exists | Fail (F-C4) |
+| Over-capacity / failed / warm cooler | no cooler capacity/failure/setpoint asset; `holdFlowers` guards only lot identity/quantity | Fail (F-C2/F-C5) |
+| Power/weather damage | no cooler asset to damage | Fail (F-C5) |
+| Out-of-window repair / stale structure | no cooler state | Fail (F-C1) |
+| Rejected cull sale | sale price from grade; cull discount applies via `GRADE_DISCOUNTS` | Pass (lot-level) |
 
-## Trace
+**Evidence matrix:** missing cooler guards [source-verified F-C2/F-C4/F-C5]; lot-level guards [source-verified Pass]; cull discount [source-verified Pass].
 
-The only working guard in this list is the market-side grade gate: a cull lot cannot settle at florist_a prices (`GRADE_DISCOUNTS`, stage 6). For a warm hold there is no refusal — the lot silently decays — so an agent can lose grade with no specific rejection or enabling tool. No path mints cash because no cooler money path exists at all. **F-C2/F-C3**.
+**Findings:** F-C2 (High), F-C4 (High), F-C5 (Medium). No mint path exists because no cooler mechanics exist; after implementation each guard must be non-destructive. **Regression:** + (post-fix) every guard named + enabling tool, no mint/half-cooling/stranded bunches; - healthy path unaffected.

@@ -1,43 +1,39 @@
-# Stage 3: Minerals — colostrum-neonatal-farmer
+# Stage 3: Minerals — colostrum-and-neonatal farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior CN-B closed.
 
 ## Scope
 
 `manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units, Night balancing and real correction of flags.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `minerals`/`mineral`/`mineral_supplement`/`deficiencies` follow-up aliases | source-verified |
-| State-derived flags | `deficienciesFollowup` calls `deriveMineralDeficiencies(herd)` and echoes caller flags as `ignoredArgs` | source-verified |
-| Lot gate | `mineral-mix` and `sheep-mineral` are the accepted product ids | source-verified |
-| Dose math | `mineralBalancingDose` and `applyMineralTick` consume inventory and clear flags | source-verified |
-| Report | `mineralStatus`/`mineralBalanceReport` publish corrected state | source-verified |
-| Ledger | Supplement paths post cash where priced | source-verified |
-| Guard paths | Unknown product/lot and non-positive quantity are rejected | source-verified |
-| Invariants | Livestock invariants bound health/mineral state | source-verified |
+| Exposed | `minerals` action registered | source-verified |
+| Reachable | Herd + inventory prerequisites | source-verified |
+| Executed | `mineralBalancingDose`/`applyMineralTick` run at Night | source-verified |
+| Effective | Deficiency flags derived from `mineralStatus`, not caller-asserted | source-verified |
+| Observable | `minerals` in herd status | source-verified |
+| Settled | Inventory/cash postings for purchased minerals | source-verified |
+| Repeatable | Night cycles correct flags | source-verified |
 
 ## Positive path
 
-A diagnosed deficiency is derived from state, a supplement lot is consumed and the Night tick clears the flag.
+A dosed deficiency is corrected on the next Night and the flag clears in status.
 
 ## Negative / guard path
 
-A caller cannot assert a deficiency on a healthy herd; prior CN-B (caller-invented flags) is **closed**.
+No deficiency or no inventory keeps flags neutral and refuses unnecessary dosing.
 
 ## Exact source citations
 
-- src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup#deficienciesFollowup#manageLivestockFollowups
-- src/farmbench/engine/livestock-nutrition.ts#mineralBalancingDose#applyMineralTick#deriveMineralDeficiencies
+- src/farmbench/engine/livestock-nutrition.ts#mineralStatus#mineralBalancingDose#applyMineralTick
+- src/farmbench/tools/livestock/registry-livestock-followups.ts (mineral follow-ups)
+- src/farmbench/tools/registry/foundation.ts#herdStatus (minerals)
 
 ## Evidence labels
 
-**source-verified** for all rows; prior CN-B lead **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

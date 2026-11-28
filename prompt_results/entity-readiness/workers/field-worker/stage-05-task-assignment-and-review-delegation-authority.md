@@ -1,40 +1,36 @@
-# Stage 5 — Task assignment and review/delegation authority
+# Stage 5 — Task Assignment And Review Delegation Authority
 
-**Stage verdict: Partially functional.** Field work orders bind through `TASK_KIND_SPECS` and `delegateWorkOrder`; `verifyTask` allows owner or foreman review with autonomy policy, and foreman allowlist covers fence/ditch but not scouting.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | `delegate_work_order` and `verify_task` registered once (source-verified) |
-| Reachable | PASS | Owner or configured foreman; queued/proposed orders only (source-verified) |
-| Executed | PASS | `delegateWorkOrder` binds `operatorId` (source-verified) |
-| Effective | PASS | Qualification callback rechecks operator (source-verified) |
-| Observable | PASS | `WORK_ORDER_DELEGATED` notice and status tool (source-verified) |
-| Settled | PASS | Rejected binding returns unchanged state (source-verified) |
-| Repeatable | PASS | Review reopen path exists (source-verified) |
+| Exposed | PASS | delegation tool once (src/farmbench/tools/registry/delegation.ts) |
+| Reachable | PASS | owner allowlist reachable |
+| Executed | PASS | bind via TASK_KIND_SPECS |
+| Effective | PASS | rejected bind rolls back |
+| Observable/recoverable | PASS | review/backlog observable |
+| Settled/durable | PASS | state persists |
+| Repeatable/economical | PARTIAL | no full-season probe |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `delegateWorkOrder` checks fatigue/injury/spend/qualification | `src/farmbench/engine/delegation.ts:590-650` | source-verified |
-| `verifyTask` owner-or-foreman with autonomy | `src/farmbench/engine/delegation.ts:221-320` | source-verified |
-| `FOREMAN_TASK_ALLOWLIST` excludes `scouting_transect` | `src/farmbench/engine/delegation.ts:428-440` | source-verified |
-| `FOREMAN_BLOCKED_OPERATIONS` = spray/harvest | `src/farmbench/engine/delegation.ts:441-454` | source-verified |
-| `ORG_OWNER_ID = 'W-owner'` | `src/farmbench/engine/delegation.ts:30` | source-verified |
+| `FIELD_WORK_MIN_SKILL=0.5` shared by scheduler and chore gating | `src/farmbench/engine/labour-ramp.ts:13; src/farmbench/engine/scheduler/index.ts:231,328` | source-verified |
+| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
+| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `delegate_work_order` (`delegation` registry), `verify_task`. _[source-verified]_
-- **Handler.** `delegateWorkOrder` requires `queued`/`proposed`, employed, fatigue<90, no injury, spend authority, and optional `isQualified`. _[source-verified]_
-- **Engine mutation.** Sets `workOrders[i].operatorId`; emits notice. Failure returns original state — no phantom completion. _[source-verified]_
-- **Scheduler / Night.** `operatorQualifiedForOperation` is passed as `isQualified` by callers; re-checked at activation. _[source-verified]_
-- **Observation.** `get_delegation_status` and `get_task_queue` expose blockers. _[source-verified]_
-- **Ledger / NAV.** No money moves at binding; failed critical pay withheld at Night via `settleWorkerPay`. _[source-verified]_
-- **Exact symbols.** `delegateWorkOrder`, `verifyTask`, `FOREMAN_TASK_ALLOWLIST`, `FOREMAN_BLOCKED_OPERATIONS`, `setAutonomyPolicy`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221), `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30). _[source-verified]_
+- **Engine mutation.** Field work binds above `FIELD_WORK_MIN_SKILL`; rejected bind consumes no hours. _[source-verified]_
+- **Observation / alert.** `readiness.reviewBacklog` in `src/farmbench/engine/observe.ts:2706-2713`. _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Delegation and review are wired with specific rejection codes and safe rollback; crop scouting is not foreman-delegable, matching the prompt's expectation. No stage-specific defect beyond the shared ramp/recovery caveats.
+Field work orders bind and review is live; guard paths must be runtime-probed for rollback (FW-07).

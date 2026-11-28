@@ -1,17 +1,20 @@
 # Stage 4 — Stale alert timing
 
-**Claim under test:** confirm `imageryAlerts` fires only after expiry, not before or only at expiry.
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS — pre-expiry warning and post-expiry staleness both observable..
 
-**Source-verified.** `src/farmbench/engine/imagery.ts#imageryAlerts` (lines 356–372) filters `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` where `IMAGERY_EXPIRY_WARNING_DAYS = 2` (line 82). The `days <= 2` branch includes days 2, 1, 0 (fresh-but-near-expiry) as well as all negative (stale) days. Severity is `medium` before/on expiry and `low` once stale. This **contradicts the suspected seam** — alerts deliberately start before expiry, as `lat.md/crops.md#Precision imagery and decision support` line 93 states ("Alerts fire from `IMAGERY_EXPIRY_WARNING_DAYS` (2) days before expiry so the reading can be refreshed").
+## What works
+- `src/farmbench/engine/imagery.ts#imageryAlerts` (362–378) fires when `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` (=2, line 83) — i.e. **before** expiry. Severity is `medium` pre-expiry and `low` once stale.
+- Live caller: `observe-views.ts#buildObservationTail` (2930) folds `imageryAlerts(state)` into `allAlerts`.
 
-**Runtime-probed (`seed:'1'`, day 8):**
-| `validUntilDay` | daysToExpiry | fresh | alert message | severity |
-|---|---|---|---|---|
-| 20 | +12 | true | *(none)* | — |
-| 10 | +2 | true | "expires in 2 day(s)" | medium |
-| 7 | −1 | false | "is stale" | low |
-| 6 / 5 / 3 | −2 / −3 / −5 | false | "is stale" | low |
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-Pre-expiry firing is confirmed. Caveat: stale alerts persist indefinitely at `low` severity (no escalation for a long-lapsed reading). F2 (Low).
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** PASS — suspected "after-expiry-only" seam is disproved by source and probe.
+## Evidence
+- source-verified: `engine/imagery.ts#imageryAlerts`, `#IMAGERY_EXPIRY_WARNING_DAYS` -> `engine/observe-views.ts#buildObservationTail`.
+- runtime-probed: ordered day 1 (valid to 15); day 14 alert `expires in 1 day(s)` (medium); day 16 alert `is stale` (low), `daysToExpiry: -1`.
+
+## Stage verdict
+PASS — pre-expiry warning and post-expiry staleness both observable.

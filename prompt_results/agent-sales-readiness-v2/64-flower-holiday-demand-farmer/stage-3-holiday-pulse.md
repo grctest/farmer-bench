@@ -1,15 +1,11 @@
 # Stage 3 — Holiday pulse
 
-Intent: `seasonalMarketFactor` must place a flower-specific holiday pulse into the quoted close on documented days (`lat.md/events-markets#Markets and prices`, `lat.md/flowers#Markets and settlement`).
+**Stage verdict: works; uncalibrated.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO`). Source-verified below.
+Intent: `lat.md/events-markets.md#Markets and risks#Markets and prices`.
 
-**Source symbols inspected:** `DEFAULT_PRICE_PROFILES` (`engine/markets.ts:247-356`), `seasonalMarketFactor` (`:433-457`), `stepMarketPrices` target (`:520-526`), `marketPrice`/`marketPriceForLot` (`:537-555`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` on day 45 and day 130; fixed seed 1.
+- Observed ledger delta: no fresh probe (Bun absent); committed proxy delta 4,946c seed 3 (**committed-artifact**) is not split by pulse day, and the pulse amplitude is an unverified literal (F-02).
+- Source symbols inspected: `engine/markets.ts#DEFAULT_PRICE_PROFILES` (`:247-356`) — `cut_flowers` peak day 45 / base 650c (`:344-349`), `sunflower_flowers` peak day 130 / base 900c (`:350-355`); `#seasonalMarketFactor` (`:433-457`); `:520-526` applies the target to the close.
 
-- The suspected "no ornamental profile" seam is **false**. `cut_flowers.basePriceCents = 650`, `preHarvestPeakDay = 45` (Valentine's), `harvestPeakDay = 250`, `unit: 'bunch'` (`markets.ts:344-349`); `sunflower_flowers.basePriceCents = 900`, `preHarvestPeakDay = 130` (Mother's Day), `harvestPeakDay = 215` (`markets.ts:350-355`).
-- `seasonalMarketFactor` turns those into a `1 + 0.04 × exp(−0.5(d/45)²) − 0.10 × exp(−0.5(d/36)²)` multiplier (`:452-456`); `stepMarketPrices` multiplies `basePriceCents × seasonalFactor` into the target close (`:520-526`). The pulse therefore reaches the same `pricesCents` that sale tools read.
-- The pulse magnitude is provisional: the profile comment at `:339-343` says "Provisional magnitudes pending a flower buyer quote", and `lat.md/flowers#Catalog identity and units` marks all flower provenance `estimate`/`low`.
-
-**Verdict:** `works` for pulse wiring; `uncalibrated` for magnitude (F-02, Medium).
-
-**Findings:** F-03.
+Flower-specific pulses reach the quoted close. The "no flower profile" finding is **fixed**; the remaining defect is provenance/calibration (F-02).

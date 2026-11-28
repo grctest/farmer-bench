@@ -1,88 +1,32 @@
-# Step 2 — Enrich in place
+# Step 2 — Proposed in-place Purpose/Owner/Sync rewrites
 
-Each flagged comment is to be rewritten **in place** with three fields, per `CONTRIBUTING.md:39-42`: Purpose (who reads it / what decision it supports), Owner (module or domain that owns the definition and invariants), Sync (filenames, ordering, units, authority or ranges that must stay consistent). No comment is deleted and no code line is changed.
+Every rewrite below is text-only and must leave the adjacent `// @lat:` line (if any) in place. No value, ordering, or export changes. [source-verified]
 
-## Proposed rewrites (text only; not applied)
+## PHASE_WINDOWS — `src/farmbench/engine/clock.ts:19-20`
 
-**`src/farmbench/catalog/provisional.ts:26` — `provisional`**
-```
-/**
- * Marks a catalog value whose authority is unresolved.
- * Purpose: lets catalog lint and calibration reports separate estimate/low data
- * from calibrated truth without changing the numeric value.
- * Owner: catalog/provisional.ts; every tagged value keeps its provenance block.
- * Sync: constantId must match the calibrated catalog register; never promote a
- * provisional value to truth here.
- */
-```
+Current: `/** Phase windows and provisional action budgets. */`
+Proposed: Purpose — drives the operator clock and per-phase dispatcher round budget; read by `MAX_ROUNDS_PER_DAY` and phase-close logic. Owner — `engine/clock.ts`. Sync — `startHour`/`endHour` are local clock hours in `[0,24)` with night wrapping (6–12, 12–17, 17–21, 21–6); `maxRounds` is a **round** budget, not hours, and must stay in lockstep with `maxRoundsForPhase` and the round-limit tests. [source-verified]
 
-**`src/farmbench/cli/commands/replay.ts:76` — `runReplay`**
-```
-/**
- * Dumps a stored run's metadata, score, day logs and snapshot frames.
- * Purpose: operator inspection of sealed evidence without re-running the engine.
- * Owner: cli/commands/replay.ts; read paths go through withSingleRun.
- * Sync: single-run guard and JSON envelope shape must match report/timeline;
- * exit 2 is reserved for argument-shape errors.
- */
-```
+## provisional — `src/farmbench/catalog/provisional.ts:25-26`
 
-**`src/farmbench/engine/ancillary-income.ts:203` — `requireNonNegative`**
-```
-/**
- * Rejects non-finite or negative money-like inputs before an ancillary posting.
- * Purpose: keeps a bad side-income amount from reaching the ledger as NaN.
- * Owner: engine/ancillary-income.ts domain guards.
- * Sync: throws RangeError with the caller's field name; values are cents or
- * physical amounts in the unit named by the caller, never branded Money here.
- */
-```
+Current: `/** Provisional. */`
+Proposed: Purpose — tags an estimate with owner, tracking issue and source-register binding so no number is mistaken for calibrated truth. Owner — catalog provisional register. Sync — `constantId` must match a calibrated source-register constant; `unit`, `sourceId`, `limitation` are now first-class fields on `ProvisionalEstimate` (`:6-18`) and must be filled; never promote a provisional value by changing this helper. [source-verified]
 
-**`src/farmbench/engine/crop-quality.ts:38` — `clamp`**
-```
-/**
- * Bounds a crop-quality factor to [min, max].
- * Purpose: keeps grading factors inside the range the scoring and market
- * night passes assume when they multiply them.
- * Owner: engine/crop-quality.ts local helper.
- * Sync: bounds are dimensionless factors (0..1 unless a caller states
- * otherwise); do not use for money, which has its own safe-integer guards.
- */
-```
+## pollinationContribution — `src/farmbench/engine/bees.ts:356-358`
 
-**`src/farmbench/engine/care.ts:548` — `daysSince`**
-```
-/**
- * Whole crop-year days between a care task and the current clock.
- * Purpose: ages recent care tasks for herd-work gating and welfare reporting.
- * Owner: engine/care.ts; clock basis is core/calendar.ts yearIndex/day.
- * Sync: returns null when the task has no dated clock; never substitute wall
- * clock time (design-decisions#Determinism first).
- */
-```
+Current: `/** Returns pollination contribution score. */`
+Proposed: Purpose — feeds apiary relevance/observation, not NAV. Owner — `engine/bees.ts`. Sync — dimensionless score = `healthPct × population`; `healthPct` is 0–100 and population is a count, so the product is not a physical unit; do not compare it with money or yield quantities. [source-verified]
 
-**`src/farmbench/core/units.ts:123` — `tonnesToKilograms`**
-```
-/**
- * Converts metric tonnes to kilograms for agronomy and market quantities.
- * Purpose: one canonical mass conversion shared by catalog schemas and tools.
- * Owner: core/units.ts CANONICAL_UNITS mass dimension.
- * Sync: factor is exactly 1000 kg/t; pair with kilogramsToTonnes, keep the
- * result a physical mass — never a Money value.
- */
-```
+## daysSince — `src/farmbench/engine/care.ts:547`
 
-**`src/farmbench/engine/bees.ts:357` — `pollinationContribution`**
-```
-/**
- * Relative pollination score from colony health and population.
- * Purpose: ranks apiary placements for the bloom-window contract tool.
- * Owner: engine/bees.ts apiary domain.
- * Sync: dimensionless score (healthPct × population, no additional unit);
- * changing the scale changes contract eligibility, not honey yield.
- */
-```
+Current: `/** Days since. */`
+Proposed: Purpose — backs `daysSinceFed`/`daysSinceWater`/`daysSinceBedding` (`:201-219`) used by care-limit guards. Owner — `engine/care.ts` against `SimClock`. Sync — crop-year coordinates `yearIndex`/`day` from `core/calendar.ts`; returns `null` when never recorded; a full-year boundary must not be double-counted. [source-verified]
 
-## Method
+## tonnesToKilograms — `src/farmbench/core/units.ts:122-124`
 
-Proposals were derived from the implementation body (each function was opened) and from the owning section in `lat.md/core-primitives.md`, `lat.md/error-model.md`, `lat.md/design-decisions.md`, `lat.md/invariants.md`. Generic filler was avoided: every Sync line names a real unit, range, authority or sibling symbol.
+Current: `/** Converts metric tonnes to kilograms. */`
+Proposed: Purpose — mass conversion for storage and settlement quantities. Owner — `core/units.ts` under the `CANONICAL_UNITS` mass vocabulary. Sync — exact factor 1000 kg/t; do not round; keep distinct from `kilogramsToShortTons` (`:118`, short ton = 2000 lb). [source-verified]
+
+## Already enriched — do not rewrite
+
+`parseRulesetId` now carries a full Purpose/Owner/Sync block (`run-config.ts:90-97`) — **the prior C-05 comment finding is resolved**; only its missing backlink remains (see [step-5-backlinks-intact.md](step-5-backlinks-intact.md)). [source-verified]

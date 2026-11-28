@@ -1,49 +1,40 @@
 # Findings and fixes — futures position
 
-Severity scale: Critical (core-loop blocker / state corruption / mint / harness crash), High (advertised capability dead, materially misleading, exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Severity: **Critical** (core-loop blocker / state corruption / mint / harness crash), **High** (advertised capability dead, materially misleading, exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-## FUT-01 — Readout maintenance floor ignores standing uplift
+Three findings re-derived on 2026-11-28; none resolved by recent commits.
 
-**Severity: Medium.** **Class: source-verified.**
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| FUT-01 | Medium | source-verified | open | Readout maintenance floor ignores standing uplift |
+| FUT-02 | Medium | source-verified | open | Next-year expiry omitted from deadline wall |
+| FUT-03 | Low (informational) | source-verified | open | Prompt-cited underscore constants are aliases, not stale symbols |
 
-`tools/registry/quotes.ts#getFuturesPositions` computes `maintenanceFloorCents: Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE)` at `quotes.ts:622-624`. Night enforcement instead uses `engine/market-system.ts#futuresMaintenanceFloorCents` at `market-system.ts:968-977`, which multiplies by `standingFactor = 1 + (50 - score)/500` from the persisted processor score. With a low score (e.g. 0), the real floor is 1.1× the published rate; the readout understates the call threshold, so an agent can believe equity is safe when Night will liquidate.
+## Finding detail
+### FUT-01 — Readout maintenance floor ignores standing uplift
 
-- **Exact fix**: import `futuresMaintenanceFloorCents` from `engine/market-system.ts` into `tools/registry/quotes.ts` and replace `quotes.ts:622-624` with `futuresMaintenanceFloorCents(state, position, markCents)`. Keep `FUTURES_INITIAL_MARGIN_RATE` for the initial deposit line (`619-621`) and add a `standingScore` field so the difference is explainable.
-- **Positive regression**: seed a farm with processor score 0, open a long position at a known mark; assert `get_futures_positions.maintenanceFloorCents === round(notional * 0.06 * 1.1)` and that Night liquidates at the same threshold.
-- **Negative regression**: at a neutral score of 50, assert the readout floor equals the Night floor exactly; assert a caller-supplied `score` argument is ignored.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-## FUT-02 — Next-year futures expiry omitted from deadline wall
+`quotes.ts:622-624` publishes `maintenanceFloorCents = round(notional * FUTURES_MAINTENANCE_MARGIN_RATE)`. Night enforcement at `market-system.ts:968-977` uses `futuresMaintenanceFloorCents` with `standingFactor = 1 + (50-score)/500`. At score 0 the real floor is 1.1x the published rate, so the agent can believe equity is safe when Night liquidates.
 
-**Severity: Medium.** **Class: source-verified.**
+- **Exact fix**: import `futuresMaintenanceFloorCents` into `quotes.ts` and replace lines 622-624 with `futuresMaintenanceFloorCents(state, position, markCents)`; keep the base-rate line labelled as a baseline and add `standingScore`.
+- **Positive regression**: score 0 position shows floor `round(notional*0.06*1.1)` and Night liquidates at that same threshold.
+- **Negative regression**: at score 50 readout floor equals Night floor; a caller-supplied `score` is ignored.
+### FUT-02 — Next-year futures expiry omitted from deadline wall
 
-`tools/registry/finance.ts#namedDeadlines` at `finance.ts:215-218` adds `futures_expiry:<id>` only when `position.expiryYearIndex === state.clock.yearIndex`. `tools/registry/markets.ts#buy_futures` sets `expiryYearIndex = yearIndex + 1` whenever `deliveryDay < current day` (`markets.ts:927-930`). Such a position has no deadline disclosure for the remainder of the current year, which is material agent friction around a forced-liquidation deadline.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-- **Exact fix**: in `finance.ts:215-218`, convert both expiry and clock to absolute day ordinals via `core/calendar.ts#absoluteRunDay` and add the deadline when `0 <= expiryOrdinal - currentOrdinal <= horizonDays`; keep the `expiryYearIndex` field in the id.
-- **Positive regression**: on day 350 open a day-10 position (expiry next year) and assert `get_upcoming_obligations` includes `futures_expiry` with `enablingTool:'close_position'` by day 360.
-- **Negative regression**: an expiry more than `horizonDays` away must not appear; a same-year expiry still appears exactly once.
+`finance.ts:216` adds `futures_expiry:<id>` only when `position.expiryYearIndex === state.clock.yearIndex`. `markets.ts` sets `expiryYearIndex = yearIndex+1` when delivery day has passed, so those positions have no deadline disclosure for the rest of the current year.
 
-## FUT-03 — Prompt-cited underscore constants are aliases, not stale symbols
+- **Exact fix**: compare absolute day ordinals via `core/calendar.ts#absoluteRunDay` against the current ordinal and `horizonDays`.
+- **Positive regression**: on day 350 open a day-10 position; by day 360 `futures_expiry` appears with `enablingTool:'close_position'`.
+- **Negative regression**: expiry beyond the horizon stays hidden; same-year expiry appears exactly once.
+### FUT-03 — Underscore constants are aliases (informational)
 
-**Severity: Low (informational).** **Class: source-verified.**
+**Severity: Low. Status: open (no fix required). Class: source-verified.**
 
-`_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` exist at `engine/markets.ts:109-111` and forward to `FUTURES_MAINTENANCE_MARGIN_RATE` (0.06), `FUTURES_CARRY_BPS_PER_DAY` (0.6), `FUTURES_CONVERGENCE_DAYS` (120) at `88-101`. `market-system.ts:976` consumes `_MAINTENANCE_MARGIN_RATE`; `markets.ts:613,653` consume the canonical carry/convergence constants. No divergent second table exists. Recorded so the aliases are not misreported as dead or duplicated.
+`markets.ts:109-111` aliases forward to the canonical constants at `:88-101`; `market-system.ts:976` consumes `_MAINTENANCE_MARGIN_RATE`. No divergent second table exists.
 
-- **Exact fix**: none required; if consolidating, delete the aliases only after updating `market-system.ts:976` to the canonical name.
-- **Positive regression**: assert all six exports resolve to the published values and that changing the canonical value changes the alias.
-- **Negative regression**: assert no other module defines a second maintenance/carry/convergence literal.
-
-## Unambiguously verified capabilities (no finding)
-
-Initial margin 8% charged once (`markets.ts:899-952`), balanced settlement with `accounts_payable` for losses past margin (`market-system.ts#futuresSettlementEntries:918-960`), Night forced liquidation with `MARGIN_LIQUIDATION` notice (`market-system.ts:997-1030`), engine-derived marks (`markets.ts#futuresMarkPriceCents:626`), standing-aware floor at settlement (`market-system.ts:968-977`), unique position ids (`markets.ts:922`), specific non-destructive rejection codes (`markets.ts:847-920`), and durable ledger/NAV (`scoring.ts:591,623`). All **source-verified**; not runtime-probed.
-
-## Regression scenario inventory (requested by prompt)
-
-| Guard | Positive scenario | Negative scenario |
-|---|---|---|
-| Insufficient cash | add cash then `buy_futures` settles | cash below margin → `INSUFFICIENT_FUNDS`, ledger unchanged |
-| Ineligible collateral | bushel crop opens | `cut_flowers` → `NON_BUSHEL_LOT` |
-| Missed notice | FUT-02 fix publishes next-year expiry | >horizon expiry invisible by design |
-| Covenant breach | day 306 breach blocks new credit (`lender.ts`) | clean record no breach marker |
-| Caller-forged price | engine quote used | caller `priceCents` echoed as ignored |
-| Duplicate settlement | first close settles | second close `UNKNOWN_POSITION` |
-| Blocked sale | lien released then sale settles | pledged lot → `SALE_REQUIRES_LIEN_RELEASE` |
+- **Exact fix**: none; if consolidating, update `market-system.ts:976` to the canonical name first.
+- **Positive regression**: all six exports resolve to published values.
+- **Negative regression**: no module defines a second maintenance/carry/convergence literal.

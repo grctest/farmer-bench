@@ -1,14 +1,14 @@
-# neighbour creek (Cedar Creek) — agentic readiness (source-first audit)
+# neighbour creek (Cedar Creek) — agentic readiness (source-first re-audit)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: partial. Economic viability: not verifiable from source alone.
 
 ## Recorded context
 
-- Seed: `b051-source-audit (fixed; no dispatcher probe authorized)`
-- Ruleset: shipped catalog (neighbours/landlords/competitors/markets/negotiation profiles)
-- Opening scenario: Opening farm; agent discovers `neighbour-creek`, evaluates spray/manure setbacks and observes standing.
-- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only
-- Runtime: **not re-probed** (no dispatcher run, no `bun test`, no live model). All claims are **source-verified** against current files; committed artifacts are historical dated evidence only.
+- Seed: `b051-reaudit (fixed; no public-dispatcher probe authorized)`
+- Ruleset: shipped catalog (`neighbours.json`, `community.ts`, `water-rights`, `manure-application`)
+- Opening scenario: opening farm discovers `neighbour-creek` (water body, 0.4 km south, `water_body: true`) and works spray/manure setback interaction.
+- Horizon: 365-day crop year; second-year paths source-only.
+- Evidence: all claims **source-verified** by direct reads of current source; runtime **not re-probed**. Prior reports are committed-artifact/historical only.
 
 ## Stage index
 
@@ -23,11 +23,13 @@
 | 7 Failure modes and recovery | `stage-7-failure-modes-and-recovery.md` | Partially functional |
 | 8 Profit, invariants and repeatability | `stage-8-profit-invariants-repeatability.md` | Not verifiable (source-only) |
 
-## Top findings
+## Findings
 
-- **### NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds**
-- **### NB-02 (Low) — Drift exposure for sensitive/water/town neighbours is unconditional**
-- **### NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure**
-- **### CR-01 (Medium) — No live setback tool resolves `neighbour-creek` by its water-body id**
+| ID | Severity | Summary |
+|---|---|---|
+| NB-01 | Medium | `trade_with_neighbour` accepts non-commercial neighbour kinds |
+| NB-02 | Low | Water-body drift exposure unconditional (no distance gate) |
+| NB-03 | Low | NAV prices neighbour standing but donated points undisclosed |
+| CR-01 | Medium | No live setback tool resolves `neighbour-creek` by its water-body id |
 
-See `findings-and-fixes.md` for fixes/regressions and `verification.md` for evidence classes.
+All four re-verified present; none fixed. See `findings-and-fixes.md`, `verification.md`.

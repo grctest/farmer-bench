@@ -1,15 +1,19 @@
 # Stage 6 — Related controls
 
-## Question
+## Contract
 
-Are `claimPayoutCents` and `settleEnergyContracts` live as at-most-once comparators?
+Trace `claimPayoutCents` and `settleEnergyContracts` as comparators.
+
+## Implementation and live-caller chain
+
+`non-crop-insurance.ts#claimPayoutCents:118` is called from `tools/registry/insurance.ts:795,1106`; `diversified-enterprises.ts#settleEnergyContracts:754` is called from `tools/registry/diversification.ts:224`. Both return `ALREADY_SETTLED` in their engines (`diversified-enterprises.ts:772,1013`).
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents:118` live callers `tools/registry/insurance.ts:795,1106`; settled-claim keys `#nonCropSettledClaimKey:334` and `#nonCropClaimCountKey:324` provide the one-off guard.
-- **Source-verified:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts:754` live caller `tools/registry/diversification.ts:224`; `ENERGY_SETTLEMENT_DAYS:277` and record stamps provide the annual settlement gate.
-- **Runtime-probed:** not exercised in this audit (scope guardrail says these are comparators, not the lens seam); live-caller evidence only.
+- **source-verified:** live caller chains.
 
 ## Verdict
 
-**Live comparators with callers.** No finding at this stage.
+**Works.** Comparators are live; not the lens seam.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

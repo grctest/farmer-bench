@@ -1,24 +1,27 @@
-# Stage 2: Application
+# Stage — Application
 
-**Auditor question.** Call createCertificationApplication; is it exposed and does it mutate real state?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-An application should debit the fee and persist a transition/certified application.
+Is `createCertificationApplication` exposed and does it mutate state?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/certifications.ts#createCertificationApplication` (`:697-742`) computes `feeCents = fee_cents_per_acre * acres`, sets status `certified` when `transition_years===0`, otherwise `applying` with a computed `certifiedAt`, and throws on invalid acres. Its live caller is `tools/registry/certification.ts:116` (`apply_certification`), which also posts the fee through the ledger; the tool is in the dispatcher registry and has a schema fallback (`['acres','action',...]`).
+`src/farmbench/engine/certifications.ts#createCertificationApplication`; `tools/registry/certification.ts#apply_certification:116`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Source-verified caller chain; committed mechanic scenario `certification_welfare_sale` records an `apply_certification` tool code `OK` in `docs/reference/scripted-year-baseline.json` (artifact-backed, not re-run here).
+## Verified result
 
-## Verdict
+WORKS — the tool calls the engine function and persists a real application.
 
-**WORKS — exposed and state-mutating.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

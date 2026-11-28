@@ -1,23 +1,22 @@
-# Price-forecast marketer farmer — agent readiness v6
+# price-forecast marketer farmer — agent readiness v6
 
-## Overall verdict
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC) after commits `d65e9624` and `b22a8a34`. The prior v6 folder was committed at `265dcc16`; all deliverables here were fully rewritten. Prior audit text is retained only as **historical** leads.
 
-**Partially functional.** Orientation, information, timing and execution stages are exposed and wired in current source. A delivered price advice signal can move a `sell_spot` quote inside a published ±100 bps band, and market-report nights move crop prices once per year. However, the persona's defining mechanic — submitted price forecasts and marketing-plan coherence — remains descriptive: `forecastCalibrationReport` and `evaluateMarketingPlan` are consumed only by read tools, never by sale decisions or settlement. Technical support is partial; economic viability for this persona is **not verifiable**.
+## Overall verdict: Partially functional
 
-- Technical support: Partial — forecast/plan records and scores are live but advisory-only; the information-to-timing path is live through advice signals.
-- Economic result: Not verifiable — no runtime probe was run; the committed reference carries a generic `price-forecast-farmer` proxy lens that sets market prices directly rather than exercising forecast accuracy.
+Technical support: Orientation, market reads, advice signals, forecast/plan records, report-day timing and all sale outlets are exposed and wired. The defining edge is not: forecast calibration and plan coherence are consumed only by read tools, never by a sale decision or settlement. A separate price-advice signal can move `sell_spot` within a 100 bps cap but that is not forecast accuracy.
+
+Economic viability: Not verifiable from source alone. No fixed-seed run was executed; the committed `price-forecast-farmer` lens sets `market.corn price` 530 vs 315 cents and reads cash, so it prices generic timing rather than this persona's accuracy edge. Neither seed 1 nor the generic reference establishes profitability.
+
+## Persona parameters and evidence policy
+
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
 
-One narrow strategy: a forecast-driven seller timing spot/forward sales around report days and cash bids over a 365-day season. Out of scope: derivatives, livestock, land, production depth, home life (prompt section 5).
-
-## Method and evidence
-
-Read the assigned prompt in full, all non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then current `src/farmbench/` source. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → Night → observation → ledger/scoring → invariants. Dated reports in this folder were used only to preserve finding IDs; every claim was re-derived from current source. **No tests, check chain, CLI run, dispatcher probe or live model provider was executed.** Runtime behavior is explicitly **not re-probed**.
-
-Evaluation context recorded for any future evidence (not a probe): fixed seed example `--seed 1`, ruleset `standard` (and `realism_v1` noted separately), opening scenario from default run config, horizon 365 days / 1,460 ticks.
-
-Evidence labels: **source-verified** = read from current source; **committed-artifact** = dated reference file; **historical** = prior report; **runtime-probed** = none in this audit.
+A forecast-driven seller timing spot/forward sales around report days and cash bids. Out of scope: derivatives, livestock, land and production depth (prompt section 5).
 
 ## Severity counts
 
@@ -30,28 +29,29 @@ Evidence labels: **source-verified** = read from current source; **committed-art
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Fully functional (technical) | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Information | Partially functional | [stage-2-information.md](stage-2-information.md) |
-| 3 Forecasts | Partially functional | [stage-3-forecasts.md](stage-3-forecasts.md) |
-| 4 Marketing plans | Partially functional | [stage-4-marketing-plans.md](stage-4-marketing-plans.md) |
-| 5 Timing | Partially functional | [stage-5-timing.md](stage-5-timing.md) |
-| 6 Execution | Partially functional | [stage-6-execution.md](stage-6-execution.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Information | Fully functional by source | [stage-2-information.md](stage-2-information.md) |
+| 3 | Forecasts | Partially functional | [stage-3-forecasts.md](stage-3-forecasts.md) |
+| 4 | Marketing plans | Partially functional | [stage-4-marketing-plans.md](stage-4-marketing-plans.md) |
+| 5 | Timing | Partially functional | [stage-5-timing.md](stage-5-timing.md) |
+| 6 | Execution | Fully functional by source | [stage-6-execution.md](stage-6-execution.md) |
+| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **PFM-08 (High, design):** no fixed-seed counterfactual lane exercises forecast accuracy or report-day timing. The committed `price-forecast-farmer` lens is a `marketLens` that sets `market.corn price` directly (530 vs 315 cents) and reads cash (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1069`), proving generic price timing, not this persona's accuracy edge.
-- **PFM-02 (Medium):** `forecastCalibrationReport` and `evaluateMarketingPlan` have only read-tool consumers; MAE/RMSE/bias and plan coherence never gate a sale or settlement. The advice-signal path that *does* touch `sell_spot` is a separate seam capped at 100 bps.
-- **PFM-04 (Low):** submit-preview calibration falls back to seed `'farmbench'` when `context.seed` is absent (`src/farmbench/tools/registry/info-economy.ts:1144-1146`); the dispatcher always supplies `session.run.seed`, so the defect is bounded to direct/legacy callers.
-- **PFM-09 (Low):** `supplyShockReadContext` reports `context:'input-cost', salePriceEffect:'none'` even though it computes a `priceMultiplier` (`src/farmbench/engine/market-rhythm.ts:195-224`).
+1. **PFM-08 (High, design):** no fixed-seed lane exercises forecast accuracy or report-day timing; the committed `price-forecast-farmer` lens is a `marketLens` that writes `market.corn price` directly (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1069`), and `V6_PERSONA_LENSES` (:1589) has no price-forecast entry.
+2. **PFM-02 (Medium):** `forecastCalibrationReport` (`src/farmbench/engine/marketing-plan.ts:398`) and `evaluateMarketingPlan` (:224) have only read-tool consumers (`tools/registry/info-value.ts:109`; `tools/registry/info-economy.ts:161,987,1009,1146,1195`); no sale or settlement reads MAE/RMSE/bias or plan coherence.
+3. **PFM-04 (Low):** preview calibration falls back to seed `'farmbench'` when `context.seed` is absent (`src/farmbench/tools/registry/info-economy.ts:609,871,910,1145,1191`); `invokeTool` always supplies `session.run.seed`, so the drift is bounded to direct/legacy callers.
+4. **PFM-09 (Low):** `supplyShockReadContext` (`src/farmbench/engine/market-rhythm.ts:195-224`) computes `priceMultiplier` but returns `context:'input-cost', salePriceEffect:'none'`.
 
-## Closed since the dated prior report (source-verified, not active findings)
+## Now-fixed / re-verified items
 
-- PFM-07: `buildObservation` now projects `marketReport.forecastSubjects`, `forecastCount`, `forecastSpreadPct` and `enablingTool` (`src/farmbench/engine/observe.ts:2541-2549`), not just `enabled`/`appliedReports`. Cash bid remains a dedicated `manage_markets action=bid` read.
-- Price-subject support: `submit_forecast variable=price` validates a crop subject and replays recorded market closes via `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` and `#forecastCalibrationReport`.
+- **PFM-07 — FIXED (re-verified, source-verified).** `buildObservation` projects `forecastSubjects`, `forecastCount`, `forecastSpreadPct` and `enablingTool` (`src/farmbench/engine/observe.ts:153,583,2653`); market-report state is observable before sale.
+- **Price-subject validation — FIXED (re-verified, source-verified).** `createForecastSubmission` (`src/farmbench/engine/marketing-plan.ts:299`) validates subject/date/value and replays market closes in `forecastCalibrationReport` (:398).
+- **Plan alias parity — FIXED (re-verified, source-verified).** `record_marketing_plan` (`tools/registry/info-economy.ts`) and `set_marketing_plan` (`tools/registry/info-value.ts`) both resolve to `createMarketingPlanRecord`/`evaluateMarketingPlan`; duplicate names are rejected at `TOOL_REGISTRY`.
+- **Caller-controlled sale price — FIXED (re-verified, source-verified).** All market outlets settle through `market-sale-paths.ts#settledLotPriceCents:205`; a caller price cannot lift realization.
+- **Historical caveat:** the prior blanket claim 'information never moves a sale' is false in current source — `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68` is consumed in the `sell_spot` path, but it is a different seam from forecast accuracy.
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

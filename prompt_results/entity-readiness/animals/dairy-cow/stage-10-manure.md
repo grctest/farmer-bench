@@ -1,29 +1,29 @@
 # Stage 10 — Byproducts and manure (plus calf)
 
-**Verdict: Mostly functional.** 25 kg/day manure, calf inventory and colostrum path are live. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Dairy manure 25 kg/head/day; beef-calf product | `animals.json:121`, `:125` | source-verified |
-| Nutrient store / setback / once-credit | `src/farmbench/engine/manure-storage.ts` | source-verified |
-| Colostrum window and litres | `src/farmbench/engine/livestock-nutrition.ts:26-28`, `:440-474` | source-verified |
-| Calf is real inventory animal with genetics | `src/farmbench/engine/livestock-cohorts.ts:1186-1291` (`calveAnimals`) | source-verified |
-| Invariants bound manure/calf stock | `src/farmbench/engine/state/invariants.ts:104` | source-verified |
+| 25 kg manure/head/day with N/P/K | `engine/grazing.ts:122`, `engine/manure-application.ts`, `engine/manure-storage.ts` | source-verified |
+| Land application with setbacks/once-only credit | `engine/manure-application.ts` | source-verified |
+| Calf is a real inventory animal with colostrum-dependent health | `engine/livestock-nutrition.ts` (`COLOSTRUM_WINDOW_DAYS`), `engine/livestock-cohorts.ts` | source-verified |
+| `assertStateInvariants` catches negative/duplicated manure/calf stock | `engine/state/invariants.ts:104` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Manure application tools; calf raised via `weanEligibility`/`weanedCalfProductId`.
-- **Handler / engine mutation.** Tick accrues manure; calving creates a real animal row with sire/dam and EPD; colostrum feeding persists.
-- **Night caller.** Night manure accrual and calving.
-- **State + invariants.** `herd.manureKg`, calf genetics records, non-negative stock.
-- **Observation / alert.** Nutrient and calf status published.
-- **Ledger / NAV.** Manure haul/apply costs; calf inventory value in NAV.
-- **Exact source symbols.** `calveAnimals` `livestock-cohorts.ts:1187`; `COLOSTRUM_WINDOW_DAYS` `livestock-nutrition.ts:28`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `apply_manure`/`sell_manure`; calf inventory via calving.
+- **Registration/availability:** manure requires nutrient plan/setback; calf from calving.
+- **Handler:** nightly accumulation in `advanceHerdForTick`; calving creates calf with colostrum window.
+- **Engine mutation:** herd `manureKg` grows; land application debits store and credits field once.
+- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** `manureKg`, calf records, field ledger; `state/invariants.ts:104`.
+- **Observation/alert:** storage/setback/calf alerts in `observe-alerts.ts`.
+- **Ledger/NAV:** manure sale posts cash once; calf value in NAV.
+- **Exact symbols:** `advanceHerdForTick` `livestock-tick.ts`; `applyManure` `manure-application.ts`; `COLOSTRUM_WINDOW_DAYS` `livestock-nutrition.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Crop side receives credited nutrients once (`manure-storage.ts` setback/efficacy seam).
-- Calf colostrum health path is persisted, not advisory. Pass.
+Manure persists with nutrients and once-only credit (pass). Calf real animal with colostrum health path (pass). No duplicated/negative stock (pass).

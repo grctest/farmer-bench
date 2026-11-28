@@ -1,28 +1,29 @@
 # Stage 5 — Effect on persisted state
 
-**Verdict: Fully functional.** The 2 kg/head feed draw is real and mutates inventory + herd reserves. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding AF-04 (unbound scope).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `AUTO_FEED_KG_PER_HEAD = 2` | `src/farmbench/engine/automation-effects.ts:36` | source-verified |
-| `autoFeed` draws from FEED_PRODUCTS and tops `feedReserveKg` | `automation-effects.ts:66-128` | source-verified |
-| No feed → `AUTOMATION_NO_FEED` note, no state change | `automation-effects.ts:94-104` | source-verified |
-| `applyAutomationEffect('auto_feeder')` branch | `automation-effects.ts:513-515` | source-verified |
+| `applyAutomationEffect` executes `auto_feeder` branch via `autoFeed` | `automation-effects.ts:66`, `:514` | source-verified |
+| `AUTO_FEED_KG_PER_HEAD = 2` kg drawn from real inventory | `automation-effects.ts`, `automation-assets.ts` | source-verified |
+| Effect mutates inventory/herd state, not just a message | `automation-effects.ts:66` | source-verified |
+| `scopedHerds` with undefined linkedId returns all herds | `automation-effects.ts:54-63` (`:61`) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Effect is internal to Night; no caller feed quantity.
-- **Handler.** `scopedHerds` targets linked herd or all herds; `requiredKg = head*2`; consumes inventory lots in FEED_PRODUCTS order; sets `feedReserveKg += 2*head*deliveryShare` and `feedReserveValueCents` pro-rated.
-- **Night caller.** `executeAutomationAsset` → `applyAutomationEffect`.
-- **State + invariants.** Inventory lots reduced, zero lots filtered; herd reserves bounded non-negative.
-- **Observation / alert.** `AUTOMATION_FEED_DELIVERED` / `AUTOMATION_NO_FEED` notes published.
-- **Ledger / NAV.** Inventory value transferred to herd reserve; no cash mint.
-- **Exact source symbols.** `autoFeed` `automation-effects.ts:66`; `AUTO_FEED_KG_PER_HEAD` `:36`; `applyAutomationEffect` `:507`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** no direct effect tool; effect occurs at Night from bound rule.
+- **Registration/availability:** requires serviced, powered, bound asset.
+- **Handler:** `autoFeed` (`:66`) resolves herds via `scopedHerds` (`:54`), draws 2 kg/head from feed inventory, credits herd reserve; emits note if no feed.
+- **Engine mutation:** inventory −2 kg/head, herd reserve +2 kg/head.
+- **Scheduler/Night:** nightly via `runNightAutomations`/`runTick`.
+- **Persisted state/invariants:** inventory/reserve; `state/invariants.ts:104`.
+- **Observation/alert:** effect note + next tool.
+- **Ledger/NAV:** inventory value shift; no cash post.
+- **Exact symbols:** `applyAutomationEffect` `automation-effects.ts:511`; `autoFeed` `:66`; `scopedHerds` `:54`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Effect mutates real inventory/herd state, not a notice — pass (contrast with security_camera/generator notice-only branches at `:528-549`).
-- Downstream read `feedReserveKg` consumed by ration/health paths (`livestock-reserves.ts`, `livestock-tick.ts`). Pass.
+Real inventory draw (pass). Unbound feeder targets every herd (AF-04, Medium). No-feed no-op honest (pass at source; note emitted). No feed/cash mint (pass).

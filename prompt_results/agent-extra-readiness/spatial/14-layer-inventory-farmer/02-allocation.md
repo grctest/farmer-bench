@@ -1,13 +1,19 @@
 # Stage 2 — Allocation
 
-**Verdict: PASS.** Every name in `LAYER_NAMES` receives a `Float32Array`, and every `QUALITY_CHANNELS` entry receives a running-day accumulator.
+Grid allocation must create a typed array for every declared name, not moisture alone.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid truth`: "18 SoA float layers … plus per-tick weights and six running-day accumulators"; `[[src/farmbench/engine/spatial/layers.ts#allocFieldGrid]]` "allocates storage".
+## What works
 
-**Source-verified chain.** `LAYER_NAMES` (`src/farmbench/engine/spatial/layers.ts:36-55`) holds 18 names; `QUALITY_CHANNELS` (`:23-30`) holds 6. `allocFieldGrid` (`:97-129`): `for (const name of LAYER_NAMES) layers[name] = new Float32Array(grid.cells)` (`:106-108`), then `for (const channel of QUALITY_CHANNELS) runningDayQ[channel] = new Float32Array(grid.cells)` (`:116-118`), plus `tickWeight`, `tickWeightThermal` and `qDay.fill(1)` (`:122-125`). Geometry comes from `createGridRef` → `gridGeometryFor` (`grid.ts:49-96`), the single authority. Live allocation caller: `ensureFieldGrid` (`grid-tick.ts:375-439`) → `allocFieldGrid` at `:409`, called from `applyGridTickToState` (`:826`). `restoreGrid` (`io.ts:80-131`) reuses the same allocator at `:86`.
+`allocFieldGrid` (`layers.ts:97-129`) loops `LAYER_NAMES` and allocates one `Float32Array(grid.cells)` per name, then loops `QUALITY_CHANNELS` for `runningDayQ`, plus `tickWeight`, `tickWeightThermal`, `qDay`. Its live caller is `ensureFieldGrid` (`src/farmbench/engine/spatial/grid-tick.ts:409-416`), itself called from `applyGridTickToState` (`:826`) and restore (`:86` in `io.ts`). `[runtime-probed]` 10 m / 1000×1000 m world produced 10,000 cells, 4 chunks, all 24 arrays correctly sized.
 
-**Runtime-probed.** `LAYER_NAMES.count 18`, `QUALITY_CHANNELS.count 6`; `alloc.allLayersFloat32 true`; running-day arrays present for all six channels (`water`, `nutrient`, `thermal`, `pest`, `physical`, `management`) with length 1,024 for a 320 m grid at 10 m. No layer is skipped.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Allocation is not the seam to fix — this stage is genuinely live and complete, so an agent's grid always has full typed storage when realism is enabled.
+Allocation is complete but `seedSoils` (`:137-159`) only perturbs nitrogen and moisture; 12 rasters remain at fill values until a kernel is wired. This is documented, not accidental, but it means an agent cannot read a changed value for most names.
 
-**Fix.** None. Keep `allocFieldGrid` as the single allocator; future layers must be appended to `LAYER_NAMES` so the loops cover them.
+## How to fix it
+
+No allocation fix needed. If "full inventory" must be literal, wire the reserved rasters (see stage 3 fix) instead of adding buffers.
+
+## Evidence
+
+[source-verified] `layers.ts:97-129`, `grid-tick.ts:375-438`; caller chain `applyGridTickToState` → `ensureFieldGrid` → `allocFieldGrid`. [runtime-probed] harness geometry/layer counts above.

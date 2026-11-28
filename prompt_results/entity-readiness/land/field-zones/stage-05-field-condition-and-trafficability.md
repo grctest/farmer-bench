@@ -1,31 +1,41 @@
-# Stage 05 — Field condition and trafficability (per-field `zones` state (1-6 management zones))
-**Stage verdict:** Partially functional
+# Stage 05 — Field condition and trafficability (field zones (spatial sub-field truth))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Per-zone water, trafficability and microclimate.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85` (400), `#soilTrafficabilityReason` (462), `#isTrafficable` (630), `#waterStress` (620), `#updateSoilWithFlux` (491), `#erosionLossKgHaPerYear` (1117) and `#phosphorusPotassiumRunoffKgHa` (1250) exist (source-verified).
-- `observability.ts#get_field_status` publishes soilWaterMm, waterFilledPoreSpace, trafficabilityReason, erosionLossKgHa, stoneLoad and compaction (517-573) (source-verified).
+Verify trafficability, water stress, erosion/runoff and microclimate are read before work and published.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `soil.ts#isTrafficable`/`#soilTrafficabilityReason` and `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85` (400) are live (source-verified).
+- `waterStress` (live soil.ts path), `#updateSoilWithFlux`, `#erosionLossKgHaPerYear` and `#phosphorusPotassiumRunoffKgHa` are live (source-verified).
+- `observability.ts` publishes `trafficable` (523), `trafficabilityReason` (570), `erosionLossKgHa` (606), hail/frost damage (632-633); `get_erosion_status` (2290) and `get_field_microclimate` (2144) expose runoff and microclimate (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+| Trafficability/water gates | engine/soil.ts#isTrafficable:400; #waterStress; #updateSoilWithFlux | source-verified | yes |
+| Erosion/runoff/microclimate observed | tools/registry/observability.ts#get_erosion_status:2290; #get_field_microclimate:2144 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Per-zone water, trafficability and microclimate.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify trafficability, water stress, erosion/runoff and microclimate are read before work and published.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
-- F-04: Rotation-quality helper chain has no live caller
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

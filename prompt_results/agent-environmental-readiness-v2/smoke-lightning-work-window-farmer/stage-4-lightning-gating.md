@@ -1,19 +1,31 @@
-# Stage 4 — Lightning gating
+# Stage 4 — Lightning gating: does lightning probability close the window for harvest and crew safety?
 
-**Question:** does lightning probability actually close the window for harvest and crew safety?
+Purpose: verify a lightning draw actually blocks work and carries a crew-safety signal. **Verdict: lightning is enforced for spray/harvest creation and paused orders; the 2 h restart delay is never scheduled.**
 
-## Source-verified mechanics
+## Design intent
 
-- `workWindowForDay` returns `lightningWindow: true` from the seeded Bernoulli draw (`work-windows.ts:62-69`); `restartDelayHours: 2` then propagates through `workWindowGate` (`work-windows.ts:193-200`).
-- In `assessWorkWindow`, lightning takes precedence over smoke: `sprayCode`, `outdoorCode` and both assessment objects report `LIGHTNING_WINDOW` / `status: 'closed'` (`work-windows.ts:136-174`).
-- `workWindowAlerts` emits `Lightning window: outdoor crews must pause` at high severity with `manage_work_windows` as the enabling tool (`work-windows.ts:246-253`).
-- `info-advice.ts:108-116` uses `workWindowGate(state, 'outdoor')` to ground paid storm advice, so the same verdict drives advisory content, not just refusal.
-- `scheduler.ts:1419` supplies the `workWindow` gate to resume context; `carry-over.ts:540-553` maps `LIGHTNING_WINDOW` to a `hold` decision carrying `restartDelayHours`.
+`lat.md/weather.md#Weather and climate#Work windows`:55 records the 0.06 base probability, summer doubling, and the `restartDelayHours: 2` tag; `lat.md/cli-and-operations.md#Human play`:33 covers the dispatch surface.
 
-## Gaps / broken
+## Source verification
 
-- `restartDelayHours` is returned and shown to the agent but has **no live scheduling consumer** in the tick: grep across `src/farmbench` finds it only in `work-windows.ts`, `registry-work-orders.ts`, `scheduler.ts`, `carry-over.ts` and the observation. There is no timer that automatically resumes work 2 hours later; the agent must re-issue a resume call on a later day.
-- As in stage 3, lightning does not gate creation of a new `outdoor` work order — only spray/harvest creation and paused-order resume.
-- The lightning probability is a fixed base modulated only by the day-of-year band (`work-windows.ts:63`); it is not tied to the day's forecast wind or storm event, so a lightning window can disagree with a calm forecast.
+- `work-windows.ts:62-69,73-76` draws lightning on `weather.ops`, doubles the rate on days 120–260, and sets `restartDelayHours: 2` when true `[source-verified]`.
+- `work-windows.ts:136-147,157-174` lightning forces `status:'closed'` and code `LIGHTNING_WINDOW` for all three operations; `workWindowAlerts` emits a high-severity "outdoor crews must pause" alert at `:246-254` `[source-verified]`.
+- `carry-over.ts:535-553` holds paused orders on `LIGHTNING_WINDOW` with `restartDelayHours` `[source-verified]`.
+- `tools/registry-work-orders.ts:415-424` applies the lightning gate only to spray/harvest creation `[source-verified]`.
 
-**Verdict:** works as a hard refusal with canonical code and alert; restart delay is informational only. **Runtime-probed: none.**
+## What works
+
+A lightning day genuinely closes all three verdicts, emits a high-severity crew alert, refuses new spray/harvest orders and holds paused ones. The probability is seeded and seasonal.
+
+## What is broken or missing for an AI agent
+
+- **H2:** the 2 h delay is returned through `workWindowGate` (`work-windows.ts:191,199`) and echoed in tool results (`registry-work-orders.ts:432`, `scheduler.ts:1366`), but no timer or phase consumer resumes held work after 2 h. The number is advisory `[source-verified]`.
+- **H1:** a new crew/outdoor order is not lightning-gated at creation `[source-verified]`.
+
+## How to fix
+
+Persist a `resumeAfter` stamp on held orders and consume it in `engine/labor-system.ts`; extend creation gating to outdoor/crew. See `findings-and-fixes.md` H2, H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

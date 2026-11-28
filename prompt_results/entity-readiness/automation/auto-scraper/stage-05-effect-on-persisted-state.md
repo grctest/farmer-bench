@@ -1,40 +1,26 @@
-# Stage 05: Effect on persisted state
+# Stage 5 — Effect on persisted state (`auto_scraper`)
 
-Entity: `auto_scraper` (Auto scraper). Verify that the asset's effect function mutates real state rather than publishing only a message.
-
-Overall verdict for this audit: **Partially functional** (technical support partial; economics not verifiable by source-only audit). Runtime probes: **none executed** — all claims below are source-verified from the current tree.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Effect branch exists | source-verified | `automation-effects.ts#applyAutomationEffect` | PASS — dispatch case for this kind |
-| Real state mutation | source-verified | `automation-effects.ts` effect function | See asset-specific mutation below |
-| Idempotency | source-verified | `automation-effects.ts`, `automation.ts#executeAutomationAsset` | PASS — fixed ids / once-per-night asset execution |
-| Execution note | source-verified | `automation-effects.ts` | See note code below |
-| Downstream consumption | source-verified | effect + settlement seams | See downstream note below |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| Effect: autoScraping multiplies each targeted herd's persisted `manureKg` by 0.6 (`Math.max(0, man | automation-effects.ts#autoScraping (lines 250-277) | source-verified | pass |
+| Effect notes are bounded and idempotent | automation.ts#applyAssetEffect / automation-effects.ts | source-verified | pass |
+| notice-only kinds are honest | automation-effects.ts camera/generator branches | n/a | n/a |
 
-## Complete trace (public surface → persisted truth)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, all in the `operations` domain, phase `M/A/E` (reads `*`). Schema status: see F-01 — exported schemas are empty closed objects though handlers read named keys.
-- **Registration & availability:** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles `operationsToolEntries` once; `providerVisibleTools()` includes them (`placeholder` is not set); `availableToolsForState` applies phase, `available`/`prerequisite` and the livestock-only set. No duplicate registration was found for any of these names.
-- **Handler:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`buy_automation` at order 76, `service_automation` 77, `get_automation_status` 78, `report_grid_outage` 79, `get_power_status` 80, `set_automation` 59.5).
-- **Scheduler/Night caller:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` calls `src/farmbench/engine/automation.ts#runNightAutomations` at Night, which calls `executeAutomationAsset` → `applyAutomationEffect` and `advancePowerNight`.
-- **Persisted state & invariants:** `ExtendedSystemsState.automationAssets` (`automation-assets.ts#AutomationAssetStateCollection`); `assertLeverageState` in `src/farmbench/engine/state/invariants-extra.ts` caps the collection at `MAX_AUTOMATION_ASSETS = 20` and validates `conditionPct ∈ [0,100]`. `runTick` (`src/farmbench/engine/tick.ts#runTick`) carries the state forward to the next phase/year.
-- **Ledger/NAV settlement:** capital debits `equipment`/credits `cash` once (`buyAutomationAsset`); annual maintenance debits `utilities`/credits `cash` once per year (`chargeAutomationAnnualMaintenance`); service debits `equipment`/credits `cash` (`serviceAutomationAsset`); `src/farmbench/engine/scoring.ts#automationCapitalCents` marks capital to condition in the separate `automationAssets` NAV bucket.
+- **Effect:** autoScraping multiplies each targeted herd's persisted `manureKg` by 0.6 (`Math.max(0, manure * 0.6)`). [source-verified]
+- **Symbol:** automation-effects.ts#autoScraping (lines 250-277); note code `AUTOMATION_SCRAPING_DONE`. [source-verified]
+- **Persisted delta:** `herd.manureKg` is the persisted housing/manure balance; a stopped scraper leaves the full balance in place for the manure/housing chain. [source-verified]
+- **Settlement:** any posted ledger entry derives cash from `accountBalanceCents`; no caller price or quantity enters the effect. [source-verified]
+- **Work gate:** the effect refuses to run when its target seam is absent (no feed / no pivot / no wet lot / no layers) and either idles or emits a no-op note. [source-verified]
 
-## Asset-specific mutation
+## Evidence accounting
 
-multiplies every targeted herd's `manureKg` by 0.6 (floored at 0). Note code: `AUTOMATION_SCRAPING_DONE`. 
-
-## Economics reconciliation
-
-4,000,000c capital + 240,000c/yr service + power vs 1 h/day saved (booked only as 0.25 h/day still-required cost; net 0.75 h/day feeds capacity reserve, not cash) and a 40% manure removal.
-
-## Findings referenced
-
-F-01,F-02,F-03,F-04. See `findings-and-fixes.md` for exact fix and regression scenarios.
-
-## Conclusion
-
-This is the decisive stage; see the asset-specific mutation block for whether the branch is a live engine mutation or an honest notice.
+- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
+- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.

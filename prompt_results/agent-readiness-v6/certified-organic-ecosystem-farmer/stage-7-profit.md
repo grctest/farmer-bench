@@ -1,19 +1,22 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (certified + ecosystem services)
 
-Verdict: **Not verifiable** from source alone.
+**Verdict:** Reconciliation mechanics are live; persona economics are constrained by the premium horizon (F09-01) and remain **Not verifiable** without a run.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | Certified sale, credit settlement and program tools are single registrations (source-verified) |
-| Reachable | Pass | All premium/credit/payment prerequisites have enabling tools (source-verified) |
-| Executed | Pass | Ledger postings for premiums, registry fees, clawbacks and payments (source-verified) |
-| Effective | Pass | `resolveCertificationSale`, `ecosystemCreditPaymentCents`, `postFsaArcPlc` derive values from state/catalog (source-verified) |
-| Observable/recoverable | Pass | Status reads and notices (source-verified) |
-| Settled/durable | Pass | `scoreFarmRun` includes inventory/NAV; invariants live (source-verified) |
-| Repeatable/economical | Not verifiable | No fixed-seed 365-day reconciliation of fees/labor/premiums/credits/payments/clawbacks to NAV; 18% organic tier unreachable |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Ledger one-time postings | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | source-verified | pass |
+| NAV and outcomes | `src/farmbench/engine/scoring.ts#scoreFarmRun:968`, `#computeDetailedNav:1484` | source-verified | pass |
+| Certification fee/premium balance | `certifications.ts#resolveCertificationSale:884` | source-verified | pass |
+| Credit/clawback balance | `ecosystem-markets.ts#ecosystemCreditPaymentCents:563`, `#ecosystemPendingClawbackCents:638` | source-verified | pass |
+| In-season 18% premium | arithmetic at `certifications.ts#certificationUnreachableThisRun:176` | source-verified | **F09-01** |
 
-## Trace
+## Complete trace
 
-Certification fees, record labor, registry fees, program costs, premiums, credits, payments and clawbacks all post through `postLedgerEntry` and are included in `scoreFarmRun` (`engine/scoring.ts:968`). Source arithmetic establishes that the 18% organic tier cannot certify inside 365 days and that 9%/12% alternatives are reachable; it does not establish that a second filing/credit cycle is profitable under a fixed seed. No runtime probe was run; no profitability claim is made.
+- **Exposed / reachable / executed:** all fee, premium, credit and payment paths have public tools and live Night callers.
+- **Effective:** fees debit once, premiums/credits credit once; clawbacks debit reversals; `ecosystemCreditsNavCents` books unsettled value once.
+- **Observable/recoverable:** obligations and record gaps are disclosed; recovery paths exist for missing records and conflicts.
+- **Settled/durable:** balanced postings; `assertOperationsLogState`/`assertAdvancedSystemsState` bound records; snapshots survive ticks/year.
+- **Repeatable/economical:** a second filing/credit cycle is mechanically repeatable. Economic verdict is **Not verifiable**: the multi-year premium is unreachable by source arithmetic, reduced tiers carry smaller premiums (9%/6%), and no fixed-seed 365-day reconciliation was executed.
+- **Finding link:** F09-01.

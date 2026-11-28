@@ -1,25 +1,20 @@
 # Quality decay
 
-**Verdict: GUARDED.** Both forage lots and analogous stored crops downgrade from persisted state on the same Night clock.
+**Docs:** `lat.md/weather.md#Daily weather`, `lat.md/crop-operations.md#Quality grading`. **Source:** `engine/forage.ts#advanceCuring:396`, `engine/forage.ts#advanceForageNight:544-591`, `engine/crop-quality.ts#advanceStoredCropQuality:1005`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/crops.md#Forage enterprise]]: `advanceForageNight` "spoils stored lots on `forage.spoilage` and resolves lab results after the shared latency rule"; [[lat.md/crops.md#Crop quality and rotation memory]]: `advanceStoredCropQuality` "is the single nightly shrink writer: it regrades sugar-beet, root and grain lots in place, caps cumulative loss at 0.95, and drops zero-quantity lots."
+Rain-driven moisture and the persisted storage type must downgrade the lot on the same Night clock as stored crops.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/forage.ts:544-558` lots at or above the severe moisture gate get `heatingRisk = true`, lose 2 extra quality points per Night, and become `unsaleable` when `qualityPct < 60`; ordinary lots lose 1 point when `roll < dailyLossRate`; quality is floored at 30.
-- `src/farmbench/engine/forage.ts:560-591` lab results resolve on the `forage` stream after a persisted `resultDay`, then revalue the held inventory lot via `rfvFactor = clamp(rfv/100, 0.6, 1.2)` — test-derived, never a caller mark.
-- `src/farmbench/engine/forage.ts:401-423` `advanceCuring` re-derives windrow moisture from `dailyWeather` (drying by temperature/humidity, `+9` points when `precipMm > 1`) and cuts quality by 6 for a rain hit; the windrow status becomes `ready` only when moisture is within the safe band.
-- `src/farmbench/engine/crop-quality.ts:1005` `advanceStoredCropQuality`; `src/farmbench/engine/agronomy.ts:36,1599` calls it in the Night agronomy pass; `src/farmbench/engine/market-system.ts:368` notes sale paths must use it rather than duplicating shrink.
-- `src/farmbench/engine/weather.ts:319` `dailyWeather(seed, day)` is the seeded generator that drives rain/humidity for both paths.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Rain on the windrow | `dailyWeather` with `precipMm > 1` adds 9 moisture points and 6 quality points of damage (`forage.ts:401-415`) `S` | guarded |
+| Heating lot | Quality falls another 2 points/night, `heatingRisk` set, `unsaleable` when quality < 60 (`forage.ts:544-558`) `S` | guarded |
+| Lab result | RFV revalues the lot and inventory once through the test-derived factor (`forage.ts:568-590`) `S` | guarded |
+| Stored crops | `advanceStoredCropQuality` has a live caller in the agronomy Night pass (`agronomy.ts:36,1599`) `S` | guarded |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- A rain-delayed cutting gains moisture and loses quality before baling; once baled wet, the lot loses quality every Night and can be flagged `unsaleable`.
-- A spilled/aged lot is regraded and revalued in place; `consumeInventoryQuantity` keeps quantity and `valueCents` proportional (`storage-logistics.ts:481-510`), so NAV tracks the downgrade.
-- No rejection code is emitted by the Night decay; it is a state consequence, observable through `get_forage_status`/`manage_forage` and notices.
-
-## Assessment
-
-Quality decay is state-derived and clock-driven. No finding. `needs runtime confirmation` for the exact seed-1 quality trajectory.
+**HELD.** No open finding on this path.

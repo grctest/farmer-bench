@@ -1,9 +1,11 @@
 # Stage 3 — Wet-ground compaction uplift
 
-**Verdict: PARTIALLY FUNCTIONAL — the work-order path is real; the harvest-time uplift is under-parameterized.**
+Working wet soil must raise compaction and drag yield.
 
-- Work-order settlement: `src/farmbench/engine/crop-completion.ts:1073-1103` resolves effective implement weight from the machine/catalog/physics and calls `soil-grading.ts#compactionUplift` with `implementWeightKg`, optional `tyrePressureKpa`, optional `trafficLaneId` and `saturation` (`:93-119`). Wet ground (>0.85 wetness) lifts the base by 0.02 plus weight/pressure terms; controlled traffic halves it. The result raises field compaction (`:1104-`), which `compactionYieldFactor` (`:125-130`) drags up to 25% at harvest.
-- Harvest-time wet uplift: `soilGradingQualityFactor` (`:440-445`) calls `compactionUplift` with **only** `saturation` and `waterFilledPoreSpace` — no implement weight or tyre pressure — so `weightTerm = pressureTerm = 0`; the wet base is 0.02 and only when WFPS > 0.85. But the traffic gate blocks field work at WFPS ≥ 0.75 (`src/farmbench/engine/soil.ts#TRAFFICABILITY_MAX_WFPS:408`, `isTrafficable:630`), so the >0.85 branch is largely unreachable for legitimate work.
-- **Fix:** pass the harvest machine's weight/tyre pressure through `SoilGradingQualityInput`, or lower the wetness threshold to the trafficability-onset band and document the uplift as a settlement-only smearing term.
+**Design intent:** `lat.md/crops.md#Soil` and `#Planting timing and weather losses` describe compaction damage; `lat.md/land-water.md#Drainage` covers wet trafficability.
 
-Design intent: `lat.md/crops.md#Soil` (grading, compaction), `lat.md/land-water.md#Drainage` (wet ground and trafficability).
+**What works (source-verified):** the work-order path applies real implement weight and tyre pressure: `crop-completion.ts:1075-1103` resolves stamped/catalog/fallback weight and calls `compactionUplift({ implementWeightKg, tyrePressureKpa, trafficLaneId, saturation })`; the result feeds `field.compaction` and the wetness bump (`:1104-1109`). `soil.ts#isTrafficable` gates wet work.
+
+**What is broken (source-verified, Medium):** the harvest-time grading path still calls `compactionUplift` with only `saturation` and `waterFilledPoreSpace` (`soil-grading.ts:440-446`), and `SoilGradingQualityInput` (`:417-430`) has no weight/tyre-pressure fields. So already-smeared ground adds only the small WFPS uplift at harvest, while the real implement damage is priced on the work-order side (F-2). **Fix:** add `implementWeightKg`/`tyrePressureKpa` to `SoilGradingQualityInput` and pass them from the harvest caller, or align the WFPS threshold with the trafficability band and label the term accordingly.
+
+**Verdict:** wet-work compaction is live on work orders; harvest grading lacks implement physics.

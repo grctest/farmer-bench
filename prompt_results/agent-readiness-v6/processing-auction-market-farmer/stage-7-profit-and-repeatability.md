@@ -1,28 +1,23 @@
-# Stage 7 — Profit and repeatability (not verifiable)
+# Stage 7 — Profit and repeatability (Not verifiable)
 
-Fee/price seams are source-verified; no authorized 365-day outlet-discipline run or second sale cycle was executed.
+Outlet settlement is real in source, but a second-cycle routing counterfactual needs authorized runtime.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | fee/capacity/advice tools |
-| Reachable | Partial | source-verified | herd targeting implicit (PA-01) |
-| Executed | Pass | source-verified | auction and processor handlers |
-| Effective | Pass | source-verified | net proceeds from engine fees, welfare/residue gates |
-| Observable | Pass | source-verified | queue, gate codes, advice |
-| Settled | Pass | source-verified | once-only cash/receivable settlement |
-| Repeatable | Not verifiable | — | no fixed-seed run; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Repeatable | Pass (source) | source-verified | second sale cycle available; guard codes `NO_DELIVERY_SLOT`/`AUCTION_UNSOLD`/gate rejection with non-destructive rollback |
+| Economical | Not verifiable | committed-artifact | lens 43 `43-live-animal-auction-farmer` (metric nav, seed 3) in published baseline; seeds 1–3 unprofitable (`README.md:3`) |
 
 ## Trace
 
-Processor net = weight-graded payout less fee/shrink with a 14-day receivable; auction net = seeded bid less commission/yardage/shrink with immediate cash. `NO_DELIVERY_SLOT` and `AUCTION_UNSOLD` are non-destructive and retryable. A second sale cycle is mechanically possible but was not probed; wrong routing (PA-01), blocked sales and missed pickups change net cash.
+PA-01 (herd targeting) and PA-02 (advisory weight) limit how precisely an agent can route, but neither mints value. The committed lens shows a positive careful-vs-control delta; it is dated evidence, not proof of current runtime or of the exact processor-vs-auction discipline.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Fee math and retry codes | source-verified | `livestock-processing.ts`, `registry-livestock-depth.ts`, `market-system.ts` |
-| No counterfactual | — | no probe; `README.md:3` committed-artifact |
+| Guard codes and rollback | source-verified | `LIVESTOCK_SALE_GATE_CODES`, `livestock-processing.ts` |
+| Committed lens | committed-artifact | baseline lens 43 |
 
-Finding: PA-03. No **runtime-probed** claim.
+Finding PA-03 (low). No runtime probe.

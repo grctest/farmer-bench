@@ -1,13 +1,11 @@
-# Verification — broiler audit
+# Verification — broiler
 
-## Scope
-Wrote only to `prompt_results/entity-readiness/animals/broiler/`. No source/tests/config/`lat.md/`/golden/other audit folders modified. No `bun test`, no check chain, no live model, no dispatcher probe.
+Seed/ruleset/scenario/horizon: not pinned by a runtime run. A fixed-seed public-dispatcher probe was **not** performed (no explicit operator authorization). All conclusions are source-verified; `bun test` and the full check chain were not run, per prompt §2.
 
-## Evidence classes
-- **source-verified**: direct reads of `animals.json`, `products/livestock.json`, `catalog/animals.ts`, `tools/livestock/registry-livestock-sales.ts`, `tools/livestock/registry-livestock.ts`, `tools/livestock/registry-livestock-followups.ts`, `tools/registry/poultry.ts`, `engine/{poultry,livestock-ration,livestock-growth,calibrated-livestock,livestock-depth,livestock-tick,livestock-health,livestock-disease,livestock-welfare,livestock-cohorts,livestock-sale-gate,livestock-processing,care,routine-husbandry,predation,ledger,scoring,tick,observe,labor-system}/**.ts`, and non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`.
-- **runtime-probed (pure helper)**: `bun -e` probe of `broilerPhaseForAge` (21/22/42/43 → starter/grower/grower/finisher), `weightAtAgeKg('broiler',63)=3.5`, `heatIntakeFactor(38)=0.7`, `evaluateRation` broiler phase behavior.
-- **not re-probed**: dispatcher paths, Night settlement, fixed-seed 365-day run, second-batch reuse, profitability.
+Method: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants; caller search for each named helper.
 
-## Notes
-- No seed/ruleset/selection recorded for a dispatcher run because none was performed.
-- No runtime success claimed for any tool path.
+Source can prove: placement caps (`HERD_CAPACITY_CAPS.broiler=2500`, minimum 300 in `HERD_MIN_CAPACITY_CAPS:1332-1337`), phase boundaries (`BROILER_PHASES:112-127`), 21-day incubation (`poultry.ts:23,212`), 63-day/3.5 kg curve (`livestock-growth.ts:51-62`), ration/switch/heat consumption at tick (`livestock-husbandry.ts:214,290,372`, `livestock-tick.ts:236`). It cannot prove a `--seed 1` dispatcher success or batch profitability.
+
+Committed artifacts are dated evidence only and were not used for current status.
+
+Severity rule: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead/materially misleading), Medium (partial mechanic/hidden state/agent friction), Low (localized drift). Regression scenarios are in `findings-and-fixes.md`.

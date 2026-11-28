@@ -1,4 +1,4 @@
-# Stage 7: Caller-price rejection
+# Stage 7 — Caller-price rejection
 
 ## Claim under audit
 
@@ -8,28 +8,27 @@ Is a caller-supplied spike price rejected in favour of the engine quote?
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
-| `spotQuoteForLot` | source-verified | `markets.ts:721,838` caps caller prices at 2× the authoritative quote; `sell_spot` rejects any price-like argument entirely. |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `market-system.ts:250-276` | source-verified | multiplier derived from event magnitude and ceiling, not caller input |
+| `markets-tool-sell-spot.ts:194,365-368` | source-verified | caller price ignored; sale uses engine quote |
+| `markets.ts#spotQuoteForLot` | source-verified | caller price capped at 2× authoritative quote |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Rejection | price args to `sell_spot` | n/a | `CALLER_PRICING_IGNORED` | n/a | state untouched | specific code | no mint | `markets-tool-sell-spot.ts:187-199` | source-verified |
+| Guard | caller spike price | tools | ignored; quote from bumped engine close | n/a | state unchanged by label | `ignoredArgs` | settlement at engine quote | `market-system.ts:250-276`, `markets-tool-sell-spot.ts:194` | source-verified |
+
+No caller-supplied spike price enters the close or a sale. No finding.
 
 ## Verdict
 
-**Fully functional (source).** No runtime probe.
-
-## Findings raised by this stage
-
-No new finding at this stage.
+**Fully functional (source)**. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: forged spike price rejected. Negative: forged price changes cash; test must fail.
+Positive: two sales differing only by a forged spike price settle identically. Negative: a forged price changes cash; test must fail.
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

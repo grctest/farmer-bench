@@ -1,25 +1,17 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — options-pricing farmer
 
-WORKS: contract strikes/expiries are catalog-backed and tools are registered..
+**Status: WORKS — contracts and positions are observable before trading.**
 
 ## What works
+- `get_option_contracts` (`tools/registry/quotes.ts:212-...`) exposes catalog contracts, and `get_observation` publishes an `options` slice with strike, premium, `markPriceCents`, `markValueCents`, status and `enablingTool:'settle_option'` (`engine/observe-views.ts:733-760`). (**source-verified**)
+- `open_option` / `settle_option` are registered through `advancedSystemsToolEntries` (`tools/registry/advanced-systems.ts:673,860`). (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Contracts and futures`, `lat.md/catalog-domains.md#Water, sensors, and contracts`. (**source-verified**)
 
-- `catalog/options.ts#loadOptionsCatalog` validates contracts with `min_strike_cents <= max_strike_cents` (`lat.md/catalog-domains.md:31`); `open_option`/`settle_option` are registered (`tools/registry/advanced-systems.ts:673-760,860-930`).
-- Quote tools are registered in `tools/registry/quotes.ts` (`lat.md/environmental-sales-remediation.md:11`).
+## Broken / missing
+- No functional gap in this stage. Position marks are recomputed for display from the engine close rather than read from the persisted mark, but both use `optionNightMark` with the same inputs. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- No observation field lists open option positions, strikes or marks; `get_observation` must be supplemented by a tool call the agent must know.
-- `open_option` uses caller `expiresYearIndex`/`expiresDay`; an agent can name an expiry but cannot see a premium curve before paying.
-
-## How to fix
-
-- Project `state.options.positions` (id, kind, side, strike, days left, premium, mark, margin) into Observation.
+## Fix
+- None required; preserve the observation slice while fixing the stored-premium mismatch (stage 2).
 
 ## Evidence
-
-- Source-verified: `catalog/options.ts`, `tools/registry/advanced-systems.ts:673-760,860-930`; `lat.md/environmental-sales-remediation.md:11`.
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `tools/registry/quotes.ts#getOptionContracts`; `engine/observe-views.ts#buildSalesObservationSlices` options branch; `tools/registry/advanced-systems.ts#openOptionTool`, `#settleOptionTool`.

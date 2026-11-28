@@ -1,45 +1,40 @@
-# Stage 3: Residue testing — food-safety traceability farmer
+# Stage 3 — Residue testing
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-Read-only safety status versus the buyer test embedded in `sell_product`; stable lot outcomes, foreign-matter risk, fines, violations, buyer standing and non-destructive retry.
+Read-only safety status versus the buyer test embedded in sale; lot-stable seeded outcomes, fines, violations, buyer standing, non-destructive retry.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `sell_product` in `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (mutation); lab tool `tools/registry/food-safety-residue-lab.ts` | source-verified |
-| Provider schema / fallback | Sale aliases normalized before settlement; buyer price ignored/echoed | source-verified |
-| Dispatcher validation | Sale-domain gate; `residueTestRequired` decides whether a test applies | source-verified |
-| Handler | `engine/food-safety.ts#residueTestOutcome` (132-201), `#residueTestAcrossLots` (233-282) | source-verified |
-| Engine mutation | `withPersistedResidueResults` (285-303) stores the outcome once per lot; called at `markets.ts:770` and `food-safety-residue-lab.ts:160` | source-verified |
-| Scheduler / Night caller | No Night re-roll; persistence is at sale/lab time | source-verified |
-| Persisted state / invariants | Outcome keyed by stable `lotId`; `traceabilityComplete` supplies foreign-matter risk | source-verified |
-| Observation / alert | Status reports basis and fine constant; no seeded-outcome preview | source-verified |
-| Ledger / NAV / scoring | `RESIDUE_TEST_FINE_CENTS=30_000` posts on failed test; `RESIDUE_TEST_FEE_CENTS=1_500` for the lab service | source-verified |
+| Exposed | `run_residue_test`, `cancel_residue_test`, `get_residue_status` registered. | source-verified |
+| Reachable | screen requires an existing residue-tested lot. | source-verified |
+| Executed | `run_residue_test` persists result via `residueTestOutcome`. | source-verified |
+| Effective | withdrawal lifts risk to 0.65, untraceable adds 0.2; fine/violation once. | source-verified — H-37-1 residual |
+| Observable/recoverable | replay returns persisted result without second charge. | source-verified |
+| Settled/durable | result keyed on stable `productId:lotId` in events stream. | source-verified |
+| Repeatable/economical | second screen free replay; failed test non-destructive. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `run_residue_test`, `cancel_residue_test`, `clear_honey_residue`; `sell_product` embedded buyer test.
+- **Handler:** `food-safety-residue-lab.ts` tool entries.
+- **Engine mutation:** persists `residueTestResult` on the lot; posts fine + violation once.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** `residueFinePosted` marker; `assertStateInvariants`.
+- **Observation/alert:** `get_residue_status` read.
+- **Ledger/NAV:** fee and fine post once.
+- Exact symbols: src/farmbench/tools/registry/food-safety-residue-lab.ts#run_residue_test:55; src/farmbench/engine/food-safety.ts#residueTestOutcome:132 / #matchingWithdrawalActive:70.
 
 ## Positive path
-
-Two reads of the same lot return the same persisted result; a clean lot passes, and a retry after the withdrawal window is non-destructive because the failed result is already stored.
+Buy a screen for a clean lot; assert persisted pass and no repeated charge.
 
 ## Negative / guard path
+Screen a lot with a treated source herd; assert residue fail and one fine (guard: H-37-1 species-wide fallback on raw lots without lineage).
 
-A failed buyer test rejects the sale, posts a fine once and damages standing; persistence prevents re-rolling to a passing outcome.
+## Findings raised in this stage
+H-37-1 (High, species-wide fallback reached at sale).
 
-## Exact source citations
-
-- `src/farmbench/engine/food-safety.ts#residueTestOutcome`, `#residueTestAcrossLots`, `#withPersistedResidueResults`, `#RESIDUE_TEST_FINE_CENTS`
-- `src/farmbench/tools/registry/markets.ts:770`
-- `src/farmbench/tools/registry/food-safety-residue-lab.ts:160`
-
-## Evidence labels
-
-**source-verified**; no runtime probe; seeded-risk draws are source constants.
-
-## Stage-specific findings
-
-No new defect. Persistence is wired at both the sale path and the agent-invocable lab tool, closing preview/settlement disagreement.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

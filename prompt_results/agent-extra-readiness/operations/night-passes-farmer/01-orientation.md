@@ -4,18 +4,15 @@
 Does the agent see the registered standing rules and their kinds before Night?
 
 ## Documented intent
-Docs: `lat.md/scheduler.md#Standing night automations` — Evening prompt names tools that resolve at Night; rules are bounded and validated.
+`lat.md/scheduler.md#Standing night automations`: the Evening prompt names tools that resolve at Night; rules are bounded and validated.
 
 ## Source-verified trace
-`get_automation_status` (asset side) and `get_action_capacity` expose alerts; the rule list itself is held in `state.automation.rules` (`advanced-systems-state.ts#AutomationState`:405) and validated by `assertAdvancedSystemsState`. `set_automation` (`tools/registry/operations.ts`:365) registers/cancels rules.
-
-## Runtime probe
-Not probed.
+`src/farmbench/engine/state/advanced-systems-state.ts#AutomationState:405-407` holds `rules`; `#AutomationRuleState:382-402` carries `kind`, `enabled`, `assetId`, bounds and creation stamps. `set_automation` registers/cancels rules (`tools/registry/operations.ts` group). `get_automation_status` reads the asset side (`src/farmbench/engine/automation-assets.ts`), while `assertAdvancedSystemsState` validates the rule list. No `buildObservation` field renders `state.automation.rules` with kinds/bound assets (grep of `observe.ts`: no `automation.rules`).
 
 ## Verdict
-**PARTIAL:** rule kinds are published as a closed constant and registered via a tool, but no dedicated agent-visible read of the full rule list with kinds/bound asset ids was located in `buildObservation`.
+**PARTIAL (Low).** Rule kinds are a published closed constant and are registered via a tool, but there is no dedicated agent-visible read of the full rule list with kinds and bound asset ids.
 
-## Finding and fix
-Add standing-rule rows to the status/observation view.
+## Fix
+Add standing-rule rows (id, kind, enabled, assetId, trigger, amount) to `get_automation_status` and `buildObservation`.
 
-**Fix:** Low
+**Evidence:** source-verified (`advanced-systems-state.ts#AutomationState`, `#AutomationRuleState`, `observe.ts#buildObservation`). No Night-session probe was run for this stage.

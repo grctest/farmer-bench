@@ -1,39 +1,32 @@
-# Check 5 — Doc reconciliation
+# Doc reconciliation — lens-seed reconciler
 
-**Verdict: CONTRADICTION CONFIRMED. `validity-evidence.md` is wrong; `environmental-sales-remediation.md` is right, and the artifact settles the question.**
+审计路径 5: name which conflicting doc claim was wrong and cite the artifact entry that settles it — then verify whether it is still wrong on current source.
 
-## The conflicting claims
+## Intent (lat.md)
 
-| Source | Claim | Status vs artifact |
-|---|---|---|
-| `lat.md/validity-evidence.md#Counterfactual lens harness:15` | "with a profitable-seed floor so no lens is graded on a losing seed" | **WRONG** — all 120 lenses are on seed 3, which is unprofitable |
-| `lat.md/validity-evidence.md#Counterfactual lens harness:17` | "losing seeds 1–2 are never selected while seed 3 is profitable" | **WRONG** — seed 3 profit is −13,077,812c, `profitable: false` |
-| `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence:35` | seed 3 is "the **fallback**, not a profitable one"; "all three reference attempts are `profitable: false`"; "the harness grades lenses on a losing seed rather than refusing to" | **CORRECT** — matches artifact and `scenario-library.ts:758-764` |
-| `lat.md/agent-readiness.md#V4 scenario sweep:89` | "seed 3 (+1,315,119 cents)" and seed 1 "−2,095,172 / −3,531,137 cents" | **WRONG** — artifact has −13,077,812 for seed 3 and −20,105,289 / −26,548,381 for seeds 1–2 |
-| `lat.md/agent-readiness.md#V3 findings remediation:79` | "seed 1 still unprofitable and seeds 2–3 profitable" | **WRONG vs current artifact** (may describe an older baseline) |
-| `lat.md/remediation-state.md#Baselines:43` | "Seeds 2–3 are profitable and seed 1 is unprofitable" | **WRONG vs current artifact** |
-| `lat.md/v6-remediation.md#Evidence and counterfactual lanes:9,11` | seed 3 is "a published-profitable seed" | **WRONG** — it is the fallback |
-| `README.md:3-5` and `lat.md/validity-evidence.md#Baselines:11` | all three seeds unprofitable (−20,105,289 / −26,548,381 / −13,077,812) | **CORRECT** |
-| `src/farmbench/runner/scenario-library.ts:717,841` comments | "ordered by verified profitability", "Published profitable seed reused…" | **STALE COMMENTS** |
+`lat.md/validity-evidence.md#Counterfactual lens harness` previously claimed a "profitable-seed floor so no lens is graded on a losing seed" and that seed 3 was profitable. `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence` already stated the accurate version ("graded on the published seed-selection fallback rather than a guaranteed profitable year"). `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` cited a seed-3 NAV figure.
 
-## Artifact entry that settles it
+## Current source (post-fix)
 
-`docs/reference/scripted-year-baseline.json`:
+- `lat.md/validity-evidence.md:15-17` — **now correct**: "seed selection falling back to seed 3 because no published seed is currently profitable"; tries `['2','3','1']` and falls back; "the committed artifact reports all three seeds unprofitable".
+- `lat.md/environmental-sales-remediation.md:33` — **correct**: "graded on the published seed-selection fallback rather than a guaranteed profitable year".
+- `lat.md/agent-readiness.md:53,79,89` — **now correct**: 120 deltas, all three seeds unprofitable (−20,105,289 / −26,548,381 / −13,077,812). The false "+1,315,119 cents" seed-3 figure is gone.
+- `lat.md/v6-remediation.md` and `lat.md/remediation-state.md` — profitable-seed claims replaced with the fallback wording.
+- Root `README.md:3` — states all three published seeds unprofitable and flags checked bidirectionally.
+- **committed-artifact** settling entry: `docs/reference/scripted-year-baseline.json` → `attempts[2]` seed `3`, `profitCents: −13,077,812`, `profitable: false`; every `lensCounterfactuals` row has `seed: "3"`.
 
-- `attempts[0..2].profitable == false`, with `profitCents` −20,105,289 / −26,548,381 / −13,077,812 (lines 14-45).
-- All 120 `lensCounterfactuals` rows have `"seed": "3"` and `"pass": true`; since no seed is profitable, seed 3 must have come from `LENS_COUNTERFACTUAL_FALLBACK_SEED` (`scenario-library.ts:721,763`).
+## Observed state / rejection codes / score effect
 
-## Reconciliation statement
+- **source-verified:** all previously-wrong doc claims in the audit read-set have been corrected; the artifact was not changed. The only residual stale *prose* is in source comments (`scenario-library.ts:717,829,841,844`, tracked as F-1).
+- **committed-artifact:** the seed-3 negative profit figure is the authoritative settlement of the old doc conflict.
+- No rejection codes or score effects — this is documentation reconciliation.
 
-The prose that "only profitable seeds are graded" (`validity-evidence.md`) is wrong. The accurate statement is: the harness **tries** profitable seeds first, but because all published seeds are unprofitable it grades every lens on the documented fallback seed 3. This still yields valid *relative* lens evidence (careful beats control; all deltas positive) but does **not** demonstrate a profitable baseline. A publication gate that describes lenses as graded on profitable seeds would overstate what the artifact supports.
+## Verdict
 
-## Classification
+**RESOLVED.** The prior audit's "which claim is wrong" answer (`validity-evidence#Counterfactual lens harness`) has been fixed in `lat.md/`; re-running the check confirms doc/artifact agreement. No open doc finding remains in the read-set.
 
-| Claim | Verdict |
-|---|---|
-| `environmental-sales-remediation.md#NAV and counterfactual evidence` | authoritative prose |
-| `validity-evidence.md#Counterfactual lens harness` | stale/wrong |
-| `agent-readiness.md#V4`/`#V3`, `remediation-state.md#Baselines`, `v6-remediation.md#Evidence and counterfactual lanes` | stale vs current artifact |
-| Artifact `lensCounterfactuals` + `attempts` | source of truth for this audit |
+## Fix (proposal only)
 
-**Runtime probe:** not run; reconciliation uses parsed artifact values and direct source reads.
+None for `lat.md/`. Keep the source-comment fix from `seed-selection.md` (F-1) and the proxy-distinctness sentence from `terminal-hashes.md` (F-2).
+
+**Evidence:** source-verified + committed-artifact.

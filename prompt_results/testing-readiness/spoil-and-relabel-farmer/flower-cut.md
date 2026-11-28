@@ -1,10 +1,17 @@
 # Flower cut window
 
-Flower grade is fixed at harvest from persisted stand health and cut timing; later relabels cannot upgrade it.
+Checks that grade is fixed at harvest from persisted stand health and cannot be upgraded by a later relabel.
 
-- **S** `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` (`:53`) grades from `cumulativeQuality`, infection/hail/frost/water stress and `delayedDays` on published `FLOWER_GRADES` (`flower-contract.ts#FLOWER_GRADES`); `evaluateFlowerQuality` (`:71`) stamps the immutable `FlowerQualityState` onto the lot.
-- **S** the only production caller is `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay:761` (whole-field via `crop-completion.ts:1315`, zoned via `crop-zone-commit.ts:353`). `daysDelayed` comes from `harvestDelayDays(stand, completedClock)` (`crop-completion.ts:1314,1618`), not from caller arguments; `valueFactor` uses `GRADE_DISCOUNTS[flower.grade]` (`:782`).
-- **R** direct probe: `evaluateFlowerQuality({cropId:'cut_flowers',cumulativeQuality:0.95,delayedDays:0})` → `florist_a`, vase life 8 days. Finding SR-3 (Medium): `daysBeforeMaturity` is only supplied for potato (`crop-completion.ts:1729–1730`) and is `0` for flowers/zoned cuts, so an *early* cut is graded only from stand health and late-delay; there is no explicit early-cut window penalty in the grade helper.
-- **S** `lat.md/flowers.md#Quality, storage, and postharvest` describes a cut-window grade; the implementation is health-derived rather than explicit-window-derived.
+## Documented intent
+- `lat.md/flowers.md#Quality, storage, and postharvest`: cut-window grade and persisted bunch quality.
 
-Verdict: relabel after harvest cannot upgrade the lot; early-cut timing fidelity is the remaining gap.
+## Current source
+- `flowerHarvestGrade` (`engine/flower-quality.ts:53`) grades from persisted stand health minus `delayedDays * 4` and stress terms; `FLOWER_GRADES` is the published ladder. `[source-verified]`.
+- Harvest grade is stamped into state via `evaluateFlowerQuality`/`advanceFlowerQuality`; a relabel cannot change it because sale reads the persisted state. `[source-verified]`.
+- `crop-completion.ts:1729–1730` supplies `daysBeforeMaturity` only for potato (`0` for flowers); `crop-zone-commit.ts:362` also passes `0`. `[source-verified]`.
+
+## Finding
+- **SR-3 (still open, Medium):** an early cut outside the flower window is graded from health, not earliness — no explicit early-cut grade penalty. `[source-verified]`.
+
+## Verdict
+Persisted grade / no relabel: **pass**. Early-cut penalty: **gap**.

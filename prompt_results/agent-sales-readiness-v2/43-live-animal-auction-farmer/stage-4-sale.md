@@ -1,24 +1,11 @@
-# Stage 4: Sale
+# Stage 4 — Sale
 
-Does `auctionSale` resolve a winner and apply commission, shrink and yardage to cash?
+**Works (source-verified + runtime-probed).** `auctionSale(input)` (`src/farmbench/engine/livestock-processing.ts:472-560`) picks the highest bid, checks the reserve, and calls `cullSettlementCents` (`:542-549`) with commission bps, yardage, shrink and transport multiplier. The tool posts the net into cash (`tools/livestock/registry-livestock-depth.ts:407+`) and adjusts herd/movement state (`:391-406`).
 
-## Design intent
+**runtime-probed** (seed 1, H-001, 1 head): `winningBidCentsPerHead:520`, `grossCents:520`, `commissionCents:10` (200 bps), `yardageCentsPerHead:150`, `shrinkCents:13`, `feeCents:160`, `netCents:337`, `buyerId:"buyer-b"`, `valueRemovedCents:800`. Caller `reserveCentsPerHead`, `commissionBps` and `shrinkPct` appeared in `ignoredArgs`. Thus commission, shrink and yardage demonstrably reduce realized cash, and caller-supplied fees cannot override the engine schedule.
 
-lat.md/livestock: shrink, yardage and commission reduce posted proceeds.
+**Broken / missing.** No sale-stage defect; the "flat price with no deductions" suspicion is **resolved**.
 
-## Source-verified evidence
+**Fix.** None.
 
-- `auctionSale` (`livestock-processing.ts:472-564`) sorts sealed bids, checks the reserve, then calls the shared `cullSettlementCents` (`:384-440`, invoked at `:542-549`) to compute fee, spread and net.
-- Live caller `registry-livestock-depth.ts:375-383` passes `feeSchedule.commissionBps` (from `auctionFeeSchedule`, `:351-358`), `yardageCentsPerHead` and `AUCTION_SHRINK_PCT = 2.5` (`:69`).
-- On a win, the tool removes head, appends a sale movement and posts `cash` debit / `livestock_sales` credit for `result.netCents` (`registry-livestock-depth.ts:391-418`).
-- Caveat: `auctionSale` defaults `commissionBps` to a literal 200 (`livestock-processing.ts:482`) rather than `AUCTION_BASE_COMMISSION_BPS` (`:39`); the live caller supplies the constant-derived value, so the literal is only a drift hazard.
-
-## Verdict
-
-WORKS — deductions are real and cash is posted; a hardcoded default could drift.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/livestock.md`, `lat.md/finance.md`.

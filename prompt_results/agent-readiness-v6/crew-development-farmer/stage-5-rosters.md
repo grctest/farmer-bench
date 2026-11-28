@@ -1,42 +1,41 @@
-# Stage 5: Rosters
+# Stage 5 — Rosters
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Standing duties materialize into attendance completions at Night with seeded attendance and a real capacity claim; owner-only execution detail is source-verified.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/workforce.ts#workforceToolEntries; schema: duty id/interval/assignees; run_round no id arg | source-verified |
+| Reachable | Partially functional | employed-worker prerequisite | source-verified |
+| Executed | Partially functional | setStandingDuty, advanceStandingDuties (workforce.ts:635); Night caller: advanceStandingDuties via createLaborSystem Night (labor-system.ts) | source-verified |
+| Effective | Partially functional | Writes bounded duty + completion records with collision-free ids | source-verified |
+| Observable and recoverable | Partially functional | Overdue DUTY_UNAVAILABLE notices with enablingTool; source symbols: tools/registry/workforce.ts#workforceToolEntries | source-verified |
+| Settled and durable | Partially functional | No direct cash; state/invariants: lastDoneDay guard prevents same-day replay duplication (:650-660) | source-verified |
+| Repeatable and economical | Partially functional | advanceStandingDuties uses nextDutyCompletionId and a lastDoneDay interval guard (workforce.ts:511,:650-660,:684); stale CW-03 replay-duplication concern is resolved. source-verified. | source-verified |
 
-- **Public tool / action:** manage_workforce action=roster|run_round|gaps (M/A/E)
-- **Exact schema / aliases:** duty id/task/intervalDays/assignees; action aliases.
-- **Registration & availability predicate:** workforceToolEntries; registry/workforce.ts:103.
-- **Handler:** setStandingDuty (workforce.ts:296), advanceStandingDuties (:635).
-- **Engine mutation:** Writes/extends extendedSystems.standingDuties; completes or no-shows duties.
-- **Scheduler / Night caller:** advanceDelegationNight (delegation.ts:379-383) via createLaborSystem (labor-system.ts:686, :775, :791).
-- **Persisted state & invariants:** standingDuties.duties/completions; dutyHoursReservedForState (:877).
-- **Observation / alert:** Overdue duty alerts; gaps tool.
-- **Ledger / NAV settlement:** Absence/no-show affects reliability, not direct cash.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One entry with roster actions (source-verified). |
-| Reachable | Employed assignees (source-verified). |
-| Executed | Night caller live (source-verified). |
-| Effective | Duties materialize and claim capacity (source-verified). |
-| Observable | gaps + alerts (source-verified). |
-| Settled | No double completion by seeded rounding (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Roster reserves real crew hours in capacity | source-verified | workforce.ts:877-885; scheduler/capacity.ts:194 |
-| advanceStandingDuties called from advanceDelegationNight | source-verified | delegation.ts:383 |
-| Owner-only path executes delegation Night | source-verified | labor-system.ts:775, :791 |
-| assertStandingDutiesState in invariants | source-verified | invariants-extra.ts:1426; invariants.ts:131 |
+| Public tool / action | manage_workforce action=roster/run_round/gaps (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | duty id/interval/assignees; run_round no id arg | source-verified |
+| Registration entry (exactly one) | tools/registry/workforce.ts#workforceToolEntries | source-verified |
+| Availability predicate | employed-worker prerequisite | source-verified |
+| Handler | setStandingDuty, advanceStandingDuties (workforce.ts:635) | source-verified |
+| Engine mutation | Writes bounded duty + completion records with collision-free ids | source-verified |
+| Scheduler / Night caller | advanceStandingDuties via createLaborSystem Night (labor-system.ts) | source-verified |
+| Persisted state and invariants | lastDoneDay guard prevents same-day replay duplication (:650-660) | source-verified |
+| Observation / alert | Overdue DUTY_UNAVAILABLE notices with enablingTool | source-verified |
+| Ledger / NAV settlement | No direct cash | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+advanceStandingDuties uses nextDutyCompletionId and a lastDoneDay interval guard (workforce.ts:511,:650-660,:684); stale CW-03 replay-duplication concern is resolved. source-verified.
+
+## Now-fixed items recorded here
+
+- **CW-03 [RESOLVED]** — Duty completions are now deduplicated
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

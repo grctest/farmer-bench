@@ -1,24 +1,27 @@
-# Stage 7: Settlement path
+# Stage — Settlement path
 
-**Auditor question.** Call the specialty settlement tool and confirm cash/receivables reflect the gate outcome.
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-The settlement tool must post the gate-derived amount, not a caller price.
+Does the specialty settlement tool reflect cash/receivables?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`tools/registry/markets-specialty.ts#settle_specialty_contract` (`:839`) is dispatcher-exposed. It uses `settledLotPriceCents` (`:1308-1328`), ignores caller `priceCentsPerUnit`, `grade`, `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged/Required`, `offTypePct`, `isolationDistanceM` (`:1344,1366-1373`), and posts through `postSpecialtySettlement` (`:1388+`) with `settlementCents`/ledger effects. Buyer standing and residue gates run before posting.
+`tools/registry/markets-specialty.ts` settlement entry
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Source-verified; committed `specialty_ip_malting_sale` scenario reports `cash` flow 46,000 but its tool codes are only `get_malting_n_guidance`, `end_phase`×2 and `sell_spot` — it does not call `settle_specialty_contract`.
+## Verified result
 
-## Verdict
+WORKS at source level — the tool settles from gate outcome; however the committed persona scenario does not exercise it.
 
-**PARTIAL — settlement wiring is live in source, but the published scenario does not exercise it.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01)
 
-Add a mechanic scenario that signs, documents, samples and settles a specialty lot and records the tool codes.
+## Fix pointer
 
+Add a real specialty-driver scenario.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

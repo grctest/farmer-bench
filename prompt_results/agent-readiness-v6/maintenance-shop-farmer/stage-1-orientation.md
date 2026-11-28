@@ -1,23 +1,19 @@
-# Stage 1 — Orientation (maintenance-shop farmer)
+# Stage 1 — Orientation — maintenance-shop farmer
 
-**Stage verdict: Fully functional (technical).** Status, shop and observation reads are single provider-visible entries returning state-derived condition, hours, countdown, parts ETAs, bay hours and jobs. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_machinery_status` | read, machine ids | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` :690, order 43, phase `M/A/E` | read of `state.machinery.machines` condition/hours/due | Night wear/breakdown mutate the same state | grounded/out-of-service reported | source-verified |
-| `manage_shop action=due\|status` | `action`/`verb`, job/lot ids | `src/farmbench/tools/registry/shop.ts#shopToolEntries:22` | read of `maintenanceDue`, `onHandParts`, jobs | `advanceShopNight` (parts arrival, bay reset) | `shopAlerts` events; no `enablingTool` field | source-verified |
-| `get_observation` | read, paged | `src/farmbench/tools/registry/observe.ts#observeToolEntries:297` | `buildObservation` | — | deadlines and alerts | source-verified |
+| `get_machinery_status` | phase `*`, read-only | machineryToolEntries → TOOL_REGISTRY | reads persisted machines | none | condition, hours, service countdown observable | source-verified |
+| `manage_shop action=due\|status` | `action` plus id | shopToolEntries | reads `maintenanceDue` (`shop.ts:204`) and `onHandParts` (:182) | no write for reads | parts ETAs, bay hours, open jobs, grounded state | source-verified |
+| `get_observation` | phase `*`, read-only | observeToolEntries | `buildObservation` + shop alerts | none | deadlines name enabling tools | source-verified |
 
 ## Complete trace
 
-`TOOL_REGISTRY` (`registry.ts:578`) builds an immutable sorted catalog; `TOOL_BY_NAME` throws on duplicate names (:635-644), so no shadow entries exist. `availableToolsForState` (:714) does not gate any of these tools on a domain prerequisite, so a machinery-only opening state sees them. `invokeTool` (`dispatcher.ts:832`) normalizes keys through `normalizeToolArgKeys` (`registry-types.ts:325`) and validates the closed schema before `tool.invoke` at :1434.
-
-`maintenanceDue` (`src/farmbench/engine/shop.ts:204`) iterates `state.machinery.machines`, computes `machineHoursUntilService(machine)`, and returns `{id, kind, label, overdue, hoursUntilService, dueInHours}`. This closes the dated claim that only a boolean `overdue` was exposed. `shopAlerts` (:373) emits `shop:due:*` and `shop:ready:*` events but still carries only `id/kind/message/severity`, so the *next tool* is not named in the alert itself.
-
-## Findings raised in this stage
-
-- No new blocking finding; the enabling-tool omission in `shopAlerts` is folded into MSH-05's residual note rather than raised again.
+Condition, engine hours, service countdown, parts ETAs/on-hand stock, bay hours and grounded state are all state-derived reads behind single registrations. `maintenanceDue` now exposes `hoursUntilService`/`dueInHours`, so the agent can plan service before a window. No blocker at this stage.

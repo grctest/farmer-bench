@@ -1,35 +1,37 @@
-# Findings and fixes — `crp` (Conservation Reserve Program)
+# Findings and fixes — CRP (current source)
 
-Severity-ranked, **source-verified** against current `src/farmbench`. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider. Frame: seed 7, `standard`, default opening with a program-eligible parcel, 365-day horizon; no runtime success claimed.
+**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
 
-## CR-01 — Advertised CRP payment contradicts the Night rate [High]
+## CR-01 — Enrollment quote uses provisional rate, not calibrated Night rate [Medium]
 
-- **Evidence**: `tools/registry/leases.ts#enroll_crp:1718` returns `annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE` with `CRP_PAYMENT_CENTS_PER_ACRE = 15000` (leases.ts:69). `engine/finance/transfers-night.ts#crpRentalNight:366–369` pays `min(remainingCap, crpAnnualPaymentCents(parcel.acres))`; `engine/calibrated-finance.ts#crpAnnualPaymentCents:389–395` uses the midpoint of 24,500–29,000¢/acre (26,750¢) capped at 5,000,000¢ (`CALIBRATED_PROGRAMS.crp`, lines 335–343).
-- **Impact**: an agent enrolling 35 acres sees 525,000¢ advertised but roughly 936,250¢ settles at Night — a materially misleading capability readout and a broken budgeting decision.
-- **Exact fix**: in `tools/registry/leases.ts#enroll_crp`, replace the flat multiplication with `crpAnnualPaymentCents(held?.acres ?? 0)` from `engine/calibrated-finance.ts` and report `min(annualCapCents, computed)` plus the payment month/day.
-- **Positive regression**: the OK response's `annualPaymentCents` equals the value the Night sweep posts for that parcel (before any breach).
-- **Negative regression**: a planted-cover breach posts zero rental and the advertised value is not realized.
+- **Evidence**: `tools/registry/leases.ts#enroll_crp:1718` returns `annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE` with `CRP_PAYMENT_CENTS_PER_ACRE = 15_000` (`:69`); Night settlement uses `crpAnnualPaymentCents(parcel.acres)` from the calibrated central-Iowa band with `CALIBRATED_PROGRAMS.crp.annualCapCents` (`engine/finance/transfers-night.ts:303,358-360`, `engine/calibrated-finance.ts:366-392`).
+- **Impact**: the advertised quote at enrollment can differ from what actually posts, materially misleading an agent's season plan.
+- **Exact fix**: in `enroll_crp`, compute the quote with `crpAnnualPaymentCents(held.acres)` (same calibrated helper as settlement), not the provisional constant.
+- **Positive regression**: enrollment quote equals the cash posted on the payment day for a conforming owned parcel.
+- **Negative regression**: a breached parcel shows a `CRP_BREACH` notice and fine with no rental, matching the disclosed rules.
 
-## CR-02 — Signup window and acreage/deadline gates are not enforced for CRP [Medium]
+## CR-02 — No FSA-style acreage/deadline gates on CRP enrollment [Medium]
 
-- **Evidence**: `engine/calibrated-finance.ts#fsaSignupOpen` defines the Sep 16–Dec 11 window (days 259–345) and `lat.md/information-programs.md` publishes it; `tools/registry/leases.ts#enroll_crp:1620–1727` checks only parcel eligibility, duplicate and stacking — no day gate, no acreage-report gate. The day-30/137/215 constants in `engine/programs.ts:119–123` are FSA-ARC/PLC gates; `postFsaArcPlc` never matches `crp:` keys.
-- **Impact**: CRP can be enrolled at any point in the season and paid on the October sweep, ignoring the published signup window; the prompt's expected 30/137/215 enforcement does not exist for CRP.
-- **Exact fix**: add `fsaSignupOpen(state.clock.day)` (or a dedicated CRP window constant) to the `enroll_crp` eligibility gate with a `SIGNUP_WINDOW_CLOSED` code, or publish the window as advisory-only in `lat.md/information-programs.md` and `get_programs`.
-- **Positive regression**: enrollment inside the window succeeds and settles on the payment day; a duplicate returns `ALREADY_ENROLLED`.
-- **Negative regression**: enrollment outside the window returns `SIGNUP_WINDOW_CLOSED` with no application marker and no Night cash.
+- **Evidence**: `enroll_crp` (`leases.ts:1614-1727`) gates only on `program_eligible` parcel feature, tenure/lease, `ALREADY_ENROLLED` and stacking conflicts. It does not check `FSA_ENROLMENT_DEADLINE_DAY=30`, `FSA_ACREAGE_REPORT_DEADLINE_DAY=137` or `FSA_ACREAGE_SPOT_TOLERANCE_PCT=5` (`engine/programs.ts:119-123,674`). The prompt expects those gates through real tools.
+- **Impact**: CRP is enrollable on any M/A/E day with no acreage report; the calibrated Night path instead keys off parcel tenure and a planting breach check (`:317-320`). Agent expectations from the program doc are unmet.
+- **Exact fix**: add an acreage-report/deadline prerequisite to `enroll_crp` (reuse `acreageReportTimely`) and disclose the calibrated CRP payment day at enrollment; or document that CRP is parcel-scoped and intentionally exempt.
+- **Positive regression**: enrollment after the published deadline returns a specific, non-destructive code.
+- **Negative regression**: a leased parcel without an active conservation lease remains rejected, as today.
 
-## CR-03 — Prompt premises "no production caller" and "no Night payment" are stale [Low]
+## CR-03 — CRP payment timing not disclosed by `get_programs` [Low]
 
-- **Evidence**: `crpEnrollmentEffects` is called at `tools/registry/leases.ts:1719` (advisory data in `enroll_crp`); `allocateExtendedPrograms` has no production caller (public barrels only). `crpRentalNight` (`transfers-night.ts:282`) is called from `engine/finance-system.ts:137`, pays calibrated rental and is guarded by `crp_paid:<year>`. `postFsaArcPlc` still filters only `arc_plc:` keys (`engine/programs.ts:1223`), so it is not a CRP payer.
-- **Impact**: an audit that stops at `postFsaArcPlc` wrongly records "no CRP payment"; the real path is a different Night subsystem.
-- **Exact fix**: documentation-only — update the prompt/`lat.md` to state that CRP is settled by `finance/transfers-night.ts#crpRentalNight`, with `crpEnrollmentEffects` used only as an advisory readout.
-- **Positive regression**: an eligible CRP parcel receives exactly one calibrated rental payment on the October sweep and a `crp_paid:<year>` marker.
-- **Negative regression**: a `crp:` application produces no `FSA_PAYMENT` ledger line from `postFsaArcPlc`.
+- **Evidence**: `tools/registry/observe.ts#get_programs:1217-1315` describes "the calibrated CRP contract term and payment month" but its deadline list is FSA election/report/payment (`:1252-1265`); it does not expose `crpPaymentDay()`/`CRP_PAYMENT_DAY` or the `crp_paid:<year>` once-guard.
+- **Impact**: an agent cannot see when the CRP cash lands or whether it already paid this year.
+- **Exact fix**: add a CRP deadline entry with `dueDay: crpPaymentDay()`, `enablingTool: 'enroll_crp'`, and a `paidThisYear` flag from `programsState.funds['crp_paid:<year>']`.
+- **Positive regression**: readout shows the due day and `paidThisYear: true` after the sweep.
+- **Negative regression**: before the sweep the entry shows the due day and `false`.
 
-## Verified-correct boundaries (not findings)
+## Now-fixed / resolved
 
-- `apply_grant programId=crp` redirects to `enroll_crp` and discloses `program_eligible` parcels (`tools/registry/programs.ts:266–289`).
-- `enroll_crp` stresses `program_eligible`, owned/leased+active-lease, `ALREADY_ENROLLED`, `PARCEL_NOT_PROGRAM_ELIGIBLE` and `PROGRAM_CONFLICT` (`leases.ts:1633–1686`).
-- Breach path: planted cover on enrolled parcel → `CRP_BREACH` notice, 25,000¢ fine (or lease clawback) and unenrollment (`transfers-night.ts:317–365`).
-- `get_programs` discloses 10–15 year contract, payment month/day, annual cap and `enroll_crp` enabling tool (`observe.ts:1288–1320`).
-- No runtime probe or second-season replay was executed; terminal-state economics are **not verifiable**.
+- `crpEnrollmentEffects` **has** a production caller (`leases.ts:1719`) — prompt premise resolved.
+- CRP cash **does** post at Night (`crpRentalNight`, `finance/transfers-night.ts:282-414`, invoked at `finance-system.ts:137`), once per year, at a calibrated rate, with breach fine and lease clawback — prompt premise "no CRP payment at Night" resolved.
+- `postFsaArcPlc` filters `arc_plc:` only (`programs.ts:1222-1225`), so CRP does not use it as authority — verified.
+
+## Non-findings / verified-correct boundaries
+
+`apply_grant` returning `UNSUPPORTED` for `crp` is intentional routing with `enrollingTool: 'enroll_crp'` and eligible-parcel disclosure (`programs.ts:266-290`), not a dead capability. AGI ceiling/payment limit are correctly **not** applied to CRP.

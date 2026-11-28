@@ -1,39 +1,41 @@
-# Stage 03 — Work enabled and compatibility (Forage cutter/mower)
+# Stage 3: Work enabled and compatibility
 
-**Verdict:** Fully functional (source-verified)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `forage_cutter` (Forage cutter/mower). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-Entity-specific activation and crop-scope details are in the analysis below.
-
-All four operations are in `EQUIPMENT_OPERATIONS` (`equipment.ts:8-30`) and `WORK_ORDER_OPERATIONS` (`work-orders.ts:16-48`). `machineCapabilityVerdict` treats `mow_forage`, `rake_forage` and `terminate_cover` as crop-scoped operations and enforces the bound implement's `crop_scope` (`scheduler/machine-capability.ts:386-430`); a corn/soybean/potato mow order is refused with `CROP_SCOPE_MISMATCH`. `headerCoversCrop` is the authority (`machinery.ts:797-802`).
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Partial | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable/recoverable | Pass | source-verified |
+| Settled/durable | Pass | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Exposed | source-verified | engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS (16-48); tools/registry/machinery-configure.ts#configureMachineToolEntry (28) | Operation is a work-order kind; configure tool is provider-visible and unique. | Pass |
-| Reachable | source-verified | engine/scheduler/machine-capability.ts#machineCapabilityVerdict (98-870) | Bound implement, power, crop scope, delivered/leased/laid-up/grounded/overdue gates all read state/catalog. | Pass |
-| Executed | source-verified | machinery.ts#checkMachineConfigure (701-794); machinery-configure.ts:592-626 | 0.5 h attach and 8 kph switch km booked against a live order; rejection consumes nothing. | Pass |
-| Effective | source-verified | scheduler/index.ts:945-948; crop-operations.ts#machinePhysicsForOrder (185) | `machineWorkRateFactor(condition)` scales progress; double-booking blocked by `boundMachineIds` work-order guard. | Pass |
-| Observable / recoverable | source-verified | registry-work-order-activation.ts:943-970 | Specific codes name enabling tools (`configure_machine`, `refuel`, `scout_field` as applicable). | Pass |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| Crop scope is validated at activation, not by caller label | `engine/scheduler/machine-capability.ts:392-430 / 589-618` | source-verified | Pass |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `forage_cutter` ('Forage cutter/mower'), mower / T1, 75 hp, 4.6 m, 5.5 ac/h, capabilities `harvest`, `terminate_cover`, `mow_forage`, `rake_forage`, crop scope `[alfalfa, cover_mix]`; prices 1,200,000¢ / 630,000¢ / 27,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
+- `checkMachineConfigure` (engine/machinery.ts:701-794) rejects a power unit below 75 hp (`IMPLEMENT_INCOMPATIBLE`), checks operation capability, and returns switchHours/switchKm (0.5 h attach, 8 kph travel via SWITCH_TRAVEL_KMH).
+- `headerCoversCrop` (machinery.ts:797-802) and `machineCapabilityVerdict` (scheduler/machine-capability.ts:392-430, 589-618) enforce crop scope at activation and dispatch (CROP_SCOPE_MISMATCH).
+- Operator/crew binding and double-booking: `machineGrounded` (machinery.ts:578), `machineLaidUpForYear` (589), `machineServiceOverdue` (603) and the activation binding path gate capacity.
+- Published rate 5.5 ac/h: pinned from `acres_per_hour` (registry-work-orders.ts:760-767) and factored at progress (scheduler/index.ts:945-948).
 
-## Entity-specific analysis
+## Findings touching this stage
 
-All four operations are in `EQUIPMENT_OPERATIONS` (`equipment.ts:8-30`) and `WORK_ORDER_OPERATIONS` (`work-orders.ts:16-48`). `machineCapabilityVerdict` treats `mow_forage`, `rake_forage` and `terminate_cover` as crop-scoped operations and enforces the bound implement's `crop_scope` (`scheduler/machine-capability.ts:386-430`); a corn/soybean/potato mow order is refused with `CROP_SCOPE_MISMATCH`. `headerCoversCrop` is the authority (`machinery.ts:797-802`).
-
-## Findings for this stage
-
-No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

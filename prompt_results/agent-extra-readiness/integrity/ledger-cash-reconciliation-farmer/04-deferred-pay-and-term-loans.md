@@ -1,19 +1,19 @@
 # Stage 4 — Deferred pay and term loans
 
-## Question
+## Contract
 
-Do deferred pay and term loans post through the ledger and remain reconciled until Night?
+Deferred pay and term loans must post through the ledger and stay reconciled until Night.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/finance-night.md`: deferred pay and term loans stay reconciled until their Night settle point.
+`assertLedger:1006-1009` compares term-loan balances; Night sweeps in `engine/finance/*-night.ts` post and reconcile. Deferred-pay contract fields are validated separately (`invariants.ts:1444-1522`).
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/state/invariants.ts#assertLedger:991-999` compares `accountBalanceCents(ledger,'term_loan')` with `sum(finance.termLoans[].balanceCents)` and throws `ledger term loans must equal the finance loan balances`. `assertFinance:1004-1019` validates each loan's safe-integer balance/interest/due date.
-- **Source-verified gap:** deferred-pay receivables are not part of `assertLedger` (Stage 3). The direct hub call with a term-loan-mismatched state was not probed, but the code path is explicit.
-- **Runtime-probed:** normal postings in `out-integ.json` preserved cash equality; no loan posting was exercised here.
+- **source-verified:** hub check and Night modules.
 
 ## Verdict
 
-**Term loans are guarded; deferred pay is not.** Finding F3 in [findings-and-fixes.md](findings-and-fixes.md).
+**Partial.** Term loans are covered; receivables are not ([L2](findings-and-fixes.md)).
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

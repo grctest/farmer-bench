@@ -1,27 +1,25 @@
-# Findings and fixes — soil-erosion runoff farmer
+# Findings and fixes — soil-erosion runoff farmer (current re-audit)
 
-Severity-ranked, source-verified findings.
+Severity-ranked against current `src/`. Evidence: **S** source-verified, **A** committed-artifact. Resolved items are kept only to make the re-audit explicit.
 
-## H-1 (High) — Agent-visible runoff ignores slope; it cannot match settled loss
-**Evidence:** `src/farmbench/engine/observe-views.ts:1798-1809` calls `phosphorusPotassiumRunoffKgHa` with `slopePct: 0` and `coverPct: (residueKgHa ?? 0) > 0 ? 60 : 0`. Settlement uses class-derived slope (C=6/B=3/else 1%) and `coverPct = 0.1|0.6 + residue/20000` (`src/farmbench/engine/agronomy-field-weather.ts:120-124, 249-251, 297-317`).
-**Why blocking:** an agent cannot see which fields are actually losing P/K on sloping ground, so the conservation choice is made from a misleading number.
-**Fix:** export a shared `runoffForField(state, field, weather, view)` seam used by both `settleFieldWeatherAndSoil` and the observation view, with real slope and cover.
+## F-1 (High) — Dedicated erosion tool uses proxy slope/cover [S]
+`buildObservation` was repaired (`observe-views.ts:1835-1849` uses class-derived slope and real residue cover), but `get_erosion_status` still passes `slopePct: 0` and `coverPct: (residue ?? 0) > 0 ? 60 : 0` (`tools/registry/observability.ts:2304-2310`). The agent reading the named erosion tool sees a different number from settlement. **Fix:** introduce a shared `runoffForField` seam used by `settleFieldWeatherAndSoil`, `observe-views.ts` and `get_erosion_status`.
 
-## M-1 (Medium-High) — `applyErosionSoilDebit` is dead code
-**Evidence:** `src/farmbench/engine/soil.ts#applyErosionSoilDebit:1302-1350` has no production caller (grep across `src/` finds only its definition and public re-exports). The live path uses private `applyNightlyErosionLoss` (`agronomy.ts:728-747`) with a 0.2% cap (`:1032`).
-**Fix:** either route nightly settlement through the enriched pool-aware debit or delete the unused helper and its barrel exports so docs do not imply the richer mechanic is live.
+## F-2 (Medium-High) — `applyErosionSoilDebit` remains dead code [S]
+`soil.ts#applyErosionSoilDebit:1302` has no production caller; the live path is private `applyNightlyErosionLoss` (`agronomy.ts:728,1035`) with a 0.002 loss-fraction cap (`:1032`). **Fix:** route nightly settlement through the pool-aware debit or delete the unused helper and its barrel exports and correct the docs.
 
-## M-2 (Medium) — Waterway sediment bypasses the conveyance-aware seam
-**Evidence:** `agronomy.ts:1014-1024` calls `tile-drainage.ts#waterwaySedimentLossKgHa`; `#waterwaySedimentLossForField` (`:626-641`), which applies `waterwayConveyanceShare`, is not called in production.
-**Fix:** call `waterwaySedimentLossForField` from the agronomy settlement so maintained grassed waterways actually reduce sediment loss.
+## F-3 (Medium) — Settlement bypasses conveyance-aware sediment seam [S]
+`agronomy.ts:1014-1024` calls `waterwaySedimentLossKgHa` directly; `tile-drainage.ts#waterwaySedimentLossForField:626` (with `waterwayConveyanceShare`) is used only in `observability.ts:2252`. Maintained waterways reduce the *reported* loss but not the settled loss. **Fix:** call `waterwaySedimentLossForField` from `agronomy.ts` settlement.
 
-## M-3 (Medium) — No profitable erosion-aware fixed-seed proof
-**Evidence:** `docs/reference/scripted-year-baseline.json` seed 1 unprofitable; no lens counterfactual driver.
-**Fix:** publish a deterministic tillage/residue counterfactual with scored NAV and standing outcomes.
+## F-4 (Medium) — Counterfactual is a generic soil proxy; no profitable year [S,A]
+`lensCounterfactuals.soil-erosion-runoff-farmer` (scripted-year-baseline.json, seed 3, delta 142479, pass true) comes from `soilLens(..., FERTILE, DEPLETED, ['conserved','eroded'])` (`lifecycle-drivers-environmental.ts:702-708`), not a tillage/residue/slope experiment; hashes match six other lenses and all reference seeds are unprofitable. **Fix:** tillage/residue-driven counterfactual on a fixed slope, plus a profitable seed.
 
-## L-1 (Low) — Observation `soilLostKgHa` mixes stand and field sources
-**Evidence:** `observe-views.ts:1795` prefers `field.cropStand?.soilLostKgHa` over `field.erosionLossKgHa`, which are different units/snapshots.
-**Fix:** label them separately (`standSoilLostKgHa` vs `fieldErosionLossKgHa`).
+## F-5 (Low) — `soilLostKgHa` conflates stand and field sources [S]
+`observe-views.ts:1831` and `observability.ts:2317` prefer `field.cropStand?.soilLostKgHa` over `field.erosionLossKgHa` under one key. **Fix:** publish `standSoilLostKgHa` and `fieldErosionLossKgHa` separately.
 
-## Verified as working
-Rain/slope/cover/tillage drive `erosionLossKgHaPerYear` (`agronomy.ts:1006-1012`); P/K pools are really debited (`agronomy-field-weather.ts:301-317`); `runoff` complaints are causal and standing-affecting (`community.ts:721-748, 1119-1122`, wired at `finance/lifecycle-night.ts:24`); soil memory applies up to 15% yield drag (`yield.ts:365`, `agronomy.ts:1261`); tillage systems are reachable (`field-work.ts:1177`).
+## Resolved (previously reported, no longer reproduces)
+- **Old H-1 — agent-visible runoff ignores slope:** RESOLVED in `buildObservation`: `observe-views.ts:1835-1849` now uses class-derived slope and `0.1/0.6 + residue/20000` cover, matching `agronomy-field-weather.ts:249-251`. The residual gap in the named tool is F-1.
+- **Old M-3 — no erosion-aware proof at all:** RESOLVED at artifact level (counterfactual published); its weakness is F-4.
+
+## Verified working (not findings)
+Rain/slope/cover/tillage drive `erosionLossKgHaPerYear` (`agronomy.ts:1006-1012`); P/K pools are really debited (`agronomy-field-weather.ts:301-317`); runoff complaints are causal and standing-affecting (`community.ts:516,860,1119`, `tools/registry/community.ts:1388-1404`); soil memory and grading drag settled yield (`yield.ts:365`, `crop-completion.ts:1742`); tillage systems are reachable (`tillage-policy.ts:23`, registry work orders).

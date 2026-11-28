@@ -1,22 +1,38 @@
 # Stage 2: Installation — farm-security farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — site/cash/cap/id guards are live; power is checked only at deterrence/status, not at install.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Real site validation | `isValidSecuritySite` guard `farm-security.ts:196-198` (`UNKNOWN_SITE`) | source-verified | pass |
-| Cash cost + ledger | `paySecurity` `:215-220`; `INSUFFICIENT_FUNDS` `:203-205` | source-verified | pass |
-| Control cap 12 / unique ids | `MAX_SECURITY_CONTROLS:57`, check `:199-202`, `uniqueNoticeId` `:206` | source-verified | pass |
-| Condition persists | `conditionPct:100` `:213`; 365-day persistence in profile `:28,35,42,49`; expiry check `theftDeterrenceFactor:435-441` | source-verified | pass |
-| Power at install | no `powerAvailable` call in `installSecurityControl` `:188-243`; deterrence skips unpowered `:443`, status marks `powered:false` `:414` | source-verified | partial (F2) |
-| Rejected install non-destructive | returns original state on all guards | source-verified | pass |
+| install_security_control schema/aliases | `tools/registry/farm-security.ts:18` | source-verified | pass |
+| Real site validation / cash / caps | `engine/farm-security.ts:188-243` | source-verified | pass |
+| Powered install during outage | `engine/farm-security.ts:188-243` | source-verified | partial: no check (F2) |
 
 ## Complete trace
-- **Tool**: `install_security_control` (operations, M/A/E), `controlId` validated by `isSecurityControlId` registry `:32-34`.
-- **Engine mutation**: appends control record; no work order required (direct cash posting).
-- **Night**: no install-time Night pass; persistence consumed in `theftDeterrenceFactor`.
-- **Observation**: `securityStatusView` exposes `powered` and `daysRemaining`.
+- **Public tool/schema**: `install_security_control` with `siteId`/`site_id`, `controlId`/`control_id` (lighting/alarm/lock/gps_tracker); operations `M/A/E`.
+- **Registration/availability**: Real site; cash ≥ cost; `MAX_SECURITY_CONTROLS` cap.
+- **Handler**: Handler → `installSecurityControl`.
+- **Engine mutation**: Persists control with condition; cash debit.
+- **Scheduler/Night caller**: Deterrence consumes served/powered controls at night.
+- **Persisted state/invariants**: Unique control ids; `assertSecurityState`.
+- **Observation/alert**: Status reflects installed controls and power.
+- **Ledger/NAV settlement**: Capital/expense posts to ledger; NAV includes control value.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Executed pass; Reachable partial (F2).
+
+## Findings
+F2 (Low). Source-verified.

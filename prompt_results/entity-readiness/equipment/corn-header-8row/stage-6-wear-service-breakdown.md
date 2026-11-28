@@ -2,37 +2,29 @@
 
 **Entity:** `corn_header_8row` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `service_machine`, `get_machinery_status` | source-verified |
+| Handler / Night | `machinery-system.ts:373-421` | source-verified |
+| Engine mutation | `machinery.ts#applyMachineWear:232`, `#breakdownHazard:266`, `#machineGrounded:578`, `#machineFuelBurnL:1280`, `#withRecomputedResale:453` | source-verified |
+| Capacity removal | `scheduler/capacity.ts:149,216,257`; `scheduler/index.ts:1437` | source-verified |
+| Observation | `observe-alerts.ts` condition/deadline alerts; `observe.ts:2377` | source-verified |
+| Ledger / invariant | `ledger.ts#postLedgerEntry:141`; `tick.ts:103` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Wear/hazard/grounding live | `machinery-system.ts:395,416,368`; `scheduler/capacity.ts:149` | source-verified | Effective | PASS |
-| Service deadline observable | `observe-views.ts:1327,1350` | source-verified | Observable | PASS |
+| Wear from hours/acres | `machinery.ts:232`; `machinery-system.ts:400,421` | source-verified | Effective | PASS |
+| Hazard consults condition | `machinery.ts:266`; `machinery-system.ts:373` | source-verified | Effective | PASS |
+| Grounded removed from capacity | `scheduler/capacity.ts`, `index.ts:1437` | source-verified | Executed | PASS |
+| Fuel reflects combine+header load | `machinery.ts:1280`; `machinery-system.ts:352,745` | source-verified | Effective | PASS |
+| Condition + imminent-service alert | `observe-alerts.ts` | source-verified | Observable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none.
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

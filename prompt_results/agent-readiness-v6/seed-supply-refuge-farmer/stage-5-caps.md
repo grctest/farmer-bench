@@ -1,43 +1,38 @@
-# Stage 5: Caps — seed-supply-refuge-farmer
+# Stage 5: Caps — seed-supply and refuge farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-Category stock caps, safe-integer positive quantities, on-hand plus incoming inventory, and honest buffer/hoarding limits.
+Category stock caps, positive safe-integer quantities, on-hand plus incoming inventory and honest buffer/hoarding limits.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Cap authority | `INPUT_STOCK_CAPS` per product category caps fills | source-verified |
-| Caller override | `supplierStockUnits`/`supplierStock` are echoed as `ignoredArgs` and cannot deflate stock | source-verified |
-| Quantity validation | Non-finite/non-positive quantity rejected with `VALIDATION_ERROR` | source-verified |
-| On-hand + incoming | Inventory lots and scheduled deliveries are both readable; planting gate reads persisted lots | source-verified |
-| One-time consumption | `consumeSeedInventoryForPlantOrder` runs only when the work order binds a machine/operator | source-verified |
-| Invariants | Safe-integer quantities and unique ids checked by the invariant hub | source-verified |
-| Ledger / NAV | Prepaid and inventory value are settled once | source-verified |
+| Exposed | Stock caps and quantity validation in input orders | source-verified |
+| Reachable | Order/cancel registrations | source-verified |
+| Executed | `placeInputOrder` enforces `INPUT_STOCK_CAPS` and integer quantities | source-verified |
+| Effective | On-hand plus incoming tracked without caller override | source-verified |
+| Observable | Stock readouts published | source-verified |
+| Settled | Ledger/cash invariant on quantities | source-verified |
+| Repeatable | Cap guards repeat orders | source-verified |
 
 ## Positive path
 
-A buffered order is capped honestly; held seed is consumed once when planting binds, not at proposal time.
+An agent holds buffer stock up to the published category cap; incoming deliveries count toward the cap.
 
 ## Negative / guard path
 
-A caller stock of zero can no longer force a stock-out; a queued work order keeps its seed until binding. No hoarding bonus exists beyond inventory value at scoring.
+Fractional/negative quantities or over-cap orders are refused with unchanged state.
 
 ## Exact source citations
 
-- src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS#placeInputOrder#requireSeedInventoryForPlantOrder#consumeSeedInventoryForPlantOrder
-- src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder
+- src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS#placeInputOrder#deliverDueInputOrders
 - src/farmbench/engine/state/invariants.ts#assertStateInvariants
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage; prior SS-01 and SS-04 are closed.
+**source-verified** throughout; no **runtime-probed** claim.

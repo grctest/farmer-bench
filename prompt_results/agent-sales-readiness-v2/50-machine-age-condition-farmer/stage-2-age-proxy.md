@@ -1,12 +1,7 @@
 # Stage 2 — Age proxy
 
-**Question.** Does `machineAgeYears` derive age from hours and is it used beyond display? **Verdict: WORKS.**
+`machineAgeYears` derives whole years from engine hours and is used by both resale and auction settlement; a calendar-date authority now supersedes it when stamped.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `machineAgeYears` (`engine/machinery.ts:1450-1456`) returns `floor(engineHours/1000)` for non-null hours, else 0. `realisticResaleValueCents` calls it at `:488` when no `asOf` date is supplied; `machineAgeYearsAt` (`:1465-1496`) uses acquisition year/day and falls back to the hours proxy when stamps are missing. Auction settlement passes `machineAgeYearsAt` at `:1593`. Seed-1 opening machines have no acquisition stamps, so aging is hours-derived `[SV]`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `machineAgeYears(engineHours)` (`src/farmbench/engine/machinery.ts:1450-1456`) returns `floor(hours/1000)`; `machineAgeYearsAt` (`:1465-1479+`) prefers persisted `acquisitionYearIndex`/`acquisitionDay` and falls back to the hours proxy, so idle kit still ages.
-- `[SV]` Live callers: `realisticResaleValueCents` at `:486-489` (resale/NAV) and `auctionRealisedGrossCents` via `:1593` (hammer); also echoed in `sell_machine` result at `registry/machinery.ts:1619`.
-
-No display-only defect.
+**Fix.** None for the helper itself; ensure the sell-side quote and observation both pass the same `asOf` clock (see prompt 48 F-03).

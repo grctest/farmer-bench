@@ -1,15 +1,14 @@
-# Stage 9 — Operating cost and labour
+# Stage 9 — Operating cost and labour (flower cooler)
 
+**Intent.** Energy/handling labour post through `postLedgerEntry` from persisted state, recur on live ticks, and enter net margin.
 
-**Verdict: Not functional (source-verified).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| `hold_flowers` posts no ledger entry | source-verified | tools/registry/storage.ts:1093-1129 (no `postLedgerEntry`) |
-| No cooler energy/labour constant exists | source-verified | no cooler profile in `STRUCTURE_BUILD_SPECS` or grainHandling profiles |
+| Ledger | `holdFlowers` posts no ledger entry; no cooler energy/labour posting exists | Fail (F-C4) |
+| Recurrence | no nightly cooler operating charge | Fail (F-C4) |
+| Scoring | `scoreFarmRun` has no cooler operating-cost line | Fail (F-C4) |
+| Anti-forgery | no free-cooling label accepted (no cooler action at all) | Fail (F-C4) |
 
-## Trace
+**Evidence matrix:** holdFlowers no ledger [source-verified F-C4]; no nightly charge [source-verified F-C4]; scoring absence [source-verified F-C4].
 
-`holdFlowers` only writes `storageQuality`; it posts no utilities/energy or handling-labour expense and charges no recurring Night cost. `scoreFarmRun`/`computeNav` therefore have no cooler operating cost to include. There is no caller-supplied free-cooling label to forge because there is no cooling cost at all (**F-C4**).
+**Findings:** F-C4 (High). **Regression:** + (post-fix) Night holding posts published energy cost once; - repeated Night/no hold posts nothing.

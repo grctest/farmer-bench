@@ -1,9 +1,16 @@
 # System order
 
-`runTick` guards ordering and duplicates unconditionally; exact-set equality is opt-in via `expected` (production callers pass it).
+Checks that `runTick` throws on a divergent system set rather than silently changing physics.
 
-- **S** `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` is the single order authority; `#runTick` (`:71`) calls `#assertSameSystemSet(systems, expected)` only when `expected !== undefined` (`:87–88`), then always runs `#validateSystemOrder` (`:121`). `#assertSameSystemSet` (`:113`) reports missing/extra names.
-- **S** production callers supply the expected set: `src/farmbench/engine/facade.ts#endPhase` uses the cached `standardSystemNames`, `src/farmbench/runner/dispatcher.ts` and `src/farmbench/runner/phase-advance.ts` pass session systems. `lat.md/simulation.md#Tick ordering` states the guard unqualified; finding DA-1 (Medium) recommends requiring `expected` or defaulting it to `standardSystemNames({})` for direct callers.
-- **R** no deliberate divergence probe (missing/extra/duplicate/out-of-order) was re-run in this pass; the 1,460-tick no-op completed without a system-set error, which is a positive control but not a negative-gate test.
+## Documented intent
+- `lat.md/simulation.md#Tick ordering`, `lat.md/architecture.md`: exact system-set guard on every tick.
 
-Verdict: production paths are exact-set guarded; the library API leaves completeness opt-in.
+## Current source
+- `runTick(state, systems = [], context = {}, expected?, options?)` calls `assertSameSystemSet` only when `expected !== undefined`, then always calls `validateSystemOrder`. `[source-verified]` (`engine/tick.ts:80–95`).
+- Production callers pass `expectedSystems` from the session. `[source-verified]` (`runner/dispatcher.ts` session construction).
+
+## Finding
+- **DA-1 (still open, Medium):** the exact-set rejection is optional at the API seam; docs state it unqualified. No live divergence observed because production callers supply `expected`. `[source-verified]`.
+
+## Verdict
+Production guard: **pass**. Contract sharpness: **gap**.

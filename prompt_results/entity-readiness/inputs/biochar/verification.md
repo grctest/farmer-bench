@@ -1,17 +1,36 @@
-# Verification — `biochar (Biochar, 9,800¢/acre)`
+# Verification — `biochar`
 
-All rows re-derived from current `src/`. No runtime command, dispatcher probe, test suite or live provider was run.
+All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
 
-| Symbol | Location | Live caller / status | Class |
+## Symbol / live-caller verification
+
+| Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| `AMENDMENT_PROFILES` | soil-amendments.ts:25-62 | applySoilAmendment, factors, crop-nutrients | source-verified |
-| `applySoilAmendment` | soil-amendments.ts:142-240 | apply_soil_amendment handler | source-verified |
-| `amendmentUptakeFactor` / `amendmentWaterFactor` | soil-amendments.ts:342-369 | agronomy.ts:1271,1506 | source-verified |
-| `amendmentNitrogenCreditPerTick` | crop-nutrients.ts:38-52 | agronomy.ts:917 | source-verified |
-| `amendmentAlerts` | soil-amendments.ts:251-294 | observe-views.ts:269 | source-verified |
-| `recordPrepaidAmendment` | soil-amendments.ts:303-339 | crop-completion.ts:1139 | source-verified |
-| `TOOL_REGISTRY` / `availableToolsForState` | registry.ts:578,714 | dispatcher | source-verified |
-| `assertStateInvariants` | state/invariants.ts:104 | tick.ts / effects.ts | source-verified |
-| `amendmentDurationDays` / `isActiveAmendment` | soil-amendments.ts:100-130 | factor + status callers | source-verified |
+| AMENDMENT_PROFILES | soil-amendments.ts:25-62 | read by applySoilAmendment and factor helpers | source-verified |
+| applySoilAmendment | soil-amendments.ts:142 | apply_soil_amendment handler | source-verified |
+| amendmentUptakeFactor / amendmentWaterFactor | soil-amendments.ts:342,358 | agronomy.ts:1271,1506; status tool | source-verified |
+| amendmentNitrogenCreditPerTick | crop-nutrients.ts:38 | agronomy → applyNutrientFlux | source-verified |
+| amendmentAlerts | soil-amendments.ts:251 | observe-views.ts | source-verified |
+| ProductCatalogSchema / loadProductCatalog | products.ts:177,211 | catalog load | source-verified |
+| TOOL_REGISTRY / providerVisibleTools / exportToolSchemas | registry.ts:578,736,802 | dispatcher/export | source-verified |
+| availableToolsForState | registry.ts:714 | dispatcher.ts:496 | source-verified |
+| invokeTool | dispatcher.ts:835 | public dispatcher | source-verified |
+| runTick | tick.ts:80 | per-tick settlement | source-verified |
+| postLedgerEntry / accountBalanceCents | ledger.ts:141,203 | all amendment charges | source-verified |
+| assertStateInvariants | state/invariants.ts:106 | commit boundary | source-verified |
+| scoreFarmRun / computeNav | scoring.ts:968,757 | NAV/scoring | source-verified |
+| buildObservation | observe.ts:2377 | alerts/opportunities | source-verified |
 
-**Non-claims.** No fixed-seed 365-day dispatcher success claimed; no entity-attributable profit claimed; no inventory-consumption path claimed. Failed/intermittent file reads were retried; no absent-symbol claim rests on a failed read.
+## Claim classification summary
+
+- **source-verified:** all stage facts, findings and line citations in this folder.
+- **committed-artifact:** none relied on as proof of current behavior.
+- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
+- **historical:** prior audit content treated as unverified and rewritten from source.
+
+## Explicit non-claims
+
+- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
+- No claim of biochar-attributable profitability for seed 1001 or any other seed.
+- No claim that catalog purchase is consumable by the application work order (it is not).
+- No claim that a timing/window contrast exists beyond stacking and expiry.

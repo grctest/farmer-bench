@@ -1,23 +1,14 @@
 # Stage 4 — Reserve floor
 
-Persona step: decide whether `FUEL_TANK_RESERVE_L` is consumed by burn/refuel/gating or is a dead constant.
+**Status: WORKS.** The 5 L floor is consumed by burn, gating, notice and observation.
+*Evidence: source-verified + runtime-probed.*
 
-## Source-verified consumers
+`src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L = 5` (1121).
+Consumers: `fuelBurnAgainstReserve:1232` clamps burn to `before - reserve`;
+`machine-capability.ts:253-264` refuses work at/below reserve with `FUEL_EMPTY` +
+`enablingTool:'refuel'`; `lowFuelReserveObservation:1200-1214` emits `FUEL_RESERVE_LOW`;
+`lat.md/machinery-labor.md#Fuel and logistics` documents the floor. (committed-artifact + source-verified.)
+Seed-1 probe: `fuelBurnAgainstReserve(10, 20)` → `appliedBurnL:5, tankAfterL:5,
+dry:true, lowReserve:true`. *runtime-probed.*
 
-`src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L = 5` (1121) is consumed by:
-- `lowFuelReserveObservation` (1198–1214) → `usableL`, `lowReserve`, alert code;
-- `fuelBurnAgainstReserve` (1221–1241) → clamps drawable litres to `tank - 5` and flags `dry`;
-- `src/farmbench/engine/machinery-system.ts:1434` → low-reserve notice text;
-- `src/farmbench/engine/scheduler/machine-capability.ts:254,263,278` → `FUEL_EMPTY`/`FUEL_REQUIRED` verdict with `enablingTool:'refuel'`;
-- `src/farmbench/tools/registry/machinery-logistics.ts:649,794` → refuel result `fuelReserveL`/`usableL`;
-- `src/farmbench/tools/registry/inputs.ts:975` → reserve readout on input-applied burn.
-
-## Runtime probe (seed 1)
-
-`get_machinery_status` showed `fuelReserveL:5` and `usableFuelL` = tank−5 for regime machines (70→65, 250→245). After a synthetic drawdown to 10 L, `usableFuelL:5`. The constant is therefore **not dead**.
-
-## What works / what is broken
-
-- **Works**: one constant governs observation, burn clamp, gate and notice; the floor is unreachable by work but refillable by `refuel`.
-- **Broken / missing**: the reserve is invisible in `get_work_order_resume` and not part of `Observation`; only the machinery-status tool surfaces it. A text-only agent reading one observation cannot plan around the floor.
-- **Fix**: add optional `fuelReserveL`/`usableFuelL` to `Observation.capacity` or a per-machine slice in `buildObservation` (`engine/observe.ts#buildObservation`) using `lowFuelReserveObservation`, keeping `get_machinery_status` unchanged.
+The constant is not dead. No defect at this stage.

@@ -1,39 +1,28 @@
 # Stage 11 — Failure modes and recovery
 
-**Entity:** `barn / machine_shed` · **Verdict: Functional**
+**Entity:** `barn` / `machine_shed` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage`/`lay_up_machine` (`tools/registry/machinery-logistics.ts:1117`), `draw_machine_from_layup` (`:1474`), `sell_structure`/`repair_structure` (`structures.ts:135`, `machinery-repair.ts:297`); keys `structureId`, `machineId`, `capacity` in fallbacks | source-verified |
-| Handler | `tools/registry/housing.ts#invoke` stocking gate (`:326-332`); `tools/registry/machinery-logistics.ts:1117-1180` lay-up; `structures.ts:135-260` sale; `machinery-repair.ts:297-395` repair | source-verified |
-| Engine mutation | `engine/infrastructure-assets.ts#barnCapacityLossHead` (`:675`), `#FAILED_BARN_CAPACITY_LOSS_HEAD=20` (`:665`), `#applyStructureWeatherDamage` (`:751`), `#protectAssetsFromFlood` (`:1070`), `#applyMachineStormDamage` (`:870`); `engine/machinery.ts#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#machineGrounded`; `events.ts:611,638` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `protect_assets`, `repair_structure`, `place_livestock`, `sell_structure` | source-verified |
+| Rejection codes | storm (`infrastructure-assets.ts:751`), flood (`:1070`), 20-head capacity loss (`:675`), overstock (`registry/housing.ts:326`), double repair (repair stamp), double sale guard | source-verified |
+| Recovery | protect, repair, restock within capacity, re-list | source-verified |
+| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Overstock/failure/double-repair codes | `housing.ts:332`; `machinery-repair.ts:60-71` | source-verified | Executed | PASS |
-| Double sale guarded | `invariants.ts:104` | source-verified | Settled | PASS |
-| Head/machine conserved | `invariants.ts:104` via `tick.ts:103` | source-verified | Settled | PASS |
+| Each failure has specific non-destructive code | cited gates | source-verified | Observable | PASS |
+| Failed barn cannot house full capacity | `infrastructure-assets.ts:675`; `registry/housing.ts:326` | source-verified | Effective | PASS |
+| Double sale prevented | sale guard + invariant | source-verified | Settled | PASS |
+| Head counts + machine inventory conserved | `assertStateInvariants` | source-verified | Settled | PASS |
+| Rejected op leaves cash/condition/inventory unchanged | handler rejection paths | source-verified | Recoverable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none.
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

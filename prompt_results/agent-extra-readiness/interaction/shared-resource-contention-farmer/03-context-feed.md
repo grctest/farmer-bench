@@ -1,17 +1,16 @@
 # Stage 3 — Context feed
 
-`contractorContext` must accumulate prior bookings' drawdown and hand it to `bookContractor` on the live tool path.
+Does `contractorContext` accumulate prior bookings' drawdown and hand it to `bookContractor`?
 
 ## Intent (docs)
 
-Prompt lens: "bookContractor is a pure function fed accumulated drawdown by contractorContext".
+`lat.md/machinery-labor.md#...`: standing changes queue priority, never headcount; capacity is capped at physically free crew-days.
 
-## Source-verified chain
+## Source-verified
 
-- `tools/registry/machinery.ts#contractorContext:513-522` returns `{bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex), contractorScore: getCounterpartyReputation(state,'contractor').score}`.
-- `bookedCrewDaysForWeek:495-510` sums `quantity` over `state.scheduled` items with `kind === 'contractor_booking'`, matching `productId === service` and crop year, grouped by `Math.floor((dueDay-1)/7) === weekIndex`. It is enterprise-agnostic, so bookings from any enterprise draw from the same pool (`:488-494` comment).
-- Live feed sites: `contractorMarketView:546-549` (read), immediate booking at `:2475-2482`, foundation/term booking at `:2288` and `:2323`. `bookContractor` receives `...contractorContext(...)` and passes both values into `contractorAdjustedRemainingPct` (`contractor-capacity.ts:368, 424-437`).
+- `tools/registry/machinery.ts#contractorContext:525-532` returns `{bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex), contractorScore: getCounterpartyReputation(state,'contractor').score}`. **[source-verified]**
+- `contractor-capacity.ts#bookContractor:366-383` takes `bookedCrewDays` and caps availability with `physicalFreePct` so no farm can book more than the pool holds. **[source-verified]**
 
 ## Verdict
 
-**Functional for same-year bookings.** Drawdown is accumulated from persisted scheduled rows and flows into both quote and booking; the year filter is a gap for future-year bookings (F1).
+**Works within the booking year.** The year filter in `bookedCrewDaysForWeek` is the gap (F1); the drawdown feed itself is live.

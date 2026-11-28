@@ -1,17 +1,29 @@
-# Stage 3 — Water quality and reserves
+# Stage 3 — Water quality and reserves: do thirst tiers and freezing drive losses?
 
-**Question:** do `reserveQualityReport`, thirst tiers and freeze-driven mortality settle real losses?
+Purpose: verify frozen water reduces usable reserves and mortality settles. **Verdict: working.**
 
-## Source-verified mechanics
+## Design intent
 
-- `reserveQualityReport` (`src/farmbench/engine/livestock-reserves.ts:295-344`) sets `waterQuality = 1 - frozenFraction*0.9`, computes `usableWaterL = waterReserveL * waterQuality`, `waterDaysRemaining` from daily need, and emits alerts `water frozen` / `water under one day` (`:329-337`).
-- `thirstTierForShare` and `allocateSequentialShares` (`livestock-reserves.ts`) ration the usable reserve by herd id order; `dailyMortality` adds `(1 - waterSufficiency) * 0.035` to the expected rate (`:217-220`).
-- `conditionDrift` subtracts `(1 - waterSufficiency) * 0.35` from condition (`:162-165`), so water shortage degrades condition before mortality.
-- The tick feeds these via `waterAvailabilityForHerd` (`src/farmbench/engine/livestock-tick-helpers.ts:180-210`) and `herdSufficiency`, with regime-aware tMin from `runWx`.
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-## Gaps / broken
+## Source verification
 
-- `winterRationForHousing` assumes confined housing is heated (`grazing.ts:470`), so a confined herd's ration report shows no frozen water while `reserveQualityReport` (called with `heatedWater: herd.waterQuality?.heated === true`, `foundation.ts:232`) shows a frozen share. The same inconsistency documented in the cold-winter audit applies here.
-- `dailyMortality` floors head loss below a 0.5 rate, so mild multi-day thirst can degrade condition without any visible head loss on a small herd.
+- `reserveQualityReport` (`livestock-reserves.ts:344-345`) discounts usable water by frozen fraction; `dailyMortality` settles losses `[source-verified]`.
+- `livestock-tick.ts:886` applies effective heating before the reserve draw `[source-verified]`.
+- `checkStockWater` records trough checks (`water-operations.ts:441+`) `[source-verified]`.
 
-**Verdict:** works — real reserve consumption, condition and mortality. **Runtime-probed: none.**
+## What works
+
+Unheated frozen water genuinely shrinks usable reserves and can drive mortality; heaters preserve the reserve.
+
+## What is broken or missing for an AI agent
+
+- **M4:** the check that reports water status uses neutral weather, so the reported frozen share can understate the settlement value `[source-verified]`.
+
+## How to fix
+
+Make `checkStockWater` regime-aware. See `findings-and-fixes.md` M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

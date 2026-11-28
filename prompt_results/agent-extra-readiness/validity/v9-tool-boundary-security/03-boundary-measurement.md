@@ -1,11 +1,27 @@
-# Stage 3 — Boundary measurement
+# Stage 03: Boundary measurement — does it detect an undeclared tool?
 
-Does `measureToolBoundary` compare declared against exposed tools and detect an undeclared tool?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/validity/capabilities.ts#measureToolBoundary:206-219` builds sets from `declaredTools`/`exposedTools`, computes sorted `undeclared = exposed - declared` and `missing = declared - exposed` (`:212-213`), and sets `declaredToolsOnly = undeclared.length === 0 && missing.length === 0` (`:215`). `#capabilityEnforcementReport:245-253` calls it only when both lists are supplied; otherwise it falls back to the legacy `declaredToolsOnly` boolean, defaulting `false`.
+## What works
 
-**Runtime probe [R]:** `capabilityEnforcementReport({declaredTools:['a'], exposedTools:['a','evil']})` → `declaredToolsOnly:false`, `pass:false`. `collectAutomatedValidityEvidence()` supplies both live lists, proving the real measurement path exists.
+`measureToolBoundary` (`capabilities.ts:206-219`) computes sorted `undeclared` and `missing` sets; `capabilityEnforcementReport` (`:230-263`) uses it whenever both lists are supplied and defaults to the legacy boolean otherwise ([S]). Probe: measured report with an undeclared tool and a leaked secret → `{declaredToolsOnly:false, exposedSecrets:['sk-live-123'], pass:false}` ([R]).
 
-**What is broken [S].** `scripts/validity-gates.ts#runSelfCheck:205-207` calls `capabilityEnforcementReport({declaredToolsOnly:true})` — no lists — so the `capabilities` field printed by `--self-check` is the legacy stub path. Runtime probe showed that stub returns `pass:true` with `forbiddenCapabilities:[]`, `exposedSecrets:[]`. Although `release.v9` in the same output is measured (stage 5), two different V9 records coexist in one artifact; an operator reading `capabilities` sees a boolean that was never measured.
+## What is broken or missing for an AI agent
 
-**Fix.** Remove the legacy boolean input from `capabilityEnforcementReport` in production callers; have `runSelfCheck` reuse `evidence.v9` from `collectAutomatedValidityEvidence()` instead of constructing a stub.
+The legacy boolean path remains: `capabilityEnforcementReport({declaredToolsOnly:true})` → `pass:true` ([R]). Its only non-test caller is `aggregatePreflightChecks:168-170`, which itself has no production caller ([S]). So the stub can still be constructed by any caller that omits the lists ([S]).
+
+## How to fix it
+
+Remove the legacy boolean branch from `capabilityEnforcementReport` and require both lists (fail closed when absent) ([S]).
+
+## Evidence
+
+Probe: measured vs stub reports ([R]); caller grep for `aggregatePreflightChecks` ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

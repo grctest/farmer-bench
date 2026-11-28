@@ -1,16 +1,29 @@
-# Stage 5 — Rotation
+# Stage 5 — Rotation: are frozen paddocks actually rested?
 
-**Question:** do `checkRotation` / `paddockWaterShare` actually rest frozen paddocks?
+Purpose: verify `checkRotation`/`paddockWaterShare` block moves onto locked water. **Verdict: the engine gate exists, but tool defaults defeat it.**
 
-## Source-verified mechanics
+## Design intent
 
-- `checkRotation(paddock, { tMinC })` (`src/farmbench/engine/grazing.ts:361-398`) refuses a paddock when the fence is down, when `waterFreezeFraction(tMinC, paddock.waterHeated) >= 0.5` (code `WATER_FROZEN`), or when rest days < 21.
-- `paddockWaterShare({ tMinC, waterHeated })` (`:401-409`) returns `1 - frozen*0.9`, so a heated paddock holds full share.
-- Tool wiring: `src/farmbench/tools/registry/housing.ts:476-480` and `:555-556` call `checkRotation` with a caller-supplied `tMinC`, and publish `drinkableWaterShare` via `paddockWaterShare` (`:535,566`).
+`lat.md/community-welfare.md#Housing and pasture`:59; `lat.md/land-water.md#Water operations`:87.
 
-## Gaps / broken — high severity
+## Source verification
 
-- **Default `tMinC = 10` disables the freeze gate.** `housing.ts:476-479` and `:555` use `numberArg(input, 'tMinC', 10)`. A `move_herd` call without an explicit `tMinC` sees `waterFreezeFraction(10)=0`, so a paddock frozen solid is accepted and the herd rotates onto locked water. The engine gate is real but the tool surface defaults it away.
-- `intercropping.ts:293` calls `checkRotation` with its own tMin source; audit that path separately if cover-grazing is in scope (out of scope for this persona).
+- `checkRotation` (`grazing.ts:361-398`) uses `tMinC` and `waterHeated` to decide whether paddock water is available `[source-verified]`.
+- `tools/registry/housing.ts:476-478,555,595` default `tMinC` to `10`, so an omitted argument yields `waterFreezeFraction(10) = 0` and the move is admitted (H1) `[source-verified]`.
+- `paddockWaterShare` is registered and read-side paddock status repeats the `10` default (`:535,566`) `[source-verified]`.
 
-**Verdict:** broken by default at the tool boundary — the agent must manually pass `tMinC` on every move for the freeze refusal to fire. **Runtime-probed: none.**
+## What works
+
+When the caller supplies a real tMinC, frozen paddocks are excluded from rotation and stock are directed to watered ground.
+
+## What is broken or missing for an AI agent
+
+- **H1:** the common case (omitted `tMinC`) silently assumes a 10 °C day, so the agent can rotate onto frozen water at any season `[source-verified]`.
+
+## How to fix
+
+Thread regime-aware `tMinC` from the tool context and report the source. See `findings-and-fixes.md` H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

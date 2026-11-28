@@ -1,36 +1,43 @@
-# Stage 06 — Crop history and rotation memory (crp_ready_strip_35)
+# Stage 06 — Crop history and rotation memory (CRP-ready strip 35 (`crp_ready_strip_35`))
+
 **Stage verdict:** Partially functional
+
 ## Scope
-Trace the four-season history, zone histories, rotation acceptance and diversity.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `field-history.ts#withFieldHistory` (and #withFieldAndZoneHistory/#withZonedHistory) append dated harvest entries; series are keyed by `fieldId:zoneId` and bounded to the last four seasons (source-verified).
-- `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationDiversityIndex` and `rotationAcceptance` exist and are live; `rotationAcceptance` is consumed by `crop-zones.ts#rotationPenaltyForZone` (1113) (source-verified).
-- `plantingRotationQuality`/`withPlantingHistoryQuality` have no live caller (F-04); planting work orders publish advisory rotation facts instead (registry-work-order-planting.ts:227-305) (source-verified).
-- `ROTATION_INTERVAL_YEARS` is read from field-history/crop-quality and drives an advisory interval warning, not a refusal (source-verified).
+Verify four-season history persistence and whether rotation quality/penalty changes the next crop.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `field-history.ts#withFieldHistory` is live at harvest (`crop-completion.ts:1391,2427`), bounded to four seasons; `#cropHistorySequence`/`#yearsSinceHistoryCrop` (65/73) and `#rotationAcceptance` (107-157) are live reads (source-verified).
+- Field-level rotation quality IS live: `crop-quality.ts#refinedRotationQualityFactor` feeds stand `managementQuality` (`agronomy.ts:1521`), and legume N credit is live for soybean (`crop-completion.ts:1679-1683`) (source-verified).
+- `observability.ts:975` exposes the last four `fieldHistory` records; `rotationPathogenPressure` is derived from history (613-618) (source-verified).
+- Per-zone rotation penalty is inert: `zonedRotationPenaltyFactor` (`agronomy.ts:1525`) reads `field.zoneHistories`, but the mirror helper `withFieldZoneHistories` and `appendZoneHistory`/`rotationPenaltyForZone` have no production caller; `harvestZone` writes only inline `zone.priorCropHistory` (1034-1041) (source-verified). F-04.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| History write/bound | engine/field-history.ts#withFieldHistory/#withFieldAndZoneHistory | source-verified | yes |
-| Rotation acceptance live | engine/crop-zones.ts:1113 | source-verified | yes |
-| Planting quality chain dead | field-history.ts#withPlantingHistoryQuality | source-verified | F-04 |
+| History write + bound | engine/field-history.ts#withFieldHistory:17; crop-completion.ts:1391,2427 | source-verified | yes |
+| Field rotation quality to stand | engine/crop-quality.ts#refinedRotationQualityFactor:582; agronomy.ts:1521 | source-verified | yes |
+| Per-zone rotation penalty | engine/agronomy.ts#zonedRotationPenaltyFactor:1525 (empty zoneHistories store) | source-verified | no — F-04 |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Trace the four-season history, zone histories, rotation acceptance and diversity.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify four-season history persistence and whether rotation quality/penalty changes the next crop.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PARTIAL | F-04 per-zone rotation memory not mirrored into live penalty |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PARTIAL | F-04 |
+
 ## Linked findings
-- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
-- F-04: Rotation-quality helper chain has no live caller
+- F-04: Field-level rotation quality is live, but per-zone rotation memory is never mirrored into the live penalty
+
 ## Conclusion
-crp_ready_strip_35: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+CRP-ready strip 35 (`crp_ready_strip_35`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

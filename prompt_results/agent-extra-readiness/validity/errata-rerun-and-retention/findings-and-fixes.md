@@ -1,103 +1,41 @@
 # Findings and fixes — errata rerun and retention farmer
 
-Severity-ranked; each finding cites a live-caller chain or a probe actually run.
+Severity-ranked against current source; probes run 2026-11-28.
 
----
+## E16-F1 — HIGH — `detectAdapterDrift` has no production caller
+**Finding.** `src/farmbench/validity/bundles.ts#detectAdapterDrift:85-115` correctly flags provider/model/settings/rules/catalog/scoring changes and sets `requiresNewEntry`, but its only callers are tests. `season/reports.ts`, `cli/commands/leaderboard.ts`, `scripts/validity-gates.ts` and `scripts/release.ts` never import it.
+**Evidence.** repo-wide caller grep; runtime-probed provenance pair with changed `rulesHash` → `{rulesChanged:true, requiresNewEntry:true}`.
+**Impact.** A rule or adapter change cannot force a separate leaderboard row; stale rows survive silently.
+**Fix.** Call from `season/reports.ts#buildSeasonLeaderboard:109-130` and `cli/commands/leaderboard.ts` against committed provenance; split or exclude rows when `requiresNewEntry`, and emit a `drift` field in `SeasonReport`.
+**Regressions.** + all hashes match committed → single ranked board. − `scoringHash` differs → separate row plus explicit drift failure.
 
-## F1 — HIGH — `detectAdapterDrift` has no production caller
+## E16-F2 — HIGH — Replacement policy helper is library-only
+**Finding.** `retention.ts#assertReplacementOnlyForHarnessError:66-89` has no production caller (definition only). `season/manager.ts#replaceHarnessFailedAttempt:236-294` enforces an equivalent rule (status failed, `failureClass === 'harness_error'`, archived, not already replaced, no duplicate run id), but it is exported only through `public/ops-season.ts:47`; there is no dispatcher tool or CLI command for it.
+**Evidence.** caller grep; runtime-probed replacement of a `provider_failure` attempt → `Only an archived harness_error attempt can be replaced: f1.` with no state change.
+**Impact.** No agent-visible rejection code and no report/release check for a bad replacement.
+**Fix.** Call the published helper from `replaceHarnessFailedAttempt`, expose a `replace_failed_attempt` dispatcher tool with specific codes (`NOT_HARNESS_ERROR`, `NOT_ARCHIVED`, `ALREADY_REPLACED`), and add a `replacements` section to `SeasonReport` that release validates.
+**Regressions.** + archived harness_error + same seed → replacement declared, original retained. − provider_failure → non-destructive rejection.
 
-**Finding.** `src/farmbench/validity/bundles.ts#detectAdapterDrift:85-115` correctly flags six provenance dimensions including `rulesHash`/`scoringHash`, but its only callers are tests.
+## E16-F3 — MEDIUM — Leaderboard and report ignore drift, rerun and replacement
+**Finding.** `season/reports.ts#buildSeasonLeaderboard:109-130` ranks only on `isRankable`; `#buildSeasonReport:133-208` tallies outcomes/tokens/costs; `#writeSeasonReport:292-299` checks only `assertPublicArtifactDisclosesNoSeed`. No import of `bundles.ts`, `errata.ts` or `retention.ts`.
+**Evidence.** source-verified import block (`reports.ts:1-26`) and function bodies.
+**Impact.** `lat.md/season-workflows.md#Reports` says reports carry validity evidence, but policy selection is absent.
+**Fix.** Add `policyChecks` to `SeasonReport` computed from the three helpers and refuse to write when false.
+**Regressions.** + committed hashes → report writes. − changed hash → `policyChecks.drift=false`, write blocked.
 
-**Evidence (chain).** Grep: definition at `bundles.ts:85`; `tests/unit/validity/scoring-validity.test.ts:39,412,572`. No `season/reports.ts`, `cli/commands/leaderboard.ts`, `scripts/release.ts` or `scripts/validity-gates.ts` caller.
+## E16-F4 — MEDIUM — V1 compares models to each other, not to a committed rules hash
+**Finding.** `gates.ts#evaluateFairness:278-339` checks each model's `rulesHash === models[0].rulesHash`; a whole bundle built under a changed rule set passes V1. `ValidityEvidence['v1']:153-156` has no committed rules/scoring hash field.
+**Evidence.** source-verified gate body and type.
+**Impact.** A rule change affecting all models is invisible to V1; only the release rerun gate (E16 resolved item) catches it.
+**Fix.** Add `committedRulesHash`/`committedScoringHash` to v1 evidence and require equality in `evaluateFairness`, fed from `evaluateRuleChangeRerun`.
+**Regressions.** + committed hash matches all models → V1 pass. − bump committed hash → V1 fail.
 
-**Evidence (probe).** Inline `bun -e` on valid provenance: changing `rulesHash` → `{rulesChanged:true, requiresNewEntry:true}`; changing `scoringHash` → `{scoringChanged:true, requiresNewEntry:true}`.
+## E16-F5 — LOW — E3 correction is not guarded by a changed-rule check
+**Finding.** `errata.ts#recomputeReportingErratum:41-51` only checks `profit === terminal - opening`. `ERRATA_VERSION_POLICY.correctionKinds.E3` permits in-place correction from saved components, but nothing asserts `changedRules.length === 0` before applying it.
+**Evidence.** source-verified; `ERRATA_REGISTER` is empty (`:18`).
+**Fix.** Require `kind:'E3'` plus `changedRules.length === 0` inside `recomputeReportingErratum`, throwing otherwise.
+**Regressions.** + E3 with no rule changes → correction accepted. − E3 with changed rules → throws, rerun required.
 
-**Impact.** Adapter/rule drift cannot force a separate leaderboard row; stale rows survive silently.
-
-**Fix.** Call from `season/reports.ts#buildSeasonLeaderboard:109-130` against committed provenance and exclude/split rows when `requiresNewEntry`.
-
-**Regression scenarios.** Positive: all manifests match committed provenance → ranked board. Negative: one `scoringHash` differs → separate row or exclusion plus report field.
-
----
-
-## F2 — HIGH — `requiresRerunForRuleChange` is policy-only
-
-**Finding.** `errata.ts#requiresRerunForRuleChange:103-107` and the `ERRATA_VERSION_POLICY.requiresRerunForRuleChange:true` constant (`:30`) are never consulted by a report or release path.
-
-**Evidence (chain).** Repo grep: definition and policy literal only; `season/reports.ts` does not import `errata.ts`.
-
-**Impact.** A rule change can be "handled" by an errata note while old results remain published, contrary to `lat.md/validity-evidence.md:37`.
-
-**Fix.** Wire into `scripts/release.ts#runReleaseWorkflow` and `buildSeasonLeaderboard`; when true, require fresh seeded runs and exclude stale manifests.
-
-**Regression scenarios.** Positive: empty changed-rule list → no rerun. Negative: `['rulesHash']` → stale manifests excluded, release blocked.
-
----
-
-## F3 — HIGH — Replacement policy is library-only, not a gate
-
-**Finding.** `retention.ts#assertReplacementOnlyForHarnessError:66-89` has no production caller (tests only). `season/manager.ts#replaceHarnessFailedAttempt:236-294` enforces an equivalent check but is exported only through `public/ops-season.ts:47`; there is no dispatcher tool or CLI command.
-
-**Evidence (probe).** Inline `bun -e`: replacing a `provider_failure` attempt → `Error: only a harness_error attempt can be replaced`.
-
-**Impact.** No agent-visible rejection code and no release/report check; a bad replacement cannot be observed as a blocked publication.
-
-**Fix.** Add a `replace_failed_attempt` dispatcher tool returning specific codes, call the published policy helper from the manager, and add a `replacements` section to `SeasonReport` that release validates.
-
-**Regression scenarios.** Positive: archived harness_error + same seed → replacement declared, original retained. Negative: provider_failure → non-destructive `NOT_HARNESS_ERROR`, no state change.
-
----
-
-## F4 — MEDIUM — Leaderboard and report ignore drift/rerun/replacement
-
-**Finding.** `season/reports.ts#buildSeasonLeaderboard:109-130` ranks only on `isRankable`; `#buildSeasonReport:133-208` tallies outcomes/tokens/costs; `#writeSeasonReport:292-299` checks only seed disclosure. No import of `bundles.ts`, `errata.ts` or `retention.ts`.
-
-**Evidence (chain).** Import block `reports.ts:1-26`.
-
-**Impact.** `lat.md/season-workflows.md#Reports` says reports select evidence, but the selection ignores the three policies.
-
-**Fix.** Add `policyChecks` to `SeasonReport` computed via the helpers and refuse to write on failure.
-
-**Regression scenarios.** Positive: committed hashes → report writes. Negative: changed hash → policyChecks drift failure, write blocked.
-
----
-
-## F5 — MEDIUM — V1 compares models to each other, not to a committed rules hash
-
-**Finding.** `gates.ts#evaluateFairness:283-296` checks every model's `rulesHash === models[0].rulesHash`, so a whole bundle built under a new rule set passes V1. No `ValidityEvidence` field records a committed rules/scoring hash.
-
-**Evidence (chain).** `ValidityEvidence.v1:152-155` has `committedSeedSetHash`, `models`; no rules hash outside models.
-
-**Impact.** A rule change that affects all models is invisible to publication gates.
-
-**Fix.** Add `committedRulesHash`/`committedScoringHash` to v1 evidence and require equality in `evaluateFairness`; feed from `requiresRerunForRuleChange`.
-
-**Regression scenarios.** Positive: committed hash matches all models → V1 pass. Negative: bump committed hash → V1 fail.
-
----
-
-## F6 — MEDIUM — `--collect`/`--self-check` surface no drift or replacement evidence
-
-**Finding.** `scripts/validity-gates.ts#runCollection:364-387` and `#runSelfCheck:178-244` emit exploits/dominance/security/calibration/archive evidence only; no drift or retention field. `validity-gates --collect` therefore cannot show a specific drift/replacement violation as a nonzero-exit gate.
-
-**Evidence (chain).** `output` object at `:376-387` contains `evidence, report, verifierResults, verifiersSatisfied, publishable, missing, baselineGate`.
-
-**Impact.** The agent's primary scripted surface cannot observe these policies.
-
-**Fix.** Add `policyChecks` to both outputs and a V12 gate in `gates.ts`.
-
-**Regression scenarios.** Positive: clean policies → default output with `policyChecks` all true. Negative: stale manifest → `missing` includes V12 and exit 1.
-
----
-
-## F7 — LOW — E3 reporting correction is the only live errata path, and it is unrestricted by rerun policy
-
-**Finding.** `errata.ts#recomputeReportingErratum:41-51` and `recoverPlantedReportingBug:119-133` are the only errata helpers with tests; `ERRATA_REGISTER` is empty (`:18`). They allow correction from saved score components without a rerun by design (E3), but nothing distinguishes an E3 reporting bug from a rule change before applying it.
-
-**Evidence (chain).** `ERRATA_VERSION_POLICY.correctionKinds:23-28`; tests only.
-
-**Impact.** A rule change misclassified as E3 could be "corrected" in place instead of triggering new runs.
-
-**Fix.** Require an explicit `kind:'E3'` plus a validation that `changedRules.length === 0` inside `recomputeReportingErratum`, throwing otherwise.
-
-**Regression scenarios.** Positive: E3 with no rule changes → correction accepted. Negative: E3 plus changed rules → throws, rerun required.
+## Now-fixed (stale findings removed)
+- **Stale F2 "`requiresRerunForRuleChange` is policy-only" — FIXED.** `scripts/release.ts:63-91,147-174`; probe: changed rules + stale manifests → `{required:true, stale:[…], pass:false}`, `blockedBy: rule-change-rerun`. Empty changed-rule list → `{required:false, pass:true}`.
+- **Stale F3 "replacement-only policy is library-only, not a gate" — PARTIALLY FIXED.** Equivalent enforcement is live in `replaceHarnessFailedAttempt`; the published helper still has no caller (E16-F2).

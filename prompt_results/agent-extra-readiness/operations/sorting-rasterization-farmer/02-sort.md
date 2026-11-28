@@ -1,22 +1,24 @@
 # 2. Sort — deterministic comparator and enterprise interleaving
 
-**Verdict: PASS (runtime-probed)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Scheduling loop` — dispatch order comes from deterministic `sortWorkOrders` priority; `lat.md/simulation.md#Determinism` — replay seeds pin order.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:1216-1278` — comparator and round-robin.
-- Live callers: `engine/scheduler/index.ts:666, 1363, 1398, 1472`, `carry-over.ts:370`, `work-orders.ts:1407`.
-- Runtime-probe: equal-priority due-day tie-break and priority-descending enterprise interleaving both behaved as coded.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts#compareWorkOrderUrgency:1216-1232` orders by priority desc, then `dueDay` asc, then `createdTick` asc, then id; `#sortWorkOrders:1234-1278` interleaves enterprises round-robin within each priority bucket; `selectNextQueuedOrder` uses the same comparator for fairness rotation.
+- **runtime-probed** — equal-priority orders sorted with earlier `dueDay` ahead of older `createdTick`, confirming the comparator (SR-03 premise correction: the prompt's "created tick then id" is incomplete).
 
 ## What works
 
-- Sorting is deterministic and live in the scheduler pass.
+Sorting is deterministic, priority-descending and enterprise-fair across all callers in the scheduler pass.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Tie-break order differs from the prompt claim (SR-03).
+No sort defect. The only finding is the stale premise about tie-break ordering (SR-03, Low).
 
 ## Fix
 
-- Correct the premise; add a golden sort probe.
-
+Correct the audit premise; keep `selectNextQueuedOrder` fairness rotation documented alongside the comparator.

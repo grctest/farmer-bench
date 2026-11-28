@@ -1,16 +1,20 @@
-# Stage 5: Waste duty gate
+# Stage 5: Waste duty gate — The flower-cull-compost farmer
 
-Status: **Duties charge real cash but have no flower-cull kind.**
+**Stage verdict: dead-missing.** Waste duties charge real cash/standing but have no flower-cull duty kind, and one expiry helper has no production caller.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/environmental-systems.md#Waste handling` describes waste duties and disposal standing effects.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/waste-system.ts:63-89` defines `WasteDutyKind` / `WASTE_DUTY_KINDS` with no flower-cull member; `#chargeWasteDuty` has live callers at `src/farmbench/tools/registry/operations.ts:204,355`, and `#wasteStandingHit` is applied there.
+- **source-verified:** `src/farmbench/engine/waste-system.ts#expiredProductApplied:268` has no production caller — only advisory/tests; `get_waste_status` requires a `collectionDay` in 1..365.
+- **runtime-probed:** `get_waste_status {}` was rejected `VALIDATION_ERROR` (`collection day must be an integer from 1 to 365`), confirming the live validation path; no flower-cull kind is reachable.
 
-## What the source shows
-- `WASTE_DUTY_KINDS` / `WasteDutyKind` (`src/farmbench/engine/waste-system.ts:63-89`) lists 11 kinds, none flower-cull.
-- `chargeWasteDuty` (`:157-...`) has live callers at `src/farmbench/tools/registry/operations.ts:204,355`; standing hit at `waste-system.ts:328,713`. `expiredProductApplied` (`:268`) has no production caller. Verdict: **partial** (F-03).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; no flower-cull duty reachable
+- Source symbols inspected: `src/farmbench/engine/waste-system.ts#WASTE_DUTY_KINDS`, `#chargeWasteDuty`, `#wasteStandingHit`, `#expiredProductApplied`, `src/farmbench/tools/registry/operations.ts:204,355`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

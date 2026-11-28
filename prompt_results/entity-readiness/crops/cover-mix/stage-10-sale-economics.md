@@ -1,29 +1,48 @@
-# Stage 10 — Sale economics: no sale (cover_mix)
+# Stage 10 — Sale economics: service credit, not a buyer price
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify no sale path can pay cash from a cover-mix lot and the service credit posts once.
 
-No sale path; service credit is the economics.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_*` all refuse a null-price lot |
+| Registration + availability predicate | market registry + guards |
+| Handler | market-sale-paths.ts#settledLotPriceCents:221-229; harvest.ts:548-555; scoring.ts#soilServiceCreditCents:875 |
+| Engine mutation | Cash/other_income post once |
+| Scheduler / Night caller | Night settlement |
+| Persisted state + invariants | Ledger posting with SOIL_SERVICE_CREDIT_MEMO |
+| Observation / alert | get_enterprise_status/observability show service credit |
+| Ledger / NAV settlement | postLedgerEntry once per field-year |
+| Exact source symbols | market-sale-paths.ts:221-229; crop-operations.ts:1137-1185; scoring.ts:875-884 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| No sale | source-verified | market-sale-paths.ts#settledLotPriceCents:219-229; elevator.ts#buildSettlementTicket | sell_spot/direct/product/specialty | no caller price can mint from null quote |
-| Service credit | source-verified | cover_mix.json:51 schema field | NO LIVE POSTING CALLER FOUND | CM-01 |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Zero market quote yields zero price | market-sale-paths.ts:221-229 | source-verified | PASS |
+| 2 | Service credit read from ledger, not caller label | scoring.ts:875-884 | source-verified | PASS |
+| 3 | Caller cannot mint cash from cover_mix | harvest.ts:548-555 + zero-quote guard | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | CM-03 |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-CM-01 is the one material economic gap.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 10 verdict: the economic loop is the service credit and it is live; replay guard is partial.

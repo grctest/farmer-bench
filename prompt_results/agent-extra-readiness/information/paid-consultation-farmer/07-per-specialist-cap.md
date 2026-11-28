@@ -1,12 +1,8 @@
 # Stage 7 — Per-specialist cap
 
-**Question:** can the agent exceed the cap by spamming one specialist, and does the cap actually block the request?
+Spamming one specialist is blocked by a per-year cap; a global record cap can exhaust the seam earlier. **Works with seam — findings F1, F3.** [source-verified] [runtime-probed]
 
-**Source-verified — no, the cap blocks.** `src/farmbench/engine/consultation.ts#requestConsultation` checks two caps before debiting any cash:
-
-- `MAX_CONSULTATIONS = 24` total retained requests (line 90, enforced at line 377 → `RECORD_CAP_EXCEEDED`);
-- `MAX_CONSULTS_PER_SPECIALIST = 6` per specialist **per crop year** (line 96, enforced at lines 380-388 by filtering `specialistId` and `requestedYearIndex`), so year 2 retains headroom by design.
-
-Additional anti-spam guards: an exact `requestKey` duplicate returns `DUPLICATE_CONSULT` (lines 345-355), the same specialist/topic/brief within `DUPLICATE_BRIEF_WINDOW_DAYS = STALE_ADVICE_DAYS = 90` is refused (lines 356-376), and `consultationAlerts` publishes `used/max` and `perSpecialist/maxPerSpecialist` so an agent can see the remaining budget. `assertConsultationState` validates the grouped cap in the invariant hub (`state/invariants-extra.ts`).
-
-**Verdict:** functional. No finding.
+- Per-specialist: `MAX_CONSULTS_PER_SPECIALIST = 6`, counted on `requestedYearIndex === clock.yearIndex`; exceeding returns `RECORD_CAP_EXCEEDED` (`src/farmbench/engine/consultation.ts:96,380-388`). Probe constant `= 6`. [runtime-probed]
+- Global: `MAX_CONSULTATIONS = 24` checked via `requests.length >= MAX_CONSULTATIONS` (`:90,377-379`). `consultationsFor(state)` returns **all** stored requests with no year filter and no pruning (`:276-281`), so year 2 inherits year 1's count. The comment at `:92-94` claims the cap "leaves second-year headroom", which the global cap contradicts (F1).
+- Near year end, `arrival.yearIndex > clock.yearIndex` rejects the booking outright (`:408-419`), so a lawyer (lag 6) after day 359 is unbookable (F3).
+- Duplicate briefs are deduped within a 90-day window (`:101-102,356-376`). [source-verified]

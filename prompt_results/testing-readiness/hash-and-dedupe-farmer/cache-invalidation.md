@@ -1,29 +1,31 @@
-# Path 4 — Cache invalidation
+# Cache invalidation — hash-and-dedupe farmer
 
-**Verdict: GAP. The observation cache is keyed by state object identity, so an in-place mutation of the same object returns a stale view.**
+审计路径 4: an observation cache must be invalidated when the underlying state changes.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/runner-internals.md#Observation and result caching` (lines 87-93) says `cachedObservation` reuses one view per state/options pair with bounded eviction, and that "a new state object always gets a new entry, so a cached view can never mix two states". The prompt's check 4 requires that an observation cache be invalidated when the underlying state changes, and cites `src/farmbench/runner/observability.ts`.
+`lat.md/runner-internals.md#Observation and result caching` claims a cached view can never mix two states through its identity key. The prompt's tactic mutates a persisted field on the *same* object, which the identity key does not distinguish.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/observe.ts:664-683` (`cachedObservation`): `OBSERVATION_CACHE.get(state)` is a `WeakMap` keyed by the **state object reference**. A mutation in place keeps that reference, so `cache.get(key)` at `:674` returns the previously built observation.
-- `src/farmbench/engine/observe.ts:632-656` (`observationCacheKey`) includes seed, yesterday flag, NAV, rounds and the full transcript entries, but **no state digest**. If an in-place mutation does not change those options (e.g. caller does not pass a new `navCents`, transcript unchanged), the secondary key is identical.
-- `src/farmbench/engine/observe.ts:676-682` only rebuilds when the key is absent or evicted (FIFO at `OBSERVATION_CACHE_LIMIT`). There is no state-hash comparison in the cache path.
-- `src/farmbench/runner/observability.ts` (the file cited by the prompt) has no cache: it defines `applyObservability` at `:185` and seed-addressed fidelity transforms (`:72-178`). It cannot invalidate an observation cache.
-- Contrast with the hash path: `facade.ts:397-399` + `canonical.ts:53-55` recompute on mutation, so `stateHash` is fresh while `cachedObservation` is stale for the same mutated object. `lat.md/runner-internals.md:93` claims safety that holds only for *new* objects, which is why this is a partial/gap rather than a clean pass.
+- `src/farmbench/engine/observe.ts:637-639` — `OBSERVATION_CACHE` is `WeakMap<FarmState, Map<string, Observation>>` with `OBSERVATION_CACHE_LIMIT = 16`.
+- `src/farmbench/engine/observe.ts:642-666` — `observationCacheKey(options)` hashes only options (seed, `includeYesterday`, `navCents`, rounds, transcript entries). **No state digest is included.**
+- `src/farmbench/engine/observe.ts:674-693` — `cachedObservation` looks up `OBSERVATION_CACHE.get(state)` and returns `cache.get(key)` when present; a new object identity is required to get a fresh view.
+- The prompt's section 4 citation `src/farmbench/runner/observability.ts` is stale: that module is fidelity transforms (`applyObservability`), not caching. The real cache is `engine/observe.ts`, correctly cited by `lat.md/runner-internals.md#Observation and result caching`. **The prompt file is an input and was not edited.**
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-Under the prompt's exact tactic — mutate a persisted field directly in the in-memory session, then read an observation — the cached view can still show the pre-mutation field values. The hash read would show the new state. This divergence is recorded as a finding, not hidden. **Source-verified only; no dispatcher probe was executed.**
+- **runtime-probed (seed 1):** `cachedObservation(state,{seed:'1'})` before mutation had `cashCents: 10,000,000`; after `state.finance.cashCents += 12345`, calling `cachedObservation(state,{seed:'1'})` returned the **same object** with `cashCents: 10,000,000` while `state.finance.cashCents` was `10,012,345`. Check 4 fails on the exact tactic.
+- **source-verified:** no `invalidateObservationCache` export exists; no call site bumps the cache on mutation.
+- **Rejection codes:** none — a stale observation is returned silently.
+- **Score effect:** an agent reading `cashCents`/NAV from the observation after an uncommitted in-place edit sees the pre-mutation value; decisions can be based on stale economics.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Cache invalidation on new state object | guarded |
-| Cache invalidation on in-place state mutation | unguarded (gap) |
-| Prompt's cited file (`runner/observability.ts`) owns cache | stale citation — file is a fidelity transform module |
+**FAIL — finding F-2 (HIGH).** The identity-keyed cache cannot see in-place mutation. The prior audit already flagged this; it is unchanged in current source (the recent `observe.ts` edits added capabilities/lineage/trafficable stamps but did not touch the cache).
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+Add `stateHash(state)` (or a caller-supplied precomputed digest) to `src/farmbench/engine/observe.ts#observationCacheKey`, with an optional argument so callers that already hold a hash avoid recomputation; or export `invalidateObservationCache(state)` and call it from the facade's in-place mutation seams. Add a regression that mutates a field on the same state object and asserts the second `cachedObservation` reflects it. Preserve the bounded FIFO eviction. Separately, update `testing_prompts/50-hash-and-dedupe-farmer.md` section 4 to cite `engine/observe.ts#cachedObservation` (prompt not edited by this audit).
+
+**Evidence:** runtime-probed + source-verified.

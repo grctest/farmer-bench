@@ -1,27 +1,20 @@
-# Stage 2 — Shock rolling
+# Stage 2 — Shock rolling — supply-shock-pricing farmer
 
-WORKS: seeded annual draw from catalog definitions with two live callers..
+**Status: WORKS on a live caller; the sample space is input-side only.**
 
 ## What works
+- `rollSupplyShocks` (`engine/supply-shocks.ts:216-234`) draws per-definition on the `supply.shocks` stream keyed by absolute day; `advanceSupplyShocks` (`:257-327`) rolls once per year, creates records, expires old ones and revalidates exposure.
+- `createSupplyShockSystem` (`supply-shocks.ts:330-...`) is the live TickSystem, wired at `engine/systems.ts:110` with definitions from the catalog. (**source-verified**)
+- The catalog `catalog/data/supply-shocks/shocks.json` is loaded and consumed: its definitions are passed from the catalog into the live system. (**source-verified**)
 
-- `rollSupplyShocks` draws on stream `supply.shocks`, keyed by absolute day and `annual-<definition.id>`, compared to `annual_probability × frequencyMultiplier` (`src/farmbench/engine/supply-shocks.ts:216-234`).
-- `advanceSupplyShocks` calls it once per year and creates records; `createSupplyShockSystem` is registered in the canonical system set (`src/farmbench/engine/systems.ts:107-114`) and market-system also advances shocks directly (`src/farmbench/engine/market-system.ts:198-223`).
-- Catalog is consumed: `src/farmbench/catalog/data/supply-shocks/shocks.json` lists six input categories (fuel, fertilizer, parts, grid, bridge, broadband).
+## Broken / missing
+- The catalog contains only `fuel`, `fertilizer`, `parts`, `grid`, `bridge`, `broadband` shocks with `affected_product_categories` drawn from input product categories. There is no output-commodity shock definition, so no sale price can ever be re-quoted by a supply shock. This is the named suspect seam and it is confirmed. (**source-verified** + **runtime-probed**: `supplyShockPriceMultiplier([fertRecord], 'output_commodity') → 1`.)
+- Seed 1 day 1 rolls nothing (see stage 1). (**runtime-probed**)
 
-## What is broken or missing for an AI agent
-
-- All six catalog entries are input/infrastructure categories; no `output_commodity` shock exists, so a sale-side supply shock can never be rolled.
-- Seed 1 day 1 draws no shock, so a single seed-1 orientation pass cannot demonstrate a live re-quote without advancing to a rolling seed/day.
-
-## How to fix
-
-- Add an output-commodity category and product mapping, and a catalog definition with provenance, if sale-side shock repricing is intended; document seed-1 day-1 as a quiet opening.
+## Fix
+- Add an output-commodity shock category plus a product/crop mapping and feed its multiplier into `spotQuoteForLot`; keep the input-only lanes intact.
+- Add catalog validation that a shock category maps to at least one product or crop.
 
 ## Evidence
-
-- Source-verified: `supply-shocks.ts:216-234,257-327,330-355`; `systems.ts:107-114`; `market-system.ts:198-223`; `catalog/data/supply-shocks/shocks.json`.
-- Runtime-probed: seed 1 → `[]`; seeds 10 (fuel) and 13/16/30/31/33/41/43 (fertilizer) rolled one shock each.
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- Caller chain: `engine/systems.ts#createSupplyShockSystem` → `engine/supply-shocks.ts#advanceSupplyShocks` → `#rollSupplyShocks` → `#createSupplyShockRecord`.
+- Design anchor: `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`.

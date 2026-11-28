@@ -6,41 +6,39 @@ Partially functional (source-verified).
 
 ## Scope
 
-Grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then `allocateSequentialShares`, `reserveCoverageDays` and `advanceHerdForTick`; whether `manureHandlingEconomics` has a live caller.
+Grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then through `allocateSequentialShares`, `reserveCoverageDays`, `advanceHerdForTick`; whether `manureHandlingEconomics` has a live caller in settlement.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Feed credit | `grazeCoverCrop` adds `consumedKgHa × acresToHectares(field.acres)` kg to `herd.feedReserveKg` and nominal value to `feedReserveValueCents` | source-verified |
-| Manure credit | `MANURE_KG_PER_HEAD_DAY = 12` × head × days to `herd.manureKg` and `manureKgHa × 0.02` N via `applyNutrients` | source-verified |
-| Reserve read | `reserveCoverageDays` derives cover from the persisted reserve and per-head needs | source-verified |
-| Allocation | `allocateSequentialShares` distributes feed/water shares deterministically per head | source-verified |
-| Night mutation | `advanceHerdForTick` consumes persisted reserve and settles condition/mortality | source-verified |
-| Shared units | `NOMINAL_FEED_VALUE_CENTS_PER_KG` is the single feed value authority used by both grazing and reserves | source-verified |
-| Handling cost | `manureHandlingEconomics` is exported from `grazing.ts` with no production caller found by caller search | source-verified |
-| Ledger / NAV | Grazing labour posts once; herd value changes are priced by the NAV herd bucket | source-verified |
-| Invariants | Reserve quantities and head are checked by livestock invariants | source-verified |
+| Exposed | Grazing and herd status tools are single provider-visible registrations | source-verified |
+| Reachable | Requires a living ruminant herd | source-verified |
+| Executed | `grazeCoverCrop` credits herd reserves and `manureKg`; Night `advanceHerdForTick` consumes persisted reserves | source-verified |
+| Effective | `allocateSequentialShares`/`reserveCoverageDays` use the same persisted reserve quantities | source-verified |
+| Observable | `get_herd_status` reports reserves, quality, bcs trend, alerts | source-verified |
+| Settled | No handling charge: `manureHandlingEconomics` has no production caller | source-verified |
+| Repeatable | Reserve depletion is deterministic per head | source-verified |
 
 ## Positive path
 
-A graze raises the herd's persisted feed reserve and manure N, which later Night passes consume as real feed and nutrient truth.
+Grazed forage raises herd feed reserve/value and manure N; Night settlement draws condition and mortality from those persisted quantities.
 
 ## Negative / guard path
 
-A herd with no companion gets no credit. **L-60-3:** returned manure is not charged the published handling cost, so the account is incomplete but not corrupting.
+A short reserve produces specific alerts rather than caller-forged values. **L-60-3:** manure return banks N/feed value but no equipment/labour/haul handling cost is posted.
 
 ## Exact source citations
 
-- src/farmbench/engine/intercropping.ts#grazeCoverCrop#MANURE_KG_PER_HEAD_DAY
-- src/farmbench/engine/grazing.ts#manureHandlingEconomics
-- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays#allocateSequentialShares#NOMINAL_FEED_VALUE_CENTS_PER_KG
+- src/farmbench/engine/intercropping.ts#grazeCoverCrop
+- src/farmbench/engine/grazing.ts#manureHandlingEconomics (no callers)
+- src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares#reserveCoverageDays#NOMINAL_FEED_VALUE_CENTS_PER_KG
 - src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **L-60-3 (Low):** no live caller for manure handling economics.
+- **L-60-3 (Low):** `manureHandlingEconomics` dead helper.

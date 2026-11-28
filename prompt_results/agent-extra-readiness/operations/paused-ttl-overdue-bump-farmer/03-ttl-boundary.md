@@ -4,18 +4,15 @@
 At `AUTO_CANCEL_PAUSED_DAYS`, does a paused order cancel at the bound and not before?
 
 ## Documented intent
-Docs: 21-day cap; `isPastAutoCancelThreshold` single comparator, cancel at exactly 21.
+`lat.md/scheduler.md:53`: 21-day cap; `isPastAutoCancelThreshold` is the single comparator; cancel at exactly 21.
 
 ## Source-verified trace
-`carry-over.ts#AUTO_CANCEL_PAUSED_DAYS`:30 = 21; `isPastAutoCancelThreshold`:39-41 uses `>=`. Night pass `scheduler/index.ts`:1898-1904 cancels when `pausedDays >= 21` **inline** via `cancelWorkOrder`, unless the owner-injury exception applies. `autoResumeDecision`:519 also uses `>=` for its cancel branch.
-
-## Runtime probe
-Not probed (no 21-day pause run).
+`src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS:30 = 21`; `#isPastAutoCancelThreshold:39-41` uses `>=`. Night pass `src/farmbench/engine/scheduler/index.ts:1898-1904` cancels when `pausedDays(...) >= 21` **inline** via `cancelWorkOrder`, with a owner-injury/unavailable exception (`:1903`). `autoResumeDecision:519` uses the helper (also `>=`). Numerically both agree: a pause of exactly 21 days cancels.
 
 ## Verdict
-**WORKS** numerically (both `>=21`), but the Night path does not call the single comparator helper — it duplicates the threshold (see prompt 07 finding).
+**WORKS numerically (Low).** The Night path duplicates the comparator instead of calling the shared helper, despite the doc claiming it is shared.
 
-## Finding and fix
-Use `isPastAutoCancelThreshold(pausedDays(...))` at `scheduler/index.ts`:1901.
+## Fix
+Use `isPastAutoCancelThreshold(pausedDays(...))` at `scheduler/index.ts:1901`.
 
-**Fix:** Low
+**Evidence:** source-verified (`carry-over.ts:30,39-41`, `scheduler/index.ts:1898-1904`, `scheduler.md:53` committed-artifact). No 21-day pause run was executed.

@@ -1,18 +1,20 @@
 # 07 — Recovery after repayment
 
-**Gate clears: PARTIAL (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/finance.md#Obligations, tax, and bankruptcy`. **Source:** `engine/finance/lending-night.ts:174-185`, `engine/credit.ts:525-543`, `engine/lender.ts#covenantRemedy`, `engine/scoring.ts:1422-1440`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-Prompt requirement: if the agent repays, does the gate clear and can the run continue?
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Repay operating line → covenant clears | `covenantRemedy` + restored metrics clear the breach | guarded |
+| One solvent Night after three insolvent days | `insolventDays` recomputed to 0 (`lending-night.ts:178-179`) | guarded |
+| Cash back above −200000 | `negativeCashDays` recomputed to 0 (`:174-177`) | guarded |
+| Continue the run after recovery | no terminal flag remains once `bankruptcyReason` returns null | guarded |
 
-## Observed implementation
+## Caveat
 
-- `src/farmbench/engine/finance.ts:278` — `repayOperatingLine` reduces debt; `tools/registry/finance.ts:341` exposes `repay_operating_line`; `:437` `refinance_loan`; `:259` `borrow_operating_line`.
-- `src/farmbench/engine/credit.ts:529-543` — `applyOverdraftDistress` requires the distress preconditions to hold **at the time it runs**, so restoring cash above zero and debt below the line stops further distress charges.
-- `src/farmbench/engine/lender.ts:811-821` — `checkLenderCovenants` clears prior breach markers and the spread step-up once covenants are met again.
-- `src/farmbench/engine/scoring.ts:1429,1432-1438` — the `insolvent` and `persistent_negative_cash` reasons depend on counters that only advance while the bad condition holds; there is no explicit reset function, so whether the counters decay on recovery is **not determinable from the cited files alone**.
+Counter decay is evaluated on Night settlement, so a mid-day repayment does not clear the terminal counters until the next Night pass. This is consistent with the documented Night-driven failure model, not a defect.
 
-## Assessment
+## Verdict
 
-Precondition-based gates (distress, covenants) clear when the agent repairs the balance sheet. Counter-based terminal reasons (`insolventDays`, `negativeCashDays`) are not shown being decremented in the cited sources, so a run that reached 3 insolvent days may remain terminal even after repayment. Recorded as F-1 in `findings-and-fixes.md` with the caveat that no run was executed to confirm.
+**HELD.** The prior "no visible recovery decay, recovery may be impossible" finding is **now fixed**. A seeded post-repayment continuation run was not executed (no `bun`); source evidence is unambiguous.

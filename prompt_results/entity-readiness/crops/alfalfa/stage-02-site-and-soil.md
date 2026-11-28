@@ -1,29 +1,48 @@
-# Stage 2 — Site and soil (alfalfa)
+# Stage 2 — Site and soil: best and worst ground
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify soil factors are read pre-commit and that the legume rotation bonus is live.
 
-pH-correct, trafficable ground; 3-year interval, +2% quality and -0.05 weed carry-over.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `plant_crop` |
+| Registration + availability predicate | field-work registry |
+| Handler | soil-grading.ts / crop-quality.ts#refinedRotationQualityFactor:582 |
+| Engine mutation | Stand initialQuality gets rotation factor |
+| Scheduler / Night caller | Planting work order binds planter |
+| Persisted state + invariants | ROTATION_INTERVAL_YEARS.alfalfa = 3 (crop-quality.ts:1322) |
+| Observation / alert | get_field_status publishes pH/trafficability |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | crop-quality.ts:582-616; field-history.ts#rotationAcceptance:107 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Soil factors | source-verified | engine/soil-grading.ts#soilGradingQualityFactor; soil.ts#phQualityFactor | crop-quality overlay | state-derived |
-| Legume successor bonus | source-verified | crop-quality.ts:600-616 (x1.02) and :1386-1407 (-0.05 weed) | harvestQualityOverlay / rotationWeedPressure | following crop receives bonus |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Preceding alfalfa gives +2% to eligible successors | crop-quality.ts:606-611 | source-verified | PASS |
+| 2 | Rotation interval 3 enforced in pressure math | crop-quality.ts:1322 | source-verified | PASS |
+| 3 | pH/trafficability read pre-commit | soil-grading.ts | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No hard gate prevents a tight alfalfa rotation; the documented effect is a priced penalty/bonus.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 2 verdict: soil and rotation seams are live.

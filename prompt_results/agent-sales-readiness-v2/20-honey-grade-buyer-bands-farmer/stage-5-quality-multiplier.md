@@ -1,19 +1,7 @@
 # Stage 5 — Quality multiplier
 
-Check: Find live callers of `honeyQualityMultiplier`; does it reach the settlement price?
+Design intent: a live `honeyQualityMultiplier` must reach the settlement price.
 
-## What works
+Current source: `honeyQualityMultiplier` is a private helper at `tools/livestock/registry-livestock-sales.ts:192-210` with one live caller at `:511`; it derives the worst state-backed hive grade and returns `gradeMultiplier(grade)` (`:207`). The canonical product-grade authority is `gradeMultiplier` (`engine/market-sale-paths.ts:316-320`) over `GRADE_MULTIPLIERS` (`:305-313`, derived from `GRADE_DISCOUNTS` in `grade-discounts.ts:21-65`). Its value multiplies `baseRevenueCents` at `registry-livestock-sales.ts:975-982`. The prompt's "find live callers" resolves: the helper is live but not exported — F20-03 (Low).
 
-The prompt-cited exported `honeyQualityMultiplier` does not exist. The live private helper `honeyQualityMultiplier(state)` (`registry-livestock-sales.ts:192-210`) is called at `:510-511`, folded into `productQualityMultiplier` (`:530-538`) and multiplied into revenue (`:975-982`). The canonical grade authority is `gradeMultiplier` (`market-sale-paths.ts:316-320`), applied at `registry-apiary-harvest.ts:247-250` and `registry-livestock-bees-storage.ts:69-74`.
-
-## What is broken or missing for an AI agent
-
-A search for the named symbol returns only a response field at `registry-livestock-sales.ts:1246` (`honeyGradeMultiplier`), not a callable helper. Doc/prompt citations using the old name are stale.
-
-## How to fix
-
-Cite `registry-livestock-sales.ts#honeyQualityMultiplier` (private) and `market-sale-paths.ts#gradeMultiplier` (public) explicitly.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** [source-verified + runtime-probed]

@@ -1,24 +1,27 @@
-# Stage 6: Audit failure
+# Stage — Audit failure
 
-**Auditor question.** Fail an audit under --seed 1; is the certificate revoked and the premium removed on the next sale?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-A failed audit must revoke the claim and remove the premium on subsequent sales.
+Does a failed audit revoke the certificate and remove the premium?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/certifications.ts#resolveCertificationSale:970-1000` calls `certificationAuditFires(seed, application.id, definition, clock)` (`:477`) only when `certificationRecordsComplete` (`:443`) is false; on a fired audit it calls `suspendCertification` (`:775-793`), records a violation and returns `premiumPct:0`. Night path `engine/labour-management.ts:470-485` independently suspends applications. `certificationStatusFromState` is clock-derived, so a suspension lapses after `suspendedUntilDay`. Audit probability is 35% and seeded, so a specific `--seed 1` failure is not deterministically requestable through a tool.
+`src/farmbench/engine/certifications.ts#certificationAuditFires:~477`, `#suspendCertification:775`; `registry/certification.ts:411-413`; `registry/compliance.ts:1035`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Source-verified; the seed-1 scripted year contains no certification audit. Committed artifact only for the passing path.
+## Verified result
 
-## Verdict
+PARTIAL / IMPROVED — failure zeroing and suspension are live and now observable via `get_certifications` and compliance tools; the draw remains seeded (35%) with no deterministic request path.
 
-**PARTIAL — revocation and premium removal are live, but there is no published deterministic seed-1 failed-audit probe and the threshold draw is not agent-observable.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Publish a seeded audit-failure scenario with an explicit seed whose draw fires, and expose `lastAuditPassed`/`suspendedUntil` in `get_certifications` observation.
+## Fix pointer
 
+Add a deterministic failing-seed scenario and expose the draw result.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

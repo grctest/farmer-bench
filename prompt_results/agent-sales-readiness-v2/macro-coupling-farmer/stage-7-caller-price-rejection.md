@@ -1,24 +1,18 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection — macro-coupling farmer
 
-WORKS: engine quote authoritative; schema noise remains..
+**Status: WORKS at settlement; one Low raw-JSON parity nit.**
 
 ## What works
+- `IGNORED_SALE_PRICE_ARGS` (`engine/markets.ts:118-130`) plus `sellSpotToolEntries` (`tools/registry/markets-tool-sell-spot.ts:52,95,194`) reject caller sale prices and echo them in `ignoredArgs`. Input order prices are derived from catalog + state, never caller input. (**source-verified**)
+- `fallbackArgKeysFor('sell_spot')` removes `priceCents` from the provider-facing schema; runtime probe confirms it is absent. (**source-verified** + **runtime-probed**)
+- `buy_futures`/`close_position` never read a caller price; `open_option`/`settle_option` ignore it (see the options pack). (**source-verified**)
 
-- `placeInputOrder` derives unit price from catalog/index/shock/standing state and reports `ignoredArgs` for caller `supplierStockUnits` (`input-market.ts:618-619,948`).
-- Sale paths use `IGNORED_SALE_PRICE_ARGS` (`markets.ts:113-130`) and `spotQuoteForLot` (`:721-791`).
+## Broken / missing
+- Raw `tools/input-schema-fallbacks.json` still lists `priceCents` for `sell_spot`; it is filtered before exposure, so this is a Low parity issue, not a settlement exploit. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- There is no caller-supplied macro price to reject on the quote tools, but the raw schema JSON still exposes `priceCents` for `sell_spot`; generated TS filter removes it (`input-schema-fallbacks.ts:881-899`).
-
-## How to fix
-
-- Regenerate raw JSON from the generated filter; keep the engine-derived quote as the only authority.
+## Fix
+- Regenerate the raw JSON from `fallbackArgKeysFor` and add a parity gate against the emitted tool schemas.
 
 ## Evidence
-
-- Source-verified: `input-market.ts:618-619,948`; `markets.ts:113-130,721-791`; `input-schema-fallbacks.ts:881-899`.
-
-Lens: Beta pass-through from commodity prices into input quotes, with a hard-coded zero energy leg.
-
-Persona: Seed-1 agent tracking corn moves, reading beta-adjusted input quotes and deciding when selling still nets a profit after coupled input costs.
+- `engine/markets.ts#IGNORED_SALE_PRICE_ARGS` → `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- Design anchor: `lat.md/events-markets.md#Markets and prices` (forged quote cannot move cash).

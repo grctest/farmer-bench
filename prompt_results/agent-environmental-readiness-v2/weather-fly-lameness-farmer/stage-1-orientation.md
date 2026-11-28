@@ -1,17 +1,20 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (weather–fly–lameness)
 
-**Question:** can the agent see hot/wet signals, fly/lameness pressure, and footbath/shear status before penalties land?
+## Intent
 
-**Design intent:** `lat.md/livestock-systems.md#Welfare and husbandry` says heat/fly/bedding hazards are never opt-in; `lat.md/weather.md#Daily weather` is the seeded-day authority.
+`lat.md/livestock-systems.md`, `lat.md/weather.md` and the tool-domain docs promise that an agent sees hot/wet forecasts, fly and lameness pressure, footbath and shear status before penalties land.
 
-**Source-verified surfaces (no runtime probe run):**
-- `src/farmbench/engine/observe.ts:914` declares a per-herd `flyRiskBand`; `src/farmbench/engine/observe-views.ts:2220-2228` populates it from `isFlySeason(weatherView.tMaxC)` and `parasiteProgramme.flyControlDay` (`off | managed | high`).
-- `src/farmbench/engine/observe-views.ts:2102-2124` publishes `thi`, `windChillC`, `heatDanger`, `coldDanger` from the same day's weather.
-- `src/farmbench/engine/observe-alerts.ts:2272` maps a `PROCESSOR_PICKUP_MISSED` notice to `sell_product`; for husbandry, `careStatus` (`src/farmbench/engine/care.ts#careStatus`) supplies due/neglected care ages in `get_herd_status`.
-- `src/farmbench/engine/livestock-husbandry.ts:758-759` (`isFlySeason(tMaxC >= 27)`) and `:409,434` (`wetMonth = weather.precipMm > 3`) are the actual penalty gates; both derive from `weatherForRunDay` at `:186-197`.
+## Verified implementation
 
-**Traced caller chain:** `createLivestockSystem.run` → `advanceHerdForTick` (`livestock-tick.ts:722`) → `herdDiscipline` (`livestock-husbandry.ts:156`) → `programmePenalties` (`:385`/`:421`) → `dHealth`, `dMortality` (`livestock-tick.ts:743-744`) → `settleMortality` + condition drift (`livestock.ts:294`).
+- `buildObservation` (`engine/observe.ts:907-944`) declares thermal fields (`thi`, `windChillC`, `heatDanger`, `coldDanger`, `thermalThreshold`) and a `flyRiskBand` (`:932`). `source-verified`.
+- `projectHerdBlocks` computes `flyRiskBand` from `isFlySeason(tMaxC)` plus the freshness of `parasiteProgramme.flyControlDay` (`observe-views.ts:2263-2275`): `off` / `managed` / `high`. `source-verified`.
+- Shear status is reachable through `manage_livestock` results and `SHEAR_HEAT_RELIEF_MONTHS` labelling (`animal-care.ts:731-738`). `source-verified`.
+- BCS trend is now projected (`foundation.ts:342`, `animal-care.ts:776`). `source-verified`.
 
-**Assessment:** Partially exposed. Fly band and thermal indices reach observation; there is **no wet-month lameness band** in the observation view (only the `flyRiskBand` field exists), so an agent cannot see lameness pressure building before the nightly health penalty. Footbath/shear recency are derivable only by reading `get_herd_status` care ages.
+## Verdict
 
-**Fix:** add a `lamenessRiskBand` to the herd observation derived from `weather.precipMm > 3` and `footbathOrdinalFor(herd)` so the penalty is forecastable.
+**Partial.** There is **no `lamenessRiskBand` and no `footbathDue` hint** anywhere in observation or tools (verified by grep: zero matches). The wet-month penalty at `livestock-husbandry.ts:822-836` fires without an early signal, so an agent cannot see lameness pressure coming. This is finding **F4** (MEDIUM).
+
+## Fix
+
+Add `lamenessRiskBand` and `footbathDue` to the herd view using `weather.precipMm > 3` and `footbathOrdinalFor(herd)` (`livestock-husbandry.ts:118`), mirroring the existing `flyRiskBand` derivation.

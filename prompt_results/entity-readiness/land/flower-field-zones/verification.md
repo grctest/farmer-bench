@@ -1,8 +1,21 @@
-# Verification — flower field zones
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Evidence classes
-- **source-verified:** direct reads of current `src/farmbench/**`.- **committed-artifact:** catalog JSON / README / CHANGELOG read from disk.- **runtime-probed:** none — no dispatcher probe, `bun test`, `bun run check`, or live model provider.- **historical:** dated audit packs and CHANGELOG used only to locate probes.
-## Entity-specific verification
-- CORRECTION: `catalog/schemas.ts:59-60` lists `cut_flowers`/`sunflower_flowers`; catalog JSON has `category:'flowers'`, `bunch/ac` yield ceilings and `bunch` prices. The prompt's 'no flower crops' premise and the dated FZONE-01 finding are stale.- `flower-contract.ts` owns `FLOWER_SALE_UNIT='bunch'`, `FLOWER_HANDLING_CLASS='ornamental'`, `FLOWER_GRADES`, `flowerHarvestReady`, and persisted `FlowerCuttingState.cutsThisYear` with catalog cut windows (4 cuts for cut_flowers, 3 for sunflower_flowers).- `crop-zones.ts#harvestZone:995` mints `L-<field>-<zone>-<crop>` with no cut ordinal; `appendZoneHistory` is skipped for non-final cuts (line 1031) (F-07).- `WORK_ORDER_OPERATIONS` and `SPECIALTY_FOR_OPERATION` have no flower-cut entry (F-08), though equipment.json carries the `cut_flowers` capability.
+# Verification — flower field zones (`flower_field_zones`)
+
+Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Evidence classes used
+- **source-verified:** direct reads of `src/farmbench/**` in this session (cited per claim).
+- **committed-artifact:** `catalog/data/*.json`, README/CHANGELOG text and dated files read from disk; not proof of current runtime behavior.
+- **runtime-probed:** none. No dispatcher probe, `bun test`, `bun run check`, or model provider was run.
+- **historical:** prior dated audit folders and CHANGELOG entries; used only to locate candidate probes.
+
+## Verified symbol inventory (current source)
+- Live: `CROP_IDS` flower entries, `createFlowerCuttingState`, `cutsThisYear`, `validateZonePlant`, `plantZone`, `advanceZoneTick`/`advanceAllZones`, `isZoneMature`, `microclimateForField`, `floweringHeatGroup`, `withStandTelemetry`, `flowerGrade`, `harvestZone` bunch units.
+- Open: cut ordinal in `lotId` and per-cut history/parity (F-07), flower-cut work-order op/crew (F-08), flower GDD targets (F-11), per-zone history mirror (F-06).
+
+## Source-derived arithmetic (not runtime)
+- `harvestZone` lotId = `L-${fieldId}-${zoneId}-${cropId}` has no cut ordinal (`crop-zones.ts:995`); flower lot unit is `FLOWER_SALE_UNIT` with null test weight (1000-1006).
+- Flower GDD falls back to 1200 target / 10 °C base when `ZONE_GDD_TARGETS`/`ZONE_GDD_BASE_C` lack the crop (`crop-zones.ts:480-481,824`).
+
 ## Boundaries
-- No runtime success is claimed; dispatcher reachability and a fixed-seed 365-day terminal state are not re-probed.
+- No runtime probe; no claim of dispatcher reachability or 365-day terminal state.
+- Economics not established; do not infer zone profitability from a scripted reference or one seed.

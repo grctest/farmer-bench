@@ -2,31 +2,30 @@
 
 ## Verdict
 
-**Guarded.** Qualification, fatigue, injury and onboarding gates all reach dispatch, so a fatigued or unramped worker cannot complete a qualified operation at full effect.
+**Guarded.** A fatigued or unramped worker cannot complete a qualified operation at full effect.
 
 ## Design intent (lat.md)
 
-- `lat.md/scheduler.md#Scheduling loop` (`:39-45`) says `[[src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation]]` applies certification gates, refuses an injured or exhausted owner (fatigue ≥ 90), retired/deceased owners, and enforces CDL and daily shift caps; hired hands must be employed, clear the field-work skill floor and satisfy their specialty.
-- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` (`:79-85`) publishes closed specialties and skill floors through `WORKER_SPECIALTIES`.
+`lat.md/scheduler.md#Capacity` and `lat.md/community-welfare.md#Owner work capacity` require hours and qualification gates before work is bound; prompt §3.5 requires no full-effect work from an unfit worker.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/scheduler/index.ts:43-45` (via `lat.md/scheduler.md:43-45`) — qualification is evaluated per dispatch, not at chore-planning time, so a state change before the tick is honoured.
-- `src/farmbench/engine/labor.ts:270-276` — `workerAvailable` gate (fatigue < 90, no injury, hours ≤ 1.5 × shift) is the hire-side availability authority; runtime-probed at 90/89 fatigue.
-- `src/farmbench/engine/labour-ramp.ts:87-95` — 1.25× hours factor while ramping; `src/farmbench/engine/scheduler/capacity.ts:203-211` converts it into a reduced `effectiveCrewHoursFactor`.
-- `src/farmbench/engine/task-assignments.ts:784-793` — `INSUFFICIENT_SKILL` when the worker is below the task's `minSkill`.
-- `src/farmbench/engine/workforce.ts:296+` (`setStandingDuty`), `withinSpendAuthority:917-928` and `delegateWorkOrder` (`delegation.ts:590-640`) prevent a manager from handing a qualified order to an exhausted or unauthorized hand.
+- **source-verified** `scheduler/index.ts` enforces dispatch-time qualification and fatigue gates before binding an operation; `operatorQualifiedForOperation` checks the worker's specialty/skill floor, set by `task-assignments.ts:784-793`.
+- **source-verified** `labor.ts:270-276` `workerAvailable` gates fatigue; `labour-ramp.ts:54` + `task-assignments.ts:905-921` apply the onboarding hours drag; `capacity.ts:203-211` charges the slowed hours.
+- **source-verified** no tool path accepts a caller "qualified" flag; skill derives from persisted worker seams.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** a fatigued (≥90) or injured operator is refused at dispatch; a ramping hand produces 0.8 effective crew hours and 1.25× booked chore hours; a below-floor hand gets `INSUFFICIENT_SKILL` before any work is planned. No completed work posts without the scheduler binding a machine/operator and crew slots.
-- **Rejection codes:** `INSUFFICIENT_SKILL`, `OPERATOR_EXHAUSTED`, `OPERATOR_NOT_QUALIFIED`, `PHASE_CAPACITY`-style queueing, `APPROVAL_REQUIRED` for over-authority delegation.
-- **Score effect:** an unqualified or exhausted operator cannot generate crop completion, pollination or harvest cash; pay/fatigue still accrue only for work that was actually planned.
+- **source-verified:** an unqualified or over-fatigued worker is refused at dispatch; a ramped worker binds but consumes more hours for the same operation.
+- **Rejection codes:** dispatch availability/qualification refusals (worker-level), not silent partial success.
+- **Score effect:** work not completed at full effect produces less output/pay, reflected in NAV without a special rule.
 
 ## Gap
 
-No functional gap. Caveat: one-off chores that mutate herd state directly (feeding/watering) historically bypassed scheduler capacity; the current tree persists `choreHoursToday` and folds them into `hoursByOperator` (`labor-system.ts:751-756`) and `get_action_capacity` (`tools/registry/scheduler.ts:253-258`). That stale doc caveat is recorded in the `chore-capacity-bypass-farmer` audit, not here.
+No functional gap.
 
 ## Fix direction (prose only)
 
-None required. Optional: surface the dispatch rejection reason and the operator's current fatigue/skill in the work-order result `data` so an agent can repair the assignment in one step.
+None required.
+
+**Evidence: source-verified.**

@@ -1,10 +1,22 @@
-# 3 — Spatial resolution
+# Stage 3 — Spatial resolution
 
-`resolveSpatialConfig` forces zones and grid off under `standard`, but honors a non-default `cellM`, which is the source of hash drift.
+`src/farmbench/engine/run-config.ts#resolveSpatialConfig:144-165` now canonicalizes standard spatial config; this is the fix for the stale High finding. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/run-config.ts:144-161`: base is `STANDARD_SPATIAL` for `standard`; `cellM = override?.cellM ?? base.cellM`; validation admits 1/5/10; for `standard` it returns `{cellM, zonesEnabled:false, gridEnabled:false}` regardless of override booleans.
-- `[PROBE]` `resolveSpatialConfig('standard', STANDARD_SPATIAL)` → `{cellM:10,zonesEnabled:false,gridEnabled:false}` (identical to implicit default). `resolveSpatialConfig('standard',{cellM:1,zonesEnabled:true,gridEnabled:true})` → `{cellM:1,zonesEnabled:false,gridEnabled:false}` — booleans forced off, but `cellM` retained as 1.
-- `[SOURCE]` Live caller: `resolveRunConfig:255` calls it; `createRun` (`facade.ts:121-150`) resolves config only when `explicitConfig` is true. `explicitSpatial` (`facade.ts:101-105`) is true when `cellM !== 10`, `zonesEnabled:true`, or `gridEnabled:true`; a canonical `{cellM:10,false,false}` override is **not** treated as explicit.
-- `[SOURCE]` `isCanonicalStandardConfig:328` requires `config.spatial.cellM === 10`; a `cellM:1` standard config is non-canonical and therefore stamped into state at `facade.ts:158-163`.
+## Behavior
 
-**Works:** realism-only booleans cannot leak into a standard run. **Broken for an agent:** `cellM` alone changes provenance/hash without changing physics, so the flag is not behaviorally neutral. **Fix:** either canonicalize `cellM` to 10 whenever zones/grid are off, or document and expose the hash cost explicitly (and add an observation field showing resolved `cellM`).
+- `base = ruleset === 'realism_v1' ? REALISM_SPATIAL : STANDARD_SPATIAL` (`:148`).
+- For `standard` the return is unconditionally `{cellM: STANDARD_SPATIAL.cellM /* 10 */, zonesEnabled:false, gridEnabled:false}` (`:153-159`) — an explicit `cellM:1` or `zonesEnabled:true` is discarded.
+- For `realism_v1` the override is honored (`:160-164`); invalid `cellM` throws (`:150-152`).
+
+## `--seed 1` probe [RUNTIME]
+
+| selection | resolved spatial | equals implicit |
+|---|---|---|
+| implicit default | `{10,false,false}` | — |
+| explicit `STANDARD_SPATIAL` | `{10,false,false}` | yes |
+| explicit `{cellM:1,zonesEnabled:true,gridEnabled:true}` + `standard` | `{10,false,false}` | yes |
+| `realism_v1` default | `{1,true,true}` | n/a |
+
+## Verdict
+
+PASS — an explicit standard selection resolves to the same config as the default. Commit `d65e9624` changed the old `return {cellM, ...}` to the canonical form; the doc comment at `:141-142` now states the contract.

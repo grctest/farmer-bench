@@ -1,9 +1,27 @@
-# Stage 2 — Command exposure
+# Stage 02: Command exposure — are release commands registered and routed?
 
-Are the release commands registered and routed from a `--seed 1` run?
+Audit lens: a season report cannot be published without V1-V9 and with thin dominance evidence. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** `scripts/release.ts#RELEASE_COMMANDS:30-55` is exported and `#runReleaseWorkflow:58-99` iterates it in fixed order, stopping at the first non-zero exit (`:79-87`) and writing `dist/release.json` with per-step `name`/`exitCode` (`:117-148`). The `validity-gates` entry at `:37-48` includes `--self-check --baseline committed`, so a validity step is genuinely invoked — not merely a metadata check for a script name. `scripts/validity-gates.ts#main:78-84` routes `--self-check` to `runSelfCheck` and returns its `pass` as the exit code. Runtime smoke probe confirmed `bun run farmbench smoke --seed 1` works.
+## What works
 
-**What is broken [S/R].** There is no season-report step in `RELEASE_COMMANDS` and no `--nightly` step. `dist/release.json` checks list records only names + exit codes, so an operator cannot see *which* gates failed from the release artifact. Runtime probe: `bun run validity:gates -- --self-check --baseline committed` → exit 1 with `release.publishable:false` and missing V1,V2,V3,V4,V5,V8; therefore `runReleaseWorkflow` always stops at `validity-gates` and never reaches golden/cli-help/smoke.
+`RELEASE_COMMANDS` entries are spawned by `runReleaseWorkflow:176-185` with an injectable runner; a nonzero exit sets `blockedBy` and stops the sequence ([S]). The validity step command is `bun run validity:gates -- --self-check --baseline committed` ([S]). Probe: that command exits 1 on current committed baseline ([R], `selfcheck.json`).
 
-**Fix.** Replace the self-check step with a `--collect` invocation backed by real evidence, add a report-publication step after it, and store gate-level results (ids, evidence strings) in `dist/release.json`.
+## What is broken or missing for an AI agent
+
+The gate-aware step is the *only* validity step, and it currently always fails at the baseline beatability contradiction ([R]). No `--collect` or `--nightly` route is registered, so no release step can demonstrate a fully evidenced pass ([S]).
+
+## How to fix it
+
+Add a fully evidenced `--collect` step (with `--base`, `--archive`, `--calibration-evidence`, `--baseline`), switch the release command to it, and reconcile the committed sentinel (prompt 6 F1) ([S]).
+
+## Evidence
+
+`selfcheck.json` exit 1, `baselineGate.pass:false` ([R]); `RELEASE_COMMANDS` source ([S]).
+
+## Design references
+
+- `lat.md/season-workflows.md#Reports` (41-47) — report writer and evidence collector.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — RELEASE_COMMANDS and dist/release.json.
+- `lat.md/validity.md#Publication gates` (7-11) — V1-V9/V10 fail-closed report.
+- `lat.md/validity-evidence.md#Automated evidence assembly` (51-55) — opt-in external sections.
+- `README.md`.

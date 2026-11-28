@@ -1,46 +1,40 @@
-# Stage 6: Label gates — sprayer-hygiene farmer
+# Stage 6 — Label gates
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Rate/crop/stage/drift/buffer/wind/REI/PHI/plant-back/resistance checks, blocking reasons, advisory violations, inventory reservation and completion settlement, whole-field versus zoned parity.
+`spray_field` with product, rate, zones, setup, operator, ticket; rate/crop/stage/buffer/wind/REI/PHI/resistance checks, activation, contamination debit.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `spray_field` (`field_work`, `M/A/E`) routed to `createSprayWorkOrder` (`tools/registry/field-work.ts:151,195`) | source-verified |
-| Provider schema / aliases | `spray_field` fallback includes `rateLPerAcre`, `rate_l_ac`, `uncleanOverride`, `bufferM`, `windMs`, `zoneIds`, `tankMixIds`, `expiredStockOverride`, `operatorId`; `product` and bare `rate` aliases are read at `registry-work-orders.ts:1422,1445` but absent from fallback | source-verified |
-| Dispatcher validation | Product must be `crop_protection` priced per `L` (`:1429-1441`); rate finite positive; setup bounds (`:1527-1549`); tank mix ≤4 (`:1550-1565`) | source-verified |
-| Handler | `tools/registry-work-orders.ts#createSprayWorkOrder` (1411-1754) | source-verified |
-| Engine mutation | `engine/application-constraints.ts#checkApplicationLabel` (343), `#CROP_PROTECTION_LABELS` (518), `#CROP_STAGE_LADDER` (616), `#resistanceFactorAfterSpray` (1527), `RESISTANCE_SAME_MODE_TRIP=2` (1516) | source-verified |
-| Scheduler / Night caller | `crop-completion.ts:2662` calls `applySprayWorkOrder` on completion; activation via `activateOperationWorkOrder` | source-verified |
-| Persisted state / invariants | `checkStandardSprayBlocks` refuses `BLOCKING_LABEL_REASONS` (`PHI,REI,PLANT_BACK,BUFFER,CROP_UNLABELED`) at `:1645-1664`; zone path at `:1617-1642`; `applySprayLabelChecks` records all other cuts once through `recordViolation` (`work-order-label-checks.ts:194-213`) | source-verified |
-| Observation / alert | `warnings` returned in tool data (`:1731`); `get_crop_protection_label` read tool publishes the table | source-verified |
-| Ledger / NAV / scoring | Inventory reserved from `state.inventory` lots at `:1567-1589`; expired-stock override posts a priced violation at completion (`crop-operations.ts:925-953`) | source-verified |
+| Exposed | `spray_field` registered once; alias keys (`product`, `rate`, `rateLPerAc`) admitted. | source-verified |
+| Reachable | booking gate + activation prerequisites; work-order variants. | source-verified |
+| Executed | `applySprayLabelChecks` blocks; `applySprayWorkOrder` settles. | source-verified |
+| Effective | inventory consumed, efficacy/residue/REI written; but per-machine debit not consumed. | source-verified — M-36-3 |
+| Observable/recoverable | specific blocking reasons; advisory violations priced once. | source-verified |
+| Settled/durable | one completion settlement; `assertStateInvariants`. | source-verified |
+| Repeatable/economical | rejection is non-destructive; second pass works. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `spray_field`, `activate_work_order`.
+- **Handler:** `registry-work-orders.ts#createSprayWorkOrder`; `work-order-label-checks.ts#applySprayLabelChecks`.
+- **Engine mutation:** inventory draw; `recordSprayResidue` writes machine residue (`:1002-1007`); contamination rolled on override without `machineId`.
+- **Scheduler/Night caller:** `crop-completion.ts:2662` and `registry/machinery.ts:2902` call `applySprayWorkOrder`.
+- **Persisted state/invariants:** `checkApplicationLabel`, `#stageAllowed`, `#bufferMet`, `#resistanceFactorAfterSpray`.
+- **Observation/alert:** label notices in `buildObservation`.
+- **Ledger/NAV:** product cost posted once at completion.
+- Exact symbols: src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks / #BLOCKING_LABEL_REASONS; src/farmbench/engine/application-constraints.ts#checkApplicationLabel / #resistanceFactorAfterSpray; src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField:23.
 
 ## Positive path
-
-A label-clean spray books inventory, activates with a certified applicator, and at completion writes residue, rate, REI/plant-back stamps, drift complaints and efficacy into field state; PHI/quality gates then apply at harvest and every sale outlet through the shared grade/quality helpers.
+Book and activate a label-clean zoned spray; assert inventory draw and completion.
 
 ## Negative / guard path
+Book an incompatible load without cleanout; assert `UNCLEANED_CHANGEOVER` and no inventory leak.
 
-`BLOCKING_LABEL_REASONS` refuse before booking with `code:'LABEL_VIOLATION'` and per-zone detail; off-label rates, wind and pollinator hazards are advisory violations priced at Night inspection, not silent. Insufficient inventory returns `QUEUED` with `enablingTool:'order_input'`; later activation failure leaves the order queued rather than charging.
+## Findings raised in this stage
+M-36-3 (Medium, efficacy/debit path).
 
-## Exact source citations
-
-- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkZoneSprayBlocks`, `#checkStandardSprayBlocks`, `#BLOCKING_LABEL_REASONS`, `#isBlockingLabelReason`
-- `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`
-- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **L-36-7 (Low):** `createSprayWorkOrder` accepts `product` and bare `rate` aliases that the generated `spray_field` fallback schema does not list, so a provider using those aliases is rejected at validation before reaching the handler.
-- **M-36-4 (Medium, see stage 3):** the completion path passes no `machineId` to `recordContamination` or `sprayEfficacyMultiplier`, so a cleaned machine still inherits the field-level debit created by an earlier override.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

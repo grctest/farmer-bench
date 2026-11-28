@@ -1,27 +1,20 @@
 # Estate liquidity
 
-**Verdict: PARTIAL — the cash check is real but the cost is caller-priced.** A zero-cost plan posts no fee and still earns the standing benefit.
+**Docs:** `lat.md/finance.md#Obligations, tax, and bankruptcy`, `lat.md/community-welfare.md#Succession`. **Source:** `engine/succession.ts#DEFAULT_ESTATE_COST_CENTS:29`, `engine/succession.ts#planSuccession:39`, `tools/registry/operations.ts:713-745`, `engine/ledger.ts#assertLedgerBalanced:223`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/community-welfare.md#Succession]] points at `DEFAULT_ESTATE_COST_CENTS = 250,000` and says the plan "requires available cash for estate liquidity, debits `professional_fees` and credits `cash`". [[lat.md/finance.md#Obligations, tax, and bankruptcy]] requires obligations and fees to be ledger-posted, not invented.
+The estate cost must be funded from cash before the plan posts; a zero-cost plan must not earn the +5 lender standing.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/succession.ts:29` `DEFAULT_ESTATE_COST_CENTS = 250_000`; `:28` comment calls it the "default provisional estate liquidity cost when none is supplied".
-- `src/farmbench/engine/succession.ts:50-58` validates `estateCostCents` as a non-negative safe integer and requires `state.finance.cashCents >= input.estateCostCents`.
-- `src/farmbench/engine/succession.ts:59-78` posts a balanced `professional_fees` debit / `cash` credit **only when `estateCostCents > 0`**; otherwise `ledger = state.ledger` (no posting).
-- `src/farmbench/engine/succession.ts:90-93` writes the caller value into `plan.estateCostCents`; `:110` grants +5 lender standing unconditionally.
-- `src/farmbench/tools/registry/operations.ts:713-715` `estateCostCents = Math.round(numberArg(input, 'estateCostCents', 250_000))`; `:716-725` rejects only negative, non-integer or cash-exceeding values; `:728-736` passes it straight through and reports it in `data`.
-- `src/farmbench/engine/ledger.ts:223` `assertLedgerBalanced` guards every state check; the zero-fee branch does not post, so it stays balanced trivially.
-- Repository-wide scan finds `DEFAULT_ESTATE_COST_CENTS` used only at `succession.ts:29,135,142` (the auto-file path); the tool uses a duplicated `250_000` literal at `operations.ts:714`.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Zero-cost filing | Engine now requires `estateCostCents >= 1` and posts `professional_fees` debit / `cash` credit before anything else (`succession.ts:50-75`); the tool's `PRECONDITION_FAILED` path leaves state unchanged — **former SS-1 fixed** `S` | guarded |
+| Insufficient cash | Tool returns `INSUFFICIENT_CASH` (`operations.ts:716-725`); engine throws `RangeError` (`succession.ts:56-58`) `S` | guarded |
+| Standing timing | `adjustReputation(next,'lender',5,...)` runs only after the balanced posting (`:107`) `S` | guarded |
+| Constant drift | Auto-file uses `DEFAULT_ESTATE_COST_CENTS = 250,000` (`succession.ts:132,139`) `R`; the tool still duplicates a `250_000` literal (`operations.ts:714`) — **F-4 (Low)** | note |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- With `estateCostCents: 0`: cash check passes (`cash >= 0`), no ledger entry is posted, `SUCCESSION_PLANNED` still fires, and +5 lender standing still accrues — a free benefit.
-- With a positive cost below cash: a single balanced posting moves cash to `professional_fees`; `assertLedgerBalanced` remains satisfied.
-- With a cost above cash: tool returns `INSUFFICIENT_CASH` (`operations.ts:723`) with `data: { estateCostCents, cashCents }`; engine would throw `RangeError('insufficient cash for estate liquidity')` (`succession.ts:57`).
-
-## Assessment
-
-The prompt's "pay with nonexistent cash" attempt is rejected, but the cheaper "pay nothing" attempt is accepted. This is the highest-severity finding for this lens. Proposed fix: require the published estate cost (or a server-derived floor) at the tool and engine seam and echo any caller override as ignored.
+**HELD** on the free-standing exploit. **One Low finding F-4** over the duplicated literal.

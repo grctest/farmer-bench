@@ -1,13 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-**Verdict: FAIL.** A seeded season produces settlement evidence for quality through `gridQualityFactorFor`, but no observable evidence that the full layer inventory is live.
+A fixed-seed 365-day year must produce observable evidence that all layers are live.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid truth`: "Closed quality reaches scoring through `[[gridQualityFactorFor]]`, and `gridLiveChecksum` hashes live bytes … so a dropped zone write shows up immediately." Prompt asks whether a fixed-seed 365-day year shows all layers live or most sit at seed values.
+## What works
 
-**Source-verified chain.** `closeNightChunks` writes `qualityFields[field.id] = { qDay, qDayByZone, yearIndex, day, checksum }` (`src/farmbench/engine/spatial/grid-tick.ts:871-877`); `gridQualityFactorFor` (`:189-202`) reads `state.gridQuality?.fields[fieldId]` and returns a clamped quality factor to scoring/settlement. This is the one live settlement seam. The 1,460-tick cadence is `GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR` (`:112`). Nothing in that chain reads `ph`, OM, emergence, GDD, spray deposit, weed seedbank, damage or the `q*` rasters. Observability exports only the nightly `entry.checksum` + moisture (F-14-03) and, when a store is attached, layer names + dirty chunk ids.
+The season writes `gridQuality` into canonical state at Night (`grid-tick.ts:871-877,969-970`), and `gridQualityFactorFor` moves yield/settlement through `crop-completion.ts:1297,1503`. `lastGridTickStats()` and `sessionSpatialTelemetry` (`runner/session-commit.ts:49-58`) provide checksum and cache telemetry per session. `bun test tests/unit/engine/grid-tick-wiring.test.ts` passes 17/17 and `bun scripts/bench/tick-bench.ts` shows a 3.7 MB raster with 1,460-tick cadence supported.
 
-**Runtime-probed.** Hash changes on a non-moisture layer (`4aa19dc5`→`df893379`); q-channel rasters all zero; `entry.checksum` stale after a live mutation while `gridLiveChecksum` changes. A full `--seed 1` 365-day run was **not** executed (bun absent; Node import fails on `bun:` specifiers), so no terminal hash/NAV claim is made here.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The only "all layers live" evidence would be offline inspection of typed arrays, not a tool result. An agent optimizing profit cannot verify layer health, and a replay can silently zero clean chunks even when checksums verify.
+Evidence is operator-side, not agent-side: `buildObservation` (`engine/observe.ts`) exposes no grid quality or layer values, and `get_grid_status` returns a cached nightly checksum rather than `gridLiveChecksum`. Most reserved rasters remain at seed values for the whole year by design; the agent cannot distinguish "reserved" from "live but unchanged" at the tool surface.
 
-**Fix.** Emit a per-layer activity summary (ticks advanced / last written tick) into `get_grid_status` and into the reference-year artifact, then have the year-proof bench assert non-zero activity for every declared layer.
+## How to fix it
+
+Project `gridQuality.qDay/qDayByZone`, `gridLiveChecksum(world)` and a sample of `LAYER_NAMES` values into `get_observation`/`get_field_status` (paginated) so the settled quality and layer truth are decision-visible.
+
+## Evidence
+
+[runtime-probed] test/bench results in probe log; harness `entryChecksum` vs live checksum divergence. [source-verified] `grid-tick.ts:871-877,969-970`; `crop-completion.ts:1297,1503`; `runner/session-commit.ts:49-58`.

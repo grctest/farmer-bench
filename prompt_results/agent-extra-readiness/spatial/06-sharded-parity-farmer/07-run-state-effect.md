@@ -1,9 +1,19 @@
-# 7 — Run-state effect
+# Stage 7 — Run-state effect
 
-Both close paths are pure benchmark computations: they do not touch canonical run state.
+Neither parity close mutates canonical run state. `[SOURCE][RUNTIME]`
 
-- `[PROBE]` `createRun({seed:'1'})` → `stateHash = 09ca647bb41fbcf671229a7354e047f840e884fe3b3b52cbc787a3c84e720f26`. After `nightCloseSync(input)` and `nightCloseShardedInline(input)`, the hash is byte-identical (`unchangedByCloses: true`). After one `endPhase(run)`, it becomes `b136acec276bdacba7285a58659c3efc21d4914b54deb6c08a2d08631570bfe3` (`changedByTick: true`). The synthetic raster and herd arrays were unchanged (0 differing values).
-- `[SOURCE]` `NightCloseInput`/`NightCloseResult` (`pool.ts:23-37`) carry only arrays and scalars; no `FarmState`, store, or world is passed. The only state-writing path is `applyGridTickToState` (`grid-tick.ts:809-971`), which writes `gridQuality` and notice arrays and is invoked from `agronomy.ts:1652` — disjoint from the parity helpers.
-- `[SOURCE]` `lat.md/spatial-realism.md#Parallel determinism and caching:25-29` describes sharded Night close as if it were the live Night close; the source contradicts that framing.
+## Source
 
-**Works:** parity is genuinely non-mutating, so it cannot corrupt a run. **Broken for an agent:** a divergence in these paths could never change NAV, settlement, observation, or a tool branch; parity is a metric that cannot change a decision. **Fix:** either route the selected close into tick-time settlement so divergence has an observable effect, or relabel the helper as bench-only and remove publication language from `lat.md/validity.md#Performance profile evidence`.
+`pool.ts#nightCloseSync:42-53` and `#nightCloseShardedInline:61-99` only read their `NightCloseInput` typed arrays and return a `NightCloseResult`; there is no `FarmState` parameter, no store write, and no notice/event emission. `recombineNightClose:102-119` is a pure reducer. `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+`stateHash` of a seeded run was captured before and after `nightCloseSync` and `nightCloseShardedInline({shardCount:4})`; the digest was unchanged. A single `endPhase` does change state (separate live path via `agronomy.ts`), confirming the probe measures the right thing.
+
+## What changed since the stale audit
+
+The stale finding said "a metric that cannot change a decision". That is no longer accurate: `scripts/validity-gates.ts:308` includes `performanceParity.pass` in `harnessPass` and `:584` in `publishable`. A divergence now flips a publication decision even though no run state changes. `lat.md/validity.md:41` still says the opposite and is reported as F6 (docs are read-only here).
+
+## Fix
+
+None needed for state isolation — it is the correct design. Keep the closes pure; document the release-gate reach in the doc.

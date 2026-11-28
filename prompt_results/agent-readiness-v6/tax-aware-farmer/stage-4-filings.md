@@ -1,21 +1,21 @@
-# Stage 4 — Filings (tax-aware farmer)
+# Stage 4 — Filings — tax-aware farmer
 
-**Stage verdict: Partially functional.** Filing windows, once-per-year guards, measured income, prepayment/refund application and supported-deduction assessment are live. The Night audit still checks only an income ratio, not deductions or basis. No runtime probe; source-verified.
+**Stage verdict: Partially functional.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `pay_estimated_tax` | positive safe-integer amount | `financeTaxToolEntries` `finance-tax.ts:78`, order 23 | debit cash, credit `prepaid_taxes`, accumulate `finance.taxPrepaidCents` | Night sweeps | `INSUFFICIENT_CASH` | source-verified |
-| `file_tax_return` | election keys ignored | `finance-tax.ts:136`, order 24 | day >= `TAX_FILING_WINDOW_START_DAY`=300, once per year via `TAX_FILED_PREFIX`, state-derived position, prepayment application/refund | `postUnderpaymentPenalty` `tax.ts:613`; `taxAuditNight` `finance/tax-audit-night.ts:19` | violation codes | source-verified |
-| `postFilingLandSaleGains` | engine helper | earlier in `finance-tax.ts` | land gains posted before filing | marker-guarded no-op on re-file | — | source-verified |
+| `pay_estimated_tax`, `file_tax_return` | amount/year, filing keys | financeTaxToolEntries:78,136 | day-300 window, once-per-crop-year guard, measured income, prepayment application/refund | `postUnderpaymentPenalty` and `taxAuditNight` at Night | filing state and violation codes observable | source-verified |
 
 ## Complete trace
 
-`TAX_FILING_THRESHOLD_CENTS` = 500,000 and `TAX_FILING_WINDOW_START_DAY` = 300 (`tax.ts:491,494`). `validateTaxElection` computes `unsupportedDeductionsCents`, and the filing handler assesses back tax at 25% on unsupported deductions. `postUnderpaymentPenalty` is a separate engine seam, so a filing does not itself settle every penalty. TAX-02: `taxAuditNight` (`:55-60`) still triggers only when `filed.incomeCents < measuredCents * 0.7` and measured income >= 500,000; it does not re-check the deduction or basis figures that `file_tax_return` assessed, so a return with inflated deductions but honest income can pass the Night audit.
+Filing guards and prepayment/refund math are live, and underpayment penalties have a live Night path. The Night audit only compares filed income to measured income at a 70% threshold, so inflated deductions that `file_tax_return` detected are not assessed at Night (TAX-02).
 
 ## Findings raised in this stage
 
-- **TAX-02 (Medium):** Night audit ignores deductions/basis that the filing handler validates.
+- **TAX-02 (Medium) — Night audit ignores deductions.**

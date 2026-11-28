@@ -1,16 +1,20 @@
-# Stage 4: Phase caps
+# Stage 4: Phase caps — The custom-hire farmer
 
-Status: **Per-phase and season caps enforced at settlement.**
+**Stage verdict: works.** Per-phase and season caps are enforced at settlement, with explicit remaining-cap readouts.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Ancillary income` describes ancillary caps; the prompt asks whether `cappedAncillaryIncomeCents` is applied at settlement.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** first wage-only call reports `phaseCapCents:6000`, `remainingPhaseCapCents:6000`, `seasonCapCents:4000000`; the second call reports `recordedCents:0` with cash delta 0.
+- **source-verified:** `src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents`, `#phaseAncillaryCapCents`, `#seasonAncillaryRemainingCents` are called at `src/farmbench/tools/registry/finance.ts:2131-2160`; `recordedCents = min(capped, remainingCap, remainingSeasonCap)`.
+- **source-verified:** `ancillaryDominanceGuard` is also called at `:2137`; it only notifies while headroom remains and blocks when a cap is exhausted.
 
-## What the source shows
-- `phaseAncillaryCapCents` (`src/farmbench/engine/ancillary-income.ts:46-52`) and `cappedAncillaryIncomeCents` (`:72-80`) called at `src/farmbench/tools/registry/finance.ts:2136-2147`; season headroom from `seasonAncillaryRemainingCents` (`:2138-2139`).
-- A capped job still posts the real cash movement and returns `OK` (`:2143-2147,2229-2307`) with the capped amount in data. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe57.ts`
+- Seed: `1`
+- Observed ledger delta: second call cash 0, recordedCents 0
+- Source symbols inspected: `src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents`, `#phaseAncillaryCapCents`, `#ancillaryDominanceGuard`, `src/farmbench/tools/registry/finance.ts:2131-2160`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

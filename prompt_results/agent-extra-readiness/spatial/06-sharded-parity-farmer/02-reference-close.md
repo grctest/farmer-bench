@@ -1,10 +1,16 @@
-# 2 — Reference close
+# Stage 2 — Reference close
 
-`nightCloseSync` is the `--workers=0` fallback: it delegates the entire value to `referenceNightClose`.
+The reference path is `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync:42-53`, which delegates its arithmetic to `src/farmbench/engine/spatial/parallel/kernels.ts#referenceNightClose:60-76`. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/pool.ts:41-52`: `nightCloseSync(input)` returns `{ value: referenceNightClose(rasters, layers, herd, cellsPerField), workers: 0, fallback: true }`.
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/kernels.ts:60-76`: `referenceNightClose` sums `gridShardSum` over every raster then the herd sum, and divides by `cellsPerField × fields` plus `herdMean/1000`. `checksumScalar` (`:95-97`) rounds to 6 decimals.
-- `[PROBE]` On `syntheticNightCloseInput()`'s ramp (1,024 cells, 1 layer, 128 head): `value = 0.8499602575533354`, `workers: 0`, `fallback: true`; `referenceNightClose` on the same arrays returns the identical double; `checksumScalar(value) = 0.84996`; `hashF32(raster0) = 6eefd245`; `hashF32(Float32Array.from([checksumScalar(value)])) = c4b0b29a`.
-- `[PROBE]` The input arrays were copied before the call; zero float values changed in either raster or herd afterward.
+## Behavior
 
-**Works:** the reference is deterministic, pure, and produces a stable digest. **Broken for an agent:** the digest is not returned by the close result (`NightCloseResult` has only `value/workers/fallback`, `pool.ts:33-37`), so no caller can publish a fingerprint without recomputing it. **Fix:** extend `NightCloseResult` with `digest: string` produced by `hashF32` at the choke point, then have the harness publish it.
+- `nightCloseSync` returns `{value: referenceNightClose(...), workers: 0, fallback: true}` (`:43-52`). It is the `--workers=0` fallback described in `lat.md/spatial-realism.md#Parallel determinism and caching:27-29`. `[SOURCE]`
+- `referenceNightClose` sums weighted three-layer grid cells (`gridShardSum`, `kernels.ts:32-43`), sums herd weights (`:46-52`), divides the grid sum by `cellsPerField × fields` and the herd sum by head count × 1000 (`:73-75`). `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+`nightCloseSync` on the harness's 1,024-cell synthetic ramp produced `value 0.8499602575533354`, `workers 0`, `fallback true`, `hashF32([value]) = c0b0ac4e`. On a 32-cell ramp the same helper produced `0.7043928671479226`. Neither call changed `stateHash` of a seeded run.
+
+## Works / broken / fix
+
+Works: pure, deterministic, bit-stable on a fixed input. Broken for the parity lens: the reference is only compared against a single-shard path in the published artifact (see stage 4). Fix: thread additional shard counts through the harness — see F1 in [findings-and-fixes.md](findings-and-fixes.md).

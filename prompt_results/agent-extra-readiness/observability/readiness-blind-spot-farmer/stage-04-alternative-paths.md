@@ -1,14 +1,21 @@
 # Stage 4 — Alternative paths
 
-**Claim under test:** when a capability is blocked, readiness names a usable alternative rather than a dead end.
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: FAIL — alternatives live for owner capability, absent from readiness..
 
-**Source-verified.** The repository *has* the alternative-path idiom, but it is implemented on other observation slices, not on readiness:
-- `lat.md/community-welfare.md#Owner work capacity`: `ownerStatusPayload` publishes `blockedCapabilities` to `get_owner_status`, and `buildObservation` adds an `owner` view with `blockedCapabilities` and `alternatives` (`observe.ts#Observation.owner`, lines 2130–2139); the dispatcher blocks owner-only tools via `OWNER_CAPABILITY_TOOLS` and offers `assign_task`, `delegate_work_order`, `hire_worker`.
-- `lat.md/tools.md#Observations`: a `paused_operator` order with reason `machine breakdown` produces an alert naming both `repair_machine` and `activate_work_order`; `AlertObservation.enablingTool` is inferred in `src/farmbench/engine/observe-views.ts` lines 2916–2927.
-- `CrewReadinessObservation.blockedHauls` (observe.ts lines 1074–1080) does carry an `enablingTool` for blocked hauls.
+## What works
+- `Observation.owner` publishes `blockedCapabilities`/`alternatives` (observe.ts 2168–2169; produced at observe-views.ts 2717–2740) and the dispatcher enforces `OWNER_CAPABILITY_TOOLS` with `assign_task`/`delegate_work_order`/`hire_worker` alternatives.
+- `lat.md/community-welfare.md#Owner work capacity` documents that single authority.
 
-But `HerdCareObservation` has no `blockedCapabilities`/`alternatives` field, and `buildObservationContext#herdCare` (observe-views.ts lines 2617–2662) performs no capability check. A herd with `feed_reserve_empty` is told nothing about `buy_input`/`deliver_input`/ration tools. `lat.md/tools.md#Observations` mentions `pendingInputs` for "paid-but-undelivered input orders with their due day", which is the closest thing to an alternative, but it is a separate slice, not linked from readiness.
+## What is broken / missing for an AI agent
+- `HerdCareObservation` and `CrewReadinessObservation` carry no blocked-capability or alternative fields; `observe-views.ts#herdCare` performs no capability check.
+- A blocked chore (e.g. owner injury preventing feed hauling) is not mirrored in readiness, so the agent sees a dead end.
 
-**Runtime-probed.** `--seed 1` day 1: `pendingInputs` exists as a separate field; `readiness.herdCare[0]` had no pointer to it and no enabling tool.
+## How to fix
+- Reuse the owner-view alternatives helper when building `herdCare`/`crew`, adding `blockedCapabilities` and `alternatives` (with enabling tools) to each readiness row.
 
-**Verdict:** FAIL — alternatives exist in the observation surface but are not reachable from crew/herd readiness. Finding F3.
+## Evidence
+- source-verified: `engine/observe.ts#Observation.owner` vs `#HerdCareObservation`; `engine/observe-views.ts` (2717–2740 vs 2666–2711).
+- committed-artifact: `lat.md/community-welfare.md#Owner work capacity`.
+
+## Stage verdict
+FAIL — alternatives live for owner capability, absent from readiness.

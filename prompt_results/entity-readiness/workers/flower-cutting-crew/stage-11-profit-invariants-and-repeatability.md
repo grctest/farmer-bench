@@ -1,55 +1,39 @@
-# Stage 11: Profit, invariants and repeatability
+# Stage 11 — Profit, invariants and repeatability
 
 ## Claim under audit
 
-Reconcile a seeded year of hiring, per-cut wages, overtime, PPE, filings and penalties against four graded bunch cuts, then repeat to prove crew state persists.
+Does a fixed-seed 365-day year reconcile hiring, per-cut wages/owner labour, overtime, PPE, filings and penalties against the four graded bunch cuts, and does a second season prove worker state/fatigue/skill/reliability persist — with technical support and economics separate?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `runTick` / invariants | source-verified | `runTick()` advances the clock, runs the 16 systems in `CANONICAL_SYSTEM_ORDER` and asserts invariants (`tick.ts:64-96`); `createStandardSystems` includes `createLaborSystem` and `createFinanceSystem` (`systems.ts:165-224`). |
-| Persistence | source-verified | worker fatigue/skill/reliability, cut count and task seams persist in state and are re-validated by `assertStateInvariants` each tick. |
-| Economics | source-verified | `scoreFarmRun` sees wage/owner-labour costs through the ledger; no flower-specific profit bucket. |
-| Prompt expectation | source-verified | The prompt states the current source has no flower-cutting specialty and no per-cut crew booking; both are confirmed source-verified. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization); all runtime-success claims are not re-probed. |
+| `flower-contract.ts#createFlowerCuttingState` | source-verified | `expected_cuts_per_year` from catalog plan; `cutsThisYear` persisted |
+| `crop-completion.ts:1386-1429` | source-verified | cut counter increments/resets; field history once per crop year |
+| `labor.ts#WorkerState`, `fatigueGainForHours:104`, `NIGHT_FATIGUE_RECOVERY_POINTS:141` | source-verified | worker state durable across ticks |
+| `task-assignments.ts#reliabilityScoreFor:409` | source-verified | reliability from persisted attendance |
+| `labor-system.ts:839` | source-verified | owner labour costed at zero (F-03) |
+| `scoring.ts#scoreFarmRun` | source-verified | net margin from ledger |
+| `state/invariants.ts#assertStateInvariants` | source-verified | invariants across tick/phase/year |
+| Fixed-seed 365-day terminal state | not re-probed | no dispatcher probe; economics not verifiable |
+| Prior design notes | committed-artifact | dated evidence only |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Repeat | same tool set both seasons | registry immutable | generic labor/finance Night passes run every day | 16-system tick | worker/cut state survives year boundary | observation refreshed | net margin includes wage costs | `tick.ts#runTick`, `labor-system.ts#createLaborSystem` | source-verified |
+| Settled | cut work orders + payroll | scheduler/labor tools | lot + wage postings | Night payroll + compliance | `state.inventory`, `state.ledger` | harvest/payroll views | single postings; net margin | `crop-completion.ts:1386-1429`, `labor.ts:169` | source-verified |
+| Durable | worker + cut-cycle state | n/a | immutable updates | phase/year boundary | `state.labour`, `flowerCutting` | crew/harvest views | n/a | `labor.ts`, `flower-contract.ts` | source-verified (no runtime probe) |
+| Repeatable | second-season path | n/a | n/a | n/a | n/a | n/a | economics not verifiable | n/a | not re-probed |
 
 ## Verdict
 
-**Technical support: not functional** — the core crewed cut has no specialty and no per-cut hours. **Economics: not verifiable** — no fixed-seed 365-day cut-season probe was run, and owner labour is currently costed at zero, so net margin is not a valid basis for crew profitability.
-
-## Findings raised by this stage
-
-### F-01 — Critical — A flower cut books no per-cut hours and has no cut-rate derivation
-
-No `stemCutRate`/cut-rate symbol exists anywhere in `src/farmbench` (repository-wide search returned none). `applyFlowerHarvestCompletion` (`crop-completion.ts:1250-1427`) derives bunches from `biologicalYieldPerAcre × field.acres` and persists grade/bunches but never charges hours; the only live hour path is the generic `HOURS_PER_ORDER_PHASE_TICK=2` in `labor-system.ts:746` plus `dailyLaborCycle(worker, bookedHours)` at `:880-898`. A cut can therefore complete with zero flower-specific hours, so skill/fatigue/PPE do not govern whether the cut happens.
-
-**Fix:** Add a `flower_cut` work-order operation with `stemCutRate` and per-cut hours = `acres × stemsPerAcre / stemsPerHour`; bind those hours into `dailyLaborCycle` in `labor-system.ts#createLaborSystem` and refuse completion when bookedHours is 0.
-
-**Positive regression:** A four-window cut books positive, capped hours and fatigue rises per cut.
-
-**Negative regression:** A flower cut completes with zero booked hours; the test must fail after the fix.
-
-### F-03 — High — Owner labour is posted at zero hours at Night
-
-`labor-system.ts:835-840` resets the owner worker's `payAccruedCents` to 0 and sets `lastSettledPayCents = ownerLaborCostCents(0)`. The only live call to `ownerLaborCostCents` passes zero, so owner cutting time is silently free at the Night settlement even though `ownerLaborCostCents(hours)` exists (`labor.ts:414`) and `HOURS_PER_ORDER_PHASE_TICK`/`operatorHoursWorkedOnDay` are available at `:746,883-889`.
-
-**Fix:** Pass `operatorHoursWorkedOnDay(...)` (or the new per-cut booked hours) into `ownerLaborCostCents` at `labor-system.ts:839` and post the result through `postLedgerEntry`.
-
-**Positive regression:** An owner-only flower cut produces a positive owner-labour cost in the ledger and net margin.
-
-**Negative regression:** Owner cut hours produce zero cost; the test must fail after the fix.
+**Technical support: partial (source)** — the crop cut-cycle and generic worker state persist; crew-attributable hours/costs do not (F-01/F-03). **Economics: not verifiable** — no fixed-seed 365-day probe; no crew-profitability claim. Four graded bunch cuts are configurable via `expected_cuts_per_year`, but no cut-specific wage ledger exists to reconcile against.
 
 ## Regression scenarios
 
-Positive: four cut windows produce four booked hour charges and a positive owner-labour cost. Negative: no hour charges and zero owner cost; test must fail after F-01/F-03 land.
+Positive: a seeded year books four cut lots, four wage postings and persistent worker fatigue (after F-01/F-03). Negative: a season closes with zero cut-attributable labour cost; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed; see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

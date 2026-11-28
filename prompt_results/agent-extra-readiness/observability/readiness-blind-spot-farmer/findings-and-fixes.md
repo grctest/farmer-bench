@@ -1,28 +1,56 @@
-# Findings and fixes — readiness-blind-spot farmer
+# Findings and fixes — readiness-blind-spot-farmer
 
-Severity order: High > Medium > Low. Every finding cites a file/symbol pair and its live-caller chain, or a stated fixed-seed observation probe. No dispatcher probes were run and none are claimed.
+**Lens:** Do crew and herd readiness name the exact due chore, its due day and the enabling tool?
+**Verdict:** PARTIAL / FAIL — advisory-only readiness remains.
+**Finding count:** 5 open (2 High, 2 Medium, 1 Low)
+Severity order: High > Medium > Low. Every finding cites a file/symbol pair with its live-caller chain, a fixed-seed `--seed 1` dispatcher/observation probe, or both.
 
 ## F1 (High) — Herd readiness omits the due day
-`HerdCareObservation` (`src/farmbench/engine/observe.ts#HerdCareObservation`, lines 1154–1167) has `due: string[]` and `beddingAgeDays` but **no `dueDay`**. Producer: `src/farmbench/engine/observe-views.ts#buildObservationContext` line 2628 → `src/farmbench/engine/care.ts#careStatus` lines 274–323, which computes "days since" values but never a due-on day. `buildObservation` copies the slice unchanged at observe.ts line 2595. The agent sees `feed_reserve_empty` on day 1 (`--seed 1` probe) but not *when* feed was last due or when the reserve runs out.
-**Fix:** extend `CareStatus` with `dueDay`/`nextDueDay` derived from the `CARE_TASK_SPECS` interval and the stored last-done date; add the same field to `HerdCareObservation` and populate it in `observe-views.ts#buildObservationContext#herdCare` (line 2628). Keep `neglected` semantics unchanged so golden hashes are unaffected.
+
+`HerdCareObservation` (`src/farmbench/engine/observe.ts#HerdCareObservation`, 1172–1185) has `due`, `neglected`, `withdrawalTicks`, `disease`, `housingHeadroom`, `beddingAgeDays` — no `dueDay`. Its producer `src/farmbench/engine/observe-views.ts#buildObservationContext#herdCare` (2666–2711) copies `careStatus(...).reasons` into `due`. `src/farmbench/engine/care.ts#careStatus` (274–323) computes only "days since" values. The `--seed 1` probe returned H-001 with `due:["feed_reserve_empty","water_reserve_empty"]` and no date.
+
+**Fix:** Add `dueDay`/`nextDueDay` to `CareStatus` and `HerdCareObservation`, derived from the last-done date plus `CARE_TASK_SPECS` interval; populate in `observe-views.ts#herdCare`. Keep `neglected` semantics unchanged.
+
+**Evidence:** source-verified (file/symbol + live-caller chain) and runtime-probed (`--seed 1` `get_observation`).
 
 ## F2 (High) — Herd readiness omits the enabling tool
-Same type (observe.ts lines 1154–1167) has no `enablingTool`/`requires`, unlike `AlertObservation` (observe.ts lines 1211–1244) and `Observation.owner` (lines 2130–2139). `observe-views.ts#herdCare` (lines 2638–2660) builds the object with no tool field. The `--seed 1` probe returned only the five keys previously listed.
-**Fix:** map each `careStatus.reason` to a registered chore tool via a single authority (e.g. add `CARE_TASK_SPECS[task].enablingTool`, validated with `validateRegisteredToolReference` as in `profit-opportunities.ts#visibleProfitOpportunities` lines 793–795) and publish it on `HerdCareObservation`.
+
+`HerdCareObservation` has no `enablingTool`/`requires`, unlike `AlertObservation` and `Observation.owner`. `observe-views.ts#herdCare` builds the object without any capability check, so a reserve-gap reason does not name an input-order or feed chore tool.
+
+**Fix:** Map each `careStatus.reason` to a chore tool via one authority (e.g. `CARE_TASK_SPECS[task].enablingTool`), validate with `validateRegisteredToolReference` as in `profit-opportunities.ts#visibleProfitOpportunities` (793), and publish on `HerdCareObservation`.
+
+**Evidence:** source-verified (`engine/observe.ts#HerdCareObservation`, `engine/observe-views.ts#buildObservationContext`).
 
 ## F3 (Medium) — Crew readiness names duties but not the due day or tool
-`CrewReadinessObservation.standingDuties` carries `{id, task, intervalDays}` and `overdueDutyIds` (`src/farmbench/engine/observe.ts` lines 1031–1047), produced in `src/farmbench/engine/observe-views.ts` lines 2465–2581. There is no per-duty `dueDay` and no `enablingTool` (only `blockedHauls` has one, lines 1074–1080). `--seed 1` opening had zero employed hands, so this is source-verified only.
-**Fix:** add `dueDay` to `standingDuties` (compute `lastDoneYearIndex*365 + lastDoneDay + intervalDays` at lines 2470–2477) and attach the chore tool from `TASK_KIND_SPECS` in `src/farmbench/engine/task-assignments.ts`.
 
-## F4 (Medium) — No blocked-capability/alternative link in readiness
-`Observation.owner` publishes `blockedCapabilities`/`alternatives` (observe.ts lines 2130–2139) and the dispatcher enforces `OWNER_CAPABILITY_TOOLS` (`lat.md/community-welfare.md#Owner work capacity`), but `HerdCareObservation` has neither field and `observe-views.ts#herdCare` performs no capability check. An agent told `feed_reserve_empty` is not pointed at `pendingInputs` (observe.ts lines 1773–1779) or an input-order tool.
-**Fix:** extend `HerdCareObservation` with `blockedCapabilities`/`alternatives`, reusing the owner-view helper rather than duplicating the logic, and add the input-delivery tool when a reserve reason is present.
+`CrewReadinessObservation.standingDuties` (`observe.ts` 1060–1065) contains `{id, task, intervalDays}` and `overdueDutyIds` is a coarse id list. The absolute due day is computed in `observe-views.ts` 2518–2526 then discarded; only `blockedHauls` carries `enablingTool`. `--seed 1` had zero employed hands, so this is source-verified only.
 
-## F5 (Low) — Doc promise is narrower than the implemented slice
-`lat.md/tools.md#Observations` promises "per-herd care-due reasons" — which is exactly what ships — but the audit lens requires exact chore/day/tool. No stale symbol was found; the gap is an unimplemented extension, not a documented lie.
-**Fix:** update `lat.md/tools.md#Observations` when F1–F4 land, describing precisely which readiness fields are actionable.
+**Fix:** Add `dueDay` to `standingDuties` using the existing formula and attach the chore tool from `TASK_KIND_SPECS` in `engine/task-assignments.ts`.
 
-## What works
-- `get_observation` is registered (`tools/registry/observe.ts#observeToolEntries` line 301 → `tools/registry.ts#TOOL_REGISTRY` line 125).
-- `careStatus` is live in three call chains (observe-views.ts 2620/2628, animal-care.ts 740, foundation.ts 302).
-- Readiness is rebuilt from current state each round (`observe.ts#buildObservation` line 2280), so reason strings do update after care records.
+**Evidence:** source-verified (`engine/observe.ts#CrewReadinessObservation`, `engine/observe-views.ts#buildObservationContext`).
+
+## F4 (Medium) — No blocked-capability alternative link in readiness
+
+`Observation.owner` publishes `blockedCapabilities`/`alternatives` (`observe.ts` 2168–2169) and the dispatcher offers `assign_task`/`delegate_work_order`/`hire_worker`, but neither readiness slice has these fields.
+
+**Fix:** Reuse the owner-view alternatives helper for `herdCare` and `crew`, adding `blockedCapabilities` plus validated enabling tools.
+
+**Evidence:** source-verified (`engine/observe.ts#Observation.owner` vs `#readiness`; `engine/observe-views.ts` 2717–2740).
+
+## F5 (Low) — Documented promise is narrower than the audit lens
+
+`lat.md/tools.md#Observations` promises "per-herd care-due reasons" — which is exactly what ships. The gap is an unimplemented extension, not a documented lie.
+
+**Fix:** Update `lat.md/tools.md#Observations` when F1–F4 land, stating precisely which readiness fields are actionable.
+
+**Evidence:** committed-artifact (`lat.md/tools.md#Observations`) plus source-verified comparison.
+
+## Now-fixed items (verified against current source; stale findings removed)
+- Stale finding "observe tool not exposed" — resolved: `observeToolEntries` registered in `TOOL_REGISTRY`, `--seed 1` `get_observation` OK.
+- Stale finding "careStatus has no live caller" — resolved: five live callers verified (observe-views, animal-care, foundation, livestock-tick, livestock-welfare).
+- Stale finding "readiness never refreshes" — resolved: `buildObservation` rebuilds readiness from current state each round with a state-identity cache key.
+- Stale finding `get_owner_status` has no alternatives — resolved: owner view publishes `blockedCapabilities`/`alternatives` and dispatcher enforces `OWNER_CAPABILITY_TOOLS` (`lat.md/community-welfare.md#Owner work capacity`).
+- Stale line-number citations from the earlier pack were regenerated against the refactored source (observation context now lives in `observe-views.ts`).
+
+## Re-run note
+This document replaces the previous audit pack. Every previously claimed gap was re-checked against current `src/`; items resolved by recent changes are recorded above as **now-fixed** and are no longer counted as open findings.

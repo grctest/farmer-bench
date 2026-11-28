@@ -1,17 +1,24 @@
 # Findings and fixes — machine-age-condition farmer
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Evidence legend.** `[SV]` source-verified. `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`). `[CA]` committed reference artifact. No live provider invoked.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+## F-01 — HIGH (open): repairs collapse NAV despite a reported positive value gain
+`[SV][RP]` `withRecomputedResale` (`engine/machinery.ts:453-466`) writes the haircut basis over an opening-fleet condition-only resale; seed-1 repair changed resale 1,800,000→467,308 (−1,332,692) while `repairValueGainCents` (`:896-909`) reported +129,808. `collectRawSums` (`engine/scoring.ts:549-552`) consumes the field, so NAV moves opposite to the readout.
+**Fix:** stamp opening fleet on the same basis and compute reported gain from the persisted pre-write `resaleValueCents`; add a NAV-delta regression test.
 
-## F-01 — LOW: age and full-condition basis not pre-observable
-`observe-views.ts:1144-1152` exposes only `quoteCents`/`bookCents`; `engineHours`, `condition`, `fullConditionValueCents` and age are omitted until the sale result (`registry/machinery.ts:1614-1620`). **Fix:** add those fields (using `machineAgeYearsAt(machine, clock)`) to the machine sales slice.
+## F-02 — MEDIUM (open): no machinery valuation opportunity in `buildObservation`
+`[SV][RP]` Seed-1 sales slice lacked machine rows; valuation requires `get_machinery_status`.
+**Fix:** publish a machinery valuation/sale slice with enabling tools.
 
-## F-02 — LOW: hours-only age fallback can misprice idle kit
-`machineAgeYears` (`machinery.ts:1450-1456`) is retained when acquisition date is absent; `machineAgeYearsAt` (`:1465+`) handles stamped dates. Machines missing both stamps appear younger than their service life. **Fix:** stamp `acquisitionYearIndex`/`acquisitionDay` at acquisition and expose the basis used in quotes.
+## F-03 — LOW (open): caller price silently ignored on machine sale
+`[SV][RP]` `sell_machine` (`tools/registry/machinery.ts:1502-1637`) does not echo ignored price keys.
+**Fix:** add `ignoredArgs` reporting as in `sell_structure`.
 
-## F-03 — INFO: no runtime probe executed
-`[RP]` Not run; see Verification boundary. All other findings `[SV]`.
+## Now fixed (not counted as open)
+- `machineAgeYears` / `AUCTION_AGE_DEPRECIATION_PER_YEAR` are live settlement callers (`engine/machinery.ts:488,1593-1611`).
+- `fullConditionValueCents` is a stable stamped basis (`:386-397,459-465`); `USED_MACHINE_CONDITION` is a live buy stamp (`machinery.ts:1204-1233`).
+- `collectRawSums` uses live `resaleValueCents`, not stale purchase cost (stale v2 suspicion resolved).
+- `evaluateValidityGates` is a publication gate and never gated valuation; the prompt's validity suspicion is not applicable in current source.
 
-## Verified working (not findings)
-All four named helpers have live valuation/settlement callers; repairs recompute live resale; `collectRawSums` uses that field rather than purchase cost; validity gates do not make valuation advisory; caller price rejected.
+## Runtime status
+F-01/F-02/F-03 `[RP]` executed with local Bun 1.4.5 on `seed:'1'`; `[CA]` lens delta is a proxy transform (stage 8).

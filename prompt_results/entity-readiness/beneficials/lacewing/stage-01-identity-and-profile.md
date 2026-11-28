@@ -1,33 +1,20 @@
-# Stage 1 — Identity and profile: Partially functional
+# Stage 1 — Identity and profile (`lacewing`)
 
-Scope: single entity audit of `lacewing`. `lacewing` — Green lacewings, efficacy 0.30, costCentsPerAcre 2200, persistenceDays 35, targets `soybean_aphid` + `corn_rootworm` (beneficials.ts:33-40) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Fully functional (source-verified).** The beneficial is a bounded, priced, registered profile; the profile is exposed to agents through the status catalogue.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Profile loads entity id | beneficials.ts BENEFICIAL_PROFILES (33-40 / 41-48 / 49-56) | source-verified | Exposed | PASS |
-| Cap constant = 6 | beneficials.ts:63 MAX_BENEFICIAL_RELEASES_PER_FIELD | source-verified | Reachable | PASS |
-| MIN_SUPPRESSION = 0.4 | beneficials.ts:66 (private, not exported) | source-verified | Observable | PARTIAL — BEN-03 |
-| scout/scouting exposes profile | observe.ts:275-282 catalogue; scout_field field-work.ts:356-599 omits releases | source-verified | Observable | PARTIAL — BEN-04 |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| `lacewing` profile present | `beneficials.ts:33-40#BENEFICIAL_PROFILES` | source-verified | id `lacewing`, name `Green lacewings`, efficacy `0.3`, `costCentsPerAcre 2200`, `persistenceDays 35`, targets `soybean_aphid`,`corn_rootworm` |
+| Cap = 6 | `beneficials.ts:63#MAX_BENEFICIAL_RELEASES_PER_FIELD` | source-verified | exported `6` |
+| Floor = 0.4 | `beneficials.ts:66#MIN_SUPPRESSION` | source-verified | module-private `0.4` |
+| Agent-visible catalogue | `observe.ts:285-292` | source-verified | `beneficials[]` publishes id, name, targets, efficacy, `costCentsPerAcre`, persistence, `enablingTool: release_beneficials` |
+| Provisional band | `catalog/provisional.ts:856-859`, `catalog/source-register.ts:1392-1403` | committed-artifact | `beneficial-lacewing-release-band` row exists |
+| Only one registry entry | `tools/registry.ts:339-342`, `field-work.ts:1294-1296` | source-verified | single `release_beneficials` entry; provider-visible via `providerVisibleTools()` |
 
 ## Complete trace
 
-- **Public tool / action & schema:** `release_beneficials` (action `release_beneficials`, domain `field_work`, phase `M/A/E`); closed schema with required alternatives `fieldId|field_id`, `beneficialId|beneficial_id` (field-work.ts:1205-1213; registry.ts:339-342). No `lotId` alias.
-- **Registration & availability predicate:** One registry entry in `field-work.ts`; `providerVisibleTools` (registry.ts:736-738) includes it (no placeholder); `availableToolsForState` (714-733) filters phase/domain/prerequisites only.
-- **Handler:** field-work.ts:1214-1255 — validates id via `isBeneficialId`, calls `releaseBeneficials(state, fieldId, beneficialId, state.clock)` with no options, returns cost + suppression or the domain code.
-- **Engine mutation:** beneficials.ts:119-206 — crop gate 133-136, active cap 137-143, lot 144-156, per-acre cost 157-163, dated release 167-173 (`lacewing` persistence 35 days), ledger 174-186, state write 188-204.
-- **Scheduler / Night caller:** No beneficial-specific system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43); release is synchronous at the handler. Harvest settlement consumes suppression via agronomy.ts:1141-1183.
-- **Persisted state & invariants:** `FieldState.beneficials` (field-state.ts:221, 287-293); `invariants-extra.ts:404-420` enforces active cap <= 6 and globally unique ids. `runTick` (tick.ts:80-106) does not prune releases.
-- **Observation / alert:** `activeBeneficialReleaseView` (beneficials.ts:235-264) via `fieldDecisionProjection` (observe-alerts.ts:2073) into `buildObservation` (observe.ts:2473); opportunity at profit-opportunities.ts:115-117. `scout_field` itself omits releases.
-- **Ledger / NAV settlement:** Costs post as debit `crop_protection` / credit `cash` (beneficials.ts:174-186); cash recomputed from ledger (200-203). Yield/quality effect flows through `fieldPestQuality` into harvest settlement (agronomy.ts:587-588, 1141-1183).
-- **Exact source symbols:** beneficials.ts#BENEFICIAL_PROFILES, #MAX_BENEFICIAL_RELEASES_PER_FIELD, #MIN_SUPPRESSION (private), #releaseBeneficials, #beneficialSuppression, #cropRelevantBeneficialSuppression, #beneficialFieldFactor, #activeBeneficialReleaseView, #beneficialProvenanceId; agronomy.ts#fieldPestSuppression, #fieldPestQuality; field-work.ts#release_beneficials, #scout_field; tick.ts#runTick; observe.ts#buildObservation; invariants-extra.ts beneficial-release block.
-- **Evidence class:** All rows source-verified by direct read; no runtime probe was executed.
+`BENEFICIAL_PROFILES.lacewing` → `isBeneficialId` (`beneficials.ts:90`) admits the id at the handler seam (`field-work.ts:1308`) → `releaseBeneficials` reads the same profile (`beneficials.ts:131`). `get_field_status` catalogue (`observe.ts:285`) publishes the profile from the same authority. Work orders, scheduler/Night and ledger are not part of identity and are not claimed here.
 
-## Findings implicated at this stage
-
-BEN-03, BEN-04. Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+**Noise note:** `beneficialProvenanceId` (`beneficials.ts:221-229`) has no callers (grep across `src/`); see BEN-07. The register rows are committed-artifact evidence, not proof that a tool surfaces them.

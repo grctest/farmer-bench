@@ -1,13 +1,19 @@
 # Stage 3 — Verifier wiring
 
-**Verdict: PASS.** Real verifiers are constructed from operator inputs and injected into both gate evaluation and a separate satisfaction check.
+Independent verifiers must be constructed and injected into the release path, not left null.
 
-**Doc intent.** `lat.md/validity.md#Independent verifiers`: "The release path supplies them from `productionVerifiersSatisfied`"; V1 recomputes the seed commitment, V3 calls an archive verifier and requires a non-empty root equal to the submitted root.
+## What works
 
-**Source-verified.** `createProductionVerifiers` (`src/farmbench/validity/production-verifiers.ts:33-60`) builds `verifiers.recomputeCommittedSeedSetHash` from `commitSeasonSeed(seed, salt)` (`:41-42,48`) and `verifiers.verifyArchive` from independently recomputed manifest roots (`recomputeArchiveRoots`, `:63-74`; `readRootHash`, `:77-88`). `productionVerifiersSatisfied` (`:91-115`) separately requires non-null commitment and matching archive roots. `evaluatePublicationGate` constructs both (`publish-gate.ts:44-48`) and `allowed = report.publishable && verifiersSatisfied` (`:49`). Inputs come from `--season-seed`, `--season-seed-salt`, `--archive-dir runId=dir` or env vars (`publish-gate.ts:104-131`).
+`createProductionVerifiers` (`validity/production-verifiers.ts:33-60`) recomputes a season-seed commitment with `commitSeasonSeed` and archive roots via `verifyRunArchiveManifest` (`recomputeArchiveRoots`, `:63-74`). `evaluatePublicationGate` (`publish-gate.ts:46-55`) injects them into `validityReleaseReport` and additionally checks `productionVerifiersSatisfied` (`:91-115`), which rejects null commitments and root mismatches. `verifierInputFromArgs` (`:114-140`) sources the seed from `--season-seed` or `FARMBENCH_SEASON_SEED` so the secret is not written into evidence.
 
-**Runtime-probed.** With real verifiers the complete evidence object was `publishable:true`; with `{}` or null-returning verifiers V1/V3 failed. No live archive directory was probed under bun.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The wiring is sound; the agent simply cannot invoke it (F-01-01).
+When no seed/archive flags are supplied, `createProductionVerifiers({})` returns null results; gates then fail V1/V3 closed. That is correct fail-closed behavior, but an agent has no tool to supply the operator-held inputs from inside a season.
 
-**Fix.** None to wiring. Consider emitting verifier results into the read-only status tool for transparency.
+## How to fix it
+
+Document the required CLI flags in `README.md` and add a `--season-seed`-aware public tool or wrapper so an operator can complete the release without hand-editing evidence files.
+
+## Evidence
+
+[source-verified] `production-verifiers.ts:33-115`; `publish-gate.ts:46-55,114-140`. [runtime-probed] flat evidence without verifier → V1,V3 fail.

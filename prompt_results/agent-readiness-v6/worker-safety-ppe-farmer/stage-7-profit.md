@@ -1,24 +1,22 @@
-# Stage 7 — Profit (worker-safety and PPE farmer)
+# Stage 7 — Profit — worker-safety and PPE farmer
 
-**Stage verdict: Not verifiable.** Protection mechanics are source-verified as live. Injury-prevention economics are not: no runtime probe and no safety/PPE counterfactual lane exist.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does certification/PPE change injury rolls? | `rollInjury` `labor-system.ts:190-220`, `ppeHazardFactor` `labour-compliance.ts:168` | source-verified | Yes |
-| Does exposure reach owner capability? | `ownerExposureHazard` `owner-exposure.ts:111`, caller `labor-system.ts:421` | source-verified | Yes |
-| Do injuries settle cash/NAV? | workers-comp `labour-management.ts:792,804`, sick pay ledger at `labor-system.ts:480+` | source-verified | Yes |
-| Is there a safety counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) has no safety lane; `profit-opportunities.ts` has no safety entry | source-verified | No |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not safety-specific |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | cash/inventory/NAV | year boundary | nav breakdown | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no safety/PPE lane | committed baseline | no protected-vs-unprotected delta | committed-artifact |
 
 ## Complete trace
 
-`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) books the economic residue of injuries through cash (sick pay, claims, premiums) and labour capacity, but no published lane compares a protected crew with an unprotected crew, and no opportunity points the agent toward protection levers. Without a fixed-seed careful-vs-control run, the net labour saved versus PPE/certification spend cannot be asserted.
+Certification, PPE, compliance and injury costs are booked, but no fixed-seed lane compares protected and unprotected crews. Technical injury mechanics do not establish persona profitability. WSP-5 is raised here.
 
 ## Findings raised in this stage
 
-- **WSP-5 (High, design):** missing safety/PPE counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).
-- **WSP-7 (Low):** missing safety opportunity lever.
+- **WSP-5 (High, design) — no persona counterfactual.**

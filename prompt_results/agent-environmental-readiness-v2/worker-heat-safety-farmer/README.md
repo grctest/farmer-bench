@@ -1,18 +1,18 @@
-# Worker heat safety farmer — audit index
+# Worker heat-safety farmer — re-audit (current source)
 
-**Verdict: PARTIAL — core hazard math is live, but the orientation readout and incident settlement are broken.**
+Verdict: **MOSTLY WORKS — 5 findings** (2 medium, 3 low). The safety loop is live end-to-end: heat, strain, PPE and certification all reach worker injury rolls and settled cash; the suspected "notice-only" seam is resolved. Residual gaps are around which weather clock feeds the hazard, PPE status parity, and owner-capability coupling.
 
-We audit one narrow lens through the public tool surface of a fixed-seed (`--seed 1`) 365-day run: live temperature, fatigue, PPE and certifications must reach real injury rates, incident records and cash rather than advisory readouts. Persona: an AI agent running a hot-season farm for profit. **Method: source-verified only.** No runtime probe was run (`bun` is not available in the shell); every claim below is traced to a live caller chain in current `src/`, not to prior audit folders.
+Evidence labels: `[source-verified]` = direct current-source read with live-caller chain; `[runtime-probed]` = fixed-seed inline probe of current `src/`; `[committed-artifact]` = published design/result artifact.
 
 | Stage | Document | Result |
 |---|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) | Tools exposed; heat readout dead |
-| 2 Heat response | [02-heat-response.md](02-heat-response.md) | Live in Night roll |
-| 3 Strain / mitigation | [03-strain-and-mitigation.md](03-strain-and-mitigation.md) | Live but negligible magnitude |
-| 4 Assignment gate | [04-assignment-gate.md](04-assignment-gate.md) | Spray/CDL gates real; equipment gate unwired |
-| 5 Outcome | [05-outcome.md](05-outcome.md) | No booked incident loss; not observable |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 2 High, 2 Medium, 1 Low |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Works |
+| 2 Heat response | [02-heat-response.md](02-heat-response.md) | Works with seam |
+| 3 Strain & mitigation | [03-strain-and-mitigation.md](03-strain-and-mitigation.md) | Works, telemetry mismatch |
+| 4 Assignment gate | [04-assignment-gate.md](04-assignment-gate.md) | Works |
+| 5 Outcome | [05-outcome.md](05-outcome.md) | Partial (owner capability) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 5 ranked findings |
 
-**Design anchors read:** `README.md`, `lat.md/environmental-systems.md#Worker safety`, `lat.md/weather.md#Daily weather`/`#Work windows`, `lat.md/compliance-trade.md#Employment compliance and PPE`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-catalog.md#Machinery and labor` (all non-test docs). **Scope:** home life and succession excluded.
+Docs grounding this audit: `lat.md/environmental-systems.md#Worker safety`, `lat.md/weather.md#Daily weather`, `lat.md/weather.md#Work windows`, `lat.md/compliance-trade.md#Employment compliance and PPE`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-catalog.md#Machinery and labor`, root `README.md`. [committed-artifact]
 
-**Headline:** `heatInjuryFactor` / `ergonomicInjuryRate` / `safetyIncidentRate` are genuinely consumed by `labor-system.ts#rollInjury`, and certification is a real 0.5 rate discount (`safety.ts#certifiedRateMultiplier`). But `get_safety_status` computes its heat factor from a `state.weather.tMaxC` field that does not exist on `FarmState`, and `recordSafetyIncident` posts a notice only — no cash. An agent cannot see live heat in its safety status and cannot book an incident loss through the safety tool.
+Harness: no live model provider invoked. Pure functions probed with `node --experimental-strip-types` on fixed seed `'1'`; full dispatcher probes not run because `bun` is absent in this environment (root `README.md` requires Bun; no live provider authorized). [source-verified]

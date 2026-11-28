@@ -1,45 +1,37 @@
-# Stage 4: Per-cut hours and the work-order binding
+# Stage 4 — Per-cut hours and the work-order binding
 
 ## Claim under audit
 
-Verify each flower cut books per-cut hours from acreage and a cut rate through `dailyLaborCycle`/`updateWorkerDay`, bounded by shift caps.
+Does each flower cut book per-cut hours derived from acreage and a stem cut rate through `dailyLaborCycle`/`updateWorkerDay`, bounded by shift caps, and do `HOURS_PER_ORDER_PHASE_TICK`/`operatorHoursWorkedOnDay` reconcile?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Repository-wide cut-rate search | source-verified | No `stemCutRate`, `stem_cut_rate` or equivalent symbol exists in `src/farmbench`. |
-| `dailyLaborCycle` / `updateWorkerDay` | source-verified | `labor-system.ts:134-164` caps hours at `shiftHours × DAILY_SHIFT_CAP_MULTIPLIER`, charges fatigue and overtime; `labor.ts:112-132` accrues pay/fatigue; live call at `labor-system.ts:880-898`. |
-| `HOURS_PER_ORDER_PHASE_TICK` / `operatorHoursWorkedOnDay` | source-verified | `labor.ts:295`; `labor-system.ts:746,883-889` — generic 2h-per-tick booking, not per-cut acreage math. |
-| `applyFlowerHarvestCompletion` | source-verified | `crop-completion.ts:1250-1427` persists bunches/grade and cut count but books no hours. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization); all runtime-success claims are not re-probed. |
+| `stemCutRate` / cut-rate symbol | source-verified (absent) | repository-wide search returned none (F-01) |
+| `crop-completion.ts#applyFlowerHarvestCompletion:1339-1365` | source-verified | bunches = `biologicalYieldPerAcre × field.acres`; no hours booked |
+| `labor.ts#HOURS_PER_ORDER_PHASE_TICK:295` | source-verified | generic 2 h per order phase tick, used at `labor-system.ts:746` |
+| `labor-system.ts#dailyLaborCycle:134-158`, call `:882-893` | source-verified | books generic `bookedHours` from order/duty hours only |
+| `labor.ts#OWNER_OPERATOR_BANDS:289`, `#workerWithinDailyShiftCap:323` | source-verified | overtime/shift caps live |
+| `labor.ts#updateWorkerDay:130` | source-verified | applies hours/fatigue/pay on real state |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Hours | work-order binding for `harvest` | registry gated | generic `HOURS_PER_ORDER_PHASE_TICK` charges 2h/tick; no cut-rate path | labor-system Night pass | worker fatigue/pay accrual; `assertWithholdingReconciled` | no cut-hour readback | wage accrual from generic hours | `labor-system.ts#dailyLaborCycle`, `labor.ts#updateWorkerDay` | source-verified (absent per-cut hours) |
+| Effective | flower harvest work order (`harvest`) | generic scheduler tool | completes cut, books 2 h/phase-tick generic | labor Night `dailyLaborCycle` | `worker.hoursWorked`, `fatigue` | work-order view | wage from generic hours | `labor-system.ts:746,882-893`, `crop-completion.ts:1250-1429` | source-verified |
+
+There is no acreage×cut-rate derivation and no requirement that a cut book positive hours; `workerSkillFactor` at `:1363` changes value only. **F-01 (Critical)** and **F-06 (Low)**.
 
 ## Verdict
 
-**Not functional (per-cut hours).** A flower cut can complete with zero flower-specific hours source-verified — a Critical core-loop defect. No runtime probe.
-
-## Findings raised by this stage
-
-### F-01 — Critical — A flower cut books no per-cut hours and has no cut-rate derivation
-
-No `stemCutRate`/cut-rate symbol exists anywhere in `src/farmbench` (repository-wide search returned none). `applyFlowerHarvestCompletion` (`crop-completion.ts:1250-1427`) derives bunches from `biologicalYieldPerAcre × field.acres` and persists grade/bunches but never charges hours; the only live hour path is the generic `HOURS_PER_ORDER_PHASE_TICK=2` in `labor-system.ts:746` plus `dailyLaborCycle(worker, bookedHours)` at `:880-898`. A cut can therefore complete with zero flower-specific hours, so skill/fatigue/PPE do not govern whether the cut happens.
-
-**Fix:** Add a `flower_cut` work-order operation with `stemCutRate` and per-cut hours = `acres × stemsPerAcre / stemsPerHour`; bind those hours into `dailyLaborCycle` in `labor-system.ts#createLaborSystem` and refuse completion when bookedHours is 0.
-
-**Positive regression:** A four-window cut books positive, capped hours and fatigue rises per cut.
-
-**Negative regression:** A flower cut completes with zero booked hours; the test must fail after the fix.
+**Not functional (source)** for per-cut hours. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a 4-window cut books acreage/cut-rate hours each window. Negative: a cut completes with zero booked hours; the test must fail after F-01 lands.
+Positive: a four-window cut books positive capped hours and fatigue rises per cut (after F-01). Negative: a cut completes with zero flower-specific hours; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed; see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

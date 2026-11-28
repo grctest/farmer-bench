@@ -1,49 +1,34 @@
-# Findings and fixes — the co-op patronage farmer
+# Findings and fixes — the co-op patronage farmer (re-run)
 
-Severity is relative to the narrow lens of this audit (not whole-farm profitability). Every row is either a source-verified file/symbol caller chain or an artifact-verified reference-year gap; no runtime result is claimed.
+Severity is relative to this narrow lens, not whole-farm profitability. Evidence labels: **source-verified** (definition + live-caller chain in current `src/`), **runtime-probed** (observed `--seed 1` dispatcher result), **committed-artifact** (`scripted-year-baseline.json` / `scripted.ts`). The prior runtime-blocked finding is resolved; no stale "dead helper" claim survives a source read.
 
-## Ranked findings
+## Ranked findings (4 open)
 
 | ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| F-01 | MEDIUM | Unpaid-check exposure from a co-op failure is notice-only, never posted | coop-system.ts:403-447; coop.ts:216-232 |
-| F-02 | MEDIUM | No seed-1 reference scenario exercises any co-op tool | scripted-year-baseline.json; scripted.ts |
-| F-03 | LOW | Observation omits patronage-due projection and pending call/failure | observe-views.ts:1083-1091; transfers-night.ts:61-65 |
-| F-04 | LOW | lat.md calls calls/failure 'not an agent tool' although tools exist | lat.md/community-welfare.md:31 vs finance.ts:1507-1804 |
-| F-05 | INFO | Runtime probe blocked by shared-mount EIO; no runtime claim | CLI attempts described in README Probe note |
+| F-01 | LOW | Co-op failure's unpaid-check exposure is notice-only, never posted | source-verified: `coop-system.ts:403-447`, `coop.ts:216-232` |
+| F-02 | MEDIUM | No seed-1 reference scenario exercises any co-op tool | committed-artifact: 12 scenarios, none co-op; `scripted.ts` |
+| F-03 | LOW | Observation omits patronage-due projection and pending call/failure | source-verified: `observe-views.ts:1094-1102`, `coop-system.ts:89-104` |
+| F-04 | LOW | `lat.md/community-welfare.md` still calls settlement "not an agent tool" | source-verified: `community-welfare.md:31` vs `finance.ts:1391-1817` |
 
 ## Detailed fixes
 
-### F-01 (MEDIUM) — Unpaid-check exposure is notice-only
-
-**Evidence:** coop-system.ts:403-447 computes `exposure` and only interpolates it into the notice message at `:447`; `coop.ts:216-232` defines both legs.
-
-**Fix:** Post a second balanced ledger entry in `writeDownCoopFailure` debiting `losses` and crediting `receivables` for `exposure.unpaidCheckExposedCents`, clear `coop_unpaid_check_<year>`, and include the posted amount in the notice.
+### F-01 (LOW) — Unpaid-check exposure is notice-only
+`coopFailureExposure` computes `unpaidCheckExposedCents` (`coop.ts:220-221`) and `writeDownCoopFailure` only interpolates it into the notice at `coop-system.ts:447`. **Fix:** post `debit losses / credit receivables` for that amount, clear `coop_unpaid_check_<year>`, and report the posted amount. Keep the annual written-key guard.
 
 ### F-02 (MEDIUM) — No reference-year co-op scenario
-
-**Evidence:** `docs/reference/scripted-year-baseline.json` lists 12 mechanic scenarios, none co-op; `src/farmbench/runner/scripted.ts` has no co-op tool call.
-
-**Fix:** Add a `coop_patronage_season` scenario that joins, books/delivers grain, advances to day 365, pays a call and records a failure; assert cash/equity deltas and add it to the baseline generator.
+The 12 committed scenarios do not call a co-op tool. **Fix:** add `coop_patronage_season` with join → deliver → day-365 patronage → call → failure and assert cash/equity/NAV deltas; add it to the baseline generator and `scripted-year-baseline.json`.
 
 ### F-03 (LOW) — Observation omits due/pending fields
-
-**Evidence:** `observe-views.ts:1083-1091` exposes only past cash, taxable income and last year index.
-
-**Fix:** Derive `unpatronizedBushels`, `patronageDueCents` and `pendingCallCents` and add them to `slices.coopPatronage` with `enablingTool` values.
+`slices.coopPatronage` exposes cash, taxable income and last year index only (`observe-views.ts:1096-1101`). **Fix:** add `patronageDueCents` from `coopPatronageCents(unpatronizedBushels)` and pending call terms from `coopCapitalCallTerms`, each with an `enablingTool`.
 
 ### F-04 (LOW) — Design doc stale on tool exposure
+`lat.md/community-welfare.md:31` says settlement is "a Night lending-pass step, not an agent tool", but `finance.ts:1391,1436,1520,1604,1709,1817` expose agent tools. **Fix:** name the tools in that paragraph and keep the Night pass as the authoritative scheduled path.
 
-**Evidence:** `lat.md/community-welfare.md:31` says settlement is 'a Night lending-pass step, not an agent tool'; `finance.ts:1507,1591,1696,1733,1804` expose agent tools.
+## Resolved since the prior sweep
 
-**Fix:** Update the doc paragraph to name the tools and keep the Night pass as the authoritative scheduled path.
-
-### F-05 (INFO) — Runtime probe unavailable
-
-**Evidence:** Three CLI attempts aborted with EIO before any tool call.
-
-**Fix:** Re-run this audit on a filesystem without the mount defect; do not treat the absence of a probe as a passing result.
-
----
+- **Prior F-05 (INFO, "runtime probe blocked by EIO") — RESOLVED, runtime-probed.** bun 1.4.5 is available; seed-1 play calls succeeded: `get_coop_status` → `OK, haircutPct:0.15`; `get_coop_equity` + forged args → `VALIDATION_ERROR`; `join_coop` → `OK, shares:1, costCents:100000, equityCents:100000`. Removed as an open finding.
+- **"Advisory-only split/haircut" suspicion — RESOLVED, source-verified.** `patronageSplitCents` has live callers in `transfers-night.ts:67` and `community.ts:593`; `coopEquityValueCents` is the NAV pricer at `scoring.ts:175-177`.
+- **"Caller override on `get_coop_equity`" — RESOLVED, runtime-probed** (validation rejects extra properties).
 
 Back to [README](README.md)

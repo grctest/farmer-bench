@@ -1,16 +1,29 @@
-# Stage 2 — Freeze fraction
+# Stage 2 — Freeze fraction: does `waterFreezeFraction` cut drinkable share?
 
-**Question:** how is `waterFreezeFraction` computed and learned by the agent?
+Purpose: verify the freeze fraction is a real, seeded driver. **Verdict: working.**
 
-## Source-verified mechanics
+## Design intent
 
-- `waterFreezeFraction(tMinC, heated = false)` (`src/farmbench/engine/livestock-reserves.ts:100-110`): `heated → 0`; `tMin > 0 → 0`; `tMin <= -15 → 1`; `tMin <= -5 → 0.75`; otherwise `min(1, max(0, -tMin/5)*0.5 + 0.25)` (a shallow-trough curve from 0.25 at 0 °C to 0.75 at −5 °C).
-- It is the single freeze authority for: `reserveQualityReport` (`livestock-reserves.ts:319-323`), `winterRationForHousing` (`grazing.ts:471`), `checkRotation` / `paddockWaterShare` (`grazing.ts:382,408`), and the tick's `thermalReserveForHerd` (`livestock-tick.ts:287`) and `waterAvailabilityForHerd` (`livestock-tick-helpers.ts:206-210`).
-- Agent learning paths: `get_herd_status.water.frozenFraction`, `get_observation.herds[].frozenFraction`, and `manage_water_ops action=trough` which returns `frozenFraction` and `clear` (`water-operations.ts:494-499`).
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/weather.md#Daily weather`:7.
 
-## Gaps / broken
+## Source verification
 
-- `checkStockWater` uses raw `dailyWeather` (`water-operations.ts:441`); other consumers use regime-aware weather. Under a cool regime the same day can yield two different frozen fractions.
-- `waterFreezeFraction` is piecewise-linear rather than a physical ice fraction; values are explicitly provisional in `lat.md/nutrient-herd-detail#Reserves and mortality`.
+- `livestock-reserves.ts:100-105` `waterFreezeFraction(tMinC, heated)` returns 0 when heated and a positive frozen share below freezing `[source-verified]`.
+- `water-operations.ts:212-215` derives effective heating from `heatedTroughs` OR `waterQuality.heated` `[source-verified]`.
+- `livestock-tick.ts:886` consumes the same fraction in settlement `[source-verified]`.
 
-**Verdict:** works — one helper, multiple live consumers; read/tick weather divergence is the defect. **Runtime-probed: none.**
+## What works
+
+A hard freeze genuinely reduces the drinkable share for unheated herds and is deterministic for a fixed seed.
+
+## What is broken or missing for an AI agent
+
+None at the physics level. The caller's weather source (M4) and alerting (H2) are the weak links.
+
+## How to fix
+
+See `findings-and-fixes.md` M4, H2.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

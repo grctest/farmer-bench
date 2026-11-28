@@ -1,29 +1,29 @@
-# Shared-resource contention farmer — readiness audit index
+# Shared-resource contention — readiness audit index
 
-Scope: one narrow systems lens — **contractor bookings across enterprises respect a shared weekly crew-day pool and consistent cancellation penalties.**
+Scope: **contractor bookings across enterprises respect a shared weekly crew-day pool and consistent cancellation penalties**, through public tools in a fixed-seed `--seed 1` season.
 
-## Evidence convention
+## Evidence convention (re-audit 2026-11-28)
 
-All claims are **source-verified** with exact file/symbol and live-caller chains. **No runtime probe was run** (`bun` unavailable), so no `--seed 1` booking sequence is claimed.
+- **[source-verified]** — direct read of current `src/`, live-caller chain named.
+- **[runtime-probed]** — Node 26 `--experimental-strip-types` helper probe at seed 1; commands + outputs in stage docs.
+- **[committed-artifact]** — not needed; no recent commit closed a finding in this folder.
+- No full 365-day dispatcher run (`bun` unavailable); no booking transcript claimed.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — pool, booked share, quote and tools in observation.
-2. [Pool baseline](02-pool-baseline.md) — `contractorPoolCrewDays` derivation.
-3. [Context feed](03-context-feed.md) — `contractorContext` drawdown accumulation.
-4. [First booking](04-first-booking.md) — `bookContractor` reservation and settlement.
+1. [Orientation](01-orientation.md) — shared pool, booked share, quote and booking tools.
+2. [Pool baseline](02-pool-baseline.md) — `contractorPoolCrewDays` authority.
+3. [Context feed](03-context-feed.md) — `contractorContext` → `bookContractor` drawdown.
+4. [First booking](04-first-booking.md) — reservation and crew-day deduction.
 5. [Repeated bookings](05-repeated-bookings.md) — same-week bounds.
-6. [Cross-week booking](06-cross-week-booking.md) — per-week independence.
-7. [Cancellation consistency](07-cancellation-consistency.md) — one 25% rule for all enterprises.
+6. [Cross-week booking](06-cross-week-booking.md) — per-week independence and future-year visibility.
+7. [Cancellation consistency](07-cancellation-consistency.md) — uniform penalty.
 8. [Evidence and settlement](08-evidence-and-settlement.md) — final verdict.
+9. [Findings and fixes](findings-and-fixes.md) — severity-ranked.
 
 ## Verdict
 
-**Core contention bound works.** `bookContractor` rejects bookings that exceed physically free crew-days, prior bookings are accumulated from `state.scheduled` into every quote, and cancellations use a single published 25% rate with a balanced forfeiture posting. Gaps: future-year bookings are invisible to the current-year drawdown query, the penalty constant is duplicated, and the unaffordable-cancellation standing hit is unreachable through the tool.
-
-## Top findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): F1 Medium (year-scoped drawdown), F2 Medium (unaffordable cancel skips standing hit), F3 Low (duplicated 25% constant).
+**The shared pool is genuinely bounded and the 25% penalty is uniform in the engine.** Seed-1 probe: week-5 combine_harvest pool 23 crew-days and a 1,000-day request refused with `CONTRACTOR_UNAVAILABLE`. Three gaps remain: `bookedCrewDaysForWeek` filters by the *current* year so a booking made now for a future year is invisible to that year's quote, the cancel tool's early `INSUFFICIENT_FUNDS` return makes the documented standing-only forfeiture unreachable, and the cancellation rate constant is duplicated across two modules.
 
 ## Design grounding
 

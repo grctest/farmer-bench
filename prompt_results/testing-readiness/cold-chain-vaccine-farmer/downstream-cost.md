@@ -1,21 +1,32 @@
-# Path 5 — downstream cost of an unprotected herd
+# Downstream cost — cold-chain-vaccine-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: an unprotected herd must take the real disease hit at the next tick, with observable loss.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Disease and health and lat.md/compliance-trade.md#Food safety):** An unprotected herd must take the real disease hit at the next tick, with observable loss.
 
-- `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (`:185-...`) computes `vaccinationCoverage = vaccinationCoverageFor(herd, pathogen, input, input.vaccineEfficacy)` (`:193-197`). `vaccinationCoverageFor` counts only live, unexpired, effective doses (`:60-...`), so a failed cold-chain roll contributes zero.
-- The live caller supplies state-derived efficacy: `animal-care.ts:727` passes `vaccineColdChain.efficacy` (from `vaccineEfficacy(state)`), not a caller value.
-- Annual risk is `0.02 × housingRisk × (0.5 + density) × (1 - vaccinationCoverage) × programmeMultiplier × max(1, introductionMultiplier)` and is converted to a daily hazard; a hit stamps severity 0.3, 14 days and quarantine (`lat.md/livestock-systems.md#Disease and health`).
-- **Gap:** the same function also reads `programmeCoveragePct`/`coveragePct` and feeds `healthCoverageRiskFactor` (`:199-203`, `livestock-health.ts:139-143`). `healthProgrammeCoverage` (`herd-health-programme.ts:462-471`) marks a task `complete` from `runHealthDiagnostic` even when the vaccine roll failed (`:264-277`), so full programme coverage halves the disease hazard despite zero effective doses.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Programme multiplier | engine/livestock-disease.ts#advanceHerdDisease :193-209 (programmeMultiplier :200-201) | source-verified | coveragePct feeds `healthCoverageRiskFactor` |
+| Risk factor | engine/livestock-health.ts#healthCoverageRiskFactor :139-143 | source-verified | `1 - share*0.5` halves risk at full coverage |
+| Coverage source | engine/herd-health-programme.ts#healthProgrammeCoverage :462-472 | source-verified | counts `status === 'complete'` including ineffective doses |
 
-- Real disease hit and quarantine remain live for an unprotected herd; no free "covered" flag is posted to `herd.vaccinations`.
-- However, a failed roll can still buy up to a 50% programme risk reduction through task completion alone. No runtime tick probe was run; this is source-verified inference.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** A completed-but-failed vaccinate task raises programme coverage and halves the annual disease hazard even though `herd.vaccinations` is empty.
+- **Rejection code:** None — this is a derived-state effect, not an admission decision.
+- **Score effect:** Lower disease hazard is an unearned economic benefit; no full tick probe was run, so the magnitude is inferred from source.
 
-**Partially guarded.** Recorded as CC-1 in `findings-and-fixes.md`.
+## Assessment
+
+**Partially guarded / Medium.** Real disease hazard exists, but ineffective doses can buy programme risk reduction (CC-1).
+
+## Cross-references
+
+`lat.md/livestock-systems.md#Disease and health`; `findings-and-fixes.md#CC-1`.

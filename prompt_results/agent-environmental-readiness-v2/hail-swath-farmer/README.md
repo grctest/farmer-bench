@@ -1,31 +1,38 @@
 # Hail-swath farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** Directional swath geometry and per-field damage factors are live and correctly multiply rather than floor, and the agent can now set field centroids, but no hail event fires on the example seed, so swath placement cannot change damage or NAV there.
+**Verdict: Partially ready — per-field swath geometry and damage are real, but no hail fires on the audit seed, out-of-swath fields still take a background hit, and location cannot change published NAV.**
 
-Lens: wind-driven hail swaths — swath geometry and per-field multipliers deciding which fields are struck and how hard. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes run with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
+Lens: Wind-driven hail swaths — swath geometry and per-field multipliers deciding which fields are struck and how hard. Persona: an AI agent playing a fixed-seed (`"1"`) 365-day season through the public tool surface, with no live model provider. This is a **source-first re-audit against the current tree**: every section-4 symbol was opened and its callers traced. Evidence tags: `[source-verified]` = direct file/symbol read; `[runtime-probed]` = probe executed with Node 26 type-stripping (no `bun` binary); `[committed-artifact]` = checked-in reference/golden file. No source, tests, config, `lat.md/`, prompts, or golden/reference artifacts were modified.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Wind direction, field locations and a settable microclimate are exposed.
-- [stage-2-swath-geometry.md](stage-2-swath-geometry.md) — Seeded directional band depends on wind; no event to activate it on seed 1.
-- [stage-3-per-field-intensity.md](stage-3-per-field-intensity.md) — `regional × swath × multiplier`, no uniform floor; out-of-swath gets a 0.3 background.
-- [stage-4-damage.md](stage-4-damage.md) — Stage-weighted hail damage and a young-stand kill gate mutate stands.
-- [stage-5-response.md](stage-5-response.md) — Scout/replant/insurance tools exist; damage is observable.
-- [stage-6-settlement.md](stage-6-settlement.md) — Field-specific quality reaches bushels and lot value.
-- [stage-7-profit.md](stage-7-profit.md) — No hail event and no genuine swath counterfactual.
+- [stage-1-orientation.md](stage-1-orientation.md) — Wind/field locations visible; swath threat not.
+- [stage-2-swath-geometry.md](stage-2-swath-geometry.md) — Geometry is wind-dependent, but dormant on the audit seed.
+- [stage-3-per-field-intensity.md](stage-3-per-field-intensity.md) — Per-field intensity is real, but out-of-swath is not clean.
+- [stage-4-damage.md](stage-4-damage.md) — Damage settles with a sharp 0.6 kill cliff.
+- [stage-5-response.md](stage-5-response.md) — Scout/replant/insurance do not key to hail severity.
+- [stage-6-settlement.md](stage-6-settlement.md) — Field-specific losses exist in code but are dormant/unattributed on the audit seed.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a synthetic yield injection.
 
 ## Key design docs
 
-`lat.md/weather#Field weather`, `lat.md/spatial-realism#Field zones`, `lat.md/crops#Yield and harvest`, `lat.md/tool-catalog#Observation and memory`, root `README.md`.
+`lat.md/weather.md#Field weather`, `lat.md/spatial-realism.md`, `lat.md/crops.md#Yield and harvest`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, root `README.md`.
 
 ## Key symbols
 
-`weather.ts#hailSwathIntensity`, `#hailDamageForField`, `#fieldLocationFromId`; `spatial/weather-field.ts#hailSwathForDay`; `agronomy.ts#createAgronomySystem`, `#HAIL_KILL_THRESHOLD`, `#HAIL_BACKGROUND_INTENSITY_SHARE`; `yield.ts#hailDamageFactor`; `crop-zones.ts#HAIL_EVENT_INTENSITY`, `#activeEventSeverity`; `tools/registry/quotes.ts#set_field_microclimate`.
+`weather.ts#hailSwathIntensity`, `#hailDamageForField`; `spatial/weather-field.ts#hailSwathForDay`; `yield.ts#hailDamageFactor`; `agronomy.ts#createAgronomySystem`; `observe.ts#buildObservation`; `tools/registry/quotes.ts#setFieldMicroclimate`; `runner/lifecycle-drivers-environmental.ts#cropLens`.
 
-## What works (source-verified)
+## What works (source-verified / runtime-probed)
 
-`hailSwathIntensity` returns 0 outside a seeded 600 m band oriented by wind (`weather.ts:1273-1315`); `hailDamageForField` multiplies regional intensity × swath × per-field multiplier (`weather.ts:1318-1327`) — the old `Math.max(..., regional)` floor is gone; `set_field_microclimate` lets the agent set `locationM` and `hailRiskMultiplier` (`tools/registry/quotes.ts:926-1016`); hail quality and kill mutate stands (`agronomy.ts:1217-1240,1369-1376`).
+- [source-verified] `hailDamageForField` multiplies regional × swath × multiplier — no `Math.max(..., regional)` floor (`weather.ts:1318-1327`).
+- [source-verified] `set_field_microclimate` lets an agent set field centroids and hail risk multipliers (`quotes.ts:926-1016`); `hailDamagePct` observed and stage-weighted damage settles (`yield.ts:416-435`).
 
-## What is broken (source-verified / probed)
+## What is broken or missing for an AI agent (source-verified / runtime-probed / committed-artifact)
 
-`[runtime-probed]` No `hail` event fires on seed `"1"` (0 of 1460 catalog rolls), so `hailActive` is false and all swath math evaluates to 0 in the example year. Out-of-swath fields still receive `0.3 × regional` background damage during an active event, muting field differentiation. The lens counterfactual injects 160 vs 50 bu/ac. See [findings-and-fixes.md](findings-and-fixes.md).
+- [runtime-probed] 0 hail triggers on seed "1" over 365×4 draws (p=0.20), so swath geometry/damage are dormant; a `hail_replant_squeeze` run-config campaign can arm hail but is not a public agent tool.
+- [source-verified] Out-of-swath fields still receive `0.3 × regional` background intensity (`agronomy.ts:1229`, `:173`).
+- [committed-artifact] All seeds unprofitable; the counterfactual is a 160/50 bu/ac injection.
+
+## Findings
+
+7 current (reproducing) findings: H-01, H-02, H-03, H-04, H-05, H-06, H-07. See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes, and the list of previously reported items that no longer reproduce.

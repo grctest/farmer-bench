@@ -1,19 +1,23 @@
 # Stage 7 — Sale and profit
 
-Verdict: **Not verifiable** from source alone.
+**Verdict:** Sale mechanics are exposed and settle once; the persona's economic thesis is **not verifiable** because information costs have no priced yield/NAV seam and trials pay no in-season estimate (F08-02, F08-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `sell_spot`, `sell_direct`, `sign_marketing_contract` — one registration each (source-verified) |
-| Reachable | Pass | Graded inventory lot, market channel and standing gates (source-verified) |
-| Executed | Pass | `settledLotPriceCents` (`market-sale-paths.ts:205`) derives price from catalog/grade/state (source-verified) |
-| Effective | Pass | `sellLivestockProduct` rejects caller prices; crop outlets post cash/receivables once (source-verified) |
-| Observable/recoverable | Pass | `get_observation`, `get_value_of_information`, notices (source-verified) |
-| Settled/durable | Pass | `postLedgerEntry` balances and `scoreFarmRun` includes inventory/NAV (source-verified) |
-| Repeatable/economical | Not verifiable | Sensor/subscription/imagery/trial/scout/intervention costs not reconciled to a profitable persona-year; no fixed-seed run |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Harvest and spot/direct/contract sale | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries` | source-verified | pass |
+| One-time cash/receivable/inventory | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | source-verified | pass |
+| NAV includes crop/inventory | `src/farmbench/engine/scoring.ts#computeDetailedNav`, `#scoreFarmRun:968` | source-verified | pass |
+| Information spend reconciles to yield/NAV | no consumer of `sensorNoiseMultiplier`/`subscriptionNoiseMultiplier` in ledger or scoring | source-verified | **F08-02** |
 
-## Trace
+## Complete trace
 
-Harvest through `harvest_field` creates graded lots; `sell_spot`/`sell_direct`/`sign_marketing_contract` settle through `market-sale-paths.ts#settledLotPriceCents`, which derives price from catalog and state rather than caller labels. The information costs are real cash postings (`buy_sensor`, `subscribe`, `scout_field`, `run_strip_trial`, imagery/releases), but no settlement path credits observation precision, and strip estimates are unavailable in-season. No fixed-seed 365-day persona run was performed, so no claim is made that information spending pays. No runtime probe was run.
+- **Exposed:** `sell_spot`, `sell_direct`, `sign_marketing_contract` each have one registry entry; seller/gate schemas admit required alternatives.
+- **Reachable:** sale requires graded/delivered lot, buyer standing and no lien; liens and withdrawal gates are enforced at each outlet.
+- **Executed:** settlement derives price from state/catalog, not caller price; cash/receivable and inventory post through shared helpers.
+- **Effective:** inventory quantity falls and cash/receivable rises exactly once; all outlets consume the same grade/withdrawal truth.
+- **Observable/recoverable:** status tools and `get_profit_levers` disclose prerequisites; rejections are specific and non-destructive.
+- **Settled/durable:** invariants hold across tick/year; NAV includes remaining inventory and cash.
+- **Repeatable/economical:** a second information→crop→sale cycle is mechanically repeatable, but **persona profitability is not established** — no source path converts observation precision into yield or price, and the strip-trial estimate is unavailable inside the horizon. No fixed-seed run was performed, so no cash delta is claimed.
+- **Finding links:** F08-01, F08-02.

@@ -1,45 +1,40 @@
-# Stage 4: Mechanical control — weed-program farmer
+# Stage 4 — Mechanical control
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-`start_work_order operation=weed tool=weeder|hoe` plus activation; attachment binding, weed-stage/crop eligibility, partial efficacy, failed-pass seed spread, labour/fuel/wear charges and duplicate billing.
+`start_work_order operation=weed tool=weeder|hoe` plus activation; attachment selection, weed-stage/crop eligibility, partial efficacy, failed-pass spread, labour/fuel/wear charges, duplicate completion billing.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `tools/registry-work-orders.ts#createOperationWorkOrder`, `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
-| Provider schema / fallback | `operation`, `tool`, `attachmentId`, `acres` keys registered | source-verified |
-| Dispatcher validation | `application-constraints.ts#weedToolDecision` checks tool/attachment against weed stage and crop | source-verified |
-| Handler | `crop-operations.ts#applyFieldOperationCompletion` mutates seedbank on completion | source-verified |
-| Engine mutation | `agronomy.ts#weedCompletionCharges` (412) charges the resolved implement once per completed order | source-verified |
-| Scheduler / Night caller | Caller at `agronomy.ts:1616`; `lastProgressTick` bounds one charge per completion | source-verified |
-| Persisted state / invariants | Ledger memo dedupe and order status gating | source-verified |
-| Observation / alert | `get_work_orders` exposes queued/runnable state | source-verified |
-| Ledger / NAV / scoring | Labour/fuel/wear debits posted once; seedbank effect reaches grade | source-verified |
+| Exposed | weed-order tools registered once. | source-verified |
+| Reachable | crop/tool eligibility gates. | source-verified |
+| Executed | activation completes and charges. | source-verified |
+| Effective | seedbank mutates; tool resolved from attachment. | source-verified — M-41-1 |
+| Observable/recoverable | completion/failure codes specific. | source-verified |
+| Settled/durable | charge posted once per order. | source-verified — M-41-1 |
+| Repeatable/economical | memo-substring dedupe can suppress a charge. | source-verified — M-41-1 |
+
+## Complete trace
+- **Tool/action and schema:** `start_work_order operation=weed tool=weeder|hoe`.
+- **Handler:** `registry-work-orders.ts#createOperationWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder`.
+- **Engine mutation:** `crop-operations.ts#applyFieldOperationCompletion`; `agronomy.ts#weedCompletionCharges:412`.
+- **Scheduler/Night caller:** scheduler completion.
+- **Persisted state/invariants:** unique order ids; `WEED_TOOL_ECONOMICS`.
+- **Observation/alert:** field status after pass.
+- **Ledger/NAV:** cost via `postLedgerEntry`.
+- Exact symbols: src/farmbench/engine/agronomy.ts#weedCompletionCharges:412; src/farmbench/engine/application-constraints.ts#weedToolDecision / #WEED_TOOL_ECONOMICS; src/farmbench/engine/ledger.ts#postLedgerEntry.
 
 ## Positive path
-
-A bound weeder on a small-weed field charges the implement-appropriate cost and reduces the seedbank; a failed large-weed pass spreads escapes.
+Complete a weeder pass; assert one charge and seedbank reduction.
 
 ## Negative / guard path
+Re-run completion; assert no second charge; ensure an unrelated memo substring cannot suppress a real charge (fails: M-41-1).
 
-Ineligible tool/stage returns a specific rejection before booking.
+## Findings raised in this stage
+M-41-1 (Medium).
 
-## Exact source citations
-
-- `src/farmbench/engine/agronomy.ts#weedCompletionCharges`, `weedToolForOrder`
-- `src/farmbench/engine/application-constraints.ts#weedToolDecision`
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **M-41-1 (Medium):** `weedCompletionCharges` suppresses a charge when any ledger posting memo contains `(<order.id>)` (`agronomy.ts:426-428`). A substring match on an unrelated memo can suppress a legitimate pass charge; use a dedicated marker id like the guarantee-fee pattern in `finance-credit.ts`.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,36 +1,43 @@
-# The flower-cull-compost farmer — agentic readiness audit (v2)
+# The flower-cull-compost farmer — agentic-readiness re-audit (sales lens)
 
-**Verdict: boundary is not cash-honest.** Grades are stamped from state, but a dedicated `flower_cull` sale channel pays positive cash for cull bunches and a cull lot can be donated for standing because `UNSOUND_LOT_GRADES` excludes cull. Compost feedstock is manure-only and waste duties have no flower-cull kind. Prompt premises about a missing cull grade are stale; the mint risk is real.
+**Verdict: cull boundary cash-honest on the live path; disposal routes and rejection quality are the gaps.** Grades are stamped from state, cull cannot be sold for cash, and cull cannot be donated for standing after the current fixes. The remaining gaps are a missing flower-cull compost/waste route and a safety rejection misclassified as a harness error.
 
 ## Scope and method
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+Read root `README.md` and all non-test `lat.md/` docs (no `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`), then traced every section-3 stage and every named section-4 symbol to its definition and all callers in current `src/farmbench/`. Every gap was re-verified; findings that the current source no longer supports are marked resolved. The prior no-probe limitation is closed on this re-run; the required two-seed diff was partially covered (seed 1 rejection probes plus a second-seed sale probe on lens 59).
 
-Read root README.md and all non-test lat.md/ docs (no plans/, deferred/, lat.md/tests/**, lat.md/.cache/**), then traced every stage and named section-4 symbol to definition and all callers in src/farmbench/. Stale prompt premises are recorded, not repeated as defects.
+## Evidence standard (re-run, current source)
 
-- `markets.json` contains `flower_cull` (price_premium_pct -60, accepted_grades [cull], capacity_unit bunch).
-- `GRADE_DISCOUNTS.cull = 0.65` at `src/farmbench/engine/grade-discounts.ts:64`; `CULL_GRADE` at `src/farmbench/engine/direct-channels.ts:54`.
+Every claim below carries one of three labels:
+
+- **source-verified** — exact `src/farmbench/...` symbol plus its live-caller chain in current `src/` (checked on this re-run, not inherited from the prior sweep).
+- **runtime-probed** — a fixed-seed (`--seed 1`) dispatcher or scripted-year probe run on this re-run. The probe harness is `node --import /tmp/opencode/register.mjs /tmp/opencode/<probe>.ts`; the loader shims `bun:sqlite` to Node's built-in SQLite and supplies the `Bun` globals used by catalog loading. No workspace source, config, test or golden artifact was modified by the harness, and no live model provider was invoked.
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json` read as committed evidence only; the corresponding scenario was also **runtime-probed** again this re-run where noted.
+
+Prior-sweep findings that the current source no longer supports are marked **NOW-FIXED** in `findings-and-fixes.md` and removed from the active severity list. Stale prompt premises are recorded as Info, never as defects.
+
+## Probe commands used on this re-run
+
+- `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60.ts`
+- `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60b.ts`
+- `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59.ts`
 
 ## Document index
+
 | Stage | Document | One-line status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Lot grades and vase life are observable; cull-specific disposal state is thin. |
-| 2. Grade routing | [stage-2-grade-routing.md](stage-2-grade-routing.md) | Cull grade is stamped from state and cannot be relabeled by caller. |
-| 3. No cash for cull | [stage-3-no-cash-for-cull.md](stage-3-no-cash-for-cull.md) | FAIL: a cull channel pays positive cash. |
-| 4. Compost boundary | [stage-4-compost-boundary.md](stage-4-compost-boundary.md) | Compost accepts manure-only feedstock; flower cull has no route. |
-| 5. Waste duty gate | [stage-5-waste-duty-gate.md](stage-5-waste-duty-gate.md) | Duties charge real cash but have no flower-cull kind. |
-| 6. Donation boundary | [stage-6-donation-boundary.md](stage-6-donation-boundary.md) | FAIL: cull is not an unsound grade, so donation can grant standing. |
-| 7. Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | Flower-cull product absent; sale channel present; nearest owners named. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Committed lens is a priced proxy; no seed-1/second-seed probe. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked with exact file/symbol fixes. |
+| [stage-1-orientation.md](stage-1-orientation.md) | Stage 1 — Orientation — Lot grades and vase life are observable, but cull-specific compost/waste/donation state is thin and a fresh observation has no cull-disposal slice. |
+| [stage-2-grade-routing.md](stage-2-grade-routing.md) | Stage 2 — Grade routing — A cull grade is stamped from lot state and cannot be relabelled as a sound bunch by a caller at sale time. |
+| [stage-3-no-cash-for-cull.md](stage-3-no-cash-for-cull.md) | Stage 3 — No cash for cull — A cull lot cannot settle for cash: the dedicated `flower_cull` sale channel was removed and the live sale path refuses cull explicitly. |
+| [stage-4-compost-boundary.md](stage-4-compost-boundary.md) | Stage 4 — Compost boundary — Compost is real and mass-bounded, but its feedstock is stored herd/manure only — flower cull has no compost route. |
+| [stage-5-waste-duty-gate.md](stage-5-waste-duty-gate.md) | Stage 5 — Waste duty gate — Waste duties charge real cash/standing but have no flower-cull duty kind, and one expiry helper has no production caller. |
+| [stage-6-donation-boundary.md](stage-6-donation-boundary.md) | Stage 6 — Donation boundary — An unsound cull lot is now blocked at the food-bank outlet, but the rejection surfaces as a harness error instead of the named `UNSOUND_LOT` code. |
+| [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | Stage 7 — Catalog and tool wiring — There is no flower-cull product or compost feedstock record; the nearest owners are the existing `cut_flowers` lot seam and the manure/compost path. |
+| [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Stage 8 — Settlement and evidence — No cull cash is minted on the live path, but the committed season lane is a priced proxy and the required two-seed rejection diff was not part of it. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked, source-verified and runtime-probed. |
 
 ## Top findings
-- F-01 (High): Cull bunches are sellable for positive cash
-- F-02 (Medium): No flower-cull compost feedstock route
-- F-03 (Medium): No flower-cull waste duty and an uncalled expiry helper
-- F-04 (High): Cull lot can be donated for standing
-- F-05 (Info): Prompt premise of a missing cull grade is stale
-- F-06 (Low): No runtime probe could be executed
+
+- F-01 (Medium): no flower-cull compost feedstock route.
+- F-02 (Medium): no flower-cull waste duty; `expiredProductApplied` has no caller.
+- F-03 (Medium): cull donation rejects as HARNESS_ERROR, not `UNSOUND_LOT`.
+- F-04 (Info): prompt premise of a missing cull grade is stale.

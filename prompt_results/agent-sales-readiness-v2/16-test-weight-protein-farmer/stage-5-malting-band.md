@@ -1,19 +1,9 @@
 # Stage 5 — Malting band
 
-Check: Find live callers of `maltingBarleyQuality`; does a malting-qualifying band pay more at settlement?
+Design intent: a malting-qualifying band must pay more at settlement.
 
-## What works
+Current source: `maltingBarleyQuality` is defined at `engine/crop-quality.ts:1561` with one live caller at `crop-completion.ts:1816` — not dead. Its `grade`/`valueFactor` set `maltingGrade` (`:1823`) and feed the lot grade/value (`:2233,2245`). The canonical table gives `malting: 0` haircut (`grade-discounts.ts:33`) versus `feed: 0.12` (`:40`), and the engine publishes `MALTING_PREMIUM_CENTS_PER_BU = 150` (`market-sale-paths.ts:293`), applied on the logistics sale path (`logistics.ts:1698-1704`). `get_quality_schedule` publishes the premium (`quotes.ts:380`).
 
-Live chain: `maltingBarleyQuality` (`src/farmbench/engine/crop-quality.ts:1560-...`; protein band 9-12.5%, moisture <=13.5%, germination >=95%, cumulative quality >=0.75) <- `crop-completion.ts:1816-1823` -> `maltingFactor` folded into `settledValueFactor` (`:2160-2171`) and `maltingGrade` stamped on the lot (`:2233`) -> `settledLotPriceCents` (`market-sale-paths.ts:205-290`) -> `spotQuoteForLot` (`markets.ts:763`) -> `sell_spot` -> cash. `MALTING_PREMIUM_CENTS_PER_BU` = 150 (`market-sale-paths.ts:293`). [[lat.md/compliance-trade#Specialty contracts and identity preservation]]
+Runtime probe: `qualityAdjustedPriceCents(10000,'malting')=10000`, `(10000,'feed')=8800`, `(10000,'light test weight')=9200`. [runtime-probed]
 
-## What is broken or missing for an AI agent
-
-The premium is realised only when `field.proteinInputs` was recorded before harvest; late nitrogen without that seam cannot earn it. No seed-1 low-vs-high-protein cash delta was measured.
-
-## How to fix
-
-Add a sale receipt field `maltingFactorApplied` and a seed-1 counterfactual asserting the price gap.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works** — the malting band pays more through grade/value. Missing `proteinInputs` silently selects feed (`crop-completion.ts:1824-1827`) — F16-04. [source-verified + runtime-probed]

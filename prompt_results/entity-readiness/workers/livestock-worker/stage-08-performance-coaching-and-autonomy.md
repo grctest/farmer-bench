@@ -1,32 +1,33 @@
-# Stage 8 — Performance, coaching and autonomy
+# Stage 8 — Performance Performance Coaching And Autonomy
 
-**Stage verdict: Partially functional.** Performance and autonomy are live on worker seams and feed `workerSkillFactor`; failed reviews are recoverable by owner reopen.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | perf tools |
-| Reachable | PASS | authority |
-| Executed | PASS | seam writes |
-| Effective | PASS | skill factor |
-| Observable and recoverable | PASS | read |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | night pass |
+| Exposed | PASS | perf tools once |
+| Reachable | PASS | owner policy reachable |
+| Executed | PASS | tier persists |
+| Effective | PASS | feeds seam/skill |
+| Observable/recoverable | PASS | score observable |
+| Settled/durable | PASS | persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `coachWorker`/`warnWorker`/`setAutonomyPolicy` | `src/farmbench/engine/worker-performance.ts:132,163,191` | source-verified |
-| `workerSkillFactor` reads performance | `src/farmbench/engine/workforce.ts:1114` | source-verified |
+| `milker`/`stockperson` are specialties on `WORKER_SPECIALTIES` (minSkill 0.5), not roles | `src/farmbench/engine/workforce.ts:29-34` | source-verified |
+| Hire/payroll/performance/workforce/delegation tools each once | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33; src/farmbench/tools/registry/delegation.ts:25` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `laborPerformanceToolEntries`. _[source-verified]_
-- **Handler.** Scores and review policy persisted on seam. _[source-verified]_
-- **Observation.** `get_worker_performance`. _[source-verified]_
+- **Public tool + schema.** `coach_worker`,`warn_worker`,`set_autonomy_policy` (src/farmbench/tools/registry/labor-performance.ts). _[source-verified]_
+- **Handler.** `workerPerformanceTier` (src/farmbench/engine/worker-performance.ts:41), `coachWorker`/`warnWorker` (src/farmbench/engine/worker-performance.ts:132,163). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-No stage-specific defect.
+Performance and autonomy persist for livestock hands; unprobed over a season.

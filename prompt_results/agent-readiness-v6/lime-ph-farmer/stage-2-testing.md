@@ -1,42 +1,37 @@
-# Stage 2: Testing
+# Stage 2 — Testing
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** soil_test charges per composite, uses seeded turnaround of 1-3 business days and gates results until available; nitrate credit timing is through result availability.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/observability.ts#observabilityToolEntries; schema: field_id/fieldId, sampling_mode standard/precision_grid, optional zone_id | source-verified |
+| Reachable | Partially functional | *; M/A/E mutation | source-verified |
+| Executed | Partially functional | SOIL_TEST_COST_CENTS_PER_COMPOSITE, createSoilTestRecord, soilTestResultAvailable, soilTestTurnaroundDays, addSoilTestBusinessDays, assessSoilTestSamplingConditions, interpolateSoilTestIdw (engine/soil-test.ts); Night caller: Night turnaround via clock | source-verified |
+| Effective | Partially functional | Composite cost, sampling conditions, seeded results, 1-3 business-day turnaround, nitrate credit, zone/prescription creation | source-verified |
+| Observable and recoverable | Partially functional | Observed deadlines/results; source symbols: tools/registry/observability.ts#observabilityToolEntries | source-verified |
+| Settled and durable | Partially functional | Ledger cost posting; state/invariants: Test record seam persisted | source-verified |
+| Repeatable and economical | Partially functional | All named soil-test helpers exist with completed-result gating; nitrate credit timing uses business-day arithmetic. source-verified. | source-verified |
 
-- **Public tool / action:** soil_test (*; mutation blocked during non-interactive Night) with field_id/fieldId, sampling_mode/standard|precision_grid, zone_id/zoneId
-- **Exact schema / aliases:** samplingMode aliases; zone optional; composite count from zones.
-- **Registration & availability predicate:** fieldWorkToolEntries (tools/registry/field-work.ts), field-work-advisory helpers.
-- **Handler:** createSoilTestRecord (soil-test.ts:343) at field-work.ts:680; soilTestResultAvailable at :777.
-- **Engine mutation:** Records test with costCents and availableAt.
-- **Scheduler / Night caller:** Business-day turnaround advanced by clock; no separate Night helper needed.
-- **Persisted state & invariants:** extendedSystems soil-test records; zones/prescriptions.
-- **Observation / alert:** Result availability gating in reads (observe.ts:717, :888).
-- **Ledger / NAV settlement:** postLedgerEntry for composite cost.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One soil_test entry (source-verified). |
-| Reachable | Field/zones (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Results gated by availability (source-verified). |
-| Observable | Availability in reads (source-verified). |
-| Settled | Cost posted (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Composite cost 1,500 cents | source-verified | soil-test.ts:11 |
-| Turnaround 1-3 business days via addSoilTestBusinessDays | source-verified | soil-test.ts:308, :316, :389 |
-| Result available only when soilTestResultAvailable | source-verified | soil-test.ts:430 |
-| Nitrate credit/IDW interpolation live | source-verified | soil-test.ts:512 |
+| Public tool / action | soil_test (*; mutation blocked in non-interactive Night) | source-verified |
+| Exact schema (aliases / required / alternatives) | field_id/fieldId, sampling_mode standard/precision_grid, optional zone_id | source-verified |
+| Registration entry (exactly one) | tools/registry/observability.ts#observabilityToolEntries | source-verified |
+| Availability predicate | *; M/A/E mutation | source-verified |
+| Handler | SOIL_TEST_COST_CENTS_PER_COMPOSITE, createSoilTestRecord, soilTestResultAvailable, soilTestTurnaroundDays, addSoilTestBusinessDays, assessSoilTestSamplingConditions, interpolateSoilTestIdw (engine/soil-test.ts) | source-verified |
+| Engine mutation | Composite cost, sampling conditions, seeded results, 1-3 business-day turnaround, nitrate credit, zone/prescription creation | source-verified |
+| Scheduler / Night caller | Night turnaround via clock | source-verified |
+| Persisted state and invariants | Test record seam persisted | source-verified |
+| Observation / alert | Observed deadlines/results | source-verified |
+| Ledger / NAV settlement | Ledger cost posting | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+All named soil-test helpers exist with completed-result gating; nitrate credit timing uses business-day arithmetic. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

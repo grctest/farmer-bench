@@ -1,30 +1,48 @@
-# Stage 4 — Weather and climate (alfalfa)
+# Stage 4 — Weather and climate: good and bad
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Confirm Celsius GDD, rain-to-moisture gate and flowering heat are real gates.
 
-5/30 C per-cut GDD, 5 C gate, crusting, rain-damaged curing hay.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_forecast` / `get_field_status` |
+| Registration + availability predicate | info registry, phase * |
+| Handler | phenology.ts#gddForDay; timing-curves.ts#floweringHeatYieldFactor:656; harvest-moisture.ts |
+| Engine mutation | Stand and cut quality mutate |
+| Scheduler / Night caller | Night tick + harvest work order |
+| Persisted state + invariants | Weather/stand state |
+| Observation / alert | Forecast alerts publish rain windows |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | weather.ts; timing-curves.ts:656; harvest-moisture.ts; yield.ts:88-94 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Celsius gate | source-verified | timing-curves.ts#PLANTING_SLOPES:126-133; catalog GDD 5/30 C | plantingDateYieldFactor / gddForDay | 5 C soil floor |
-| Rain on hay and forage quality | source-verified | forage.ts#FORAGE_CROPS bands; crop-quality.ts#alfalfaForageQuality:540-560 rainDamagePct | forage work orders / harvest overlay | rain lowers grade |
-| Flowering date | source-verified | phenology.ts#predictedFloweringDayFor:23 | observation | published from state |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Celsius GDD basis | alfalfa.json:4-9 | source-verified | PASS |
+| 2 | Flowering heat helper exists and is crop-aware | timing-curves.ts:656-664 | source-verified | PASS |
+| 3 | Rain/humidity reach cut quality overlay | crop-quality.ts:857-879 rainDamagePct | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Rain reach a real cure gate through the forage module (FORAGE_STORAGE and rain-on-windrow paths), not only a notice.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 4 verdict: weather effects reach cut grade; no seed-level outcome probed.

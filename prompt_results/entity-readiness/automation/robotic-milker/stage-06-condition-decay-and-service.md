@@ -1,26 +1,29 @@
 # Stage 6 — Condition decay and service
 
-**Verdict: Fully functional.** 6 kW profile aside, wear/service logic is shared and live. Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `useAutomationAsset` -1/night, undefined at ≤0 | `src/farmbench/engine/automation-assets.ts:227-250` | source-verified |
-| `serviceAutomationAsset` restores 100 at 900,000¢ | `automation-assets.ts:444-485`; `automation-profiles.ts:82` | source-verified |
-| Due alert at 10% condition | `automation-assets.ts:488`, `:513-536` | source-verified |
+| `useAutomationAsset` decrements condition by 1 per executed night; undefined when worn out | `automation-assets.ts` | source-verified |
+| `serviceAutomationAsset` restores to 100 at 900,000¢ | `automation-assets.ts`, profile `automation-profiles.ts:81` | source-verified |
+| `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives alert | `automation-assets.ts` | source-verified |
+| Worn-out asset stops executing until serviced | `automation.ts:564-572` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `service_automation(assetId)`; fee from profile.
-- **Handler.** Wear only on real work; service posts `equipment`/`cash` once.
-- **Night caller.** `runNightAutomations`.
-- **State + invariants.** Condition 0–100.
-- **Observation / alert.** Service due/worn-out alerts with enabling tool.
-- **Ledger / NAV.** Fee posted once; asset stays in equipment bucket.
-- **Exact source symbols.** `useAutomationAsset` `automation-assets.ts:227`; `serviceAutomationAsset` `:444`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `service_automation`, `get_automation_status`.
+- **Registration/availability:** requires owned asset.
+- **Handler:** `useAutomationAsset` on execution; `serviceAutomationAsset` posts 900,000¢ and restores 100.
+- **Engine mutation:** condition; worn assets skipped (`wornAssets`).
+- **Scheduler/Night:** decay on executed nights.
+- **Persisted state/invariants:** condition; `state/invariants.ts:104`.
+- **Observation/alert:** due-service alert at ≤10 (`operations.ts:955`).
+- **Ledger/NAV:** service fee once; capital in equipment NAV.
+- **Exact symbols:** `useAutomationAsset`/`serviceAutomationAsset` `automation-assets.ts`; `AUTOMATION_SERVICE_DUE_CONDITION_PCT` `automation-assets.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Worn-out milker stops executing until serviced. Pass.
+Decay/service exact constants (pass). Worn asset stops (pass). Alert at 10% (pass).

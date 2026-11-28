@@ -1,9 +1,12 @@
 # Stage 2 — Siting score (hive-siting hazards)
 
-**Intent.** Are `SITING_STOCK_HAZARD` and `SITING_SPRAYER_ROUTE` penalties real and visible?
+**Intent.** Stock-route and sprayer-route penalties should be real and visible (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`).
 
-**Source-verified.** `apiary-quality.ts#assessHiveSiting:675` returns for `stock_route` `{code:'SITING_STOCK_HAZARD', colonyHealthPerDay:1.5, herdHealthPerDay:1, hazardFactor:0.25, driftExposureFactor:0}` (`:683-692`), for `spray_adjacent` `{code:'SITING_SPRAYER_ROUTE', colonyHealthPerDay:0.375, hazardFactor:0.15*proximity, driftExposureFactor:proximity}` (`:705-714`), and `SITING_OK` otherwise. `SITING_STOCK_HAZARD`/`SITING_SPRAYER_ROUTE` are declared codes at `:631-633`. `assess_hive_siting` tool (`registry/quotes.ts:1099`) calls the same pure function, so prospective and live scores cannot diverge.
+**Source-verified [S].** `apiary-quality.ts#assessHiveSiting:675-725` returns structured `HiveSitingAssessment`: `SITING_STOCK_HAZARD` (hazard 0.25, `colonyHealthPerDay 1.5`), `SITING_SPRAYER_ROUTE` (hazard 0.15×proximity, `driftExposureFactor=proximity`, `colonyHealthPerDay 0.375`), plus `SITING_OK`. Constants `SITING_STOCK_HAZARD`/`SITING_SPRAYER_ROUTE` are the code labels. `bees.ts:983-987,1152-1154` consumes the hazard in colony health and honey gain.
 
-**Runtime probe:** stock 0.25 hazard / 1.5 health; sprayer at 1 km → hazard 0.12, drift 0.8; yard → all zero.
+**Runtime probe [R].** stock → hazard 0.25, drift 0; spray near (0.5 km) → hazard 0.135, drift 0.9; spray far (5 km) → hazard 0.03, drift 0.2 — penalties are calibrated and graded for sprayer routes.
 
-**Verdict:** penalties are computed, calibrated and publicly queryable. No finding at this stage.
+**Findings.**
+- **Medium (F41-03) [S]/[R]** — stock hazard is flat (0.25), ignoring the computed proximity. **Fix:** apply proximity to stock too.
+
+**Resolved:** stock and sprayer-route penalties are computed and calibrated — confirmed live.

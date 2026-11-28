@@ -1,21 +1,20 @@
 # Stage 2 — Turnaround
 
-## Question
+## Contract
 
-Do `soilTestTurnaroundDays` and `addSoilTestBusinessDays` set a delayed, seed-addressed availability day?
+Turnaround must be a bounded, seed-addressed draw in business days (`lat.md/precision-agronomy.md#Soil testing`).
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Soil testing:17-24` promises a 1–3 business-day lab turnaround before a result is usable. `lat.md/core-primitives.md#Calendar` fixes the no-leap weekday calendar used by the benchmark.
+`soilTestTurnaroundDays` (`engine/soil-test.ts:308-313`) maps a uniform draw to 1/2/3 days at 25/60/15. `createSoilTestRecord` draws with `uniform(seed, 'agronomy.soil_test', absoluteDay, phase, 0)` at `:381-388`, then `addSoilTestBusinessDays` (`:316-340`) walks the no-leap weekday calendar, skipping Saturday/Sunday. `assertSoilTestRecord` (`:648-659`) re-derives `availableAt` and rejects drift.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/soil-test.ts#soilTestTurnaroundDays:308-313` maps a finite draw in `[0,1)` to `1` (<0.25), `2` (<0.85), `3` otherwise, and throws `RangeError` outside that domain — bounded.
-- **Source-verified:** the draw is `uniform(input.seed, 'agronomy.soil_test', absoluteDay, phase, 0)` at `soil-test.ts#createSoilTestRecord:381-388` — seed/day/field-and-test-id addressed through one isolated phase coordinate (`src/farmbench/core/rng.ts#uniform`).
-- **Source-verified:** `src/farmbench/engine/soil-test.ts#addSoilTestBusinessDays:316-340` advances one calendar day at a time, skipping `Saturday`/`Sunday` via `weekdayForRunDay`, and rejects non-integer/negative turns.
-- **Runtime-probed:** boundary sweep `[0,.24,.25,.84,.85,.999]` → `[1,1,2,2,3,3]`; `addSoilTestBusinessDays({yearIndex:0,day:5},1)` → `{0,8}` (Friday → Monday). Seed-1 submitted test: `turnaroundBusinessDays:2`, `availableAt:{0,3}`.
-- **Source-verified:** `assertSoilTestRecord:648-659` recomputes `expectedAvailableAt = addSoilTestBusinessDays(sampledAt, turnaroundBusinessDays)` and rejects a mismatched persisted date.
+- **source-verified:** live caller `createSoilTestRecord:381-392`; validator caller `assertSoilTestRecord:648`, itself invoked from `invariants.ts:478-480`.
+- **committed-artifact:** constants and error model at `soil-test.ts:11-29,87-106`.
 
 ## Verdict
 
-**Works.** Turnaround is bounded, seed-addressed, business-day accurate, and revalidated on persisted read. No finding at this stage.
+**Works.** Turnaround is bounded, seed-addressed, business-day accurate and invariant-validated. No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

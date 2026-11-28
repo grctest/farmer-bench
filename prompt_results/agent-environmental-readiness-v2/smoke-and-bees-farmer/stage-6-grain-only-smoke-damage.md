@@ -1,7 +1,10 @@
 # Stage 6 — Grain-only smoke damage (smoke and bees)
 
-**Intent.** Confirm `recordBinEntry`'s `smoke_damaged` is grain-only with no honey equivalent.
+**Intent.** Check whether `smoke_damaged` applies only to grain bins with no honey equivalent (`lat.md/livestock.md#Apiary`).
 
-**Source-verified correction.** `bin-entry.ts#recordBinEntry:270` looks up `state.inventory` by `lotId` with no product-category filter and stamps `grade:'smoke_damaged'` (`:338`) on any lot when the dust/fire risk exceeds the threshold (`:308-319`). Honey lots are inventory rows (`registry-apiary-harvest.ts:336-348`), so the label is inventory-generic, **not strictly grain-only** — though in practice the bin-entry tool is used on grain. Honey's real smoke consequence is a separate, stronger path: `smokeTaintPct` → `honeyGrade` downgrade to C/processing (stage 4), not the `smoke_damaged` grade label.
+**Source-verified [S].** `bin-entry.ts#recordBinEntry:270-338` sets `grade: 'smoke_damaged'` on an inventory lot during a dust event (`:338`, notice `:353`). This grade is inventory-generic. Honey smoke harm uses a different mechanism: `smokeTaintPct → honeyGrade processing` (`apiary-quality.ts:123,155`), with `smoke_damaged: 0.35` as a grade-discount constant (`grade-discounts.ts:43`).
 
-**Verdict:** the older "no honey equivalent" framing is stale; honey has a graded taint path. No code fix required, but `grade-discounts.ts:43` keeps `smoke_damaged:0.35` while honey uses the A/B/C/processing multiplier table — an agent should not expect the bin grade on honey lots.
+**Findings.**
+- **Low (F40-04) [S]** — documentation-only distinction: bin-entry smoke damage and honey smoke taint are separate mechanics; no honey lot receives the `smoke_damaged` bin grade, but taint is live and price-relevant. **Fix:** clarify in docs; no code change required.
+
+**Resolved:** the prompt's suspected "grain-only smoke damage with no honey effect" is only half true — bin grading is grain-oriented, while honey has its own live taint path.

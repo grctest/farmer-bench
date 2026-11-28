@@ -1,19 +1,25 @@
-# Stage 5 — Mitigation
+# Stage 5 — Mitigation (heat–milk cold chain)
 
-**Question:** do cooling actions mutate tank state rather than only warn?
+## Intent
 
-**Design intent:** `lat.md/tool-catalog.md#Field and animals` lists `manage_dairy` in animal care; `lat.md/livestock.md:71` describes the cooler as the active removal lever.
+`lat.md/tool-domains.md` and `lat.md/tool-catalog.md` intend cooling actions that mutate tank state, with enabling tools, before saleable milk is lost.
 
-**Source-verified tool surface (`src/farmbench/tools/registry/animal-care.ts:1674-1890`):**
-- `bind_tank` (`:1714-1757`) sets `herd.tankMachineId` to a serviceable `bulk_tank` machine; returns `UNKNOWN_MACHINE` with `enablingTool: buy_machine` and `COOLER_UNAVAILABLE` with `enablingTool: repair_machine` — enabling tools are present.
-- `cool_tank` (`:1759-1788`) charges `COOL_TANK_COST_CENTS = 900` and sets `tankTempC = TANK_TEMP_TARGET_C (3)` — a real inventory-state mutation.
-- `service_cooler` (`:1790-1830`) charges `COOLER_SERVICE_COST_CENTS = 4,500` and writes `herd.cooler = {capacityCPerTick: servicedCoolerCapacityCPerTick(ambientC), working: true, lastService*}` — real, ambient-sized capacity mutation.
-- `get_dairy_status` (`:1832-1859`) is read-only and reports `holdsTarget`.
+## Verified implementation
 
-**Coupling verified:** `coolerForHerdWithTank` (`dairy-operations.ts:299-314`) and `bulkTankCoolerCapacityCPerTick` (`:280-296`) scale the installed capacity by bound-machine condition and thermostat lapse, so buying/repairing the tank machine is not cosmetic. `servicedCoolerCapacityCPerTick` (`:193-201`) is bounded by `COOLER_MAX = 5`, which exceeds the worst passive gain of 4 — the lever can always hold target on hot days.
+`manage_dairy` (`tools/registry/animal-care.ts:1700-1830`) exposes three real mutations:
 
-**Broken / missing:**
-- MEDIUM — `cool_tank` resets temperature but does not clear `coolerFailure`; with the failure event active, `nextTankTempC` re-adds 3 °C/tick and disables removal, so the 900-cent action buys one tick, not recovery. `resolve_emergency` in `src/farmbench/tools/registry/labor.ts:1570,1733-1744` settles the cooler_failure emergency with real loss posting, but there is no `manage_dairy` action that repairs the cooler itself.
-- LOW — `service_cooler` is all-or-nothing at 4,500 cents; a cash-constrained agent gets `INSUFFICIENT_FUNDS` with no partial option.
+- `bind_tank` (`:1711-1755`) writes `tankMachineId` after validating a serviceable `bulk_tank`; failures carry `enablingTool: 'buy_machine'` / `'repair_machine'`. `source-verified`.
+- `cool_tank` (`:1756-1785`) charges `COOL_TANK_COST_CENTS` and sets `tankTempC = TANK_TEMP_TARGET_C`. `source-verified`.
+- `service_cooler` (`:1787-1823`) charges a flat `COOLER_SERVICE_COST_CENTS` and installs `servicedCoolerCapacityCPerTick(ambientC)` with `working: true`. `source-verified`.
 
-**Fix:** add `action=repair_cooler` in `manage_dairy` that clears the persisted failure seam through the same authority `coolerFailure` reads, and add `enablingTool: resolve_emergency` to the `tankDumpNotice` COOLER_FAILURE result.
+## Verdict
+
+**Partial.** Two gaps:
+
+- **F1 (MEDIUM):** `cool_tank` and `service_cooler` do not clear the `cooler_failure` event. `coolerFailure` is re-derived each tick from `isEventActive(state.events, 'cooler_failure', ticks)` (`engine/livestock.ts:370`), so the next tick re-adds the warming band. There is no `repair_cooler` action. `source-verified`.
+- **F3 (LOW):** `service_cooler` is all-or-nothing at a flat `COOLER_SERVICE_COST_CENTS` (`animal-care.ts:1788-1822`); a cash-poor agent cannot buy a partial capacity tier. `source-verified`.
+
+## Fixes
+
+- Add `action=repair_cooler` that writes the same persisted seam `coolerFailure` reads (or expires the event), and attach `enablingTool: 'manage_dairy action=repair_cooler'` to the `COOLER_FAILURE` dump notice/result.
+- Add a bounded `partial` service fraction installing `requiredCoolerCapacityCPerTick(ambientC) × fraction` at a proportionally reduced cost.

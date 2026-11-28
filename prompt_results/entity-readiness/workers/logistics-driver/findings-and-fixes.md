@@ -1,21 +1,21 @@
 # Findings and fixes — Logistics driver
 
-Evidence classes: every finding is **source-verified** unless marked otherwise. No runtime probe was executed; nothing here is claimed as runtime-probed.
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
-| ID | Severity | Finding | Source evidence |
-|---|---|---|---|
-| LG-01 | Low | Wage band enforced only when `context.catalog` present. | `tools/registry/labor.ts:429` |
-| LG-02 | Medium | Fuel reserve and queue wait are enforced in the load path but not fully surfaced as pre-commit observation numbers. | `engine/machinery.ts:1120; observe.ts` |
-| LG-03 | High | Night −12 recovery is conditional; an overtime driver may not recover, compounding fatigue-driven no-show/injury risk. | `labor-system.ts:1015-1025` |
-| LG-04 | Medium | Night settles to `wagesPayableCents`; cash moves only via `pay_payroll`. | `labor-system.ts:1052` |
-| LG-05 | Low | `labor-management.ts` (American) does not exist; British module is live. | `engine/labour-management.ts:22` |
-| LG-06 | High | No fixed-seed 365-day run authorized; hired-driver profitability unprobed. | `source-only` |
+| ID | Severity | Status | Evidence class | Finding | Source evidence |
+|---|---|---|---|---|---|
+| LG-01 | Low | open | source-verified | `logistics` wage band 1700–3000¢/hr is enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[logistics]='logistics'`; when dispatcher context omits the catalogue the fallback constraint is only `0 < wage <= 10000`, so a caller can set an out-of-band rate. | `src/farmbench/tools/registry/labor.ts:429-469`; `src/farmbench/engine/labour-management.ts:139-146`; `src/farmbench/catalog/data/labour/labour.json:3-24` |
+| LG-SEAM | Low | open | source-verified | Production specialty/comp/authority state persists on `state.workerSeams[].specialty`, not on `WorkerState` as the prompt wording implies; `WorkerState` carries role/skill/wage/fatigue/hire stamps only. | `src/farmbench/engine/workforce.ts:247-249,930-950`; `src/farmbench/engine/labor.ts:23-72` |
+| LG-03 | Medium | partially-fixed | source-verified | Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is still skipped for overtime workers (`cycle.overtimeHours > 0`), injured hands, and hands with outstanding `nightWorkExposure` (`+5` per exposure instead). The earlier claim that *any* booked order hours suppress recovery is fixed. | `src/farmbench/engine/labor-system.ts:876-893,1010-1044`; `src/farmbench/engine/labor.ts:104-108,143` |
+| LG-04 | Medium | open | source-verified | Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extendedSystems.labourManagement`, not posted; however injury comp claims are now posted to ledger/insurance at Night (a recently fixed nuance). | `src/farmbench/engine/labor-system.ts:1052-1056,1107-1154,1193-1221`; `src/farmbench/tools/registry/labor-payroll.ts:19` |
+| LG-05 | Low | open | source-verified (documentation drift) | `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; the single live hiring authority is `src/farmbench/engine/labour-management.ts` (British spelling) plus the tool handlers. Keep the old citation visible as drift. | `src/farmbench/engine/labour-management.ts:22,514,717` |
+| LG-06 | High | open | source-only | No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts are dated evidence, not proof of today's source. | `source-only; no runtime evidence` |
 
 ## Fix proposals and regression scenarios
 
-- **LG-01** — Fix: Require catalog in dispatcher context. Positive regression: Hire logistics at 3000¢ succeeds. Negative regression: 3001¢ returns WAGE_OUT_OF_BAND.
-- **LG-02** — Fix: Add pre-commit readouts to `buildObservation`. Positive regression: A low-fuel load is refused with a specific code. Negative regression: A refused load debits no fuel.
-- **LG-03** — Fix: Apply recovery unconditionally to surviving hands. Positive regression: An 11h driver sheds 12 fatigue at Night. Negative regression: An injured driver stays unavailable.
-- **LG-04** — Fix: Document two-phase settlement. Positive regression: `pay_payroll` debits cash once. Negative regression: Zero payable posts nothing.
-- **LG-05** — Fix: Update stale citations. Positive regression: British module resolves. Negative regression: American module absent.
-- **LG-06** — Fix: Authorize a seeded dispatcher probe. Positive regression: Seeded run reaches terminal state. Negative regression: Guard paths fail safely.
+- **LG-01** — Fix: Make the labour catalogue mandatory in the dispatcher context (or have `hire_worker.invoke` fail closed with `CATALOG_REQUIRED` when `bands` is absent); keep `ROLE_WAGE_BAND[logistics]` as the single band key. Positive regression: Hire `logistics` at 3000¢ with catalog → OK; at 3001 → `WAGE_OUT_OF_BAND`. Negative regression: Without catalog, hire `logistics` at 3200¢ must be refused (currently accepted by generic fallback).
+- **LG-SEAM** — Fix: Correct the doc/prompt wording to cite `workerSeams.specialty`; do not fabricate a `WorkerState.specialty` field. Positive regression: `manage_workforce` specialty assignment writes the seam and a mapped operation binds. Negative regression: No `specialty` key is written onto the raw `WorkerState` object.
+- **LG-03** — Fix: If unconditional recovery is desired, apply `NIGHT_FATIGUE_RECOVERY_POINTS` to all surviving employed hands at Night and charge night-work exposure as a separate additive debit. Positive regression: An 11h (non-overtime) hand sheds 12 fatigue at Night; an overtime hand does not. Negative regression: An injured or night-exposed hand is not returned to availability by the −12 rule.
+- **LG-04** — Fix: Document the two-phase settlement (accrue at Night, debit at `pay_payroll`) and the comp-claim posting in the design doc. Positive regression: One `pay_payroll` call moves the payable to cash exactly once. Negative regression: A second `pay_payroll` call with zero payable posts no cash change.
+- **LG-05** — Fix: Update doc citations to the British-spelling module; keep the legacy citation annotated as drift. Positive regression: `labour-management.ts` exports `hireWorker`/`hireMarketCandidate`/`trainWorker`. Negative regression: No American-spelling module resolves in current source.
+- **LG-06** — Fix: Obtain operator authorization for a minimal fixed-seed public-dispatcher probe and record seed/ruleset/opening scenario/horizon. Positive regression: A seeded run reaches terminal state with intact invariants. Negative regression: Guard paths fail with specific codes and no harness fault.

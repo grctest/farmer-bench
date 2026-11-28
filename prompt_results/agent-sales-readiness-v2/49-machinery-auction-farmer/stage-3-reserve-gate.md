@@ -1,13 +1,7 @@
 # Stage 3 — Reserve gate
 
-**Question.** Does a failed reserve actually block settlement? **Verdict: REAL BLOCK.**
+A failed reserve blocks settlement before any cash move and records a `not_sold` outcome.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `auctionMeetsReserve` (`engine/machinery.ts:1619-1633`) returns false when gross < caller reserve; `auctionHammerWithReserve` (`:1639-1656`) wires it into the realised hammer. `settle_machine_auction` (`tools/registry/machinery-auction.ts:202-219`) branches on `hammer.reserveMet`; on failure it posts the fee and marks the listing `not_sold` (`:247-273`) with `reason:'reserve_not_met'`, returning `OK` with `sold:false`. A second settle attempt on `not_sold` returns `NEEDS_RELIST` (`:137-146`). Seed-1 probe with reserve 99,999,999c produced `sold:false`, `reason:'reserve_not_met'`, gross 980,900c, fee 7,500c and cash −7,500c.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `auctionMeetsReserve` (`machinery.ts:1619-1633`) returns false when `gross < reserve`; `auctionHammerWithReserve` (`:1639-1656`) wraps it. No reserve means unconditional true (`:1626-1628`).
-- `[SV]` `settle_machine_auction` calls the wrapper at `machinery-auction.ts:202-218`; on `!reserveMet` it returns without posting proceeds (`:219-273`), records `status:'not_sold'`, `realisedPriceCents` and `relistCostCents`.
-- `[SV]` A `NEEDS_RELIST` guard (`:140-145`) prevents re-settling a not_sold listing before relisting.
-
-No defect.
+**Fix.** None.

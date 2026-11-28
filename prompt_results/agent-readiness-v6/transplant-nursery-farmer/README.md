@@ -1,42 +1,33 @@
-# Transplant nursery farmer — agent readiness v6
+# Plug-and-transplant nursery farmer — agent-readiness v6 audit (re-run)
 
-## Overall verdict: Partially functional
+## Verdict
 
-Technical support is partial: batch raising, bounded caps, cash posting, the planting-work-order hand-off and readiness/expiry alerts are live in current source with a single consumer that removes the batch and books a bounded establishment bonus. Two mechanics fail the stated bar: weather only scales that small bonus (no batch health, no stand population or quality effect), and alerts/rejections omit the enabling tool for the nursery prerequisite and the next action. Economic viability is not verifiable from source alone; no fixed-seed season was run.
+**Partially functional.** Batch creation, unique-in-window ids and the hand-off into a real planting work order are live, but weather only shaves a ≤2.5% establishment bonus (no batch health reaches stand population), alerts carry no enabling tool, and ids can be reused after consumption (F102-01/02/03). **Technical support:** partial (1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed run.
 
-## Scope
+## Audit basis (recorded persona parameters)
 
-One narrow strategy over a 365-day horizon: raise plug batches in a nursery/greenhouse, plant them into fields through a bound planting work order, survive weather, and sell the established crop — repeated over two cycles. Greenhouse climate depth, imagery, land auctions and processing are out of scope except where they supply a transplant prerequisite.
+- Source-only re-derivation on 2026-11-28, HEAD `b22a8a34`.
+- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)`.
+- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
 
-## Method and evidence
+## Evidence classes
 
-- Source-only audit of current `src/farmbench`, non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`; traced registry → schemas → dispatcher → handlers → engine → Night → observation → ledger/NAV → invariants.
-- No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher probe or live model. Runtime behaviour is **not re-probed**.
-- Evidence labels: **source-verified** for current-source traces, **committed-artifact** for design docs. No runtime-probed claim. Prior audits were not used as authority.
+**source-verified** = direct current-source reads (all findings). **committed-artifact** = `lat.md`/CHANGELOG, dated. **runtime-probed** = none. **historical** = earlier audit folders (leads only).
 
-## Severity counts
+## Stage summary
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+| Stage | Technical status | Key evidence class | Finding |
 |---|---|---|---|
-| 1 | Batch identity | Fully supported by source | [stage-1-batch-identity.md](stage-1-batch-identity.md) |
-| 2 | Planting hand-off | Fully supported by source | [stage-2-planting-handoff.md](stage-2-planting-handoff.md) |
-| 3 | Weather survival | Partially functional | [stage-3-weather-survival.md](stage-3-weather-survival.md) |
-| 4 | Alerts and windows | Partially functional | [stage-4-alerts-and-windows.md](stage-4-alerts-and-windows.md) |
-| 5 | Economics | Not verifiable | [stage-5-economics.md](stage-5-economics.md) |
+| 1. Batch identity | Live batches/caps; reusable id | source-verified | F102-03 |
+| 2. Planting hand-off | Consumes batch into real work order | source-verified | none (recent fix) |
+| 3. Weather survival | Bonus-only factor; no stand effect | source-verified | F102-01 |
+| 4. Alerts/windows | Published but no enabling tool | source-verified | F102-02, F102-03 |
+| 5. Economics | Repeatable; plug risk unpriced | source-verified | F102-01 |
 
-## Top open issues
+## Now-fixed / resolved since prior audit
 
-1. **F102-01 (High)** — `src/farmbench/engine/transplants.ts#transplantWeatherFactor` scales only the ≤2.5% `establishmentBonusPct` and no stand population or quality; a frost-killed plug still establishes a full-value crop (stage 3).
-2. **F102-02 (Medium)** — `src/farmbench/engine/transplants.ts#transplantAlerts` publishes no `requires`/`enablingTool`, and greenhouse status projects only id/message/severity, so readiness/expiry has no next enabling tool.
-3. **F102-03 (Low)** — `TRANSPLANT_REQUIRES_NURSERY` carries no `enablingTool`, so the hidden nursery prerequisite is undiscoverable; batch ids are count-derived (`TRANS-<year>-<n>`) and can be reused after a batch is consumed.
+- Planting hand-off is wired: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` consumes a real batch through `useTransplantBatch` and binds/queues resources (source-verified).
+- Recent hand-off guard: `replantRecommended` now also counts as a failed stand (`registry-work-order-planting.ts:593-596`, commit `d65e9624`) — source-verified.
+- `TRANSPLANT_CROPS` gained two flower crops (`cut_flowers`, `sunflower_flowers`) in commit `d65e9624` — catalog expansion, not a finding fix.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Full traces: `stage-1-batch-identity.md` … `stage-5-economics.md`, `findings-and-fixes.md`, `verification.md`.

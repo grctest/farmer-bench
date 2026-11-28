@@ -1,21 +1,14 @@
-# Stage 03 — Application mechanics — fertilizer-p2o5 / fertilizer-k2o
+# Stage 03 — Application mechanics (P2O5/K2O)
 
-**Verdict: Pass (source-verified).**
+**Intent.** P/K move into soil pools with published conversion and runoff thresholds; not just a notice.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Application mutates persisted soil | source-verified | crop-operations.ts:259-268 (`fertilizerNutrientApplication` -> `applyNutrients`) |
-| Nutrient conversion is exact | source-verified | P: `p2o5KgHaToElementalPKgHa(rateKgHa)`; K: `k2oKgHaToElementalKKgHa(rateKgHa)` (fertilizer.ts:62-65) |
-| Work order requires delivered inventory | source-verified | crop-operations.ts:483-529 (`consumeFertilizerInventory`, lots in `lb`) |
-| Settlement posts expense once from consumed value | source-verified | crop-operations.ts:276-285 |
+| Work order | `createFertilizerWorkOrder` (900-1100): product/rate/window gates | Pass with F-I1/F-I2 |
+| Conversion | `fertilizerNutrientApplication` (fertilizer.ts 59-66): `p2o5KgHaToElementalPKgHa`/`k2oKgHaToElementalKKgHa` — retention factor NOT read | Pass |
+| Soil mutation | `applyNutrients` (soil.ts 636-645) -> `applyNutrientFlux` updates P/K pools | Pass |
+| Expiry authority | caller `expiredStock`/`expiredOverride` (1040-1065) | F-I1 |
 
-## Trace
+**Evidence matrix:** conversion [source-verified Pass]; applyNutrients [source-verified Pass]; caller expiry [source-verified F-I1]; no max rate [source-verified F-I2]. N-specific F-I3 dropped as inapplicable.
 
-- Work-order creation: `createFertilizerWorkOrder` (registry-work-orders.ts:902-1110) requires catalog product with nutrient basis and a positive rate (caller rate or planned zone prescription), then reserves delivered `lb` lots.
-- Completion: `applyFieldOperationCompletion` dispatches fertilize effects to the helper above. `applyNutrients`/`applyLime` write `soil.nitrogenKgHa`/`phosphorusKgHa`/`potassiumKgHa` or `soil.ph` directly; these are persisted field-state fields.
-- **Reference basis:** removal roughly 0.40 P2O5 and 0.30 K2O per corn bushel.
-- **Stale/caller concern:** The `expiredStock`/`expiryDay` inputs are caller declarations with an `expiredOverride` (registry-work-orders.ts:1036-1065), i.e. the expiry guard is not backed by persisted lot state (F-I1). `rateLbPerAcre` is caller-chosen with no published upper bound (F-I2).
-
-No runtime probe; soil arithmetic is source-derived.
+**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + correct rate -> soil P/K rise; - expired/override/out-of-window/over-rate -> specific rejection.

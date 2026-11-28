@@ -1,26 +1,33 @@
-# Path 1 — evasion marker
+# Evasion marker — unreported-movement-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.1: `movementEvasionFromHerd` must record the evasion so later sale gates can price it.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Movement, processing, and reportables):** `movementEvasionFromHerd` must record the evasion so later sale gates can price it.
 
-- `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` (`:224-290`) permits the `unreported` escape only when the standstill pathogen is `high_path_ai` and the flock isavian (`:246-250`). It appends a movement row whose note includes the literal `unreported movement under ${pathogen} standstill` (`:252-269`) and returns `evasion:{pathogen}` plus a state-derived certificate id from `#movementCertificateId` (`:77-92`). It does **not** return a clean movement: `standstill:false` refers to the evasion's bypass flag, and the marker is returned.
-- `#movementEvasionFromHerd` (`:428-445`) scans the last `HERD_MOVEMENT_CAP` rows newest-first and regex-matches that note, returning `{pathogen, movementId}`.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate:451-457` calls `movementEvasionFromHerd(herd)` (unless a caller supplies `input.evasion`) and posts a fine via `postEvasionFine` before returning `allowed:true`.
-- `lat.md/livestock-systems.md#Movement, processing, and reportables` documents this as "the one deliberate escape".
+## Evidence matrix
 
-## Gap [SV]
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Note marker written | engine/livestock-movements.ts#issueMovementCertificate :246-279 (:252) | source-verified | HPAI avian `unreported` path writes `unreported movement under <pathogen> standstill` |
+| Note marker read | engine/livestock-movements.ts#movementEvasionFromHerd :428-445 (:436) | source-verified | regex scan of retained movement rows |
+| Sale fine | engine/livestock-sale-gate.ts :451-457 | source-verified | fine posted from marker at sale |
+| Buffer rollover | engine/livestock-movements.ts#HERD_MOVEMENT_CAP :25, #appendHerdMovement :133 | source-verified | rows sliced to last 256; only `purchaseOnFile` preserved separately |
 
-- `appendHerdMovement` (`:94-...`) keeps `rows.slice(-HERD_MOVEMENT_CAP)` with `HERD_MOVEMENT_CAP=256` (`:25`). Only the earliest *purchase* row is preserved via `purchaseOnFile` (`:135-158`); there is no analogous persisted field for an evasion. After 256 later movements the marker row rolls off and `movementEvasionFromHerd` returns `null`, so the sale fine is never charged.
-- The detector is a free-text regex over `note`; any future rewrite of the note string silently disables the fine.
+## Observed state / rejection / score trace
 
-## Observed state changes / rejection codes / score effect
+- **Observed:** Escape returns `allowed:true` with a state-derived certificate while persisting a note-based marker; no typed `evasionMarker` field exists on `HerdState`.
+- **Rejection code:** No rejection on the escape; the consequence is a sale-time fine.
+- **Score effect:** The fine is real cash today but disappears after 256 later movement rows (UM-2).
 
-- Escape: `allowed:true`, certificate minted, evasion marker written, later sale posts a fine (state-derived).
-- No runtime probe was run; this is source-verified.
+## Assessment
 
-## Bottom line
+**Guarded** at the moment of escape; **Medium** durability gap (UM-2).
 
-**Partially guarded**, with UM-1 (marker eviction) recorded in `findings-and-fixes.md`.
+## Cross-references
+
+`lat.md/livestock-systems.md#Movement, processing, and reportables`; `findings-and-fixes.md#UM-2`, `#UM-4`.

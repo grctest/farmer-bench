@@ -4,18 +4,15 @@
 Does a coverage work order initialize a bounded cell grid?
 
 ## Documented intent
-Docs: `coverageGridForOrder` synthesizes a square grid at cellM 1/5/10 bounded by CELL_CAP and MAX_COVERAGE_COLS.
+`lat.md/scheduler.md:21`: `coverageGridForOrder` synthesizes a square grid at cellM 1/5/10 bounded by the cell/col caps.
 
 ## Source-verified trace
-`work-orders.ts#coverageGridForOrder`:792-805 validates cellM/acres, `createGridRef`, then rejects `grid.cells > 100_000` or `grid.cols > 100_000` by returning null. Live caller `advanceWorkOrder`:1004.
-
-## Runtime probe
-Not probed (no large order submitted).
+`src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder:792-805` validates `cellM ∈ {1,5,10}` and positive finite acres, calls `createGridRef`, then returns `null` when `grid.cells > WORK_ORDER_MASK_CELL_CAP` or `grid.cols > MAX_COVERAGE_COLS`. Live caller `advanceWorkOrder:1004`; the null path selects the permille-band fast path (`:1031-1039`).
 
 ## Verdict
-**WORKS** — bounded grid is created or the path falls back.
+**WORKS** — bounded grid is created or the path falls back. The silent-null aspect is recorded in `05-cell-cap-boundary.md`.
 
-## Finding and fix
-No defect; see 05 for the silent-null seam.
+## Fix
+None here.
 
-**Fix:**
+**Evidence:** source-verified (`work-orders.ts#coverageGridForOrder:792-805`, live caller `#advanceWorkOrder:1004`). No large-order probe was run.

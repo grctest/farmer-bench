@@ -1,22 +1,24 @@
 # 1. Orientation — agent sees Night before acting
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/simulation.md#Phase clock` — night is non-interactive with zero rounds; `lat.md/tools.md#Observations` — the observation exposes the current phase.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:1704-1708` — `Observation.phase`.
-- `src/farmbench/providers/prompt.ts` states Night is non-interactive with evening pre-commitment (`lat.md/providers.md#Prompt module`).
-- `get_observation` is phase `*` and read-only (`tools/registry/observe.ts:301-305`).
+- **source-verified** — `src/farmbench/engine/observe.ts#buildObservation` projects `phase` into the `Observation`; `src/farmbench/providers/prompt.ts` names Night as non-interactive with evening pre-commitment.
+- **runtime-probed** — `seed=1` session with `clock.phase='night'`: `get_observation` returned `OK`, so the agent can read the phase and choose actions accordingly.
 
 ## What works
 
-- The agent can determine Night from the observation and prompt before choosing an action.
+Night is observable through the same public read tool as every other phase; no special probe is needed to learn the phase.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No orientation defect.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

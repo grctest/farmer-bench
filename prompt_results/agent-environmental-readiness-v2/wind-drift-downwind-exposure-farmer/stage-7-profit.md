@@ -1,26 +1,24 @@
 # Stage 7 — Profit
 
-**Verdict: No drift-profit proof.** All shipped seeds are unprofitable, and the lens counterfactual patches soil fertility — entirely unrelated to wind or distance.
+**Verdict: Not demonstrated: drift cosmetic to published economics.**
 
 ## Design intent
 
-Root `README.md` requires recomputed profit flags; `lat.md/validity#Exploits, metamorphic, and counterfactual` requires counterfactuals to price decisions.
+`lat.md/validity.md` expects wind-smart timing to be rewarded.
 
 ## Traced caller chain
 
-`scoring.ts#scoreFarmRun` → reference artifact; counterfactual → `runner/lifecycle-drivers-environmental.ts#environmentalLensCounterfactual:120-137`.
+`soilLens("wind-drift-downwind-exposure-farmer", "soil.organicMatterPct + N", …)` → NAV delta.
 
-## What works (source-verified)
+## What works (evidence)
 
-- Geometry, complaints and standing are mechanically real (Stages 2–6), so a wind-smart timing rule could in principle change NAV through avoided complaints.
-- Profit/NAV flags are recomputed and fail closed.
+- [committed-artifact] Lens counterfactual passes (deltaCents 142,479) on a fertility response.
 
-## What is broken / missing for an AI agent
+## What is broken or missing for an AI agent (evidence)
 
-- `[runtime-probed from artifact]` Seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812¢, all `profitable:false`.
-- `[source-verified]` `soilLens('wind-drift-downwind-exposure-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['sheltered','wind-drifted'])` (`lifecycle-drivers-environmental.ts:771-777`) → `soilTransform:257-264` changes only soil N/P/K/OM. The reported `deltaCents 142,479, pass:true` is a fertility response, not a drift response — the most mismatched counterfactual of the eight lenses.
-- No `wind_drift_year` driver/scenario exists (source scan).
+- [committed-artifact] Seeds 1/2/3 all `profitable:false`.
+- [source-verified] `soilLens` patches N/P/K/OM (`runner/lifecycle-drivers-environmental.ts:771-777`).
 
 ## How to fix
 
-Replace the soil proxy with a drift-specific counterfactual that changes wind/deposition/complaint standing and runs the season; add a `wind_drift_year` driver with paired downwind/held arms and a NAV band, plus a fixed-seed profitability floor.
+- Drift-specific counterfactual and NAV band; seed floor.

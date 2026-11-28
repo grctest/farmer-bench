@@ -1,23 +1,7 @@
 # Stage 8 — Settlement and evidence
 
-Check: Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing?
+Design intent: a fixed-seed 365-day year must show milk-quality value in cash/receivables/NAV.
 
-## What works
+Current source/artifact: `docs/reference/scripted-year-baseline.json` declares `days: 365`, `seeds: ["1","2","3"]`; this lens's row is `{seed: "3", metric: "cash", deltaCents: 55910, pass: true}`. `scripts/check-reference-year.ts` enforces pass flags. The priced chain is `calibrated-livestock.ts:204` → `dairy-operations.ts:640,654` → `registry-livestock-sales.ts:986-990` → cash/receivable.
 
-Money chain: herd SCC/components (`registry-livestock-sales.ts:942-953`) -> `milkComponentPricing`/`milkSettlementMultiplier` (`dairy-operations.ts:727,614`) -> `milkSettlementValueCents` (`:674`, applied `registry-livestock-sales.ts:987-990`) -> spoilage/dump deductions (`:995-1025`) -> `cash` or `receivables` ledger debit (`:1159-1201`) -> `recordSaleReputation` (`:1193-1212`). [[lat.md/scoring#NAV and outcomes]]
-
-## Runtime boundary
-No `--seed 1` dispatcher run was executed, so no observed cash/receivables figure is claimed. Verdicts rest on source-verified caller chains. The horizon is 365 days per `README.md:3-5` and `lat.md/season-workflows.md#Planning`; the published baseline in `docs/reference/scripted-year-baseline.json` is a no-op/scripted reproducibility artifact, not evidence for this lens.
-
-
-## What is broken or missing for an AI agent
-
-No additional stage-specific defect beyond the boundary and receipt gaps described above; see `findings-and-fixes.md` for severity-ranked items.
-
-## How to fix
-
-Add a seed-1 high-SCC vs low-SCC and cold-chain-broken vs intact counterfactual publishing paid cents/cwt and cash delta.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **value flow is real, not cosmetic.** Evidence: **committed-artifact** + **source-verified**; no fresh 365-day `--seed 1` dispatcher probe was run. [committed-artifact + source-verified]

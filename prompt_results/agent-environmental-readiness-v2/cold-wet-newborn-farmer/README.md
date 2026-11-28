@@ -1,29 +1,32 @@
-# Audit: The cold-wet-newborn farmer
+# Cold-wet-newborn farmer — audit index
 
-## Verdict
+**Lens:** cold, wet weather and neonatal losses — rain/cold/dry bedding deciding newborn survival, with brooders and creep zones protecting young stock. **Verdict: assessments and nightly losses are real, but the protection gates are narrow and the read surfaces hide risk detail — 6 findings (2 high, 4 medium), none resolved since the prior audit.**
 
-**Partially ready.** Cold-wet exposure, brooder and creep assessments are real and wired into the Night herd tick with genuine neonatal head losses and condition effects. The public read surfaces disagree on the bedding-dry window (2 days vs the engine's 7), the brooder/creep branches are species- and calving-gated in ways the tool descriptions do not make clear, and the cold-wet warning can be truncated before the agent sees it.
+Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; no prior finding was resolved (see `findings-and-fixes.md`).
 
-- **Lens:** cold, wet weather and neonatal losses; dry bedding, brooders and creep zones protecting young stock.
-- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
-- **Scope:** neonatal protection only; adult heat load, winter rationing beyond newborns, breeding/genetics and marketing excluded.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — direct read of the cited current source symbol.
+- `[runtime-probed]` — not used (no `bun` runner).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (bedding mismatch) |
-| 2. Cold-wet assessment | [stage-2-cold-wet-assessment.md](stage-2-cold-wet-assessment.md) | Works |
-| 3. Bedding and dry zones | [stage-3-bedding-and-dry-zones.md](stage-3-bedding-and-dry-zones.md) | Partial |
-| 4. Brooders | [stage-4-brooders.md](stage-4-brooders.md) | Partial |
-| 5. Creep zones | [stage-5-creep-zones.md](stage-5-creep-zones.md) | Partial |
-| 6. Mortality settlement | [stage-6-mortality-settlement.md](stage-6-mortality-settlement.md) | Works |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Broken | `get_herd_status` reports bedding dry 5 days too early (H1) |
+| 2 Cold-wet assessment | Works-with-caveat | Assessments real and wired, but exposure detail is hidden (M6) |
+| 3 Bedding and dry zones | Partial | Bedding enforcement real; read window contradicts it (H1) |
+| 4 Brooders | Partial | Coverage real but poultry-only (M3) |
+| 5 Creep zones | Partial | Effective only for the natural farrowing tick (H2) |
+| 6 Mortality settlement | Partial | Losses settle, but cohort fallback can charge adults and notices truncate (M4, M5) |
+| 7 Profit | Works-with-caveat | Protection is consequential but agent visibility is poor |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/livestock#Herds`, `lat.md/nutrient-herd-detail#Body condition and hazards` and `#Reserves and mortality`, `lat.md/environmental-systems`, `lat.md/weather#Daily weather`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/livestock-ration.ts#assessColdWetNewborn` (:1063), `#assessBrooder` (:582), `#assessCreepZone` (:620); `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (:156); `src/farmbench/engine/livestock-tick.ts` (:706-747); `src/farmbench/engine/livestock-depth.ts#bodyConditionScore` (:18).
-- Tools: `manage_livestock` microclimate actions (`src/farmbench/tools/livestock/livestock.ts:85-90`), `perform_animal_care` bedding duty (`src/farmbench/tools/registry/animal-care.ts:308`), `get_herd_status` (`foundation.ts:112`).
+`lat.md/livestock.md#Herds` (11), `lat.md/nutrient-herd-detail.md#Body condition and hazards` (47) and `#Reserves and mortality` (57), `lat.md/environmental-systems.md` (1), `lat.md/weather.md#Daily weather` (7), `lat.md/tool-domains.md#Schema fallbacks` (47), plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-cold-wet-assessment.md`, `stage-3-bedding-and-dry-zones.md`, `stage-4-brooders.md`, `stage-5-creep-zones.md`, `stage-6-mortality-settlement.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings and exact fixes.

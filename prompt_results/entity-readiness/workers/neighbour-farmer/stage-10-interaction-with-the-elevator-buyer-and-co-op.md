@@ -1,30 +1,32 @@
-# Stage 10 — Interaction with the elevator, buyer and co-op
+# Stage 10 — Interaction With The Elevator Buyer And Co Op
 
-**Stage verdict: Partially functional.** NPC competes in the same grain channels and `buildSettlementTicket` is shared; grade/dockage/moisture gates apply through the normal sale path.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | market tools |
-| Reachable | PASS | channel gates |
-| Executed | PASS | handler |
-| Effective | PARTIAL | contested slots partial |
-| Observable and recoverable | PARTIAL | observations partial |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | repeatable |
+| Exposed | PASS | channel tools once |
+| Reachable | PASS | slots reachable |
+| Executed | PASS | NPC competes |
+| Effective | PARTIAL | grade/dockage parity partly |
+| Observable/recoverable | PASS | ticket consistent |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `npc-hansen` distinct: 640 acres, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `catalog/data/competitors/competitors.json:6-16` | source-verified |
-| `buildSettlementTicket` real | `engine/elevator.ts:871` | source-verified |
+| `npc-hansen`: 640 ac, NAV 420000000¢, corn/soybean/winter_wheat, 3 crew, 6 machines, 35% contractor, conservative | `src/farmbench/catalog/data/competitors/competitors.json:4-15` | source-verified |
+| Unified farm+NPC elevator queue with idle cost consumed by a public logistics tool | `src/farmbench/engine/elevator.ts:1211-1240; src/farmbench/tools/registry/logistics.ts:548-574` | source-verified |
+| `buildSettlementTicket` uses persisted truth; get_community/get_reputation reflect state | `src/farmbench/engine/elevator.ts:871; src/farmbench/tools/registry/community.ts:294-362` | source-verified |
 
 ## Full trace
 
-- **Handler.** Sale path enforces grade gates. _[source-verified]_
+- **Engine mutation.** NPC arena competes in shared channels; `buildSettlementTicket` (src/farmbench/engine/elevator.ts:871). _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Neighbour does not bypass grade/dockage/moisture gates.
+NPC competition and settlement are consistent; neighbour does not bypass player grade/dockage gates.

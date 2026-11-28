@@ -1,10 +1,21 @@
-# 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement
 
-The bounded ladder and delta determinism are runtime-proven; the warning and replay verdict are only partly agent-observable.
+A fixed-seed year produces real LOD and delta evidence at the engine level, but the agent sees only a generic notice. `[SOURCE][RUNTIME]`
 
-- `[PROBE]` Evidence collected: LOD ladder outputs (1m/1m/5m with non-null warning at 1e7 cells), `enforceLOD` decisions, delta `[0,6]`/`23441a3e` determinism and round-trip, and `bun test tests/unit/engine/grid-tick-wiring.test.ts` (17 pass, 8,246 expects). The `realism_v1` seed-1 field stayed at 1 m / 16.7 MB, so no live `GRID_LOD_DOWNGRADE` notice was observed — that path is source-verified only.
-- `[PROBE]` Not run: a forced big-field 5 m persisted replay; the prompt's "replay dirty-chunk deltas from a delayed point" was verified at codec level and via the persisted 18-layer commit probe in prompt 08, not by a 365-day delayed season.
-- `[SOURCE]` `lat.md/spatial-internals.md#Level of detail:37` claims the grid tick calls "this guard" (`enforceLOD`) before allocation; the live call is `decideLOD` (`grid-tick.ts:392`), and `lodBriefingWarning` has no caller.
-- `[SOURCE]` `lat.md/design-decisions.md#Evidence over claims:51-57` requires executable evidence; the bounded-ladder and delta codecs satisfy that, the "warning surfaces via lodBriefingWarning" claim does not.
+## Observable
 
-**Works:** bounded, warned-in-state, deterministic, replayable mechanics. **Broken for an agent:** no structured LOD/dirty/delta telemetry in observation, and two doc-named helpers are dead. **Fix:** wire `enforceLOD`, add an `lod` observation block and delta/telemetry fields to `get_grid_status`, and add a regression test for a forced downgrade notice end-to-end.
+- Bounded ladder and non-null warnings (`probeA.ts`, stage 3).
+- Deterministic, checksummed codec with tamper rejection (stage 6).
+- Forced coarsened persisted replay with matching checksums (stage 7).
+- Named suite `bun test tests/unit/engine/grid-tick-wiring.test.ts` → 17 pass / 0 fail (8,246 expects). `[RUNTIME]`
+
+## Not observable / open
+
+- No structured `lodDegraded`, `dirtyCount`, `estMB`, ladder, or delta checksums in `buildObservation` or `get_grid_status` (F3).
+- `enforceLOD`/`lodBriefingWarning` are uncalled by production (F1).
+- `computeDirtyChunks` is bench/test-only (F2).
+- Bench projection uses 12 layers instead of the live 27 (F4).
+
+## Fix order
+
+F3 (telemetry) → F1 (helper wiring/doc) → F2 (codec label) → F4 (bench constant). See [findings-and-fixes.md](findings-and-fixes.md).

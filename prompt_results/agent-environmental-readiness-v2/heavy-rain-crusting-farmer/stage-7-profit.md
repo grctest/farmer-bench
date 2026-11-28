@@ -1,23 +1,10 @@
 # Stage 7 — Profit
 
-**Question**: does a fixed-seed 365-day year reward avoiding or replanting crusting, or is emergence loss cosmetic?
+Does a fixed-seed 365-day year reward avoiding/replanting crusting? Evidence: **[SRC]** + **[RT]** + **[ART]**.
 
-## Structural assessment (source-verified, not a run)
+- Replant economics charge a second seed and labor (`registry-work-order-planting.ts:606+`), and crust loss reaches yield through `crustEmergenceFactor`, so avoiding or recovering a crust event changes settlement. [SRC]
+- No full profit-delta season was run in this re-run (read-only audit, no live provider). The previously reported blockers to a full season are unchanged. [RT]
+- `bun run reference:check` fails on committed seed-2 profit drift (`-26548381 != -26554568`) and golden `noop-run.json` carries `catalogHash e0adb84b…` [ART] vs current `408500d4…` [RT]. These are committed-artifact drifts, not a crust mechanic failure, and were not regenerated. [RT] + [ART]
+- `bun run bench:tick` passes with realism checksum 33.8787, and `node_modules/.bin/lat check` passes (`All checks passed in 40.8s`). [RT]
 
-The crusting mechanic is **not cosmetic**. It changes three settlement-relevant quantities:
-
-1. `emergedPlantsPerAcre` is reduced by `crustingEmergenceLossFraction` (`crop-zones.ts#cropWeatherStress:1444-1458`).
-2. `crustEmergenceFactor` multiplies physical quality in yield settlement (`agronomy.ts:1279`), which flows into graded yield and cash at harvest.
-3. Replanting has a real second seed cost and GDD feasibility gate (`registry-work-order-planting.ts:604-626`, `replantEconomics`), with a reduced yield fraction (0.75) — so the agent faces a genuine economic trade, not a free reset.
-
-A season-level profit comparison was **not executed**; no claim about the sign or size of the net benefit at seed 1 is made here. The public CLI/provider path would be needed (`farmbench smoke --seed 1` or a scripted season), which would write run artifacts outside this output folder and was excluded by scope.
-
-## Conditions that can make the edge unprofitable despite the mechanics being live
-
-- The field-level replant dead-end (stage 5) means an agent using only field-scope `plant` cannot recover a crust-thinned stand at all — the year is forced to accept the loss.
-- The calendar-basis mismatch (stage 4) can trigger a false replant recommendation early, causing a second seed cost on a stand that was actually past the replant deadline.
-- The stale morning rain accumulator (stage 1) can make the agent miss the crust risk until the alert fires after the damage.
-
-## Fix / verification request
-
-After the stage 4/5 fixes land, run two fixed-seed scripted seasons (seed 1, identical actions except `replant: true` on the crust day) and compare terminal NAV via `snapshot()`/`buildLeaderboard` basis. Publish the delta as evidence that avoidance/replant is rewarded; do not assert a profit number from this audit.
+Verdict: the crust/replant loop is live and consequential in source; a measured profit delta remains out of scope for this re-run.

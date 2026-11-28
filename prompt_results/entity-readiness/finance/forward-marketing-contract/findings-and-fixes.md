@@ -1,47 +1,50 @@
 # Findings and fixes — forward marketing contract
 
-Severity scale: Critical / High / Medium / Low as defined in each prompt.
+Severity: **Critical** (core-loop blocker / state corruption / mint / harness crash), **High** (advertised capability dead, materially misleading, exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-## FWD-01 — Term readout prices every contract off the corn quote
+Four findings re-derived on 2026-11-28; none resolved by recent commits.
 
-**Severity: Medium.** **Class: source-verified.**
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| FWD-01 | Medium | source-verified | open | Term readout prices every contract off the corn quote |
+| FWD-02 | Medium | source-verified | open | Force-majeure claim readout is caller-labelled |
+| FWD-03 | Medium | source-verified | open | Next-year delivery omitted from deadline wall |
+| FWD-04 | Low (informational) | source-verified | open | Prompt-cited settlement symbol belongs to specialty contracts |
 
-`tools/registry/quotes.ts#getContractTerms` sets `const spot = marketPrice(state.market, 'corn')` at `quotes.ts:659` and uses it for every row's `spotCents`, then calls `forwardOfferPriceCents(spot)` (`663`). A soybean, oats or flower forward contract therefore shows a corn-derived offer, which can materially mislead the sign/roll decision even though actual settlement uses the contract's own crop basis (`markets.ts:454-460`).
+## Finding detail
+### FWD-01 — Term readout prices every contract off the corn quote
 
-- **Exact fix**: inside the `contracts.map` at `quotes.ts:660`, resolve `marketPrice(state.market, contract.cropId)` (respecting `marketPriceUnit`) and compute `offerCents` per row; keep a single explicit `null`/zero fallback for unquoted crops and publish the crop id used.
-- **Positive regression**: sign a soybean contract; assert `get_contract_terms.spotCents === marketPrice(state.market,'soybean')`, not the corn quote.
-- **Negative regression**: an unquoted crop returns a clearly labelled zero/null spot and the contract price remains state-derived, never caller-supplied.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-## FWD-02 — Force-majeure claim readout is caller-labeled
+`quotes.ts:659` sets `spot = marketPrice(state.market,'corn')` once and uses it for every row's `spotCents`/`offerCents` (`:662-663`). Settlement uses the contract's own crop basis, so a soybean/oats/flower forward shows a corn-derived offer.
 
-**Severity: Medium.** **Class: source-verified.**
+- **Exact fix**: inside `contracts.map`, resolve `marketPrice(state.market, contract.cropId)` and compute `offerCents` per row; publish the crop id used and a labelled null/zero for unquoted crops.
+- **Positive regression**: soybean contract shows soybean spot, not corn.
+- **Negative regression**: unquoted crop returns a labelled zero/null and the contract price stays state-derived.
+### FWD-02 — Force-majeure claim readout is caller-labelled
 
-`quotes.ts:667-671` passes `filed: input['filed'] === true`, `inspectorSignoff: ...`, `weatherRecord: ...` into `forceMajeureClaimStatus`. These are caller-supplied booleans in an otherwise state-derived read tool; an agent can make the readout claim a filed, signed-off claim without persisted evidence. Settlement itself enforces state evidence via `engine/marketing-contracts.ts#appealEvidenceSatisfied` (CA `marketing-channels.md`), so this is a disclosure defect, not a mint path.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-- **Exact fix**: replace the booleans with state lookups over `state.programsState.applications` and recorded notice stamps (the same authority `appealEvidenceSatisfied` reads), and echo caller flags in `ignoredArgs`.
-- **Positive regression**: a state-filed and signed claim yields `not_denied` in the readout.
-- **Negative regression**: caller booleans alone never change the readout; `ignoredArgs` lists them.
+`quotes.ts:667-671` passes `filed`/`inspectorSignoff`/`weatherRecord` booleans from the caller into `forceMajeureClaimStatus`. Settlement enforces persisted evidence via `appealEvidenceSatisfied`, so this is a disclosure defect, not a mint path.
 
-## FWD-03 — Next-year contract delivery omitted from the deadline wall
+- **Exact fix**: derive flags from `state.programsState.applications` and recorded notice stamps; echo caller flags under `ignoredArgs`.
+- **Positive regression**: a state-filed signed claim yields `not_denied`.
+- **Negative regression**: caller booleans alone never change the readout.
+### FWD-03 — Next-year contract delivery omitted from deadline wall
 
-**Severity: Medium.** **Class: source-verified.**
+**Severity: Medium. Status: open. Class: source-verified.**
 
-`tools/registry/finance.ts#namedDeadlines` at `220` skips contracts whose `deliveryYearIndex !== state.clock.yearIndex`. Cross-year delivery is representable in `ForwardMarketingContract` (`markets.ts:166-167`), so those contracts are invisible to `get_upcoming_obligations`/`buildObservation` until the year rolls over.
+`finance.ts:220` skips contracts whose `deliveryYearIndex !== state.clock.yearIndex`; cross-year delivery is representable at `markets.ts:166-167`.
 
-- **Exact fix**: compare absolute day ordinals (`core/calendar.ts#absoluteRunDay`) against the current ordinal and the `horizonDays` window, mirroring the FUT-02 fix.
-- **Positive regression**: on day 350 sign a day-10 next-year delivery; by day 360 `contract_delivery` appears with `enablingTool:'get_contract_terms'`.
-- **Negative regression**: settled contracts (`finance.ts:221`) and deliveries beyond the horizon stay hidden.
+- **Exact fix**: compare absolute day ordinals against current ordinal and `horizonDays`, mirroring FUT-02.
+- **Positive regression**: day-350 signed day-10 next-year delivery appears by day 360 with `enablingTool:'get_contract_terms'`.
+- **Negative regression**: settled and beyond-horizon deliveries stay hidden.
+### FWD-04 — Settlement symbol attribution is stale (informational)
 
-## FWD-04 — Prompt-cited settlement symbol belongs to specialty contracts
+**Severity: Low. Status: open (no code fix). Class: source-verified.**
 
-**Severity: Low (informational).** **Class: source-verified.**
+`contractSettlementCents` lives at `specialty-contracts.ts:169-183` (re-export at `market-sale-paths.ts:98`) and is live for specialty settlement (`markets-specialty.ts:1348`). Forward settlement is owned by `marketing-contracts.ts`. `CONTRACT_FALLBACK_FACTOR=0.8` is at `timing-curves.ts:1036`. All cited symbols exist; the prompt's attribution is stale.
 
-`contractSettlementCents` is defined at `engine/specialty-contracts.ts:169-183` and its only live caller is specialty settlement (`tools/registry/markets-specialty.ts:1348`). Forward settlement is owned by `engine/marketing-contracts.ts` (`signForwardContract`, `settleDueCollections`). `CONTRACT_FALLBACK_FACTOR = 0.8` is defined at `engine/timing-curves.ts:1036` and re-exported at `market-sale-paths.ts:99`; `contractSettlementMode` is at `timing-curves.ts:1024-1062`. All cited symbols exist and are live; the prompt's attribution is stale, not the code.
-
-- **Exact fix**: none required; update audit citations to `marketing-contracts.ts` for forward settlement.
-- **Positive regression**: assert the fallback factor is exactly 0.8 and an unsigned contract mode resolves to `spot_fallback`.
-- **Negative regression**: a signed contract settles at contract terms, not the 0.8 fallback.
-
-## Verified capabilities (no finding)
-
-Four statuses (`markets.ts:149-153`), engine-set price with caller keys rejected (`markets.ts:435-445`), unique contract records with delivery/payment dates, delivery-miss penalty (`market-system.ts:721`), buyer default haircut and remembered reputation (`marketing-contracts.ts:941,1281`), appeal path, 16 lien guard call sites, day-306 covenants, and durable ledger/NAV. All **source-verified**; none runtime-probed.
+- **Exact fix**: none in code; update audit citations.
+- **Positive regression**: fallback factor is exactly 0.8 and an unsigned mode resolves to `spot_fallback`.
+- **Negative regression**: a signed contract settles at contract terms, not the fallback.

@@ -1,19 +1,37 @@
 # Stage 6: Pasture terms — flex and crop-share lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Fully functional** for lease mechanics (rotation belongs to another loop).
+Technical support: **Fully functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Two bases, mutual exclusivity | `REQUIRED_TOOL_ARGS.lease_pasture=[['acres','animalUnitMonths','animal_unit_months'],['rateCentsPerAcre','rate_cents_per_acre','rateCentsPerAum','rate_cents_per_aum']]` `tools/registry.ts:302-310` | source-verified | pass |
-| AUM conversion | `grazingLeaseCents` `parcel-transfers.ts:208`, called `registry/leases.ts:1026` | source-verified | pass |
-| Agreement + field binding | `lease_pasture` handler `registry/leases.ts:942+` → `createLeaseAgreement` with `basis`/`animalUnitMonths`/`pastureFieldId` `lease-engine.ts:158-219` | source-verified | pass |
-| Later rent settlement | fixed/grazing excluded from share path; rent via `leaseRentNight` | source-verified | pass |
+| Per-acre / per-AUM schema | `tools/registry/leases.ts#lease_pasture:942-1141` | source-verified | pass |
+| Mutual exclusivity / conversion | `engine/parcel-transfers.ts#grazingLeaseCents` | source-verified | pass |
 
 ## Complete trace
-- **Tool**: `lease_pasture` (leases, M/A/E), schema keys `acres`, `animalUnitMonths`, `rateCentsPerAum`, `rateCentsPerAcre` per fallback.
-- **Engine**: `grazingLeaseCents` engine-derived; caller cannot name rent amount.
-- **Observation**: `get_lease_status` reports basis and AUM/acres.
+- **Public tool/schema**: `lease_pasture` with `acres`+`rateCentsPerAcre` or `animalUnitMonths`+`rateCentsPerAum`.
+- **Registration/availability**: Eligible field; cash.
+- **Handler**: Handler → `createLeaseAgreement` / `grazingLeaseCents`.
+- **Engine mutation**: Materializes field; bounded rate/AUM.
+- **Scheduler/Night caller**: Rent at Night.
+- **Persisted state/invariants**: Duplicate-lease/bounded ids.
+- **Observation/alert**: Status reflects pasture lease.
+- **Ledger/NAV settlement**: Rent posts at installment.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: All gates pass for this tool.
+
+## Findings
+No open findings. `lease_pasture` (acres+rate OR AUM+rate), mutual exclusivity, AUM conversion, field binding/materialization, later rent settlement. Source-verified.

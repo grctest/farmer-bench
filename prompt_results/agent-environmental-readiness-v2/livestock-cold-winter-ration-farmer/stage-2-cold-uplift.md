@@ -1,17 +1,28 @@
-# Stage 2 — Cold uplift
+# Stage 2 — Cold uplift: do per-species uplifts raise demand under freezing weather?
 
-**Question:** do `RUMINANT_COLD_UPLIFT` / `MONOGASTRIC_COLD_UPLIFT` raise per-species demand under freezing weather?
+Purpose: verify `RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT` are real and reached. **Verdict: real, but only inside the winter-season guard.**
 
-## Source-verified mechanics
+## Design intent
 
-- Constants: `RUMINANT_COLD_UPLIFT = 0.12`, `MONOGASTRIC_COLD_UPLIFT = 0.2` (`src/farmbench/engine/grazing.ts:94-96`), described as plan-05 midpoints (+8–15% / +15–25%).
-- `winterRationForHousing` applies `uplift = tMinC < 0 ? (ruminant ? 0.12 : 0.2) : 0` to hay and silage kilograms per head per day (`grazing.ts:472-490`). Ruminants are beef_cow_calf, dairy_cow, sheep, feedlot.
-- The tick calls `winterRationForHousing` with regime-aware tMin (`src/farmbench/engine/livestock-tick.ts:993-998`) and uses its stored-feed total as `feedNeedPerHead` (`:999-1003`).
-- Fallback path: when a winter species has no stored hay/silage amount and `tMinC < 0`, the tick multiplies the baseline ration by `(1 + uplift)` (`livestock-tick.ts:1036-1046`).
+`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/weather.md#Daily weather`:7.
 
-## Gaps / broken
+## Source verification
 
-- Both paths are inside `if (winterActive && headAfterFox > 0)` (`livestock-tick.ts:992`). A hard freeze during the pasture growing season (e.g. days 1–60 or 300–330 depending on `isPastureGrowingSeason`) produces **no cold uplift at all** — the comment at `:978-982` claims "other species keep the baseline ration with a cold uplift below 0 C," but that branch is unreachable outside winter.
-- The uplift is a flat step at 0 °C; there is no severity scaling for −20 °C versus −1 °C beyond the separate wind-chill penalty.
+- `grazing.ts:459-499` applies `RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT` when `tMinC < 0` in `winterRationForHousing` `[source-verified]`.
+- `livestock-tick.ts:983-1046` applies stored ration/uplift only when `winterActive = !isPastureGrowingSeason(cropYearDay)`; the `else if (tMinC < 0)` fallback at `:1033` is inside that guard (M4) `[source-verified]`.
 
-**Verdict:** works within winter; freezing shoulder-season days are not uplifted. **Runtime-probed: none.**
+## What works
+
+A winter freeze raises feed need per head through species-specific uplifts, consuming reserves in the nightly tick.
+
+## What is broken or missing for an AI agent
+
+- **M4:** a hard freeze during the growing season produces no uplift despite the inline comment promising one `[source-verified]`.
+
+## How to fix
+
+Hoist the `tMinC < 0` uplift branch out of `winterActive`. See `findings-and-fixes.md` M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

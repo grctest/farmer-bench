@@ -1,27 +1,34 @@
 # Stage 2 — Work enabled and compatibility (TMR mixer wagon)
 
-Capabilities are real work-order gates, not catalog strings; the following rows trace the binding path for this entity.
+All applicable gates were located in current source for this stage.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Capability list | source-verified | `equipment.json:910-935` lists `construct`. |
-| Configure gate | source-verified | `engine/machinery.ts:701-794` `checkMachineConfigure` enforces tractor horsepower (`:729-743`), operation membership (`:744-755`) and header mount (`:759-770`), and charges 0.5 h attach + 1 h header switch at 8 kph (`:771-793`). |
-| Per-machine binding gate | source-verified | `engine/scheduler/machine-capability.ts:814-860` rejects a bound machine whose own catalog row lacks the operation; the fleet-wide fallback is gone for construct. |
-| Work-order activation | source-verified | `tools/registry-work-order-activation.ts` calls the same capability verdict; haul activation adds `haulComplianceVerdict` (`:613-625`). |
-| Mix route | source-verified | `tools/registry/inputs.ts:750-826` selects a delivered, serviceable `tmr_mixer`, refuses a non-mixer with `NO_CAPABLE_EQUIPMENT` and names the enabling tool. |
+| Construct seam | source-verified | `checkMachineConfigure` (`:701-763`) enforces the 75 hp floor; `mix_tmr` (`inputs.ts:585+`) is the real ration handler. |
+| No shadow | source-verified | One `construct` registration exists in `tools/registry/machinery-repair.ts`/`machinery.ts`; no second `mix_tmr` entry was found. |
 
 ## Complete trace
 
-- **Exposed** — single `tmr_mixer` row and one work-order tool per operation; no shadow registration.
-- **Reachable** — phase M/A/E; operator/tier/capability prerequisites are state-derived.
-- **Executed** — activation calls the shared capability verdict and writes a bound work order.
-- **Effective** — completion mutates field lot / structure / herd state through the matching engine applier.
-- **Observable** — status and rejection codes disclose the bound machine and enabling tool.
-- **Settled** — work-order costs post once through `postWorkOrderCosts` (`scheduler/index.ts:2098-2110`).
-- **Repeatable** — idempotent completion keys; a repeated activation is refused.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Fully functional**
+## Stage-specific symbols
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
+
+## Findings carried by this stage
+
+None.
+
+## Stage verdict
+
+**Fully functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

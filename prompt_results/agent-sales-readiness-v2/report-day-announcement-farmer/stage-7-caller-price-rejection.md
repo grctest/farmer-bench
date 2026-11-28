@@ -1,35 +1,34 @@
-# Stage 7: Caller-price rejection
+# Stage 7 — Caller-price rejection
 
 ## Claim under audit
 
-Can the agent sell at the engine post-report quote with forged prices rejected?
+Can the agent sell at the engine-derived post-report quote, with any forged caller price rejected?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
-| Engine quote read | source-verified | `counterpartySalePriceCents` reads `marketPrice(state.market, crop)` after the report step. |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `markets-tool-sell-spot.ts:365-368` | source-verified | `rawQuote = marketPrice(...)`, engine-controlled |
+| `markets-tool-sell-spot.ts:194` | source-verified | `ignoredArgs` with reason 'spot price is engine-controlled' |
+| `markets.ts#spotQuoteForLot` | source-verified | caller price capped at 2× authoritative quote; sample grades always engine quote |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Rejection | `sell_spot` price args | n/a | `CALLER_PRICING_IGNORED` on price args | n/a | state untouched | specific code | no cash | `markets-tool-sell-spot.ts:187-199` | source-verified |
+| Guard | forged price arg | markets tools | ignored, not applied | n/a | state unchanged by label | `ignoredArgs` in `data` | settlement at engine quote | `markets-tool-sell-spot.ts:194,365-368` | source-verified |
+
+The announcement-driven close is derived from persisted state; no caller argument can set it. No finding.
 
 ## Verdict
 
-**Fully functional (source).** No runtime probe.
-
-## Findings raised by this stage
-
-No new finding at this stage.
+**Fully functional (source)**. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: forged `priceCents` rejected. Negative: forged price settles; test must fail.
+Positive: two sales differing only by caller price settle identically. Negative: a forged price changes cash; test must fail.
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

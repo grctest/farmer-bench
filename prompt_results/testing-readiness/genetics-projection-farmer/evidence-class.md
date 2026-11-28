@@ -1,27 +1,30 @@
-# Path 5 — evidence class of every claim
+# Evidence class — genetics-projection-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5 / `lat.md/design-decisions.md#Evidence over claims`: every claim must be labelled source-verified or runtime-probed, never inferred from a helper.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## Evidence ledger for this folder
+**Design intent (lat.md/design-decisions.md#Evidence over claims):** Every claim must be labelled source-verified or runtime-probed, never inferred from a helper.
 
-| Claim | Class | Basis |
-|---|---|---|
-| Projection returns a large surviving herd from extreme inputs | **RP** | `probe3.ts`: 300 → 497 projected head over 3 years at 0.9 cull rate |
-| Projection does not mutate its input | **RP** | same probe: input cohorts unchanged `[100,100,100]` |
-| `selectMatings` returns recommendations only | **RP + SV** | probe returned one recommendation object; tool handler `registry-livestock-depth.ts:236-240` returns it as data |
-| `projectHerdStructure` has zero live callers | **SV** | repository-wide symbol search: definition only |
-| `survivorsAfterDays` is a re-export with no tick caller | **SV** | `calibrated-livestock.ts:105`, only consumer `livestock.ts:8` |
-| `settleMortality` is the sole head-loss writer | **SV** | `livestock-tick-helpers.ts` + `livestock.md#Herds:19` |
-| Timed AI/embryo transfer are the real interventions | **SV** | `advanced-reproduction.ts` + `lat.md/livestock-systems.md#Advanced reproduction:99-103` |
-| Inventory/NAV after a tick | **SV** | `tick.ts#runTick`, `scoring.ts#scoreFarmRun`, `invariants.ts:104`; no tick probe run |
+## Evidence matrix
 
-## What was explicitly NOT run
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Policy applied | This folder's README and all path docs | runtime-probed + source-verified | pure-function probe recorded; no full-run inference claimed |
 
-- No `createRun`, `invokeTool`, Night-tick or season probe; no `--seed 1` simulation; no model provider.
-- No claim in this folder is based on "the helper exists, therefore the mechanic runs". Where a helper is unwired, it is recorded as such.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** The probe establishes purity only; it does not establish settlement or runtime success.
+- **Rejection code:** n/a
+- **Score effect:** No score claim is made from advisory output.
 
-**Guarded** on evidence discipline. This page is the audit's own provenance record.
+## Assessment
+
+**Guarded.** Evidence classes are stated on every claim in this folder.
+
+## Cross-references
+
+`lat.md/design-decisions.md#Evidence over claims`; `lat.md/testing-readiness.md#Guard coverage`.

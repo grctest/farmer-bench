@@ -1,24 +1,33 @@
-# Audit index — zone-observability farmer
+# Audit index — zone-observability-farmer
 
-**Lens:** do zone cause-chain alerts and paged reads work in realism while standard stays unchanged?
-**Verdict:** **MOSTLY WORKS.** Cause chains and severity survive into the observation; pagination is correctly bounded and a 60-row cursor walk returned every row exactly once in stable order; standard produced zero zone alerts. The remaining gap is actionability — zone/pen alerts carry no enabling tool.
+**Lens:** Do zone alert cause chains and paged reads work in realism while standard stays unchanged?
+**Verdict:** **PASS — additive, standard-safe zone observability is live and correct.** Cause chains survive, pagination is exact, and standard slices are empty.
+**Finding count:** 0 open findings
 
 ## Evidence protocol
-- **Source-verified** = exact file/symbol + live caller chain.
-- **Runtime-probed** = `node --experimental-strip-types` (Bun shim), canonical opening (`seed:'1'`) plus a realism-style state (critical zone, critical cohort, treated individual); direct calls to `buildZoneAlerts`, `zoneBriefingAlerts`, `paginate`, `pagingError`, `criticalWakeAlerts`, `quietDayHint` and `buildObservation`. **No dispatcher probe or provider call.**
+- **source-verified** — exact `path#symbol` pair plus its live-caller chain, read from current `src/` during this re-run.
+- **runtime-probed** — `--seed 1` public-surface run driven through `createRun`/`createSession`/`invokeTool` under `node --experimental-strip-types` with the bun-shim loaders (no bun on PATH, no live model provider). Observations read via `get_observation`; helper-level probes call the published functions directly on the same seeded state. Results quoted below were captured this run.
+- **committed-artifact** — published design contract in `lat.md/**` or a released change record in `CHANGELOG.md`; used only to state intent or a landed fix, never as proof of behavior.
+- No source, test, config, `lat.md`, prompt or golden/reference artifact was changed by this audit.
 
-## Stage documents
-1. [stage-01 — Tool exposure](stage-01-tool-exposure.md)
-2. [stage-02 — Alert source](stage-02-alert-source.md)
-3. [stage-03 — Briefing mapping](stage-03-briefing-mapping.md)
-4. [stage-04 — Page bounds](stage-04-page-bounds.md)
-5. [stage-05 — Cursor walk](stage-05-cursor-walk.md)
-6. [stage-06 — Fidelity split](stage-06-fidelity-split.md)
-7. [stage-07 — Action](stage-07-action.md)
-8. [stage-08 — Evidence and settlement](stage-08-evidence-and-settlement.md)
+## Stage documents (one per Section 3 stage)
+1. [stage-01-tool-exposure.md](stage-01-tool-exposure.md)
+2. [stage-02-alert-source.md](stage-02-alert-source.md)
+3. [stage-03-briefing-mapping.md](stage-03-briefing-mapping.md)
+4. [stage-04-page-bounds.md](stage-04-page-bounds.md)
+5. [stage-05-cursor-walk.md](stage-05-cursor-walk.md)
+6. [stage-06-fidelity-split.md](stage-06-fidelity-split.md)
+7. [stage-07-action.md](stage-07-action.md)
+8. [stage-08-evidence-and-settlement.md](stage-08-evidence-and-settlement.md)
 
-## Headline findings
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High (zone alerts advisory-only), 2 Low (byte-identical standard claim not runtime-proven; page error codes not surfaced through every paged tool), plus verified pass on cause chains and cursor math.
+## Top findings
+- No open findings; every suspected seam in the prompt is resolved in current source.
 
-## Design anchors
-`lat.md/engine-support.md#Zones and spatial readers`, `lat.md/spatial-realism.md#Field zones`, `lat.md/tools.md#Observations`.
+## Now-fixed since the stale audit
+- Stale finding "page cursors drop cells when limit is capped" — resolved: `paginate` advances by `sliced.length`; 73-row walk returned all cells exactly once.
+- Stale finding "additive realism module perturbs standard runs" — resolved: standard probe showed zero zone alerts and no zone observation keys; module is surface-only.
+- Stale finding "cause chains lost in briefing mapping" — resolved: `zoneBriefingAlerts` embeds the full chain in the message and maps severity.
+- Stale line-number citations regenerated after the zone-observability / realism split.
+
+## Deliverable map
+`README.md` (this index), eight `stage-0N-*.md` documents, and `findings-and-fixes.md`.

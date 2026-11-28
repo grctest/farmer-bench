@@ -1,26 +1,28 @@
-# Stage 10 — Interaction with elevator, buyer and neighbour state
+# Stage 10 — Interaction with the elevator, buyer and neighbour co-op state
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Shared `buildSettlementTicket` | `src/farmbench/engine/elevator.ts:871-935; src/farmbench/tools/registry/community.ts:572-577` | source-verified |
-| `getBuyerStanding` | `src/farmbench/engine/buyer-standing.ts:63-108` | source-verified |
-| Grain-handling truth | `src/farmbench/tools/registry/community.ts:463-577` | source-verified |
+| Co-op delivery uses `buildSettlementTicket` | `src/farmbench/tools/registry/community.ts:572-577` | source-verified |
+| Shared graded quote `spotQuoteForLot` | `src/farmbench/tools/registry/community.ts:526` | source-verified |
+| `buyerStandingBlock` shared with other outlets | `src/farmbench/engine/buyer-standing.ts:129-136` | source-verified |
+| Co-op neighbour and channel share standing | `src/farmbench/tools/registry/community.ts:680-685` | source-verified |
+| `npc-prairie` distinct | `src/farmbench/engine/negotiation.ts:39`; `competitors.json:32` | source-verified |
 
 ## Complete trace
 
-- Co-op delivery uses the same shrink/drying/grade quote/ticket as spot elevator; caller premium/price ignored.
-- Neighbour `neighbour-coop` and buyer `coop_contract` share mirrored deltas; `npc-prairie` gets no member terms.
-- No bypass where co-op sale skips grade/moisture gates.
+- Co-op and spot-elevator outlets both use the graded quote and settlement-ticket math; no caller-supplied premium bypasses grade truth (`ignoredArgs` at `:423-428`).
+- Buyer standing and blacklist are shared authorities (`buyer-standing.ts`), so `npc-prairie` does not inherit member terms.
+- Co-op neighbour standing is mirrored after delivery; generic `trade_with_neighbour` can still bypass the channel (NB-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Both channels enforce the same persisted grade/moisture truth.
-- The competing NPC is `npc_farm` and cannot receive the premium.
+- No grade/dockage bypass — yes. Shared standing — yes. Competitor separation — yes.
 
 ## Findings raised here
 
-- CR-01 (Medium)
+- NB-01 (Medium).

@@ -1,47 +1,41 @@
-# Stage 2: Best and worst assignment and working conditions
+# Stage 2: Best/worst assignment and working conditions
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
-
-**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-owner`, owner-only farm, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Owner_operator band | OWNER_OPERATOR_BANDS (labor.ts:289-292) from catalog/data/labour/labour.json owner_operator | source-verified | maxHoursPerDay 12, overtimeMultiplier 1.5; source of truth is the catalog |
-| 12 h cap and overtime | withinOperatorDailyShiftCap (labor.ts:337-348); updateWorkerDay (:112-132) | source-verified | hours <= shift*1.5 gate; pay = regular + overtime x multiplier |
-| Zero hired farm | crewStrategyHint (labour-management.ts:159-166); phaseCapacity (scheduler/capacity.ts:298) | source-verified | solo run explicitly viable, owner capacity still contributes |
-| Skill and exemption | workerSkillFactor (workforce.ts:1114); operatorQualifiedForOperation owner branch (scheduler/index.ts:270-296) | source-verified | owner bypasses hired specialty/cert floors but not fatigue, injury or haul CDL gate |
-| Fatigue accrual | fatigueGainForHours / updateWorkerDay (labor.ts:104-109,112-132) | source-verified | 5 points per hour above 8, clamped to 100 |
+| Owner band 12 h / 1.5x | `OWNER_OPERATOR_BANDS` (`labor.ts:289-292`) from catalog (12, 1.5) | source-verified | overtime multiplier applied in Night (`labor-system.ts:894`) and field-work (`tools/registry/field-work.ts:826`) |
+| Daily cap | `withinOperatorDailyShiftCap` (`labor.ts:337-348`) | source-verified | `hoursWorkedToday + requested ≤ shiftHours × 1.5`; owner hours skipped by `recordOperatorHoursWorked` (`:361`) |
+| Fatigue accrual | `updateWorkerDay` (`labor.ts:112-132`), `fatigueGainForHours` (`:107-109`) | source-verified | `5×(hours−8)` capped 100; nightly recovery 12 (`:141`) |
+| Skill/exemption | `operatorQualifiedForOperation` (`scheduler/index.ts:270-393`) | source-verified | owner exempt from hired certs/specialties but not fatigue/injury/road rule |
+| Meaningful solo work | `crewStrategyHint` (`labour-management.ts:158-169`) | source-verified | solo run viable; owner hours + `rest_until_fit` |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | Owner bookings flow through `start_work_order`/`assign_task` tools; no owner-only shadow mutation path. |
+| Reachable | Owner capacity via `ownerHoursForState` (`capacity.ts:370-389`); over-cap requests gated by `withinOperatorDailyShiftCap`. |
+| Executed | Scheduler binds owner when `operatorQualifiedForOperation` passes (`:270`); `slipForOperator` (`:195-224`) slows hero schedules via wellbeing. |
+| Effective | Fatigue is persisted on `extendedSystems.wellbeing` and changes capacity/slip; overtime premium is economically visible via catalog multiplier. |
+| Observable/recoverable | `buildObservation` publishes owner `hours`, `laborFactor`, fatigue and `coverageHint` (`observe.ts:2714-2739`); `rest_until_fit` enables recovery. |
+| Settled/durable | Day-end owner state written in Night pass (`labor-system.ts:678,767,1256`). |
+| Repeatable/economical | Deterministic fatigue/slip math; no fixed-seed run. |
 
 ## Stage-specific trace
 
-The owner is exempt from hired certification and specialty binding but the owner branch of `operatorQualifiedForOperation` checks `isOwnerUnavailable`, `ownerWorkOutcome`, wellbeing fatigue >= 90, and the haul road-distance gate with `certifications: []`. Overtime is not a caller-supplied label: it is read from the catalog band.
+The owner_operator band is catalog-derived, not caller-supplied (OWN-04: provenance estimate/low). Pushing beyond 12 h produces an overtime band, not silent extra hours: `workerWithinDailyShiftCap` (`labor.ts:323-334`) and `withinOperatorDailyShiftCap` bound the day; within Night and field-work passes the overtime multiplier is `OWNER_OPERATOR_BANDS.overtimeMultiplier`. High-judgment supervision/scouting is unbounded by hired certifications because the owner branch returns true for ordinary operations (`scheduler/index.ts:278-289`).
 
 ## Stage findings and fixes
 
-- OWN-04 (Low): 12 h / 1.5x band provenance is estimate/low in labour.json; fix by calibrating or documenting provisional status at src/farmbench/catalog/data/labour/labour.json.
+OWN-04 (Low), OWN-05 (Low, stage 4). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: a 10 h owner day on a 12 h band pays regular hours with no premium.
+- Negative: a 13 h request is rejected by the daily cap; fatigue ≥90 removes owner availability.
+- Probe status: **not run**.

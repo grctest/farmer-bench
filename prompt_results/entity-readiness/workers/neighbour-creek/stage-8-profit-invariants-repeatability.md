@@ -1,27 +1,24 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (source-only).** Runtime not re-probed.
+**Verdict: Not verifiable (source-only).** Evidence: source-verified for structure; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `scoreFarmRun` prices neighbour standing | `src/farmbench/engine/scoring.ts:399-422` | source-verified |
-| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | source-verified |
-| `runTick` validates each phase | `src/farmbench/engine/tick.ts:80-105` | source-verified |
-| `postLedgerEntry` balanced | `src/farmbench/engine/ledger.ts` | source-verified |
+| Standing survives tick/year | `src/farmbench/engine/community.ts:461-484`; `state/invariants.ts` | source-verified |
+| NAV standing line | `src/farmbench/engine/scoring.ts:400-422` | source-verified |
+| 365-day clock | `src/farmbench/core/calendar.ts` | source-verified |
 
 ## Complete trace
 
-- Neighbour standing and interaction consequences post through balanced ledgers and are validated by invariants at commit boundaries.
-- Economic result: NOT VERIFIABLE; no fixed-seed 365-day season, no second-season replay, no per-entity profit claim.
-- Neither seed 1 nor the scripted reference establishes this entity's economic contribution.
+- Source supports persisted standing and advisory risk effects; second season starts from stored state.
+- No fixed-seed 365-day run executed (no authorization): terminal reachability and economic viability unproven.
 
 ## §3 specific checks
 
-- Technical support: present in source.
-- Economic viability: not verifiable.
+- Technical support: partial. Economic viability: not established.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- CR-01 (Medium), NB-03 (Low).

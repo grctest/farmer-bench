@@ -1,24 +1,17 @@
-# Stage 4 — Marking
+# Stage 4 — Marking — options-pricing farmer
 
-WORKS: nightly marks against the engine close and persisted on the position..
+**Status: WORKS — nightly marks against the engine close.**
 
 ## What works
+- `markOptionsToMarket` (`engine/market-system.ts:1540-1567`) maps open positions through `optionNightMark` with `marketPrice(market, position.underlyingCropId)`, persisting `markValueCents`, `markPriceCents`, `markYearIndex` and `markDay`. It is called on the nightly path (`market-system.ts:330`). (**source-verified**)
+- `settleOptionPosition` (`engine/options.ts:389-440`) settles exercise/expiry from the same engine-derived underlying price, and `optionSettlementCashFlowCents` (`:469-487`) avoids paying premium twice. (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Marketing channels#Advice-led spot decisions` is unrelated; the options authority is `lat.md/enterprise-economics.md#Options and negotiation`. (**source-verified**)
 
-- `markOptionsToMarket` calls `optionNightMark` with `marketPrice(market, position.underlyingCropId)` each Night for open positions (`market-system.ts:1540-1567`) and is wired at `:330`.
-- `optionMarkValueCents` = intrinsic + signed time value (`options.ts:318-328`); positions carry `markValueCents`/`markPriceCents`/`markDay` (`options.ts:5-17`).
+## Broken / missing
+- Marks use the stored premium basis, which excludes the standing factor applied at open (stage 2). Fixing that mismatch also aligns marks. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Marks are observations only; no cash moves from a mark (by design). An agent expecting daily mark-to-market cash will not find it.
-
-## How to fix
-
-- Document marks as risk state; keep settlement cash at exercise/expiry/margin-call only.
+## Fix
+- Persist the paid premium (with standing) and recompute time value from the real contract window (stage 3).
 
 ## Evidence
-
-- Source-verified: `market-system.ts:330,1540-1567`; `options.ts:5-17,318-328`.
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `engine/market-system.ts#markOptionsToMarket` with caller `#createMarketSystem`; `engine/options.ts#optionNightMark`, `#optionMarkValueCents`, `#settleOptionPosition`.

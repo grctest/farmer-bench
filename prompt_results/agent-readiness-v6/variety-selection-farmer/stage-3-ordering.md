@@ -1,41 +1,42 @@
-# Stage 3: Ordering
+# Stage 3 — Ordering
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Seed ordering enforces deposit, refuge, stock caps and supplier shock/strike; cancellation/refund and delivery-tick handling exist.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/inputs.ts#inputsToolEntries; schema: seed product/item, quantity/qty, variety/varietyId, refuge args | source-verified |
+| Reachable | Partially functional | inputs domain; M/A/E | source-verified |
+| Executed | Partially functional | placeInputOrder, seedOrderDepositCents, seedOrderRefugeCheck, supplierOrderFill, relicenseSeedLot (engine/input-market.ts); Night caller: Delivery tick via Night | source-verified |
+| Effective | Partially functional | Next-morning delivery, deposit, refuge gate, variety stock window, supplier shock/strike, stock caps, COD; pendingInputs | source-verified |
+| Observable and recoverable | Partially functional | Observed opportunities/deadlines; source symbols: tools/registry/inputs.ts#inputsToolEntries | source-verified |
+| Settled and durable | Partially functional | Deposit/refund ledger; state/invariants: pendingInputs + lot seam persisted | source-verified |
+| Repeatable and economical | Partially functional | seedProductIdForVariety creates the SKU at order time (catalog/varieties.ts:73); seed-unit coverage vs seedRateSeedsPerAcre/varietySeedCostCentsPerAcre is checked only at completion, not order time (VS-03). Refuge gate uses saved-trait flag without planted-stand evidence (VS-04). source-verified. | source-verified |
 
-- **Public tool / action:** order_input (M/A/E) with seed product/item, quantity/qty, variety/varietyId, refuge arguments
-- **Exact schema / aliases:** variety aliases; quantity finite; supplier category caps INPUT_STOCK_CAPS; seedOrderDepositCents by category.
-- **Registration & availability predicate:** inputsToolEntries (tools/registry/inputs.ts).
-- **Handler:** placeInputOrder (input-market.ts), seedOrderRefugeCheck (:310), varietyOrderAvailability (catalog/varieties.ts:188).
-- **Engine mutation:** pendingInputs seam; deposit debited; refund on cancel.
-- **Scheduler / Night caller:** Delivery posted next morning via input delivery tick; strike/shock drawn at order time.
-- **Persisted state & invariants:** inventory lots, pendingInputs, programsState applications.
-- **Observation / alert:** Availability and refusal/short-fill reasons; enabling tool.
-- **Ledger / NAV settlement:** postLedgerEntry for deposit/refund; cash on delivery.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Multiple input tools (source-verified). |
-| Reachable | Cash/domain (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Deposit/refuge/stock enforced (source-verified). |
-| Observable | Short-fill and strike reasons (source-verified). |
-| Settled | Ledger once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Supplier strike 0.15, price shock 0.2, stock caps | source-verified | input-market.ts:68, :74, :256, :650, :723 |
-| Refuge check uses refugeComplianceMet 20% | source-verified | input-market.ts:310-321; specialty-contracts.ts:375, :378 |
-| Variety order availability and seed SKU derivation | source-verified | catalog/varieties.ts:142, :188; tools/registry/inputs.ts:213, :231 |
+| Public tool / action | order_input (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | seed product/item, quantity/qty, variety/varietyId, refuge args | source-verified |
+| Registration entry (exactly one) | tools/registry/inputs.ts#inputsToolEntries | source-verified |
+| Availability predicate | inputs domain; M/A/E | source-verified |
+| Handler | placeInputOrder, seedOrderDepositCents, seedOrderRefugeCheck, supplierOrderFill, relicenseSeedLot (engine/input-market.ts) | source-verified |
+| Engine mutation | Next-morning delivery, deposit, refuge gate, variety stock window, supplier shock/strike, stock caps, COD; pendingInputs | source-verified |
+| Scheduler / Night caller | Delivery tick via Night | source-verified |
+| Persisted state and invariants | pendingInputs + lot seam persisted | source-verified |
+| Observation / alert | Observed opportunities/deadlines | source-verified |
+| Ledger / NAV settlement | Deposit/refund ledger | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+seedProductIdForVariety creates the SKU at order time (catalog/varieties.ts:73); seed-unit coverage vs seedRateSeedsPerAcre/varietySeedCostCentsPerAcre is checked only at completion, not order time (VS-03). Refuge gate uses saved-trait flag without planted-stand evidence (VS-04). source-verified.
+
+## Findings touching this stage
+
+- **VS-03 [Low, OPEN]** — Seed units vs inventory units normalized only at completion
+- **VS-04 [Low, OPEN]** — Stewardship audit clears refuge without planted-stand evidence
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

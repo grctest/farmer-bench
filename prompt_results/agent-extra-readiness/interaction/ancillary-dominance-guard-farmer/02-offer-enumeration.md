@@ -1,18 +1,16 @@
 # Stage 2 — Offer enumeration
 
-The agent must be able to enumerate ancillary offers and invoke them repeatedly through the public tool surface.
+Can the agent enumerate ancillary offers and invoke them repeatedly through the public tool surface under a fixed seed?
 
 ## Intent (docs)
 
-`lat.md/enterprise-economics.md#Ancillary income` describes custom-work offers and off-farm wages.
+`lat.md/enterprise-economics.md#Ancillary income`: neighbour-authored offers via `quote_custom_job`/`accept_custom_job` and `record_ancillary_income`.
 
 ## Source-verified
 
-- `post_custom_offer` is registered at `tools/registry/finance.ts:1892` and writes `custom_offer:<id>:<rate>:<units>:<licence>` markers into `state.programsState.applications`; `record_ancillary_income` parses those markers at `:1972-2015`.
-- Observation publishes enumerated offers in `customHire.offers` with `offerId`, `rateCents`, `units`, `licenceRequired` and `enablingTool: 'record_ancillary_income'` (`observe-views.ts:1093-1101`). Offers are limited by `SALES_SLICE_LIMIT` (`:1094`).
-- Wage-only calls need no offer: `wageOnly = offerId === null && offFarmHours > 0 && wageCentsPerHour > 0` (`finance.ts:1957-1958`), so repeated calls are possible with only hours/wage inputs.
-- Cap state is persisted in `state.extendedSystems.ancillary` (`incomeCents`, `capYearIndex`, `capDay`, `capPhase`, `recordedThisPhaseCents`, `finance.ts:2333-2342`), so repeated calls in a phase accumulate against the published caps.
+- `observe-views.ts#customHire:1100-1109` publishes `offers[]` with `offerId`, `rateCents`, `units`, `licenceRequired`, `enablingTool: 'record_ancillary_income'`. **[source-verified]**
+- `tools/registry/finance.ts:1953` registers `record_ancillary_income` (phase M/A/E); repeated calls settle against `capPhase`/`capDay`/`recordedThisPhaseCents` (`:2142-2155`, `:2347-2355`). **[source-verified]**
 
 ## Verdict
 
-**Functional.** Offers and wage-only work are both reachable and repeatable; the per-phase/per-season accumulators are real state.
+**Works.** Offers are visible and calls are repeatable with cumulative phase accounting. No finding on this stage.

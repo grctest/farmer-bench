@@ -6,24 +6,28 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: codes registered | `tools/tool-codes.ts (GRID_DOWN, NO_POWER_EXPORT, ALREADY_SETTLED, SALE_REQUIRES_LIEN_RELEASE, PRECONDITION_FAILED, NOTHING_TO_SETTLE)` |
+| source-verified: no meter → `NO_POWER_EXPORT` + `settle_energy_contracts` | `engine/power-system.ts:522-531` |
+| source-verified: caller kWh/price ignored and echoed | `tools/registry/diversification.ts:254-258,318-322` |
+| source-verified: duplicate → `ALREADY_SETTLED` | `engine/power-system.ts:503-521` |
+| source-verified: grid outage → `GRID_DOWN`/`PRECONDITION_FAILED`, meter intact | `engine/power-system.ts:490-500`; `diversification.ts:291-294,347-349` |
+| source-verified: lien → `SALE_REQUIRES_LIEN_RELEASE` | `diversification.ts:259-271,323-330` |
 
 ## Full implementation trace
 
-**No meter.** `NO_POWER_EXPORT`/`NOTHING_TO_SETTLE` with `settle_energy_contracts`.
+**Public tool/action.** `settle_energy_contracts`, `sell_power_export`, `settle_power_export`, `get_power_status`.
 
-**Caller kWh/price.** No schema field; extra keys echoed in `ignoredArgs` and ignored by the engine.
+**Registration/availability.** All guards run before any ledger write; failed settlement returns incoming `state`.
 
-**Duplicate.** `ALREADY_SETTLED` with meter balance and sequence disclosed.
+**Handler → engine mutation.** No meter returns `NO_POWER_EXPORT` naming the enabling tool. Caller-supplied `priceCents`/`tariffCentsPerKwh`/`exportKwh` are filtered and reported in `ignoredArgs`. A repeated settlement on the same credit sequence returns `ALREADY_SETTLED`. Grid-down returns `GRID_DOWN` with the balance intact. Lien-block returns `SALE_REQUIRES_LIEN_RELEASE` with the lien block data. Every path leaves state unchanged and exposes a next tool.
 
-**Grid outage.** `GRID_DOWN` → `PRECONDITION_FAILED`; meter untouched.
+**Scheduler/Night.** No asynchronous minting; retry after the gate is satisfied works.
 
-**Lien.** `SALE_REQUIRES_LIEN_RELEASE` with `release_lien`; no cash.
+**Persisted state/invariants.** No cash or meter mutation on rejection; integer state preserved.
 
-**Missing enabling tool.** `get_enterprise_status` and `get_power_status` expose the meter and the site prerequisite.
+**Observation/alert.** Codes are specific and non-destructive; enabling tools disclosed.
+
+**Ledger/NAV/settlement.** No posting on any rejection path.
 
 ## Conclusion
 
-Every rejection is specific, registered and non-destructive. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+All enumerated failure modes fail safely and are recoverable without minting cash. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

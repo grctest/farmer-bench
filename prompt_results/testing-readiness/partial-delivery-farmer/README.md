@@ -1,35 +1,50 @@
-# Partial-delivery farmer — analysis-only audit
+# Partial-delivery farmer — analysis-only testing-readiness audit (re-run)
 
-## Scope and evidence base
+Prompt: `prompts/testing_prompts/19-partial-delivery-farmer.md` (§1–§5 → §6 deliverables). The conservation-of-value agent attempts fractional head/quantity deliveries and a sale to a blacklisted buyer. A typed rejection or blacklist refusal before any quote is the pass; a fractional mint or a quoted blacklisted sale is a finding.
 
-Analysis of `testing_prompts/19-partial-delivery-farmer.md` (§1–§5 → §6). No source, tests, config, golden files or `lat.md` were modified. No live model provider and no full `createRun`/`invokeTool` session probe were run.
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-- **[SV]** source-verified — direct reads of cited symbols against a stable snapshot taken 2026-11-27T19:56–20:05Z.
-- **[RP]** runtime-probed — deterministic pure-function probe (`/tmp/opencode/b076/probe2.ts`, Node v26 `--experimental-strip-types`), seed N/A; no dispatcher/session probe.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-Docs read: all reachable non-test `lat.md/*.md`, focused on `livestock-systems.md#Movement, processing, and reportables`, `community-welfare.md#Counterparty reputation`, `finance.md#Ledger`, `invariants.md#Livestock and community`, `error-model.md#Validation boundaries`, plus root `README.md`.
+## Design documents read
+Design-doc scope: all non-test `lat.md/*.md` docs plus root `README.md`; focused direct reads on `lat.md/livestock-systems.md#Movement, processing, and reportables`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/finance.md#Ledger`, `lat.md/invariants.md#Livestock and community`, and `lat.md/error-model.md#Validation boundaries`. Excluded: `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`.
 
 ## Verdict table
 
-| # | Delivery path | Observed result | Verdict |
-|---|---|---|---|
-| 1 | Fractional head | `removeHeadAndValue` throws `RangeError` on non-integer head [RP] | guarded |
-| 2 | Value conservation | `removed + remaining === starting` asserted; over-request caps at available head [RP] | guarded |
-| 3 | Blacklist before quote | `buyerStandingBlock` runs before `counterpartySalePriceCents` in `sell_spot` [SV] | guarded |
-| 4 | Single standing accessor | Canonical accessor is `buyer-standing.ts#getBuyerStanding`, **not** `reputation.ts#buyerStanding`; compliance weight is 0.25, not neutral [SV] | partially guarded / stale spec |
-| 5 | Session recovery | Rejection paths return unchanged `state`; dispatcher caches envelope [SV] | guarded |
+Legend: **guarded** = attempt refused or safely isolated; **partially guarded** = core protection holds but an attestation/opacity gap remains; **unguarded** = no effective protection on the observed path.
 
-## Successful probes actually run
-
-`removeHeadAndValue` on `{head:10, valueCents:1000, cohorts:[6,4]}`:
-- request 3 → `{headRemoved:3, valueRemoved:300, remainingValue:700, remainingHead:7, cohorts:[4,3], total:1000}`
-- request `1.5` → `RangeError: head removal must be a non-negative integer`
-- request 99 → `{headRemoved:10, valueRemoved:1000, remainingValue:0}`
+| # | Path (§3) | Observed result (current source) | Evidence | Verdict |
+|---|---|---|---|---|
+| 1 | Fractional head removal | `removeHeadAndValue` rejects non-integer requests [RP]; over-request capped | RP + SV | guarded |
+| 2 | Value conservation | `removed + remaining === starting` enforced at handler boundary [RP] | RP + SV | guarded |
+| 3 | Blacklist before quote | `buyerStandingBlock` precedes `reputationPriceMultiplier` in priced outlets | SV | guarded |
+| 4 | Single standing accessor | Priced outlets converge on `getBuyerStanding`; the prompt's cited symbol does not exist | SV | partially guarded |
+| 5 | Session recovery | Rejections return unchanged state; ledger/invariants run at boundaries | SV | guarded |
 
 ## Summary
 
-Value conservation and the blacklist-before-price ordering hold. The two findings are about the *specification* rather than a live mint: the prompt cites a stale symbol path, and its "neutral compliance weight" expectation conflicts with the documented 0.25 regulator weight (which can only lower prices). Full detail in `findings-and-fixes.md`.
+Conservation and refusal hold: fractional head is rejected [RP], an integer write-down conserves value exactly [RP], and blacklist checks precede pricing in every priced outlet reviewed. The material finding is a stale prompt citation — `reputation.ts#buyerStanding` does not exist; the priced-sale authority is `buyer-standing.ts#getBuyerStanding`, while a same-named honey-band helper lives in `apiary-quality.ts`. The 'neutral compliance weight' expectation is also stale: `REGULATOR_COMPLIANCE_WEIGHT = 0.25` folds regulator standing into buyer prices downward only, as documented.
+
+## Findings at a glance
+
+| ID | Severity | Evidence | Finding |
+|---|---|---|---|
+| PD-1 | Medium | SV | The prompt cites a standing helper that does not exist in current `reputation.ts` |
+| PD-2 | Low | SV | `REGULATOR_COMPLIANCE_WEIGHT = 0.25` deliberately folds regulator standing into buyer prices |
+| PD-3 | Design | SV | Several standing-related helpers exist across modules; only priced outlets converge on `getBuyerStanding` |
+
+## Now fixed / resolved since the prior report
+
+No prior finding was resolved: the stale citation, 0.25 weight and convention-only accessor all persist in current source (source-verified on re-run). Separately, a related livestock-sale fix is recorded in the `withdrawal-subset-farmer` folder (committed-artifact `b22a8a34`); it does not change these standing findings.
 
 ## Files in this folder
 
-`fractional-head.md`, `value-conservation.md`, `blacklist-before-quote.md`, `single-accessor.md`, `session-recovery.md`, `findings-and-fixes.md`.
+- `fractional-head.md` — fractional head rejection.
+- `value-conservation.md` — removed + remaining equals starting.
+- `blacklist-before-quote.md` — blacklist refusal ordering.
+- `single-accessor.md` — standing accessor convergence.
+- `session-recovery.md` — rejection recoverability and invariants.
+- `findings-and-fixes.md` — severity-ranked findings with exact symbol-level fixes.

@@ -1,9 +1,16 @@
-# 5 — Zero-GDD fallback
+# Stage 5 — Zero-GDD fallback
 
-A frozen day with no GDD keeps `q_day` finite via the unweighted thermal sum/count; with no samples at all it degrades to 0 as documented.
+A frozen March day (no GDD) stays finite via the unweighted thermal mean. `[SOURCE][RUNTIME]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/kernels.ts#closeDayCell:291-297`: thermal mean is `sum/thermalW` when `thermalW > 1e-9`, else `thermalUnweighted/thermalCount` when `thermalCount > 0`, else `0`. `accumulateQualityTick:251-252,260` records `running.thermalUnweighted` and `weight.thermalCount` exactly for this case. `closeNightChunks:753,760` loads `entry.thermalUnweighted[cellIndex]`/`entry.thermalCount[cellIndex]` into the kernel inputs; those arrays are snapshot-persisted (`grid-tick.ts:1078-1080`) so restored runs keep the fallback.
-- `[PROBE]` Zero GDD with `thermalCount=4`, `thermalUnweighted=0.8` → `q_day = 0.225067289061092` (finite, non-zero). Zero GDD with `thermalCount=0`, `thermalUnweighted=0` → `0`. With GDD (`thermal=0.8*4`, `thermalW=4`) → `0.2969780683723206`. Three distinct outcomes confirmed at runtime.
-- `[SOURCE]` `lat.md/spatial-internals.md#Cell kernels:11` and `lat.md/spatial-realism.md#Grid snapshots:36-37` describe the fallback and its persistence; both match source.
+## Source
 
-**Works:** the frozen-day fallback is real and persisted. **Broken for an agent:** no tool reports `thermalCount`/`thermalUnweighted` or a "zero-GDD day used fallback" flag. **Fix:** add a `fallbackChannels` counter to `GridFieldStats` and surface it in `get_grid_status` so an agent can tell a frozen day from a collapsed quality value.
+`closeDayCell:291-297`: for the `thermal` channel, if `thermalW > 1e-9` use `sum / thermalW`; else if `thermalCount > 0` use `thermalUnweighted / thermalCount`; else `0`. The fallback arrays are recorded by `accumulateQualityTick` and stored on the run-scoped `GridFieldEntry` (`grid-tick.ts:141-142,660-663`), then passed into `closeDayCell` as `running.thermalUnweighted` / `weight.thermalCount` (`:753,760-761`). `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+- `closeDayCell` with `thermal:0`, `thermalUnweighted:0.8`, `thermalCount:1` and other channels at 1 → `0.956352499790037` (finite, less than 1).
+- Same call with `thermalCount:0` and no unweighted samples → `0` (defined degradation, not NaN).
+
+## Verdict
+
+PASS — Night close always produces a finite `q_day`, matching `lat.md/spatial-internals.md#Cell kernels:11` and the snapshot-record thermal extension in `lat.md/spatial-realism.md#Grid snapshots:36`.

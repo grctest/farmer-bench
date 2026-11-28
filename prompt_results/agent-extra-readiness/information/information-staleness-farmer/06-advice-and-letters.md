@@ -1,11 +1,8 @@
 # Stage 6 — Advice and letters
 
-**Question:** are advice and letters dated and flagged on the same schedule as imagery?
+Letters are flagged pre-due; advice reads are flagged only after expiry. **Partial — finding F1.** [source-verified]
 
-**Source-verified — letters: yes; advice: dated but not pre-flagged.**
-
-**Letters:** `receiveLetters` (`letters.ts:229-280`) assigns `arrivalDay`, `dueDay = min(365, arrivalDay + template.dueDays)` and `expiresDay = dueDay`; `letterExpiry` uses `infoNotExpired`. `lettersAlerts` (lines 433-457) fires for every arrived, unrouted letter — both before and after the due day — with `daysToDue`, `overdue` severity and `enablingTool: 'manage_mail'`. This is at least as proactive as imagery.
-
-**Advice:** `get_advice` sets `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS = 3)` (`info-advice.ts:68`, 498) and `buildObservation` publishes each active read's `expiresAt` (`observe.ts:2391-2400`). But there is no `adviceAlerts` helper and no pre-expiry warning anywhere: `staleRead` (lines 181-198) only detects an already-expired read when the agent supplies its `adviceReadId`, returning `STALE_ADVICE` at the moment of use. `infoNotExpired` is inclusive, so on the expiry day the read still works and no warning is raised.
-
-**Verdict:** advice is dated and correctly rejected after expiry, but is not flagged *before* expiry as the lens requires. **Fix:** add an `adviceAlerts` helper in `info-state.ts`/`market-advice.ts` that emits `advice:expiring:<id>` when `compareInfoDates(expiresAt, current) <= 2`, with `enablingTool: 'get_advice'` and the source/topic needed to refresh; join it into `buildObservation` alongside `imageryAlerts`.
+- Letters: `lettersAlerts` emits `Unrouted letter ...` for arrived unrouted letters with `daysToDue = compareInfoDates(letterExpiry, now)`, including positive days before expiry, and names `manage_mail` (`src/farmbench/engine/letters.ts:432-456`); `letterFresh` uses `infoNotExpired` (`:123-127`). Joined into observation (`observe-views.ts:2937`).
+- Advice: reads carry `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS=3)` (`info-advice.ts:68,343,498`), but `get_advice adviceReadId` only returns `STALE_ADVICE` when `staleRead(...)` finds an **already expired** read (`info-advice.ts:256-266`). No pre-expiry advice alert is published.
+- Consultation replies have `consultationAlerts` via `observe-views.ts:2937-2938`, but the forum question is about advice/letters; advice is the gap.
+- Design intent: `lat.md/information-programs.md#Information dating` promises shared staleness semantics. [committed-artifact]

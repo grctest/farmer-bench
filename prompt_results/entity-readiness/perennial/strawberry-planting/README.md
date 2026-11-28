@@ -4,31 +4,34 @@
 
 | Field | Value | Evidence class |
 |---|---|---|
-| Entity | `strawberry` / "Strawberry planting" - 400 chill hours; dormancy 340-60; thinning 90-150; bearing 1 year; biennial 0.05; target load 75%; 600,000¢/ac establishment; 12,000¢/ac prune; 18,000¢/ac thin; 14,000 lb/ac at 110¢/lb; FAST_BEARING_PERENNIAL_PROVISIONAL | source-verified - `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES:106-121` |
-| Seed | 1001 (analytical frame, not a runtime result) | declared, not re-probed |
-| Ruleset / opening | `standard`, canonical `buildStartingState` | source-verified - `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Horizon | 365 days; 730 days for continuity only | source-verified - `src/farmbench/core/calendar.ts` |
-| Runtime | **not re-probed** - no dispatcher probe, `bun test`, check chain or live provider | declared, not an observation |
+| Entity | `strawberry` / "Strawberry planting" - 400 chill hours; dormant prune 340-60; thin 90-150; bearing 1 year; biennial 0.05; target load 75%; 600,000¢/ac establishment; 12,000¢/ac prune; 18,000¢/ac thin; 14,000 lb/ac at 110¢/lb (perennial-blocks.ts:106-121) | source-verified - `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` |
+| Seed / ruleset / opening | 1001 / `standard` / canonical `buildStartingState` | declared analytical frame, not a runtime result |
+| Horizon | 365 days (1 crop year); second year by source arithmetic only | source-verified - `core/calendar.ts` |
+| Runtime | **not re-probed** - no dispatcher probe, `bun test`, check chain or live provider | not re-probed |
 
-Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a 730-day second year is assessed only by source arithmetic). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** from current `src/`; **committed-artifact** from dated docs/CHANGELOG; **historical** only as prior context, never as current status.
+Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a second year is assessed by source arithmetic only). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** = direct read of current `src/`; **committed-artifact** = dated `lat.md/`/`CHANGELOG.md` claim, not proof of today's behaviour; **not re-probed** = runtime status. A helper, constant, state field or notice with no live caller is **not** an implemented loop.
 
-Source-first: design docs were read first (all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`); findings were re-derived from current `src/` before consulting prior audits. Prior reports contributed no status evidence.
+Source-first: the design map (`lat.md/*.md` non-test files, root `README.md`, `CHANGELOG.md`) was read before findings were re-derived from current `src/`. Prior packs preserved finding IDs only; they supplied no status evidence.
 
 ## Verdicts
 
 | Scope | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** - identity, catalog exclusion, establishment, paid care, bearing gate, grading, catalog-independent sale, NAV and removal are wired once and caller-proof; the stage-level gaps below remain. |
-| Economic viability | **Not verifiable (source-only)** - The one-year bearing gate permits an in-year harvest, but the FRUIT lot is tagged provisional and the yield/price band carries no calibration haircut - the tag is advisory-only. |
+| Technical support | **Partially functional** - identity, establishment, paid care, in-year bearing, grading, sale, NAV and removal are wired once; the provisional band remains a marker, not a settlement haircut. |
+| Economic viability | **Not verifiable (source-only)** - a one-year gate permits an in-year lot, but `FAST_BEARING_PERENNIAL_PROVISIONAL` (perennial-blocks.ts:129-136) marks the yield/price band unverified; no calibrated profitability figure is claimed. |
 
-Findings: 2 High, 2 Medium, 1 Low. No runtime success is inferred from wiring.
+Findings: 1 High, 3 Medium, 1 Low. No runtime success is inferred from wiring.
 
 ## Documents
 
-Stages 1-12: `stage-01-identity-catalog-discovery.md` through `stage-12-profit-invariants-repeatability.md`, one document per section-3 stage, each with an evidence matrix and the complete trace (public tool/schema, registration/availability, handler, engine mutation, scheduler/Night, persisted state/invariants, observation/alert, ledger/NAV, exact source symbol, evidence class).
+Stages 1-12 are `stage-01-identity-catalog-discovery.md` through `stage-12-profit-invariants-repeatability.md`; each carries an evidence matrix, the complete trace, stage analysis, runtime-probe status and related findings.
 
-- `findings-and-fixes.md` - severity-ranked findings with exact file/symbol fixes and positive/negative regressions.
+- `findings-and-fixes.md` - severity-ranked open findings with exact file/symbol fixes and positive/negative regressions, plus resolved items.
 - `verification.md` - symbol check table, evidence classes, execution limits and non-claims.
 
-A helper, constant, state field or notice with no live caller is **not** an implemented loop.
+## Resolved / now-fixed items
+
+- Advisory `record_block_yield` score is now validated to a finite 0-1 value at the tool boundary (`tools/registry/perennial-blocks.ts:387-398`, commit `d65e9624`, Nov 28) - **source-verified**, recent fix.
+- The "age-based salvage" tool-description claim is corrected to "no age adjustment" (`tools/registry/perennial-blocks.ts:422`) and `removeBlock:668` credits structure resale - **source-verified**; the stale note survives only in `lat.md/plan-prompts.md:43`.
+- The provisional tag is now carried from harvest through the sale result (`perennial-blocks.ts:514-527`, `:637-642`) and published in `get_perennial_profiles` (`tools/registry/perennial-blocks.ts:476-478`) - **source-verified**; only the missing economic haircut remains open.

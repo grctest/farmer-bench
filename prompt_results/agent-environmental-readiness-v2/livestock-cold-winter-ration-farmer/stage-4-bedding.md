@@ -1,18 +1,29 @@
-# Stage 4 — Bedding
+# Stage 4 — Bedding: multiplier, consumption and allocation
 
-**Question:** is `WINTER_BEDDING_MULTIPLIER` real, and does bedding consumption/allocation mutate state?
+Purpose: verify bedding need and consumption are real. **Verdict: mechanics real; read window wrong.**
 
-## Source-verified mechanics
+## Design intent
 
-- `WINTER_BEDDING_MULTIPLIER = 1.5` (`src/farmbench/engine/grazing.ts:106`).
-- `winterRationForHousing` computes `beddingKgPerHeadDay = dailyBeddingKg(1) * (winterActive ? 1.5 : 1)` (`grazing.ts:491-492`).
-- The Night tick pre-computes herd bedding demand from that ration divided by four ticks/day: `total + Math.ceil((head * ration.beddingKgPerHeadDay) / 4)` (`src/farmbench/engine/livestock.ts:396-402`) and routes it through the bedding-shortfall check.
-- `livestock-husbandry.ts#winterBeddingShortfall` (`:738-...`) charges health/output penalties when bedding age exceeds `BEDDING_DRY_DAYS = 7` (`:661`) in cold weather; `herdDiscipline` applies `WINTER_BEDDING_SHORTFALL_HEALTH` and `_OUTPUT` (`:554-564`).
-- Bedding stamps are written by husbandry actions (`care.lastBeddingDay`) and surfaced in `get_herd_status` / `get_observation`.
+`lat.md/community-welfare.md#Housing and pasture`:59; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57.
 
-## Gaps / broken
+## Source verification
 
-- `get_herd_status` treats bedding as dry for only **2 days** (`foundation.ts:444-447,455-460`) versus the engine's 7-day standard — the agent may over-buy or under-buy bedding relative to the settlement rule.
-- `get_winter_ration` exposes `beddingKgPerHeadDay` but not the current bedding age or dry-day window, so the agent must combine three tools to price a bedding decision.
+- `grazing.ts` applies `WINTER_BEDDING_MULTIPLIER` to bedding demand; `livestock-husbandry.ts:531,661` uses `BEDDING_DRY_DAYS = 7` for dry-bed status `[source-verified]`.
+- `foundation.ts:484,496` uses `<= 2` days for the same status (M3) `[source-verified]`.
+- `observe-views.ts:2154-2157` agrees with the 7-day engine value `[source-verified]`.
 
-**Verdict:** works — multiplier drives real demand and shortage penalties; read-window mismatch is the defect. **Runtime-probed: none.**
+## What works
+
+Cold weather raises bedding consumption and `herdDiscipline` charges cold-wet losses when bedding is stale by the engine's definition.
+
+## What is broken or missing for an AI agent
+
+- **M3:** `get_herd_status` can call a 5-day-old bed dry while losses are already landing `[source-verified]`.
+
+## How to fix
+
+Import `BEDDING_DRY_DAYS` in `foundation.ts`. See `findings-and-fixes.md` M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

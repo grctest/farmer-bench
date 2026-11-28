@@ -1,17 +1,17 @@
 # Stage 2 — Plan intake
 
-A whole-farm plan must convert intentions into real queued orders carrying a priority and enterprise identity.
+Does a whole-farm plan convert enterprise intentions into real queued orders with priority and enterprise identity?
 
 ## Intent (docs)
 
-`lat.md/runner-scripts.md#Whole-farm planning and budgeting` describes the plan-to-queue flow; `lat.md/scheduler.md#Work orders` defines the order lifecycle.
+`lat.md/runner-scripts.md#Whole-farm planning and budgeting`: one plan feeds many enterprises into one shared queue.
 
 ## Source-verified
 
-- Work orders are created through `createWorkOrder`-family helpers in `engine/scheduler/work-orders.ts` and registered through the tool layer; a queued order is a `WorkOrderState` with `status:'queued'`, `priority`, `dueDay`, `createdTick`, `enterpriseId?`, `fieldId`, `machineId?` — exactly the fields consumed by `sortWorkOrders` (`work-orders.ts:1216-1231`) and `selectNextQueuedOrder` (`:1405-1415`).
-- The live scheduler filters `state.workOrders` by `status === 'queued'` (`scheduler/index.ts:1059-1061`) and by `status === 'active'` (`:666-668`). No separate plan-only queue exists; plan-driven orders become ordinary work orders.
-- Priority bumps for overdue work are applied in the Night pass at `scheduler/index.ts:1972-1989`: `priority: carried.priority + 1`, capped by `OVERDUE_BUMP_CAP = 7` (`carry-over.ts:57`).
+- `src/farmbench/engine/farm-plan.ts#latestFarmPlan` reads the persisted plan; `buildObservation` now publishes an optional `farmPlan` slice (commit `b22a8a34`, `observe.ts:1743,2542`). **[source-verified] [committed-artifact]**
+- `work-orders.ts#queueWorkOrder:499-517` validates a non-empty `enterpriseId` when supplied, defaults it to `fieldId`, and persists `priority`, bindings and `status:'queued'`. **[source-verified]**
+- Crop-work tools either bind a machine/operator or queue a real order through `registry-work-order-activation.ts#activateOperationWorkOrder`. **[source-verified]**
 
 ## Verdict
 
-**Functional.** Plan intake is ordinary state mutation; every queued order carries the identity and priority the arbiter uses. The cap on overdue bumps is relevant to starvation (Stage 7).
+**Works.** Plan-derived intentions become real queued orders. No finding on this stage.

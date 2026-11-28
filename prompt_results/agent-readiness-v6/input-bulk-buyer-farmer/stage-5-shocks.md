@@ -1,43 +1,42 @@
-# Stage 5: Shocks — input-bulk-buyer-farmer
+# Stage 5: Shocks — input bulk-buyer farmer
 
 ## Stage verdict
 
-Not functional in the standard ruleset (source-verified).
+Not functional in standard ruleset — source-verified IB-01.
 
 ## Scope
 
 Price shocks, strikes, rationing, revised ETAs and inventory bridging without duplicate deliveries or caller-forged availability.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| System creation | `catalogSystemOptions` creates `supplyShocks` only for `realism_v1` | source-verified |
-| Standard systems | `createStandardSystems` pushes the system only when the option exists | source-verified |
-| Shock mechanics | `supplyShockPriceMultiplier`, `rationedSupplyQuantity`, `activeRationingShock` are real where enabled | source-verified |
-| Quote reach | `placeInputOrder` consults the multiplier only when the seam exists | source-verified |
-| Signal quality | `adviceObservation` publishes advice/rumours but does not create shocks | source-verified |
-| Delivery | scheduled orders still deliver once on their due tick | source-verified |
-| Ledger / NAV | No shock-specific settlement | source-verified |
+| Exposed | Shock reads exist but are regime-gated | source-verified |
+| Reachable | `catalogSystemOptions` creates `supplyShocks` only for `realism_v1` | source-verified |
+| Executed | `supplyShockPriceMultiplier`/`rationedSupplyQuantity` live when present | source-verified |
+| Effective | Standard quotes and fills never see shocks | source-verified |
+| Observable | No shock/strike/rationing notice in standard | source-verified |
+| Settled | No shock settlement in standard | source-verified |
+| Repeatable | N/A in standard | source-verified |
 
 ## Positive path (realism_v1 only)
 
-A fuel/fertilizer shock raises the quote and rations fills; an agent with yard stock bridges the shock without duplicate deliveries.
+A seeded shock raises quotes and rations delivery; inventory bridges until restock.
 
 ## Negative / guard path
 
-In `standard`, there is nothing to time: the persona's buy-low strategy has no shock exposure (**IB-01**). Advice signals alone cannot move quotes.
+**IB-01:** the recorded `standard` persona has no shock to time purchases against.
 
 ## Exact source citations
 
-- src/farmbench/engine/systems.ts#catalogSystemOptions#createStandardSystems
-- src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity#activeRationingShock
-- src/farmbench/engine/info-network.ts#adviceObservation
+- src/farmbench/engine/systems.ts#catalogSystemOptions (line 87)#createStandardSystems
+- src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity
 
 ## Evidence labels
 
-**source-verified** for all rows; prior IB-01 lead **historical**. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **IB-01 (High):** no standard-ruleset shocks.
+- **IB-01 (High):** standard ruleset has no shock seam.

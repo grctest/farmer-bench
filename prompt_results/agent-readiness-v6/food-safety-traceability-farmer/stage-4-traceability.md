@@ -1,45 +1,40 @@
-# Stage 4: Traceability — food-safety traceability farmer
+# Stage 4 — Traceability
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-Harvest/collection lots through `process_value_added_batch`, `get_value_added_status` and `file_log_entry`; source-lot identity, inherited withdrawal, origin completeness and lineage retention.
+Harvest/collection lots through `process_value_added_batch`, `get_value_added_status`, `file_log_entry`; source-lot identity, inherited withdrawal, origin completeness, lineage retention.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `valueAddedToolEntries` (`tools/registry/value-added-processing.ts`); `markets.ts#sellFinishedGoodLot`; records tools | source-verified |
-| Provider schema / fallback | Batch action keys registered in fallback table | source-verified |
-| Dispatcher validation | Source lot must exist with positive quantity before processing | source-verified |
-| Handler | `engine/value-added-processing.ts#processValueAddedBatch`; `engine/postharvest.ts#processHarvestLot` mints graded lots | source-verified |
-| Engine mutation | Finished-good lot inherits `processedFromLotId` and source-herd lineage | source-verified |
-| Scheduler / Night caller | `engine/market-system.ts` settles due processing; no second lot mint | source-verified |
-| Persisted state / invariants | `traceabilityComplete` requires a resolvable origin (`food-safety.ts:310-333`); lot ids unique | source-verified |
-| Observation / alert | `get_value_added_status` and `get_food_safety_status` expose lineage and holds | source-verified |
-| Ledger / NAV / scoring | Processing cost posted once; finished-good lots enter NAV through inventory | source-verified |
+| Exposed | processing/status tools registered once. | source-verified |
+| Reachable | requires a source lot and processing line. | source-verified |
+| Executed | `processValueAddedBatch` mints `processed_*` output with `processedFromLotId`. | source-verified |
+| Effective | `traceabilityComplete` checks origin chain; withdrawal inherited. | source-verified — M-37-2 residual |
+| Observable/recoverable | batch status exposes source lot and withdrawal tick. | source-verified |
+| Settled/durable | batch and lot persist with lineage marker. | source-verified |
+| Repeatable/economical | second batch keeps distinct lot id. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `process_value_added_batch`, `get_value_added_status`, `file_log_entry`.
+- **Handler:** `tools/registry/value-added-processing.ts` entries.
+- **Engine mutation:** `value-added-processing.ts#processValueAddedBatch` mints output lot (`:751-765`) with `processedFromLotId`.
+- **Scheduler/Night caller:** none for lineage write.
+- **Persisted state/invariants:** `traceabilityComplete:310` accepts seed lot, processed-from id, harvest report or origin.
+- **Observation/alert:** status tool reads batch lineage.
+- **Ledger/NAV:** processing cost posted once.
+- Exact symbols: src/farmbench/engine/value-added-processing.ts#processValueAddedBatch / #sourceWithdrawalUntilTick:397 / #finishedGoodSaleGate:417 / #gradedLotSaleGate:332; src/farmbench/engine/food-safety.ts#traceabilityComplete:310 / #processedProductResiduePossible:49.
 
 ## Positive path
-
-A processed batch inherits its source lot and herd ids, so `matchingWithdrawalActive` and `finishedGoodSaleBlock` can evaluate the real lineage.
+Process a raw lot into a finished good; assert lineage and inherited withdrawal on the output lot.
 
 ## Negative / guard path
+Attempt to sell a lot with no origin; assert `TRACEABILITY_INCOMPLETE` (prefix-gated residual: M-37-2).
 
-A hand-seeded lot with no origin fails `traceabilityComplete` and is refused by `lotConsumptionBlock` with `TRACEABILITY_INCOMPLETE` and `enablingTool:'record_chain_audit'`.
+## Findings raised in this stage
+M-37-2 (Low residual).
 
-## Exact source citations
-
-- `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`, `#finishedGoodSaleGate`
-- `src/farmbench/engine/food-safety.ts#traceabilityComplete`, `#finishedGoodSaleBlock`
-- `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **M-37-2 (Medium):** `processedProductResiduePossible` (`food-safety.ts:48-51`) recognises only ids starting with `processed_`. A value-added batch carrying any other product id is exempt from both `finishedGoodSaleBlock` and withdrawal inheritance, letting a processed lot bypass the complete-lineage gate.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,17 +1,13 @@
-# Stage 4 — Holding temperature and relative humidity
+# Stage 4 — Holding temperature and relative humidity (flower cooler)
 
+**Intent.** Persisted cooler setpoints; a `coolBunches`-equivalent entry gate; no reuse of grain-moisture logic.
 
-**Verdict: Partial (source-verified).** Setpoints are persisted per lot from the catalog, not on a cooler asset the agent can see and correct.
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Setpoints are catalog-derived 2-5 C / high RH | source-verified | storage.ts:1027-1083 (`grainHandling` ornamental profile, defaults 4 C / 92% RH) |
-| Caller temperature/RH/grade/price are ignored | source-verified | storage.ts:1084-1091 (`ignoredArgs`) |
-| Setpoints stored on the lot | source-verified | storage.ts:1092-1113 (`storageQuality.holdingTempC/holdingRhPct`) |
-| No cooler-level setpoint view/correction | source-verified | no such tool in registry |
+| Setpoints | `holdFlowers` derives `holdingTempC`/`holdingRhPct` from catalog grain-handling profile (`holdingSource:'catalog'`) and ignores caller overrides | Partial (lot-level, F-C5) |
+| Storage location | values written on `lot.storageQuality`, not on a cooler asset | Fail (F-C5) |
+| Wrong-logic check | grain-bin moisture/silo heating/root-cellar humidity are not misapplied to flower lots — correct scoping | Pass |
 
-## Trace
+**Evidence matrix:** derivation from catalog (storage.ts 1069-1083) [source-verified Pass]; ignored caller args (1084-1091) [source-verified Pass]; lot-level storage [source-verified F-C5].
 
-`holdFlowers` reads `context.catalog.grainHandling.profiles` for a `handling_class:'ornamental'` match and stores the midpoint of the safe temperature/RH band on the lot (:1069-1083). The caller cannot forge the setpoint (:1084-1091). This is a real, persisted holding condition and it drives nightly decay (stage 5), but it lives on the lot rather than on a cooler asset, so there is no agent-visible cooler hold to set or correct and no grain-moisture logic is misapplied (**F-C5**).
+**Findings:** F-C5 (Medium). Setpoints are state/catalog-derived, but there is no cooler asset to hold or correct them. **Regression:** + (post-fix) warmer-than-target hold visible and correctable on the cooler; - caller `holdingTempC` override ignored.

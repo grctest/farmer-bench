@@ -1,24 +1,27 @@
-# Stage 3: Dockage at sale
+# Stage — Dockage at sale
 
-**Auditor question.** Confirm the bruise dockage reduces the price actually paid for root crops.
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-A stony root-crop lot should realize less cash than a clean one.
+Does the bruise dockage reduce the price actually paid?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-The dockage is applied to **quantity**, not to the per-unit quote: `crop-completion.ts:2210-2215` multiplies `harvestedYieldPerAcre * acres * qualityFactor * (1 - stoneDockage) * combineQuantityFactor`. The resulting lot quantity feeds `tools/registry/market-channels.ts`/`markets.ts` sale handlers, so fewer sellable units means less cash. `dockageCentsPerUnit` at `crop-completion.ts:1891-1896` is the separate combine-loss dockage, not stone bruise. No lot field records the bruise dockage share for the sale receipt or observation.
+`src/farmbench/engine/crop-completion.ts:1739,~2214`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Source-verified chain; no root-crop sale occurred in the seed-1 crop-only year (`corn_early`).
+## Verified result
 
-## Verdict
+PARTIAL — the dockage reduces delivered quantity (hence cash), but no sale receipt echoes the dockage percentage, so the agent cannot verify the deduction.
 
-**PARTIAL — real cash effect via reduced bushels/pounds, but not a published per-unit dockage that an agent can reconcile on a sale ticket.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Stamp `stoneBruiseDockagePct` on the lot and echo it in the sale response and `saleableLots` observation; assert cash delta for equal acres at different stone loads.
+## Fix pointer
 
+Echo the dockage share and docked quantity in the sale payload.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

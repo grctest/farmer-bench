@@ -1,10 +1,15 @@
-# 6 — System order
+# Stage 6 — System order
 
-`CANONICAL_SYSTEM_ORDER` is unchanged by any flag, and no realism system is appended to a standard tick.
+`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:26-43` is unchanged: 16 slots from `clock` through `observation`, with scoring and observation as reporting passes. `[SOURCE][RUNTIME]`
 
-- `[SOURCE]` `src/farmbench/engine/tick.ts:26-43` fixes 16 slots: `clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation`. `[PROBE]` read back exactly this order.
-- `[PROBE]` `standardSystemNames()` = `['climate','scheduler','agronomy','aquaculture','machinery','labor','markets','finance']` — eight physics slots; `clock` is advanced by `runTick`, `scoring`/`observation` are reporting passes.
-- `[SOURCE]` `runTick:80-106` advances the clock first, passes the pre-advance clock as `completedClock`, runs systems in order, then checks invariants. `assertSameSystemSet:113-127` throws on missing/extra names when `expected` is supplied; `validateSystemOrder:130-148` rejects unknown/duplicate/out-of-order systems. `[SOURCE]` `endPhase` (`facade.ts:268+`) passes `standardSystemNames(defaultOptions)` as `expected` and caches systems by catalog hash/competitor/ruleset — flag selection changes the *assembly options*, never the *slot list*.
-- `[SOURCE]` The grid tick is nested inside the `agronomy` system (`agronomy.ts:1652`), not a separate slot, so no flag can append a realism tick system.
+## Divergence guard
 
-**Works:** system-set divergence fails loudly as documented (`lat.md/simulation.md#Tick ordering:19-23`). **Broken for an agent:** the order is not exposed in observation, so it cannot preflight a comparability assumption. **Fix:** add a read-only tool returning `systemOrder` and `expectedSet` for the current run, especially when realism is selected.
+`runTick:80-106` calls `assertSameSystemSet(systems, expected)` when `expected` is supplied (`:87-89`), then `validateSystemOrder(systems)` (`:90`), then runs systems in order and asserts invariants (`:102-104`). `assertSameSystemSet:113-127` throws on any missing or extra name; `validateSystemOrder:130-149` throws on unknown, duplicate, or out-of-order systems. `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+The canonical order was read directly from the running module and matched the doc order exactly (clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation).
+
+## Verdict
+
+PASS — no flag appends a realism system to a standard tick, and a silent set divergence throws.

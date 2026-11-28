@@ -2,50 +2,40 @@
 
 ## Auditor stance
 
-Persona recorded for this entity: seed `farmbench-audit-049-deer` (analysis seed only, not executed), ruleset `standard`, opening scenario = planted host crop with positive cash and no existing wildlife seam, horizon = 365 days / M-A-E-N phases. The animal is treated as pressure and damage state, not a strategy.
-
-**Stage verdict: Functional with doc drift.** Evidence class for all rows below: source-verified unless noted. Runtime behavior was not re-probed.
+Seed `farmbench-audit-049-deer` (analysis only), ruleset `standard`, planted host field, 365-day horizon. **Stage verdict: Functional; spec stale (WLD-deer-02, High).** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Pressure stream | wildlifePressure (wildlife.ts:197-224) | source-verified | uses `rngPhaseCoordinate(year,'wildlife','field',field.id)` and `uniform(seed,'wildlife',day,phase,index)` |
-| Published formula | wildlife.ts:220-221 | source-verified | source: `seasonal = max(0,1-|day-peakDay|/spreadDays)`; `values[id] = round(raw*seasonal*100)/100`. No 0.25 baseline. |
-| Prompt formula | prompt section 3 stage 2 | historical | prompt claims 0.25 + 0.75 x triangular, rounded 2 dp; STALE vs source and vs lat.md/precision-agronomy.md:71 |
-| Out-of-season | wildlife.ts:212-215, 220 | source-verified | non-host crop = 0; triangular band = 0 outside peak +/- spread; day 210 peak; source pressure = uniform draw x triangular band, zero outside [0,365] by profile window (full horizon) |
-| Reproducibility | src/farmbench/core/rng.ts RNG_STREAMS | source-verified | dedicated `wildlife` stream addressed by seed/year/day/field/index |
+| `wildlife` RNG stream | `wildlife.ts:203-208` via `rngPhaseCoordinate(...,'wildlife',...)` | source-verified | field-addressed phase; reproducible for a fixed seed |
+| Seasonal curve | `wildlife.ts:216-221` | source-verified | `round(uniform × max(0,1−|day−210|/150) × 100)/100`, NOT prompt's `0.25+0.75×…` |
+| Host-crop gating | `wildlife.ts:202,212-215` | source-verified | non-host crop → exactly 0 |
+| Vulnerability window | `wildlifeVulnerableOnDay` (`wildlife.ts:412-424`) | source-verified | planted stand required; days 0-365 for deer |
+| Doc parity | `lat.md/precision-agronomy.md:69-71` | source-verified | documents triangular band, no baseline |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `wildlifeToolEntries` (src/farmbench/tools/registry/wildlife.ts:24) declares exactly three entries: `scout_wildlife` (order 91.1, domain `field_work`, phase `M/A/E`, action `scout_wildlife`), `install_wildlife_control` (91.2, `field_work`, `M/A/E`), `get_wildlife_status` (91.3, `field_work`, phase `*`, `readOnly`). Imported at src/farmbench/tools/registry.ts:99 and spread at :147; `TOOL_REGISTRY` (:578) sorts and asserts unique names (:635-644). `providerVisibleTools` (:736) hides only `placeholder === true`; none of the three are placeholders. `exportToolSchemas` (:802) publishes their schemas. No duplicate or shadow registration found. |
-| Reachable | `availableToolsForState` (src/farmbench/tools/registry.ts:714) filters by phase then `available`/`prerequisite` and the `LIVESTOCK_ONLY_TOOLS` set (:701); the wildlife tools declare none of these, so `scout_wildlife`/`install_wildlife_control` are callable in M/A/E and `get_wildlife_status` in all phases. Aliases `noiseMultiplier`/`noise_multiplier` are declared at src/farmbench/tools/input-schema-fallbacks.ts:95-96; `normalizeToolArgKeys` is src/farmbench/tools/registry-types.ts:325. Only real prerequisites are cash for the two paid tools and a valid field id. |
-| Executed | Dispatcher path src/farmbench/runner/dispatcher.ts:832 (`invokeTool`), :857 (`invokeToolInternal`), :915 (`invokeToolCore`); argument validation src/farmbench/runner/tool-validation.ts:39. Handlers are inline in src/farmbench/tools/registry/wildlife.ts:34 (scout), :110 (install), :149 (status) and call engine functions directly — no work orders or Night calls are needed for install/scout. |
-| Effective | Scout mutates `field.wildlife.observations` via `recordWildlifeObservation` (wildlife.ts:668) and posts a debit `crop_protection`/credit `cash` entry (:73-85). Install mutates `field.wildlife.controls` and posts a debit/credit pair (wildlife.ts:619-651). Damage reaches persisted crop state through `wildlifeFieldFactor` (wildlife.ts:430) -> `fieldPestQuality(..., wildlifeFactor, ...)` (agronomy.ts:571,589-590,1171) -> `advanceFieldCrop({ pestQuality: pestQ })` (agronomy.ts:1516) -> phenology quality accumulation (phenology.ts:788-904). |
-| Observable/recoverable | `get_wildlife_status` (registry/wildlife.ts:149) publishes observed pressure, age, staleness, last values and each control's efficacy/threshold/net benefit. `wildlifeAlerts` (wildlife.ts:710) emits species, pressure, severity and an enabling tool; top-level catalogue is at observe.ts:550-561 and :597. Rejections are specific codes: `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD` (only when the caller opts in). |
-| Settled/durable | Both paid tools use `postLedgerEntry` (ledger.ts) and derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')`. `field.wildlife` is a persisted seam (field-state.ts:223, 345-363). `src/farmbench/engine/tick.ts` contains no wildlife-specific mutation, so no tick path was found that clears the seam (source-verified non-interference); runtime survival across a tick was NOT probed. |
-| Repeatable/economical | Pressure is seeded by `rngPhaseCoordinate(...,'wildlife',...)` and `uniform(seed,'wildlife',day,phase,index)` (wildlife.ts:203-221); controls decay by day (`:262-281`). Repeat-season determinism follows from source; a fixed-seed 365-day run was NOT executed (no operator authorization). |
-| Evidence class | Every statement above is **source-verified** by direct file read. **No runtime probe was run.** Earlier audit folders are **historical** and were not used to establish status. |
+| Exposed | Read helpers `wildlifePressure`/`wildlifeVulnerableOnDay` are pure; only the three `wildlifeToolEntries` are provider-visible (Stage 1). |
+| Reachable | `scout_wildlife` returns `wildlifeObservation(...)` which calls `wildlifePressure` internally (`wildlife.ts:233`); no hidden state needed beyond seed and field. |
+| Executed | Dispatcher validation (`tool-validation.ts:39`) → scout handler (`tools/registry/wildlife.ts:34-98`); pressure is drawn and stored as a noisy record. |
+| Effective | Hidden draw drives `wildlifeFieldFactor` (`wildlife.ts:438`) once the seam exists; the noisy observation drives alerts/status, never hidden truth (`wildlife.ts:250-257`). |
+| Observable/recoverable | Perception is bounded: observation clamps noise to 0.5-2 (`:246-248`) and values to 0-1 (`:250-257`); all-zero truth stays exactly zero (`:234-239`). |
+| Settled/durable | Pressure is a function of `(seed, yearIndex, day, field.id, species index)`; no persisted pressure field to duplicate. |
+| Repeatable/economical | Fixed seed replay is deterministic by construction; no 365-day execution was performed. |
 
-## Findings that apply to this stage
+## Stage-specific arithmetic
 
-See `findings-and-fixes.md` for IDs, exact fixes and regression scenarios; stage-local items are listed below.
-
-
-## Stage-specific trace
-
-For `deer` the triangular band is `max(0,1-|day-210|/150)`. At the peak day the multiplier is 1; published pressure is the seeded uniform draw times that band, rounded to 2 dp. Non-host crops return exactly 0 (hosts: corn, soybean, alfalfa, wheat). `wildlifeVulnerableOnDay` (:412-424) is a separate run-day gate requiring a planted stand and the 0-365 window.
+At `day = 210` the band is 1.0, so pressure equals the seeded `uniform` draw rounded to 2 dp. At `day = 60` the band is `1 − 150/150 = 0`; at `day = 360` it is `1 − 150/150 = 0`; the vulnerable window (0-365) is wider than the spread, so out-of-band days are zero from the curve itself. Adding the prompt's 0.25 baseline would make deer present year-round, contradicting `lat.md/precision-agronomy.md:71` ("no out-of-season baseline").
 
 ## Stage findings and fixes
 
-- WLD-deer-02 (High): prompt's 0.25 + 0.75x formula is stale. Source multiplies a uniform draw by a triangular band, so out-of-season species are truly absent. Fix: correct the prompt and derived docs to wildlife.ts:216-222; do not reintroduce a baseline.
-- WLD-deer-03 (Medium): prompt 0-365 matches source. Fix: align the prompt active-day band with WILDLIFE_PROFILES.deer.vulnerableFromDay/vulnerableToDay (wildlife.ts:28-37).
+WLD-deer-02 (High): correct the prompt/docs, not the engine. See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: a planted host field with the published seed yields the expected species-pressure and control behavior recorded above.
-- Negative: an unplanted or non-host field returns wildlife factor 1 and an all-zero observation; a blocked install leaves cash and ledger unchanged.
-- Probe status: **not run** (no public-dispatcher authorization); all conclusions are source-derived.
+- Positive: fixed-seed day-210 host-field pressure equals the seeded draw rounded to 2 dp.
+- Negative: day-360 or non-host field pressure is exactly 0 and the scout publishes all zeros.
+- Probe status: **not run**.

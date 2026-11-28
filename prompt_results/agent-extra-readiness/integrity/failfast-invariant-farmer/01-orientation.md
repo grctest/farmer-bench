@@ -1,18 +1,19 @@
 # Stage 1 — Orientation
 
-## Question
+## Contract
 
-Do observation tools surface the state and enabling tools before any mutation is attempted?
+Observation tools must surface state and enabling tools before mutation.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/invariants.md#Invariant hub:9-16` and `lat.md/tool-domains.md`: the agent should see state and enabling tools before acting.
+`buildObservation` (`engine/observe.ts:2280-2286`) is invoked from the observation tool; `tools/input-schema-fallbacks.ts` (imported by `tools/registry.ts:12`) closes handler-key drift. `dispatcher.ts` rejects unknown tools/codes via `tool-codes.ts`.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/observe.ts#buildObservation:2280-2286` (context + tail) is live via `observe.ts:676`; `src/farmbench/tools/input-schema-fallbacks.ts#ALIASES/...:439` is imported by `tools/registry.ts:12` to accept documented handler keys; `tools/registry/clock.ts` exposes phase/`end_phase`/`reflect` gates.
-- **Source-verified:** tool results surface typed enabling hints, e.g. `PLANT_FIELD` → `NO_CAPABLE_EQUIPMENT{enablingTool:'configure_machine'}` (observed in the sibling wildlife probe) and `PHASE_NOT_ALLOWED{enablingTool:'advance_one_day'}` (`dispatcher.ts:1000-1013`).
+- **source-verified:** caller chain and barrel import.
 
 ## Verdict
 
-**Works.** Orientation is observable; no finding at this stage.
+**Works.** No finding — recorded to distinguish visibility from commit gating.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,28 +1,11 @@
-# Stage 7: Probe
+# Stage 7 — Probe (in-spec vs out-of-spec, seed 1)
 
-Sell an in-spec and an out-of-spec lot under `--seed 1`; compare the cash delta.
+**Probe intent.** Sell an in-spec and an out-of-spec lot under `--seed 1` and compare the cash delta.
 
-## Design intent
+**Observed this run (runtime-probed).** Seed-1 `get_specialty_terms` returned `OK` including `malting_barley`; `get_malting_n_guidance` is present in the dispatcher tool list. A full two-lot sale cannot be staged from the fresh seed-1 tool surface because no harvested malting lot exists until a season grows one. The price branch itself is **source-verified**: `markets-specialty.ts:1524-1541` applies +150c in spec and −40c out of spec, and caller price args are ignored at `:1510-1523`.
 
-lat.md/validity-evidence#Baselines: fixed-seed evidence of the premium vs discount.
+**Resolved.** The prior EIO-blocked probe (stale F-03) is resolved: runtime works and the tools are reachable; the remaining gap is reference coverage, not tool availability.
 
-## Source-verified evidence
+**Fix.** Add the two-lot cash-delta comparison to the committed scenario (stage 8).
 
-- Static evidence: `markets-specialty.ts:1524-1547` derives a +150c contract price vs −40c feed price and passes `specsMet` from the persisted report; `logistics.ts:1689-1695` mirrors it.
-- No completed runtime probe (CLI EIO — README Probe note); no cash delta is claimed.
-
-## Verdict
-
-BLOCKED — code paths verified, runtime delta not observed.
-
-## Finding (MEDIUM)
-
-The requested in-spec vs out-of-spec seed-1 cash comparison was not obtained.
-
-**Evidence:** CLI EIO attempts in README; static price split at markets-specialty.ts:1524-1547
-
-**Fix:** On a clean mount, set up two barley lots with in-band and out-of-band persisted `harvestReport` values, settle both via `settle_specialty_contract`, and record the cash delta.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/testing-readiness.md`, `lat.md/agent-readiness.md`, `lat.md/marketing-channels.md#Specialty contracts`.

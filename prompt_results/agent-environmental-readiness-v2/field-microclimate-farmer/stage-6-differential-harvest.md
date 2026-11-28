@@ -1,17 +1,30 @@
-# Stage 6 — Differential harvest
+# Stage 6 — Differential harvest: can fields be sequenced differently with yield/moisture settling?
 
-**Question:** can the agent sequence fields differently and see yield and moisture settle accordingly?
+Purpose: verify the agent can act on profile differences at harvest. **Verdict: the frost gate is now wired (resolved); moisture settlement still drops resolved defaults.**
 
-## Source-verified mechanics
+## Design intent
 
-- `get_field_harvest_outlook` (`src/farmbench/tools/registry/quotes.ts:1023-1080`) publishes a seven-day moisture estimate per field with `enablingTool: 'get_field_microclimate'`, derived from the profile and generated weather — the agent's sequencing input.
-- `harvest_field` / work-order harvest creation settles through `src/farmbench/engine/crop-completion.ts`: it resolves `fieldMicroclimate?.drydownRatePctPerDay` (`:1592-1603`), computes `harvestMoisturePct`, adds the excess-N moisture overlay (`:1604-1617`), and prices `moistureCoupledHarvestLossPct` (`:1635-1639`).
-- Per-stage `fieldWeather` differences from stage 2/3 feed GDD and crop quality (`agronomy.ts:880-890`, `agronomy-field-weather.ts:94-104`), so sequencing fields on different days changes accumulated thermal time and local conditions.
-- `workWindowGate` is per-operation and per-field trafficability for spray/harvest work orders (`registry-work-orders.ts:416-436`), so a field blocked by frost/saturation can be skipped while another is harvested.
+`lat.md/crops.md#Yield and harvest`:27; `lat.md/tool-domains.md#Work-order tools`:41.
 
-## Gaps / broken
+## Source verification
 
-- Only the starting field `F-001` carries a profile by default (`scenario.ts:508`); to sequence two fields with different microclimates the agent must pay for `set_field_microclimate` on the second field first.
-- `frostHarvestGate` remains "helper only" (`weather.ts:1195-1250`), so a frost pocket does not by itself require an explicit harvest override.
+- `tools/registry-work-order-harvest.ts:430-473` derives the forecast, calls `frostHarvestGate`, and returns `FROST_RISK` with `qualityRisk`, `warnings`, `requiresOverride` and `enablingTool: 'harvest_field'` `[source-verified]`.
+- `tools/registry-work-orders.ts:442-466` gates harvest creation on a paid weather-service frost read with `FROST_RISK` and `enablingTool: 'get_advice'` `[source-verified]`.
+- `crop-completion.ts:1592-1602` settles harvest moisture from the raw `field.microclimate` seam (M2) `[source-verified]`.
 
-**Verdict:** works once profiles exist; the default farm has one profiled field. **Runtime-probed: none.**
+## What works
+
+Harvest creation now refuses or warns on frost risk through two live paths — this is the resolved M4 from the prior audit. An agent can sequence fields differently and see frost-sensitive quality warnings.
+
+## What is broken or missing for an AI agent
+
+- **M2:** moisture at harvest ignores the resolved profile default, so differential drydown is lost for fields without an explicit seam `[source-verified]`.
+- **Residual M4:** the gate uses a regional forecast, not the field's frost-pocket offset `[source-verified]`.
+
+## How to fix
+
+Resolve the profile in harvest settlement and pass the frost-pocket offset into the gate. See `findings-and-fixes.md` M2 and resolved-M4 residual.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

@@ -1,29 +1,48 @@
-# Stage 7 — Growth and monitoring (sugar_beet)
+# Stage 7 — Growth and monitoring
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify stand advance helpers and get_field_status expose population, stage, stress and next tool.
 
-Stand advance to 1,550 GDD with observable sucrose trajectory.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `get_crop_guide` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | phenology.ts#createCropStand / #advanceStandDayWithClimate |
+| Engine mutation | Stand gddAccrued, stage, cumulativeQuality mutate nightly |
+| Scheduler / Night caller | Night tick calls advanceStandDayWithClimate |
+| Persisted state + invariants | Stand state; dailyQualityProduct stage gate |
+| Observation / alert | get_field_status publishes population, stage, predicted bulking, next tool |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | engine/phenology.ts#createCropStand / #gddForDay / #stageForGdd / #effectiveGddForDay / #photoperiodFactor; engine/crop-zones.ts:143 (1,550 target) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Stand and GDD helpers | source-verified | engine/phenology.ts#createCropStand / #gddForDay / #stageForGdd / #advanceStandDayWithClimate / #effectiveGddForDay / #photoperiodFactor | daily tick | state-derived accrual |
-| Observation of stand | source-verified | engine/observe.ts#buildObservation and observe-views | get_field_status | population, stage, stress published |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Stand advances on Celsius GDD to 1,550 | crop-zones.ts:143; phenology.ts helpers | source-verified | PASS |
+| 2 | dailyQualityProduct is stage-gated | crop-quality.ts / agronomy.ts | source-verified | PASS |
+| 3 | get_field_status publishes stand and next enabling tool | tools/registry/observability.ts:441 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Observation was read in source, not executed; stage GDD fractions for sugar beet are generic rather than a dedicated sucrose trajectory field.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 7 verdict: growth and observation are live; no gap recorded.

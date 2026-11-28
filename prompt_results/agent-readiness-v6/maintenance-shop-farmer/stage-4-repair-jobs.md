@@ -1,23 +1,23 @@
-# Stage 4 — Repair jobs (maintenance-shop farmer)
+# Stage 4 — Repair jobs — maintenance-shop farmer
 
-**Stage verdict: Partially functional.** Jobs enforce parts/bay/cash gates, unique ids, downtime and condition mutation, and complete idempotently. The prompt's `repairQuoteCents` symbol is absent; the current authority is `dealerRepairQuoteCents`/`machineSaleQuoteCents`.
+**Stage verdict: Partially functional.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_shop action=open\|complete` | job id, machine id, parts | `shopToolEntries` :22 | `openRepairJob` `src/farmbench/engine/shop.ts:233`, `completeRepairJob` :330 | `readyTickAfterDays` (`machinery.ts:923`) sets ready tick; inventory/cash ledger posts | early/duplicate completion rejected; `shopAlerts` job-ready notices | source-verified |
-| `repair_machine vendor=dealer\|yard` | vendor, machine id | `repairToolEntries` `src/farmbench/tools/registry/machinery-repair.ts:41` | dealer/yard quote from engine state; downtime from `repairDowntimeDays` (`machinery.ts:824`) | `createMachinerySystem` Night return-to-service | out-of-service state surfaced in status | source-verified |
-| `dealerRepairQuoteCents`, `machineSaleQuoteCents` | engine helpers | `machinery.ts:875,1511` | catalog/state-derived quotes | — | quote echoed vs caller price ignored | source-verified |
+| `manage_shop action=open\|complete` | job id, machine, parts | shopToolEntries | `openRepairJob` (`shop.ts:233`) checks parts/bay/cash; `completeRepairJob` (:330) mutates condition once | work-order pause/resume through scheduler | unique job ids, early/duplicate completion rejection | source-verified |
+| `repair_machine vendor=dealer\|yard` | vendor, machineId | machinery-repair.ts#repairToolEntries | vendor quote and downtime via `repairDowntimeDays`/`readyTickAfterDays` | returned-to-service tick | out-of-service state observable | source-verified |
+| bay hours | constant | `DEFAULT_SHOP_BAY_HOURS` (`shop.ts:35`) | caps `bookedHours + labourHours` at :253 | no upgrade path | no state field | source-verified |
 
 ## Complete trace
 
-`openRepairJob` gates on bay hours (`DEFAULT_SHOP_BAY_HOURS`, `src/farmbench/engine/shop.ts:35`), on-hand parts (`onHandParts`) and cash, and generates a canonical unique job id. `completeRepairJob` rejects early or duplicate completion and applies a condition gain with a single ledger posting. `repairDowntimeDays` folds part availability, peak/express flags and vendor into the downtime length; `readyTickAfterDays` converts that to a tick so the Night system can return the machine to service. No hidden auto-resume: a paused work order stays paused until `activate_work_order` re-derives capability.
-
-`repairQuoteCents` (prompt-cited at `machinery.ts#repairQuoteCents`) is **absent** in current source; shop-versus-dealer economics are now expressed by `dealerRepairQuoteCents` and `machineSaleQuoteCents`. This is a stale citation, recorded as MSH-13 rather than treated as a live defect.
+Both repair routes are registered, gate on parts/bay/cash and use unique job ids; completion idempotency and work-order pause/resume are live. Throughput is capped by a fixed 16-hour constant with no upgrade tool (MSH-08), and the shop-versus-dealer economics use current quote helpers (`repairQuoteCents`, `dealerRepairQuoteCents`). MSH-08 is raised here.
 
 ## Findings raised in this stage
 
-- **MSH-13 (Low, documentation):** absent `repairQuoteCents` symbol; re-point audits and any consumer to the current quote helpers.
+- **MSH-08 (Low) — fixed bay hours.**

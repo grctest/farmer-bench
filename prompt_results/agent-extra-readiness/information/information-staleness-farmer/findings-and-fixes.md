@@ -1,29 +1,36 @@
-# Findings and fixes — information staleness
+# Findings and fixes — information staleness (current source)
 
-All findings are **source-verified**; no runtime probe was executed (`bun` unavailable).
+Severity-ranked. `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
 
-## MEDIUM-1 — Advice reads are not flagged before expiry
+## F1 — MEDIUM: advice reads are flagged only after expiry, unlike imagery/letters
 
-`src/farmbench/tools/registry/info-advice.ts` sets `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS = 3)` (lines 68, 498), and `buildObservation.infoView` publishes `expiresAt` (`observe.ts:2391-2400`), but there is no `adviceAlerts` helper. `staleRead` (lines 181-198) only detects an already-expired read on a `adviceReadId` lookup and returns `STALE_ADVICE` after the fact. Imagery (`IMAGERY_EXPIRY_WARNING_DAYS = 2`) and letters (`lettersAlerts`) both warn proactively; advice does not.
+`get_advice adviceReadId` returns `STALE_ADVICE` only when `staleRead` finds an already-expired read; no pre-expiry warning is published, so the agent cannot refresh before acting on a read about to lapse. Imagery and letters both alert pre-expiry with enabling tools. [source-verified]
 
-**Fix:** add `adviceAlerts(state)` to `info-state.ts`/`market-advice.ts` emitting `advice:expiring:<id>` when `compareInfoDates(expiresAt, current) <= 2`, carrying source/topic, `daysToExpiry` and `enablingTool: 'get_advice'`; join it into `buildObservation` beside `imageryAlerts`.
+- Evidence: `src/farmbench/tools/registry/info-advice.ts:256-266` vs `src/farmbench/engine/imagery.ts:356-378` and `src/farmbench/engine/letters.ts:432-456`; `lat.md/information-programs.md#Information dating` promises shared staleness semantics. [committed-artifact]
+- Fix: add an `adviceAlerts(state)` helper that emits `expires in N day(s)` for reads with `daysToExpiry <= ADVICE_FRESHNESS_WARNING_DAYS`, name `get_advice` as the enabling tool, and join it into `buildObservation` beside `imageryAlerts`.
+- Verified fixed? No.
 
-## LOW-2 — Imagery warning window is shorter than product revisit
+## F2 — LOW: `offsetInfoDays` silently clamps pre-run labels to day 1
 
-`imagery.ts#IMAGERY_EXPIRY_WARNING_DAYS = 2` while `IMAGERY_PRODUCTS` have 7–14 day revisit bands. An alerted agent may be unable to obtain a fresh reading before the current one lapses, and `applyImageryPrescription` hard-refuses the stale order.
+The signed offset clamps at absolute day zero, so `provisionalLabelDay` near the start of year 0 cannot represent a date before the run and silently becomes day 1. [source-verified] [runtime-probed]
 
-**Fix:** warn at one revisit interval (per product) or suppress expiry during a pending `order_imagery` delivery.
+- Evidence: `src/farmbench/engine/info-state.ts:295-305`; probe `offsetInfoDays({0,1},-3) = {0,1}`; used at `info-advice.ts:497`.
+- Fix: either publish a `clamped: true` flag when the offset goes below zero, or allow negative year indices for label purposes while keeping `infoNotExpired` on the validated clock.
+- Verified fixed? No — documented behavior, low impact.
 
-## LOW-3 — Imagery alert names only half the refresh chain
+## F3 — LOW: imagery prescription adds a stricter calendar-year gate than freshness
 
-`imagery.ts#imageryAlerts` names `order_imagery`, but refreshing a reading does not reapply it: the decision-changing step is `applyImageryPrescription` through `setVariableIrrigation` (`imagery.ts:253-296`).
+`applyImageryPrescription` rejects a still-fresh reading created in a previous year (`order.orderedYearIndex !== clock.yearIndex`) even though `infoNotExpired` says it is valid, forcing an unnecessary `order_imagery`. [source-verified]
 
-**Fix:** include `followUpTool: 'apply_imagery_prescription'` in the alert payload and message.
+- Evidence: `src/farmbench/engine/imagery.ts:268-281` vs `imageryFresh`/`infoNotExpired` at `:94-100`; the rejection payload names `order_imagery`. [source-verified]
+- Fix: rely solely on `imageryFresh` (and `expiresYearIndex`) for validity; if same-year provenance matters, publish it as a quality flag rather than a hard precondition, or extend `validUntilYearIndex` when the season rolls over.
+- Verified fixed? No.
 
-## Verified working (no fix needed)
+## Now-fixed items (previous suspected seams resolved against current source)
 
-- `infoDate`/`addInfoDays`/`offsetInfoDays`/`compareInfoDates` implement the fixed 365-day algebra with correct year wrap and signed offsets.
-- `infoNotExpired` is inclusive and is the single freshness predicate used by sensors, subscriptions, letters, consultations, imagery and advice/signal gates.
-- `imageryAlerts` fires two days pre-expiry and names a registered tool; `applyImageryPrescription` refuses stale readings before charging.
-- `lettersAlerts` flags arrived unrouted letters pre-due with `manage_mail`; routing invokes registered engine tools.
-- Refreshing imagery/advice changes real settlement (VRI factors, bounded sale price).
+- **Pre-expiry imagery alerts are live:** `imageryAlerts` filter `days <= 2` and probe fired at `daysToExpiry:2` (`imagery.ts:366,378`); joined at `observe-views.ts:2930`. [runtime-probed]
+- **Alerts name a callable enabling tool:** `enablingTool:'order_imagery'` on every alert and on the expired-rejection payload (`imagery.ts:352,375,278`). [source-verified]
+- **Expiry checked before use:** `applyImageryPrescription` calls `imageryFresh` before `setVariableIrrigation` (`imagery.ts:268-306`). [source-verified]
+- **Dating primitives live and correct:** `addInfoDays` year wrap probe `{0,365}+1 → {1,1}`; `infoNotExpired` inclusive probe true at boundary (`info-state.ts:268-293`). [runtime-probed]
+- **Letters flagged pre-due:** `lettersAlerts` emits unrouted-letter alerts with positive `daysToDue` and `manage_mail` enabling tool (`letters.ts:432-456`). [source-verified]
+- **Refresh changes a settled effect:** prescription writes per-zone variable irrigation and posts real cost (`imagery.ts:305-343`). [source-verified]

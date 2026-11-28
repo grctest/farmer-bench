@@ -1,29 +1,29 @@
 # Verification — Irrigation and water-rights farmer
 
-## Documents read
+Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `land-water.md`, `crops.md`, `weather.md`, `crop-operations.md`, `finance.md`, `scoring.md`. Root `README.md` and `CHANGELOG.md`.
+## Method and labels
 
-## Source modules traced
+- **source-verified**: direct reads of `lat.md/` docs and named registry/engine symbols, including the exact zone-depth arithmetic and the charge path.
+- **committed-artifact**: reference baseline marks seeds 1–3 unprofitable; not proof of runtime.
+- **historical**: prior leads retained only where reconfirmed.
+- **runtime-probed**: none (no dispatcher probe, test chain, or model provider).
 
-`tools/registry/water.ts`, `tools/registry/water-operations.ts`, `tools/registry/crop-animal-expansion.ts`, `tools/registry/field-work.ts`, `tools/registry/field-work-irrigation-gates.ts`, `tools/registry/observability.ts`, `tools/registry-work-orders.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/water-rights.ts`, `engine/water-operations.ts`, `engine/variable-irrigation.ts`, `engine/sensor-irrigation.ts`, `engine/crop-completion.ts`, `engine/yield.ts`, `engine/soil.ts`, `engine/observe.ts`, `engine/state/invariants-sensing-marketing-water.ts`.
+## Per-finding re-verification
 
-All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| F27-01 | Open (High) | `variable-irrigation.ts#settleVariableIrrigation` still divides applied mm by zone acreage share; `water-rights.ts#applyIrrigateCompletion` still charges on full `appliedMm`. | **Still open** |
+| V27-01 | Fixed | Fallback schema includes `allowCapacityRegression`; regressive well rejected. | **Remains fixed** |
+| V27-02 | Fixed | `fieldWaterBudgetView` merged into `get_water_status` read path. | **Remains fixed** |
+| V27-03 | Fixed | `toolArgSchema("rates")` resolves typed entry. | **Remains fixed** |
+| Night wiring | Wired | `advanceWaterOpsNight` resolved from Night sequence; frost arms decided at Night. | **Confirmed** |
 
-## Evidence classes used
+## Claims deliberately not made
 
-- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
-- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
-- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
+- No claim that an acquire/irrigate/frost/winterise dispatcher sequence executed successfully.
+- No claim of persona profitability; economics unverified and reference unprofitable.
 
-No claim in this audit is **runtime-probed**.
+## Sources read
 
-## Not run
-
-No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
-
-## Caveats and unresolved checks
-
-- Prior findings V27-01 and V27-02 are remediated: `allowCapacityRegression` is in the buy_water_right fallback schema and `fieldWaterBudgetView` is called from `tools/registry/observability.ts`.
-- Prior V27-03 is remediated: `rates` now has a typed entry in `TYPED_TOOL_ARGS`.
-- F27-01 is source-derived arithmetic; no runtime irrigation outcome was probed.
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/crop-operations.md`, `lat.md/finance.md`, `lat.md/scoring.md`; and source files `tools/registry/water.ts`, `tools/registry/water-operations.ts`, `tools/registry/crop-animal-expansion.ts`, `tools/registry/field-work.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `runner/dispatcher.ts`, `engine/water-rights.ts`, `engine/variable-irrigation.ts`, `engine/sensor-irrigation.ts`, `engine/water-operations.ts`, `engine/labor-system.ts`, `engine/yield.ts`, `engine/soil.ts`, `engine/crop-completion.ts`, `engine/observe.ts`, `engine/state/invariants.ts`, `engine/state/invariants-sensing-marketing-water.ts`.

@@ -1,29 +1,31 @@
-# Stage 2 — Best/worst relations and lease assignment
+# Stage 2 — Best and worst relations and lease assignment
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `landlordStandingDelta` -1/0/+1 | `src/farmbench/engine/lease-shared.ts:33-40` | source-verified |
-| Renewal terms from persisted landlord score | `src/farmbench/engine/lease-engine.ts:1221-1224` | source-verified |
-| `negotiate_lease` standing discount at score>=65 | `src/farmbench/tools/registry/community.ts:1468-1474` | source-verified |
-| `recordSaleReputation` bounded writer | `src/farmbench/engine/reputation.ts:245-252` | source-verified |
+| `landlordStandingDelta` rewards paid/fulfilled duties | `src/farmbench/engine/lease-shared.ts:21-32` | source-verified |
+| `leaseRentMultiplier` keyed by landlord score | `src/farmbench/engine/lease-engine.ts:609-619` | source-verified |
+| `negotiate_lease` discount only when score ≥ 65 | `src/farmbench/tools/registry/community.ts:1468-1474` | source-verified |
+| Renewal reads `landlordReputationKey` | `src/farmbench/engine/lease-engine.ts:1189+` | source-verified |
+| `counterpartyKind` landlord classification | `src/farmbench/engine/negotiation.ts:51-56` | source-verified |
 
 ## Complete trace
 
-- `negotiate_lease` validates lease id, termination and owner binding authority before a pending `RentRenegotiationState` (`community.ts:1439-1509`).
-- `renewLeasesOnNoticeDay` applies `leaseRenewalTerms(agreement, landlordScore, timely)` and `landlordStandingDelta` once (`lease-engine.ts:1221-1231`).
-- `get_lease_status` publishes notice/renewal/upcoming rent (`tools/registry/leases.ts:1413-1457`).
-- Offer accept/counter/refuse: `negotiation.ts:421-469`.
+- Best/worst path: timely rent + conservation fulfilment → standing gain; breach/late → loss (`landlordStandingDelta`). Rent multiplier and renewal terms consume the persisted score (`lease-engine.ts:609-640`).
+- Negotiation path: `open_negotiation` uses generic `landlord` score (`advanced-systems.ts:383-385`), so a poor named-lessor relationship does not worsen the opening negotiation (LD-01).
+- Assignment: `ORG_OWNER_ID` binding check in `negotiate_lease` (`:1439-1452`) and lease tools.
+- Persisted state/NAV: `scoring.ts:426` prices named standing.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- High standing yields a discount and +1 renewal delta; poor payment/obligation conduct yields -1 and worse terms.
-- A poor relationship changes terms rather than serving the same deal (`negotiate_lease:1470-1474`).
-- Negotiation session still reads the generic key (LD-01).
+- Standing moves lease terms — yes for renewal/renegotiation; negotiation root still generic (LD-01).
+- `neg-landlord-standard` selected by `profileId`/`counterparty_kind` (`advanced-systems.ts:319-325`).
+- Poor relationship produces worse terms in lease path but not at negotiation open.
 
 ## Findings raised here
 
-- LD-01 (High)
+- LD-01 (High).

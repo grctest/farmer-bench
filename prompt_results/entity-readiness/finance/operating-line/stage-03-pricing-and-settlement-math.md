@@ -1,18 +1,42 @@
-# Stage 3 — Pricing and settlement math (`operating line`)
+# Stage 3: Pricing and settlement math — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+`creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OL-03.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `borrow_operating_line`, `repay_operating_line`, `request_emergency_micro`, `get_credit_status`. |
-| Handler | Credit request derives rating from `creditRatingFromApplications`, ignores caller `rating`/`primePct`/`promotionalRateOffered`, caps amount by `creditProductCapCents`, computes `creditDecision`, `creditRateBps`, guarantee pricing from state (`finance-credit.ts:163-325`). |
-| Engine | `creditDecision` (`credit.ts:215-273`), `creditRateBps` (`:677-686`), `emergencyMicroLoanDrawCents` (`:331-337`), `EMERGENCY_MICRO_PERIOD_PCT = 0.08` (`:116`). |
-| Scheduler/Night | `interestAccrualNight` accrues line interest from published rate and sweeps negative cash into the line (`finance/lending-night.ts:78-100`); `settleDueCreditDisbursements` issues approved term loans (`:89`). |
-| State/invariants | Integer-cent postings enforced by `postLedgerEntry` (`ledger.ts:141-168`); `finance.debtCents` reconciled by `syncDebt`. |
-| Observation/alert | Response reports `rateBps`, `primePct`, `lagDays`, capped amounts, `ignoredArgs`. |
-| Ledger/NAV | Draw/repayment/interest post balanced cash/loan legs; debt counted as liability in scoring. |
-| Symbols | `credit.ts#creditDecision/#creditRateBps/#emergencyMicroLoanDrawCents`; `finance.ts#borrowOperatingLine/#requestEmergencyMicro`. |
+| Public tool / action + schema | Settlement/exercise tools; no caller price or premium accepted. |
+| Registration and availability predicate | Pricing helpers are engine-authoritative and bounded. |
+| Handler | `creditDecision`, `indemnityCents`, `settleOptionPosition`, `optionPremiumCentsPerUnit` from persisted state. |
+| Engine mutation | Integer-cent cash legs; no caller-supplied rate/premium/posting. |
+| Scheduler / Night caller | Night settlement calls the same helpers. |
+| Persisted state and invariants | Balanced ledger; safe-integer amounts enforced at `ledger.ts#validateEntries:398-415`. |
+| Observation / alert | Quote basis disclosed. |
+| Ledger / NAV settlement | Cash and liabilities post once. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** pricing from persisted prime/standing — source-verified; bounded integer cents — source-verified for engine paths (the tool-level fractional gap is OL-03, stage 2).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `operating line` | source-verified | `operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`. | present |
+| Opening/pricing/night for `operating line` | source-verified | `borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag. `creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents. `finance/lending-night.ts#interestAccrualNight` accrues interest and rolls the line over with specific notice/payment days. | present |
+| Observation for `operating line` | source-verified | `get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`. | present |
+| Integer-cent settlement from persisted state | source-verified | engine/ledger.ts#validateEntries:398-415; engine/credit.ts#creditDecision; engine/insurance-engine.ts#indemnityCents; engine/options.ts#settleOptionPosition | present (see findings) |
+## Stage verdict
 
-**No new finding.** **Regressions:** positive — a draw at rating C prices at prime + published spread; negative — a caller `primePct` override is echoed as ignored and cannot change the posted interest.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

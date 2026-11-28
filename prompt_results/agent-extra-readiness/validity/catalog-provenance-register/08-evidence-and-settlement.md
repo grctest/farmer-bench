@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — are registers advisory?
 
-Does a fixed-seed 365-day year produce observable evidence that registers gate constants, or are they advisory?
+Audit lens: unsourced or untagged constants cannot reach a published run. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** Coverage is measurable and complete today: 95 source rows, 89 required ids, 100% coverage, provisional coverage assertion passing (runtime probes). `buildCatalogRelease` (`scripts/calibration-report.ts:1065-1161`) assembles blockers, coverage, provisional gaps and provenance summary into a JSON report, and `--evidence-out` can feed V8 metrics into `collectAutomatedValidityEvidence` (`src/farmbench/validity/evidence.ts:196-230` parser).
+## What works
 
-**What is broken [S/R].** The evidence never reaches a publish decision in the shipped paths: `calibration:report` is not wired into `check` or `RELEASE_COMMANDS` (stage 4), V8 is missing in `--self-check`/`--collect` (probe), and the catalog hash omits tags (stage 5). `src/farmbench/engine/observe.ts#buildObservation` exposes no register state, so an agent cannot observe whether a constant it used is tagged. Registers are therefore advisory in production: healthy data, no enforcement.
+Observable effects: bundle load throws on missing required source ids ([S]); calibration release throws on incomplete provisional coverage ([S]); the loaded bundle carries a provenance digest ([R]). These are real gate effects on the catalog/calibration paths.
 
-**Fix.** Add `calibration:report --evidence-out v8.json` to `check` and release, validate coverage inside `buildCatalogBundle`, include tags in `hashCatalogBundle`, and surface a `provenance` block in observation.
+## What is broken or missing for an AI agent
+
+At the publication seam the registers are effectively advisory: `catalogHash` omits them ([S]/[R]) and the report writer does not gate on them ([S]); `dist/release.json` stores only step exit codes ([A]) and `calibration:report` is not a release step ([S]).
+
+## How to fix it
+
+Persist the provenance digest and coverage verdict in `dist/release.json` and make publication fail closed when either is absent or mismatched ([S]).
+
+## Evidence
+
+Runtime probes + artifact/caller reads as cited ([R]/[A]/[S]).
+
+## Design references
+
+- `lat.md/catalog-domains.md#Registers and realism data` (15-19) — source + provisional registers and coverage.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scripts-and-tooling.md#Catalog and methodology` (23-29), `#Calibration and release` (31-37).
+- `lat.md/catalog-domains.md` (7) — bundle hash binds catalog tables.
+- `README.md`.

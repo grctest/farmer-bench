@@ -1,39 +1,28 @@
 # Stage 6 — Wear, service and breakdown
 
-**Entity:** `ROOT-STORAGE-n / ROOT-STORE-n` · **Verdict: Mostly functional**
+**Entity:** `ROOT-STORAGE-n` · **Verdict: Mostly functional** (RC-04)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `operations#build_root_storage` (`tools/registry/operations.ts:489`), `store_root_crop` (`storage.ts:1864`), `configure_root_store` (`storage.ts:2260`), `repair_structure`; keys `capacityUnit`, `capacity`, `structureId` in `input-schema-fallbacks.json#build_root_storage` | source-verified |
-| Handler | `tools/registry/operations.ts:489+` build with `rootStoreBuildQuoteCents`, `DUPLICATE_ID` guard, owner-hour gate; `storage.ts#storeRootCrop`/`#configureRootStore` | source-verified |
-| Engine mutation | `storage-logistics.ts#rootQuantityCwt` (`:79`), `#rootOccupancyCwt` (`:190`), `#storageCapacityAvailable` (`:371`), `#storageOverflowBu` (`:546`); `crop-quality.ts#potatoCureOutcome` (`:213`), `#rootHoldingWindowStatus` (`:353`), `#advanceStoredCropQuality` (`:1005`); `infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | structure status, `repair_structure` | source-verified |
+| Handler / Night | `infrastructure-assets.ts#applyStructureWeatherDamage:751`; `crop-quality.ts:1005` | source-verified |
+| Engine mutation | `infrastructure-assets.ts#failedStorageSpoilageFactor:700` (grain_bin/silo only); structure aging `:822` | source-verified |
+| Observation | `observe-alerts.ts` due/failure notices; `observe.ts:2377` | source-verified |
+| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Failed store spoils faster | `infrastructure-assets.ts:700` via `market-system.ts:388` | source-verified | Effective | PASS |
-| Condition/weather decay | `machinery.ts:433`; `events.ts:611` | source-verified | Effective | PASS |
-| Failed state observable | `observe-views.ts:394-399` | source-verified | Observable | PASS |
+| Structure condition decays with use/weather | `infrastructure-assets.ts:822`; `events.ts:623` | source-verified | Effective | PASS |
+| Failed state observable and consequential | `observe-alerts.ts`; `crop-quality.ts:1005` | source-verified | Observable | PARTIAL |
+| `failedStorageSpoilageFactor` applies to root lots | helper checks `grain_bin`/`silo` only | source-verified | Effective | FAIL (RC-04) |
+| Repair cannot be claimed twice | repair handler stamp guard | source-verified | Recoverable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (RC-02).
+**Gates:** Exposed/Reachable/Executed PASS · Effective PARTIAL · Observable PARTIAL · Settled/Repeatable PASS.
 
-## Findings
+**Findings:** RC-04 (Medium).
 
-- **RC-02 (Low)** — `repairStructureToolEntries` is a filter alias, not the live repair registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

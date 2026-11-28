@@ -1,24 +1,27 @@
-# Stage 2: Reputation state
+# Stage — Reputation state
 
-**Auditor question.** Check COUNTERPARTY; are scores real state that the agent can observe and change?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-Scores must be persisted and mutable through settled sales and defaults.
+Are `COUNTERPARTY` scores real, persisted, observable state?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/reputation.ts#COUNTERPARTY` (`:18-45`) defines the ids (elevator, processor, contractor, vet, regulator, etc.); `engine/scenario.ts:590` seeds every id. `recordSaleReputation` (`:246-252`) adds +1/+2 on settled revenue; `adjustReputation` (`:200+`) mutates persisted `state.reputation.counterparties` and is called by `recordDefaultReputation` (`:255-266`), `recordViolationReputation` (`:271+`), consultation and coop paths. `get_reputation` is dispatcher-exposed.
+`src/farmbench/engine/reputation.ts#COUNTERPARTY:18`; `engine/buyer-standing.ts#getBuyerStanding`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Source-verified; no mutation was dispatcher-observed in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS — scores are persisted and read through a single accessor.
 
-**WORKS — real persisted state with writers and readers.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

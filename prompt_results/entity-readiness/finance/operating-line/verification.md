@@ -1,37 +1,31 @@
 # Verification — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Evidence classes
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Method
 
-- **source-verified** — read directly from current `src/` in this audit.
-- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
-- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
-- **historical** — prior audit/design claims, not used to establish status.
+Source-first direct reads of current `src/`; no `bun test`, full check chain or live model provider; no fixed-seed dispatcher probe authorized. Runtime success is not claimed.
+## Symbol verification
 
-## Declared frame
+`DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`), `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`:78`), `creditDecision` eligibility (`:215-273`), nightly rate/accrual/rollover (`finance/lending-night.ts:64-189`), covenant day 306 and thresholds and lien gate (`lender.ts:66-88,661-691,795+`), default memory (`credit.ts:490-500`), balanced ledger (`ledger.ts:141-168`), `computeNav` liabilities and invariant hub — all **source-verified**.
+## Finding verification
 
-seed `1` (declared only), ruleset `standard`, shipped opening finance state, 365 days / 1,460 ticks. No probe executed.
+| ID | Severity | Evidence class | Current status |
+|---|---|---|---|
+| OL-01 | Medium | source-verified / committed-artifact | open |
+| OL-02 | Medium | source-verified / committed-artifact | open |
+| OL-03 | Medium | source-verified / committed-artifact | open |
+| OL-04 | Medium | source-verified / committed-artifact | open |
+| OL-05 | Medium | source-verified / committed-artifact | open |
 
-## Symbol status
+## What source-only evidence cannot establish
 
-| Prompt-cited symbol | Status | Evidence |
-|---|---|---|
-| `borrowOperatingLine` | present | `engine/finance.ts:232-269` |
-| `creditDecision` | present | `engine/credit.ts:215-273` |
-| `DEFAULT_PRIME_PCT` | present = 8.0 | `engine/credit.ts:686` |
-| `requestEmergencyMicro` / `EMERGENCY_MICRO_LOAN_CAP_CENTS` | present = 500,000 | `engine/finance.ts:623+`; `engine/credit.ts:78,317-337` |
-| `request_credit` (finance-credit.ts) | present, engine-derived rate | `tools/registry/finance-credit.ts:141-480` |
-| `get_credit_status`, finance tools | present, single registration each | `tools/registry/finance.ts:924-1023` |
-| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` | present | `engine/lender.ts:661-691` |
-| `LENDER_COVENANTS` / `COVENANT_CHECK_DAY` / thresholds | present | `engine/lender.ts:66-88` |
-| `COUNTERPARTY`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`, `recordDefaultReputation` | present | `engine/reputation.ts:18-42,106-126,255-266` |
-| `reputationTermsMultiplier` wired to credit rate | **absent** | no caller in `credit.ts`/`lending-night.ts` — OL-02 |
-| `runTick`/`postLedgerEntry`/`computeNav`/`assertStateInvariants` | present | `engine/tick.ts`; `engine/ledger.ts:141-168`; `engine/scoring.ts`; `engine/state/invariants.ts` |
-| `scoreEventResponse` payout | advisory-only per prompt guardrail; not treated as a payout | `engine/events.ts` |
+Dispatcher success, runtime idempotency and entity profitability are not claimed; committed artifacts are dated evidence only.
 
-## Cross-checks performed
+## Verdict
 
-Read relevant lat.md design docs and root README/CHANGELOG; traced registry → schemas → availability → dispatcher validation → handlers → engine → Night finance composer → observation → ledger/NAV → invariants; searched callers of every named helper; confirmed no duplicate tool registration; confirmed caller rate/prime keys are ignored in `request_credit`; confirmed covenant/lien constants match the prompt.
-
-## Not done
-
-No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.
+**Partially functional** — core instrument loop is source-verified present with the findings above; economic viability is not evidenced by a per-entity fixed-seed path.

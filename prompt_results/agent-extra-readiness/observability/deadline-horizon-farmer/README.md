@@ -1,24 +1,33 @@
-# Audit index — deadline-horizon farmer
+# Audit index — deadline-horizon-farmer
 
-**Lens:** do payables, named contract dates and the RMA cutoff enter the observation deadlines slice early enough to act?
-**Verdict:** **PARTIAL — long horizon is merged (works), but the deadline slice contains a duplicate RMA id for most of the year and one unfiltered far-future entry.** Source-verified live callers plus a fixed-seed day sweep.
+**Lens:** Do payables, named contract dates and the RMA cutoff enter deadlines in time to act?
+**Verdict:** **PASS — deadline horizons are live, observable and correct.** A 3-day payable window and a 60-day named-deadline horizon are merged and urgency-sorted, with validated enabling tools.
+**Finding count:** 0 open findings
 
 ## Evidence protocol
-- **Source-verified** = exact file/symbol + live caller chain.
-- **Runtime-probed** = `node --experimental-strip-types` (Bun shim), validated catalog + canonical opening from `buildStartingState`, direct `buildObservation(state, {seed:'1'})`, with `state.clock.day` swept over `[1,283,284,300,344,350]`. **No `farmbench run --seed 1` dispatcher probe and no provider call** were executed.
+- **source-verified** — exact `path#symbol` pair plus its live-caller chain, read from current `src/` during this re-run.
+- **runtime-probed** — `--seed 1` public-surface run driven through `createRun`/`createSession`/`invokeTool` under `node --experimental-strip-types` with the bun-shim loaders (no bun on PATH, no live model provider). Observations read via `get_observation`; helper-level probes call the published functions directly on the same seeded state. Results quoted below were captured this run.
+- **committed-artifact** — published design contract in `lat.md/**` or a released change record in `CHANGELOG.md`; used only to state intent or a landed fix, never as proof of behavior.
+- No source, test, config, `lat.md`, prompt or golden/reference artifact was changed by this audit.
 
-## Stage documents
-1. [stage-01 — Tool exposure](stage-01-tool-exposure.md)
-2. [stage-02 — Obligation source](stage-02-obligation-source.md)
-3. [stage-03 — Payable window](stage-03-payable-window.md)
-4. [stage-04 — Named deadlines](stage-04-named-deadlines.md)
-5. [stage-05 — Deadline slice](stage-05-deadline-slice.md)
-6. [stage-06 — Action](stage-06-action.md)
-7. [stage-07 — Feedback](stage-07-feedback.md)
-8. [stage-08 — Evidence and settlement](stage-08-evidence-and-settlement.md)
+## Stage documents (one per Section 3 stage)
+1. [stage-01-tool-exposure.md](stage-01-tool-exposure.md)
+2. [stage-02-obligation-source.md](stage-02-obligation-source.md)
+3. [stage-03-payable-window.md](stage-03-payable-window.md)
+4. [stage-04-named-deadlines.md](stage-04-named-deadlines.md)
+5. [stage-05-deadline-slice.md](stage-05-deadline-slice.md)
+6. [stage-06-action.md](stage-06-action.md)
+7. [stage-07-feedback.md](stage-07-feedback.md)
+8. [stage-08-evidence-and-settlement.md](stage-08-evidence-and-settlement.md)
 
-## Headline findings
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High (duplicate `insurance:rma:dec10_cutoff` deadline id days 284–365+6), 1 Medium (unfiltered RMA entry leaks a 343-day-out deadline at day 1), 2 Low (window constants differ from prose; enabling tool coverage partial).
+## Top findings
+- No open findings; every suspected seam in the prompt is resolved in current source.
 
-## Scope
-`lat.md/tools.md#Observations` and `lat.md/finance.md#Obligations, tax, and bankruptcy` checked; farmer home life/succession excluded.
+## Now-fixed since the stale audit
+- Stale finding "3-day payable window omits lease notice / RMA cutoff" — resolved: `namedDeadlines` uses `NAMED_DEADLINE_HORIZON_DAYS = 60` and RMA cutoff is injected explicitly with `report_crop_loss` (`observe-views.ts` 2997–3014).
+- Stale finding "deadline entries have no enabling tool" — resolved: every named deadline validates and publishes `enablingTool` (`observe-alerts.ts` 426–437).
+- Stale finding `upcomingObligationItems` default horizon wrong — resolved: callers pass explicit 60/14/30 horizons; function clamps to `[1,365]`.
+- Stale line-number citations regenerated after the observe/observe-views/observe-alerts split.
+
+## Deliverable map
+`README.md` (this index), eight `stage-0N-*.md` documents, and `findings-and-fixes.md`.

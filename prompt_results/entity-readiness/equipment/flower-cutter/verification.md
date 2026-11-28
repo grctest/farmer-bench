@@ -1,42 +1,34 @@
 # Verification — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Evidence classes
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Method
 
-- **source-verified** — read directly from current `src/` during this audit.
-- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
-- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or provider; no operator authorization).
-- **historical** — prior audit/design claims, not used to establish status.
+Source-first direct reads of current `src/`; no `bun test`, full check chain or live model provider; no fixed-seed dispatcher probe authorized. Runtime success is not claimed.
+## Symbol verification
 
-## Declared frame
+| Claim | Source | Evidence class | Result |
+|---|---|---|---|
+| Single `flower_cutter` catalog entry + exact crop scope | `catalog/data/equipment.json:741-766` | source-verified | present |
+| `cut_flowers` in `EQUIPMENT_OPERATIONS` | `catalog/equipment.ts:29` | source-verified | present |
+| `cut_flowers` in `WORK_ORDER_OPERATIONS` / `SPECIALTY_FOR_OPERATION` | `scheduler/work-orders.ts:16-45`, `scheduler/index.ts:234` | source-verified | absent — FC-01 |
+| No-combine fallback at activation | `scheduler/machine-capability.ts:652-695` | source-verified | present |
+| Per-cut crew/hours/cost published | `scheduler/capacity.ts#HAND_HARVEST_LABOUR:87-115` | source-verified | present |
+| `stemCutRate` / worker-skill per-cut wage | engine grep | source-verified | absent — FC-03 |
+| `mower` calibration only fires for `mow_forage` | `machinery-system.ts:1118` | source-verified | present — FC-04 |
+| Tankless implement / tractor fuel authority | `equipment.json:751,765`, `machinery-system.ts#fuelCapacityFor/#workOrderFuelBurnL` | source-verified | present — FC-05 |
+| Grade/cold-chain booking and survival | `crop-completion.ts`, `flower-contract.ts`, `flower-quality.ts` | source-verified | present |
+| Resale/auction/lien/NAV | `machinery.ts#resaleValueAtCondition/#auctionRealisedGrossCents`, `lender.ts#lienSaleGuard`, `scoring.ts#computeNav` | source-verified | present |
+| Per-cutter entity margin | `README.md:3-5`, `docs/reference/scripted-year-baseline.json` | committed-artifact | absent — FC-06 |
 
-seed `1` (declared only), ruleset `standard`, shipped opening fleet, 365 days / 1,460 ticks. No probe executed.
+## What source-only evidence cannot establish
 
-## Stale/absent symbol table
+Dispatcher success, runtime idempotency and entity profitability are not claimed; committed artifacts are dated evidence only.
 
-| Prompt-cited item | Status | Evidence |
-|---|---|---|
-| "No `flower_cutter` entry" | **refuted** | `catalog/data/equipment.json:740-766` — one entry, full prices/scope/lead. |
-| `parseEquipmentCatalog` | present | `catalog/equipment.ts:177-209` |
-| `EQUIPMENT_OPERATIONS` exposes a cut action | present (`cut_flowers`) | `catalog/equipment.ts:29` |
-| `machineryToolEntries` | present, no shadow tools | `tools/registry/machinery.ts:690`; status publishes catalog rows |
-| `checkMachineConfigure` | present | `engine/machinery.ts:701-794` |
-| `headerCoversCrop` | present, live flower-specific use | `engine/machinery.ts:797-802`; `scheduler/machine-capability.ts:404-429,652-694` |
-| `buyMachine` / `leaseMachineCostCents` | present | `engine/equipment-acquisition.ts:53-112` |
-| `WORK_ORDER_OPERATIONS` admits flower cut | **absent** | `scheduler/work-orders.ts:16-45` — FC-01 |
-| `SPECIALTY_FOR_OPERATION` maps flower cut | **absent** | `scheduler/index.ts:234-254` — FC-01 |
-| `operatorQualifiedForOperation`/`workerSkillFactor`/`fatigueGainForHours`/`settleWorkerPay`/`ownerLaborCostCents` | present for other domains, **not in the flower-cut path** | flower cut uses booked crew (`registry-work-order-harvest.ts:48-61,485-510`) — FC-03 |
-| `applyCropWorkOrderCompletion` / `applyFieldOperationCompletion` | present, flower branch in crop-completion | `crop-completion.ts:994,1042,1416,1482,2633+`; `crop-operations.ts:1203+` |
-| `harvestToInventory`/`storageCapacityAvailable` | present | `harvest.ts`; `storage-logistics.ts:371`; `registry/storage.ts#hold_flowers` |
-| `applyMachineWear`/`weatherWearMultiplier`/`breakdownHazard`/`machineWorkRateFactor`/`machineGrounded`/`machineFuelBurnL`/`machineHoursUntilService` | present | `engine/machinery.ts` exact lines in stage files |
-| `runScheduledMaintenance`/`applyCalibrationConsequences`/`CALIBRATION_KINDS` | present, generic `mower` only | `machinery-system.ts:511,931,1724+`; `calibration.ts:45-97` — FC-04 |
-| `resaleValueAtCondition`/`auctionRealisedGrossCents`/`applyMachineLayUp`/`coldStartFailureRisk`/`repairToolEntries` | present | `machinery.ts`, `machinery-system.ts:1541+`, `registry/machinery-repair.ts` |
-| `optionSettlementCashFlowCents` in `financial-lifecycle.ts` | present | `financial-lifecycle.ts:24,93` (cross-domain check, not cutter-specific) |
-| `exportToolSchemas`/`buildObservation`/`runTick`/`postLedgerEntry`/`computeNav`/`assertStateInvariants` | present | cited in stage files |
+## Verdict
 
-## Cross-checks performed
-
-Read all relevant lat.md design docs and root README/CHANGELOG; traced registry → schema → availability → dispatcher validation → handler → engine → scheduler/Night → observation → ledger/NAV → invariants for the cutter path; searched callers for every named helper; recorded a live caller where present (`applyStructureConstruction`, `flowerHarvestHeaderAllowed`, calibration consequences) and an absence where material (`cut_flowers` work-order op, `stemCutRate`, flower-specific calibration). Confirmed no duplicate registrations and no runtime probe.
-
-## Not done
-
-No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.
+**Partially functional** — the flower enterprise and no-combine fallback are source-verified present; the advertised `cut_flowers` operation is not schedulable and the per-cut worker-skill/calibration-grade seams described by the prompt are not implemented. Economic viability is not evidenced.

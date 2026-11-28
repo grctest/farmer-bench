@@ -1,30 +1,49 @@
-# Stage 10 — Sale economics by florist grade (sunflower_flowers)
+# Stage 10 — Sale economics by florist grade and bunch price
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify every outlet prices bunch truth and pollination-failed lots grade down.
 
-Per-bunch settlement at every florist outlet; no 25c/lb oilseed price.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_spot`, `sell_direct`, `sell_product`, florist contract |
+| Registration + availability predicate | market registry + flower guards |
+| Handler | market-sale-paths.ts#settledLotPriceCents:205 / #flowerLotBlocked:38-71; elevator.ts:871; specialty-contracts.ts:939 |
+| Engine mutation | Cash/receivable/inventory mutate |
+| Scheduler / Night caller | Night settlement |
+| Persisted state + invariants | Ledger postings |
+| Observation / alert | Sale result reports grade/price |
+| Ledger / NAV settlement | postLedgerEntry once |
+| Exact source symbols | market-sale-paths.ts:38-71,205-290; grade-discounts.ts:61-64; specialty-contracts.ts:539-541 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Grade ladder | source-verified | grade-discounts.ts:61-64; market-sale-paths.ts#settledLotPriceCents:205-290 | sell_spot/direct/product/specialty | cull < a |
-| Caller price ignored | source-verified | markets-specialty.ts:1285-1334 ignoredArgs; markets-tool-sell-spot.ts:522+ | all outlets | no oilseed conversion |
-| Direct channel unit | source-verified | markets.json:96,113 capacity_unit bunch | direct-channels.ts#channelSaleUnit | bunch not bushel |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Bunch price from catalog | sunflower_flowers.json:43-47 | source-verified | PASS |
+| 2 | Bushel/lb paths refuse flower lots | market-sale-paths.ts:38-71 | source-verified | PASS |
+| 3 | Caller price/grade cannot lift cull | settledLotPriceCents lot truth only | source-verified | PASS |
+| 4 | Pollination failure reduces grade | bees.ts:892+; crop-quality overlay | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No runtime sale executed; source-verified only.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 10 verdict: florist settlement is live and unit-safe.

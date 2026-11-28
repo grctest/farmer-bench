@@ -1,27 +1,24 @@
-# Stage 1 — Orientation (partially functional)
+# Stage 1 — Orientation (Fully functional)
 
-Observation, herd status, processor queue, movement history and weight advice are exposed; slot calendar and fee previews are reachable, but the processor tool cannot target a specific herd.
+`get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements` and `manage_markets action=weight` disclose sale-ready head, gate clocks, capacity and weight timing.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `get_observation` (`tools/registry/observe.ts:301`), `get_herd_status` (`foundation.ts:112`), `get_processor_queue` (`tools/registry/markets.ts:1512`), `get_livestock_movements`, `manage_markets action=weight` |
-| Reachable | Pass | source-verified | read-only entries; `manage_markets` phase M/A/E |
-| Executed | Pass | source-verified | `manageProcessorQueue` (`markets.ts:1513`), `weightClassAdvice` (`market-rhythm.ts:155`) |
-| Effective | Pass | source-verified | `processorCapacityForState`, `processorDeliverySlots` (`livestock-processing.ts:601`) |
-| Observable | Partial | source-verified | queue exposes remaining capacity; no herd-selection readout in `send_to_processing` |
-| Settled/durable | Pass | source-verified | movement/scheduled seams persisted |
-| Repeatable | Pass | source-verified | deterministic previews |
+| Exposed | Pass | source-verified | `get_processor_queue` (`markets.ts:1512`), `get_livestock_movements`, `get_observation`, `manage_markets` registered |
+| Reachable | Pass | source-verified | markets/livestock domains; `availableToolsForState` `registry.ts:714` |
+| Observable | Pass | source-verified | `get_processor_queue` projects remaining daily slot capacity; `observe-views.ts` projects gate clocks |
 
 ## Trace
 
-`get_processor_queue` description states it reads "the processor delivery queue and remaining daily slot capacity used by send_to_processing" (`markets.ts:1512`). `get_livestock_movements` exposes sale/processing history and standstill evidence. `manage_markets action=weight` returns `weightClassAdvice(weightKg, species)`.
+The processor queue reports capacity used by `send_to_processing`; movement history and herd status expose standstill/quarantine/withdrawal; weight advice is available. PA-01 limits targeting a specific pen but not discovery.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Queue and capacity observable | source-verified | `markets.ts:1512-1513` |
+| Slot calendar observable | source-verified | `markets.ts#get_processor_queue:1512` |
+| Gate clocks observable | source-verified | `observe-views.ts` / `foundation.ts#get_herd_status` |
 
-Finding: PA-01. No runtime probe.
+No new finding. No runtime probe.

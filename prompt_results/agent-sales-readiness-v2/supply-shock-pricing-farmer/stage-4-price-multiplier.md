@@ -1,26 +1,20 @@
-# Stage 4 — Price multiplier
+# Stage 4 — Price multiplier — supply-shock-pricing farmer
 
-WORKS for inputs; CONFIRMED GAP for output commodities..
+**Status: WORKS for inputs; CONFIRMED GAP for output commodities.**
 
 ## What works
+- `supplyShockPriceMultiplier` (`engine/supply-shocks.ts:109-128`) multiplies only active shocks in the product's category, honors `affectedProductIds`, and floors at 1 so a shock can raise but never discount a price. (**source-verified**)
+- Two live callers apply it: `tools/registry/market-input-quote.ts#inputMarketQuote` (read quote, `:65-72`) and `engine/input-market.ts#placeInputOrder` path (`:687-694`); machinery fuel pricing (`engine/machinery.ts:1160-1169`) is a third. (**source-verified**)
+- Probe: active fertilizer record → multiplier `1.8`. (**runtime-probed**)
 
-- `supplyShockPriceMultiplier` multiplies active records of the same category, honours product filters and floors at 1 (`src/farmbench/engine/supply-shocks.ts:109-128`).
-- The live order path applies it to `product.base_price.amount_cents` before macro adjustment (`src/farmbench/engine/input-market.ts:687-694`); the read tool mirrors the same derivation (`src/farmbench/tools/registry/market-input-quote.ts:65-77`).
+## Broken / missing
+- The named suspect seam holds: the catalog has no output-commodity category, so no sale price is ever re-quoted by a shock. Probe: `supplyShockPriceMultiplier([fertRecord], 'output_commodity') → 1`. (**source-verified** + **runtime-probed**)
+- `shock-grid-outage`, `shock-bridge-closure` and `shock-broadband-loss` carry `price_multiplier: 1` and empty/utility-only product categories, so their shock effect is rationing/logistics, not price. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- The function accepts an arbitrary category string; with no catalog rows for an output category it returns 1, so no output-commodity shock can re-quote a sale.
-- Multipliers floor at 1, so an "oversupply" shock can never lower a price; the `oversupply` arm of the published lens is a synthetic spot-price change, not a shock.
-
-## How to fix
-
-- Add an output-commodity catalog category and wire the multiplier into `spotQuoteForLot`; add a below-1 multiplier path if oversupply must be expressible.
+## Fix
+- Add an output-commodity shock definition and category, map it to crop ids, and apply the multiplier inside `engine/markets.ts#spotQuoteForLot` so spot, limit and futures sale paths share one authority.
+- Keep the flooring/product-filter behavior; extend `catalog/loader.ts` cross-reference checks to the new category.
 
 ## Evidence
-
-- Source-verified: `supply-shocks.ts:109-128`; `input-market.ts:687-694`; `market-input-quote.ts:65-77`; `catalog/data/supply-shocks/shocks.json`.
-- Runtime-probed: active fertilizer record → multiplier `1.8`; category `output_commodity` → `1`.
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- File/symbol + caller chain: `engine/supply-shocks.ts#supplyShockPriceMultiplier` → `tools/registry/market-input-quote.ts#inputMarketQuote`, `engine/input-market.ts` order path, `engine/machinery.ts` fuel path.
+- Design anchor: `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`, `lat.md/marketing-channels.md#Input market quote derivation#Product quote`.

@@ -1,11 +1,20 @@
 # Stage 6 — Quiet hint
 
-**Claim under test:** confirm `quietDayHint` is null whenever a warn-or-worse alert or near deadline exists.
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS with one LOW edge case..
 
-**Source-verified.** `src/farmbench/engine/realism/zone-observation.ts#quietDayHint` (lines 90–116) returns null if any work order is non-terminal (lines 93–99), if any obligation is ≤3 days away (lines 100–103), if any scheduled item is ≤3 days away using `(dueYear - currentYear)*365 + dueDay - day` (lines 104–109), or if any zone alert has severity `warn`/`critical` (lines 111–114). Otherwise it returns a fixed quiet string. **Live callers:** `src/farmbench/tools/registry/clock.ts` lines 99–104 emits `quiet_day_hint` only in the morning phase and only when non-null; `src/farmbench/runner/dispatcher.ts` line 1541 sets `quietDay: quietDayHint(nextState) !== null` in phase-completion data.
+## What works
+- `quietDayHint` (`realism/zone-observation.ts` 94–120) returns null when any work order is unfinished, a near-term deadline exists, or a warn-or-worse zone/pen alert exists; otherwise returns the published quiet string.
+- Live callers: `tools/registry/clock.ts` (99–104, morning only) and `runner/dispatcher.ts` (1562).
 
-**Runtime-probed.** Canonical `--seed 1` opening: `quietDayHint(state)` returned the quiet string (no zones, no incomplete work orders at day 1; no near deadlines). Realism-style state with critical zone/pen and warn withdrawal: `quietDayHint(state) === null`. So the "no warn-or-worse alert" rule holds in the probe.
+## What is broken / missing for an AI agent
+- `state.obligations.some(o => o.dueDay - clock.day <= 3)` (106) does not check `dueYearIndex`; a future-year obligation dated early in its year could satisfy the check at any time of year and incorrectly suppress the hint. Scheduled items are checked with a year-aware ordinal (108–113). Not observed on seed 1.
 
-**Caveat.** The clock tool *omits* the key when the hint is null rather than reporting `quiet_day_hint: null`; an agent must treat key absence as "not quiet". F3 (Low).
+## How to fix
+- Compare absolute day ordinals for obligations too, mirroring the scheduled-item branch: `(dueYearIndex - clock.yearIndex) * 365 + dueDay - clock.day <= 3`.
 
-**Verdict:** PASS on the predicate; minor surface nuance noted.
+## Evidence
+- source-verified: `engine/realism/zone-observation.ts#quietDayHint` (104–113), live callers in `clock.ts` and `dispatcher.ts`.
+- runtime-probed: stressed state `quietDayHint = null`; standard opening returned the quiet string; seed 1 run showed no false quiet hint.
+
+## Stage verdict
+PASS with one LOW edge case.

@@ -1,17 +1,29 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation: rain/cold forecast, young-stock counts, bedding and brooder/creep inventory
 
-**Question:** does the agent see rain/cold, young-stock counts, bedding status and brooder/creep inventory?
+Purpose: the agent must see exposure versus protection. **Verdict: the bedding status read is wrong by five days.**
 
-## Source-verified reads
+## Design intent
 
-- `get_observation` publishes `weather.tMinC/precipMm` (regime-aware via `weatherForRunDay`) and per-herd `newbornHead`, `beddingDry`, `beddingStale`, `coldWetRisk`, `coldDanger` and `heaterEffective` (`src/farmbench/engine/observe-views.ts:2149-2182`, `observe.ts:905-908`).
-- `get_herd_status` publishes a `newborn` block (`head`, `daysSinceBirth`, `beddingDry`, `coldWetRisk`) computed with `assessColdWetNewborn` (`src/farmbench/tools/registry/foundation.ts:441-464`).
-- `manage_livestock action=microclimate` accepts `brooderTempC`, `creepZoneWarmed`, `predatorProofed` and `airflowHours` (`src/farmbench/tools/livestock/livestock.ts:90`); `perform_animal_care action=bedding` stamps fresh bedding (`animal-care.ts:308`).
-- `get_field_status` / `get_weather_forecast` provide the regional rain/temperature signal behind the newborn risk.
+`lat.md/livestock.md#Herds`:11; `lat.md/environmental-systems.md` (shelter/bedding); `lat.md/weather.md#Daily weather`:7.
 
-## Gaps / broken
+## Source verification
 
-- **Bedding-dry mismatch:** `get_herd_status` uses `<= 2` days since bedding (`foundation.ts:444-447,455-460`), while the engine and `get_observation` use `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`; `observe-views.ts:2154-2157`). The same herd can be shown as dry by one tool and stale by another.
-- Neither read surface publishes the cold-wet `exposure` value or `newbornLossShare`; the agent sees only a boolean `coldWetRisk`.
+- `foundation.ts:484,496` uses a 2-day bedding-dry window (H1) `[source-verified]`.
+- Engine `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:661`) and observation agree at 7 (`observe-views.ts:2154-2157`) `[source-verified]`.
+- Brooder/creep seams (`brooderTempC`, `creepZoneWarmed`) appear in input-schema fallbacks and observation `[source-verified]`.
 
-**Verdict:** works with a material read inconsistency. **Runtime-probed: none.**
+## What works
+
+`get_observation` exposes cold-wet risk, bedding status and young-stock counts with the engine's correct 7-day bedding definition.
+
+## What is broken or missing for an AI agent
+
+- **H1:** `get_herd_status` contradicts observation and can declare bedding dry when losses are already accruing `[source-verified]`.
+
+## How to fix
+
+Import `BEDDING_DRY_DAYS` in `foundation.ts`. See `findings-and-fixes.md` H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

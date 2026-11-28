@@ -1,28 +1,48 @@
-# Stage 8 — Observation and alerts (wind)
+# Stage 8 — Observation and alerts
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify status readouts and alerts.
 
-Observation discloses both solar and wind signals.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status` |
+| Registration + availability predicate | diversification.ts:488; operations.ts:996 |
+| Handler | diversification.ts:527-563; observe.ts#buildObservation; observe-views.ts:1889 |
+| Engine mutation | Read-only |
+| Scheduler / Night caller | Status includes energySiteStatus + lastSettledYearIndex |
+| Persisted state + invariants | No mutation |
+| Observation / alert | alerts name settlement/export tools |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | diversification.ts:527-563; observe-alerts.ts:739 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Status | source-verified | tools/registry/diversification.ts:527-539 publishes solarMjToday and windMs; operations.ts#get_power_status:996 | read-only tools | state-derived |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Condition/capacity/floor/export disclosed | diversification.ts:540-563 | source-verified | PASS |
+| 2 | Enabling tools named | diversification.ts:538,562 | source-verified | PASS |
+| 3 | Applied wind multiplier disclosed | diversification.ts:540-563 | source-verified | GAP — WI-02 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PARTIAL | WI-02 |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-SO-03/WI-03 symbol path drift only.
+- **WI-02 (Medium, open (partially resolved))** — Published wind regime multipliers reach settlement only indirectly
+
+## Stage verdict
+
+Stage 8 verdict: observation good except the applied wind multiplier.

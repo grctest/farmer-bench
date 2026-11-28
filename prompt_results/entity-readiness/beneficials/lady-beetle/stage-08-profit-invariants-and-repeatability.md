@@ -1,28 +1,37 @@
-# Stage 08: Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability (`lady_beetle`)
 
-Entity: `lady_beetle` (Lady beetle). Reconcile a fixed-seed year through the 1,800c/acre release against yield/grade saved; report technical support and economics separately.
-
-Overall verdict: **Partially functional** (technical support partial; economics not verifiable). Runtime probes: **none executed**; all claims below are source-verified.
+**Stage verdict:** partial — see findings. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Cost basis | source-verified | `releaseBeneficials` line 157 | `acres * 1800` cents, debited once |
-| Benefit path | source-verified | `agronomy.ts:1166` fieldPestQuality | Quality factor changes graded harvest value |
-| Invariants | source-verified | `assertStateInvariants`, field-state validation | PASS structurally |
-| Fixed-seed 365-day reconciliation | not probed | none — no dispatcher probe | NOT VERIFIABLE from source alone |
-| Second-season persistence | source-verified | active-only cap + persisted `field.beneficials` | Structurally supported; not runtime-probed |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| cost 1800c/acre posted to crop_protection/cash | beneficials.ts#releaseBeneficials ledger | source-verified | pass |
+| yield/grade saved is source-derived, not runtime-probed | agronomy.ts#fieldPestQuality | source-verified | not re-probed |
+| second season cap resets (active-only counting) | beneficials.ts#isActiveBeneficialRelease | source-verified | pass |
 
 ## Complete trace
 
-- **Public tool/action/schema:** `release_beneficials`, domain `field_work`, phase `M/A/E`, registered once in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` at order 24.6. The entry has no `inputSchema`, so `registry.ts#exportToolSchemas` publishes an empty closed object (B-F01).
-- **Reachability:** `availableToolsForState` applies phase/domain predicates; the field id and beneficial id are validated in the handler, not by a caller-forged price.
-- **Handler & mutation:** `beneficials.ts#releaseBeneficials` gates crop compatibility, active cap, inventory and cash, then posts `crop_protection`/`cash` once and appends a dated release to `field.beneficials`, consuming one matching `beneficial:lady_beetle` lot.
-- **Settlement chain:** `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` → `beneficialSuppression` → `fieldPestQuality` (`agronomy.ts:1166`).
-- **Observation:** `activeBeneficialReleaseView` via `observe-alerts.ts:2073` and the `beneficialReleases` field in `observe.ts#buildObservation`.
-- **Invariants:** `assertStateInvariants` / field-state validation; no runtime re-check performed.
+- **Cost side:** `max(1, round(acres * 1800))c` posted once to `crop_protection`/`cash`; optional lot decremented by one. [source-verified]
+- **Benefit side:** suppression 0.65 feeds `fieldPestQuality` in the agronomy tick; no fixed-seed 365-day harvest run was authorized, so profitability is **not verifiable**. [source-verified]
+- **Repeatability:** active-only cap and year-stamped records carry into a second season; `assertStateInvariants` runs each tick. [source-verified]
 
-## Conclusion
+## Findings on this stage
 
-Technical support is partial. Economic viability is **not verifiable**: no runtime probe, and the release price is per acre, so the prompt's flat-1,800c premise cannot be used for reconciliation.
+**B-F1 — [Medium] Published 1,800c price is per acre, not a flat release cost**
+
+**Evidence (source-verified).** `beneficials.ts#BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre = 1800` and `releaseBeneficials` line 157-160 computes `costCents = Math.max(1, Math.round(field.acres * profile.costCentsPerAcre))`. A 40-acre release posts 72,000c, while the entity description says "1,800c". The engine result carries the authoritative `costCents`.
+
+**Exact fix.** Expose/quote the per-acre basis in the release tool result and any economics readout, and reconcile the entity description to "1,800c per acre"; do not change the engine math.
+
+**Regression — positive.** A 1-acre soybean field posts exactly 1,800c and returns costCents 1800.
+
+**Regression — negative.** A 0-acre or unknown field returns UNKNOWN_FIELD / validation failure and posts no cash or inventory.
+
+
+## Evidence accounting
+
+- Source-verified: direct reads of current `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `tools/registry/field-work.ts`, `tick.ts`, `state/invariants.ts` and `lat.md/precision-agronomy.md`.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` biological-control remediation entry is dated context only.
+- Historical: stale "suppression is read-only / live path dead" claim retained in `verification.md` as resolved.

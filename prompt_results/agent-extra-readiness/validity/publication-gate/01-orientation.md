@@ -1,13 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: PASS.** The docs name V1–V10, and the code enumerates the same ids with explicit verifier requirements.
+The agent/operator must see which V1–V9 gate ids exist and which require an independent verifier.
 
-**Doc intent.** `lat.md/validity.md#Publication gates`: nine gates V1–V9 plus conditional V10; missing sections render as failing gates; V1 and V3 require independent verifier results. `lat.md/validity.md#Independent verifiers`: verifiers recompute rather than trust flags.
+## What works
 
-**Source-verified.** `ValidityGateId` (`src/farmbench/validity/gates.ts:17-27`) lists V1–V10; `GATE_NAMES` (`:174-185`) gives display names; `ValidityEvidence` (`:151-166`) has optional v1…v10 sections; `ValidityVerifiers` (`:93-100`) exposes `recomputeCommittedSeedSetHash` and `verifyArchive`. `buildObservation` (`engine/observe.ts:2280+`) is the agent projection but carries no validity-gate state — that is expected: gates are operator/release concerns. `input-schema-fallbacks.json` includes the observation tools but no publish tool (F-01-01).
+`ValidityGateId` (`src/farmbench/validity/gates.ts:18-28`) enumerates V1–V10; `GATE_NAMES` (`:176-187`) and `evaluateValidityGates` (`:190-247`) are authoritative. `lat.md/validity.md:9-11` documents that V1 and V3 require independent verifiers; the public facet `src/farmbench/public/ops-validity.ts` re-exports `evaluateValidityGates`, `validityReleaseReport` and the evidence types.
 
-**Runtime-probed.** `gate.allIds ["V1","V2","V3","V4","V5","V6","V7","V8","V9"]` when no `v10` supplied; V10 appears only when ranking evidence is present (`gates.ts:240-242`).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The agent can read the gates in the prompt/docs but cannot see a gate result in its observation, and has no publish tool.
+The agent inside a season does not see gate ids or verifier requirements: no gate tool is registered in the dispatcher tool catalog, and `buildObservation` (`engine/observe.ts`) has no validity fields. Gate awareness is operator/CLI-only.
 
-**Fix.** Surface a read-only `get_publication_status` tool (F-01-01).
+## How to fix it
+
+If in-run publication is intended, expose a read-only `get_validity_status` tool that projects `missingEvidenceSections` and required verifier ids; otherwise document the gates as operator-only in `README.md`.
+
+## Evidence
+
+[source-verified] `gates.ts:18-28,176-247`; `public/ops-validity.ts`; `lat.md/validity.md:7-11`.

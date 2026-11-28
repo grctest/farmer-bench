@@ -1,40 +1,42 @@
-# Stage 02 — Acquisition: cash, lease and used condition (Lime-capable spreader)
+# Stage 2: Acquisition: cash, lease and used condition
 
-**Verdict:** Partially functional (duplicate-purchase guard missing)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `lime_capable_spreader` (Lime-capable spreader). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-`buy_machine` posts one balanced ledger entry and stamps the asset; `leaseMachineCostCents` prices `monthly × months` and the lease tool posts through the ledger. Used condition 58 / 2,000 h lowers the sale-quote basis and raises hazard. The unique-asset guard, however, is limited to `milking_parlor`.
-
-
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Partial | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable/recoverable | Partial | source-verified |
+| Settled/durable | Pass | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Exposed | source-verified | tools/registry/machinery.ts#buy_machine (864), #lease_machine (1703) | Closed fallback schemas admit `equipmentId`, `used`, `financed`, `options`, `machineId`, `months`/term keys. | Pass (with COMMON-06) |
-| Reachable | source-verified | engine/equipment-acquisition.ts#machineTierAllowedFor (38-50) | T2/T3 need `equipment_training` or saved `operatorQualifiedTiers`; T1 machines ungated. | Pass |
-| Executed | source-verified | registry/machinery.ts:876-1344; engine/equipment-acquisition.ts#buyMachine (53-80) | One balanced `applyEffects` posting (1284-1301) + `cashAlreadyPosted` asset write; id issued from persisted set (939). | Pass |
-| Effective | source-verified | registry/machinery.ts:1192-1222; machinery.ts#USED_MACHINE_CONDITION = 58, USED_MACHINE_SALE_HAIRCUT_PCT = 0.25 | Used unit mints condition 58 / 2,000 h at the catalog `used_price_cents` and sale-quote basis; `machineWorkRateFactor(58) ≈ 0.86`, `breakdownHazard` rises. | Pass (source-derived) |
-| Settled / durable | source-verified | engine/effects.ts:115; engine/ledger.ts#postLedgerEntry (141) | Debits and credits balanced per posting; invariant asserted by `applyEffects`. | Pass (with COMMON-09) |
-| Observable / guard | source-verified | registry/machinery.ts:986-1028, 1176-1182 | `DUPLICATE_EQUIPMENT` only for milking_parlor; `INSUFFICIENT_CASH`, `LEAD_TIME_EXCEEDS_HORIZON` specific and non-destructive. | Fail (COMMON-01) |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| Used condition 58 / 2000 h lowers price, rate and raises hazard | `engine/machinery.ts#USED_MACHINE_CONDITION (512); registry/machinery.ts:1204-1234; engine/machinery.ts#machineWorkRateFactor (286), #breakdownHazard (266)` | source-verified | Pass |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `lime_capable_spreader` ('Lime-capable spreader'), spreader / T1, 75 hp, 12.2 m, (catalog publishes no ac/h), capabilities `fertilize`, crop scope (no crop scope published); prices 2,400,000¢ / 1,260,000¢ / 54,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
+- Handler: `buy_machine` (registry/machinery.ts:975-1310) -> `buyMachine` (engine/equipment-acquisition.ts:53-80) debits exactly once and guards cash (registry/machinery.ts:1188-1194).
+- Lead gate: `LEAD_TIME_EXCEEDS_HORIZON` at lines 1012-1027; `OUTSIDE_LIFTING_WINDOW` at 183-218 for the beet set only.
+- Lease: `leaseMachineCostCents` (equipment-acquisition.ts:107-112) = monthly × months; this entity's published figure is 54,000¢/month.
+- Used condition 58 / 2000 h: `USED_MACHINE_CONDITION = 58` (machinery.ts:512), stamped at registry/machinery.ts:1204-1234 via `realisticResaleValueCents`.
+- Settlement: `postLedgerEntry` posts the cash/asset pair once; `assertStateInvariants` now also runs post-invoke in the dispatcher (dispatcher.ts:1513).
 
-## Entity-specific analysis
+## Findings touching this stage
 
-No additional entity-specific deviation from the shared machinery chain was found in current source.
-
-## Findings for this stage
-
-No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

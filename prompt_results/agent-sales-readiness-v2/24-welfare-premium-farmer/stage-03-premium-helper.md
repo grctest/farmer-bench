@@ -1,24 +1,27 @@
-# Stage 3: Premium helper
+# Stage — Premium helper
 
-**Auditor question.** Find live callers of welfarePremiumMultiplier; does a score above 65 raise cash?
+Audit lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-## Design claim
+## What this stage checks
 
-Above 65 should pay up to +8%; below 50 should pay less than par.
+Does a score above 65 raise cash?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/livestock-welfare.ts#welfarePremiumMultiplier` (`:69-84`): `<50` → `0.9 + score/50*0.1`; `50..65` → 1; `>65` → `1 + (score-65)/35*0.08`. Live callers: `tools/livestock/registry-livestock-sales.ts:827` (weighted `herdWelfare` → `baseRevenueCents:975`), `engine/livestock-processing.ts:771,854`, `tools/registry/markets.ts:1433` (published), `engine/buyer-standing.ts` via reputation blend. The sale multiplier multiplies the catalog price and posts cash/receivables at `registry-livestock-sales.ts:975,1161`, with `welfareScore`/`welfareMultiplier` echoed at `:1264`.
+`src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier:69`; `tools/livestock/registry-livestock-sales.ts:827,1277`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
 
-Pure-helper probe: scores 40/50/65/85/100 → 0.98/1/1/1.046/1.08; thresholds 50 and 65 confirmed. Runtime-probed pure helper.
+## Verified result
 
-## Verdict
+WORKS — `sellLivestockProduct` multiplies the catalog quote by the helper and echoes score/multiplier; caller labels are ignored.
 
-**WORKS — premium and penalty are multiplied into settled cash.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

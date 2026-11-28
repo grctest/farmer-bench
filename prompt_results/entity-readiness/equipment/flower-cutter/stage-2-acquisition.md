@@ -1,26 +1,38 @@
-# Stage 2 — Acquisition, cash/lease, lead time, used condition (`flower_cutter`)
+# Stage 2: Acquisition: cash, lease, lead time and used condition — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Buy and lease paths debit from catalog truth; the seven-day lead is published and enforced relative to the clock.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `buy_machine` (order 44), `lease_machine` (order 68), `sell_machine` (order 45). |
-| Schema | Generated closed keys (`equipmentId`, `used`, `financed`, `machineId`, `options`) — `input-schema-fallbacks.json`; `tool-validation.ts:39-71`. |
-| Availability | T1; tractor-orphan gate at catalog load (`equipment.ts:247-266`) ensures a ≥55 hp tractor exists in the catalog. |
-| Handler | `buy_machine` uses catalog price/lead and rejects orders whose arrival exceeds the horizon (`registry/machinery.ts:870-1015`); `lease_machine` posts month 1 and schedules 11 payments (`:1707-1925`). |
-| Engine mutation | `buyMachine` appends a distinct machine + purchase basis (`equipment-acquisition.ts:53-80`); balanced equipment/cash posting (`registry/machinery.ts:1284-1304`); lease uses `leaseMachineCostCents` (`:107-112`). |
-| Scheduler/Night | `machineryLeaseNight` settles scheduled `lease_payment` items (per `lat.md/finance-night.md`). |
-| State/invariants | Unique machine ids; caller id ignored; used machine minted at 58 condition / 2000 h (`:1192-1194`). |
-| Observation/NAV | Status shows lead, price, delivered, condition, hours; owned machine adds resale to NAV, leased adds zero. |
-| Symbols | `equipment-acquisition.ts#buyMachine/#leaseMachineCostCents`; `machinery.ts#USED_MACHINE_CONDITION/#equipmentLeadTimeDays`. |
-
+| Public tools | `buy_machine` and `lease_machine` with catalog `equipmentId`, `condition`, `leaseMonths`; caller price arguments are ignored. |
+| Handler | `equipment-acquisition.ts#buyMachine` / `#leaseMachineCostCents` derive cash from catalog; `registry/machinery.ts` lead-time guard returns `LEAD_TIME_EXCEEDS_HORIZON` (`:1019,1809`). |
+| Engine mutation | One machine record with unique id; used condition 58 / 2000 h (`machinery.ts#USED_MACHINE_CONDITION`); balanced ledger pair. |
+| Night caller | Lease hire accrues through the ledger; arrival day derived from `lead_time_days`. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Cash price debited once, 7-day lead, unique asset | source-verified | Catalog 850000¢ and `lead_time_days: 7` (`equipment.json:755,764`); `buyMachine` appends one id and posts one equipment/cash pair; `machineDelivered` gates binding until arrival (`machinery.ts:567-575`). |
-| Lease charges 19,000¢/month through the ledger for the same lead | source-verified | `registry/machinery.ts:1736-1765,1829-1874`; no free instant capacity (lead gate at `:1791-1805`). |
-| Used condition lowers price, rate and raises hazard | source-verified | Used price 450000; condition 58/2000 h; `machineWorkRateFactor(58)` ≈ 0.86 (`machinery.ts:286-293`); `breakdownHazard` rises with `(100-condition)/100` (`:266-276`). |
-| Late order rejected with specific reason | source-verified | `LEAD_TIME_EXCEEDS_HORIZON` (`registry/machinery.ts:1000-1015`) with `availableDay` and enabling tool. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Cash/lease price triplet and 7-day lead are catalog literals | source-verified | catalog/data/equipment.json:755-764 | present |
+| Used condition lowers price, rate and raises hazard | source-verified | engine/machinery.ts#machineWorkRateFactor, #breakdownHazard, #USED_MACHINE_CONDITION | present |
+| Late order refused with specific horizon code | source-verified | tools/registry/machinery.ts:1019,1809 | present |
+| Cash/asset/liability balance | source-verified | engine/ledger.ts#postLedgerEntry; engine/state/invariants.ts#assertStateInvariants | present |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — buying on day 359 with 7-day lead returns `LEAD_TIME_EXCEEDS_HORIZON`; negative — buying on day 1 yields delivery on day 8 and one balanced cash posting.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

@@ -1,32 +1,31 @@
 # Stage 01 — Identity and acquisition
 
-**Gate bottom line:** PASS with noted partials.
+**Gate bottom line:** PASS with an acres-pricing partial
 
-Read the whole loop as: a physical, decaying grid drains the same soil water the right irrigates, and its failure penalties compound rather than cancel.
+a physical, decaying grid drains the same soil water the right irrigates, and its failure penalties compound rather than cancel.
 
 ## Trace
 
-- **Exposed** — `get_water_status` and `buy_water_right` are the only right-facing registry entries (`tools/registry/water.ts:103,208`); domain `water`, phases `*` and `M/A/E` respectively; no duplicate tool name was found across `tools/registry/**` (`source-verified`).
-- **Reachable** — Available in water domain; `buy_water_right` resolves field and catalog source from state (`water.ts:216-228`); `parcelSupportsIrrigation` needs `irrigation_pivot` or `home_yard` (`water-rights.ts:95-103`) only for the legacy default right, while a purchased right survives without parcel features (`ensureFieldWater:176-186`).
-- **Executed** — `buy_water_right` calls `acquireWaterRight` (`water.ts:325-333`); the engine writes `WR-`/`WELL-` ids and `expiresYearIndex = year + max(1, years)` (`water-rights.ts:84-92,229-245`).
-- **Effective** — Rights and wells are persisted in `state.water`; `get_water_status` returns them with `remainingLitres` per right (`water.ts:183-188`); NAV includes `waterRightCapitalCents` (`engine/scoring.ts:242-243,590`).
-- **Observable** — `get_water_status` exposes rights, expiry via raw `state.water`, remaining litres, per-source drought factor and a stage window per field (`water.ts:164-200`).
-- **Settled** — Purchase posts one balanced `land`/`cash` ledger entry and decrements cash once (`water.ts:344-362`); `assertWater` checks right/well shape at every tick (`engine/tick.ts:103`).
-- **Repeatable** — A second purchase replaces only the same-id right/well (`water-rights.ts:250-256`); a fixed-seed season was not executed.
+- **Exposed** — `get_water_status` (`tools/registry/water.ts:103`) and `buy_water_right` (`:208`) are the single water registrations; `buy_water_right` aliases are declared in `tools/registry.ts#TOOL_REGISTRY`.
+- **Reachable** — `waterSourceById` (`catalog/water.ts:41`) resolves only the two catalog rows in `catalog/data/water/water.json` (`domestic_well`, `river_surface_right`); missing field or source returns typed `UNKNOWN_FIELD` / `UNKNOWN_SOURCE`.
+- **Executed** — `acquireWaterRight` (`engine/water-rights.ts:209`) writes `WR-<fieldId>` via `permitId` and `WELL-<fieldId>` via `wellId`, with `expiresYearIndex = yearIndex + Math.max(1, years)` (`:236`) and entitlement acres taken from `field.acres` (`:232`).
+- **Effective** — `get_water_status` publishes rights, `remainingLitres`, `capacityLpm`, tariff and window advice from persisted state (`water.ts:164-194`).
+- **Observable** — Per-source `availabilityFactor`, `reliableFlowLpm`, drought-adjusted capacity and a `recommended` flag are returned with each status read (`water.ts:144-163`).
+- **Settled** — The purchase posts one `land`/`cash` ledger pair and debits cash once (`water.ts:344-361`); a same-id re-buy replaces rather than duplicates the right and well (`water-rights.ts:249-256`).
+- **Repeatable** — Helper callers were confirmed by grep; no dispatcher season was run. The paid-acres/entitlement mismatch is WF-01.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Right ids are engine-derived, not catalog rows | `water-rights.ts#permitId:85 / #wellId:90; catalog/data/water/water.json:3-25` | source-verified | PASS |
-| Exactly two catalog sources load and validate | `catalog/water.ts#loadWaterCatalog:10 / #parseWaterCatalog:17-33` | source-verified | PASS |
-| Expiry is year + max(1, years) | `water-rights.ts#acquireWaterRight:236` | source-verified | PASS |
-| Right, well and remaining litres are read from state | `tools/registry/water.ts#get_water_status:164-200` | source-verified | PASS |
-| NAV counts water-right capital once | `engine/scoring.ts#waterRightCapitalCents:242` | source-verified | PASS |
+| Right id and expiry are dated state | `water-rights.ts#acquireWaterRight:229-256` | source-verified | PASS |
+| Catalog carries only two water sources | `catalog/data/water/water.json` | source-verified | PASS |
+| Status reads persisted state | `water.ts#get_water_status:164-194` | source-verified | PASS |
+| Paid acres can understate a full-field right | `water.ts:229,251-255 vs water-rights.ts:232` | source-verified | FAIL — WF-01 |
 
 ## Findings raised in this stage
 
-- **WF-05 (Low)** — Several documented "dead helper" claims are stale in the current source See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-01 (High)** — caller-paid acres can price a full-field entitlement at a discount. See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
 
 No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

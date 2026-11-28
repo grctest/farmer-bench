@@ -1,23 +1,16 @@
-# Stage 4: Caller marks
+# Stage 4 — Caller marks
 
-Does `deriveIdentityRecord` rebuild identity from state, ignoring caller-supplied flags?
+**Works (source-verified).** `deriveIdentityRecord(state, lot, programmeId)` (`src/farmbench/tools/registry/markets-specialty.ts:286-360+`) takes only state, the persisted lot and the chosen programme — no caller-supplied identity fields. It rebuilds:
 
-## Design intent
+- seed chain and field from `seedChainForLot` (`:291-295`);
+- hygiene/cleanout from `hygieneFor` and work orders (`:296-317`);
+- bin preparation from `state.structures` (`:318-324`);
+- variety/approved SKU/audit from the seed lot's own `specialtyIdentity` (`:328-361`).
 
-lat.md/compliance-trade#Specialty contracts and identity preservation: identity comes from persisted records, never caller booleans.
+The result is stamped back onto state with `withLotIdentity` (`:184-199`) and re-derived again on the settlement path (`:1177`). A caller cannot forge `varietyApproved`, `cleanoutHoursLogged`, `isolationDistanceM` or `programmeId` through sale arguments; any such fields are either absent from the schema or overwritten from state.
 
-## Source-verified evidence
+**Broken / missing.** No caller-mark defect in the gate itself. The mark is ignored as intended. (The visibility gap for stamped marks is F-01 in stage 1.)
 
-- `deriveIdentityRecord` (`markets-specialty.ts:286-350`) reads seed chain, field/lot `specialtyIdentity`, hygiene records, work orders, structures and persisted variety — no caller identity flag.
-- `passedSpec = usesPersistedGates && gates?.allMet === true` (`:1262`); caller `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`, `isolationDistanceM`, `grade`, `variety`, `varietyApproved` are all pushed to `ignoredArgs` (`:1365-1379`, `:1424-1427`).
-- Caller `priceCentsPerUnit` is ignored at `:1285,1332-1334`; `discountCents` is clamped through `clampSpecialtyDiscountCents` (`:1338-1347`).
+**Fix.** None. Preserve the state-only signature of `deriveIdentityRecord`.
 
-## Verdict
-
-WORKS — forged caller marks cannot manufacture conformance or a price.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/provenance-integrity.md`, `lat.md/compliance-trade.md`, `lat.md/engine-support.md`.

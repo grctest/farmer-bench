@@ -1,10 +1,20 @@
-# 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement
 
-A seeded year does produce observable hash evidence, but the agent cannot obtain it through tools and the neutrality claim is only partly true.
+A fixed-seed year now produces observable hash neutrality at the engine level, but not through the public tool surface. `[SOURCE][RUNTIME]`
 
-- `[PROBE]` Four `endPhase` transitions on three otherwise identical seed-1 runs: implicit and explicit-default hashes remain equal (`76e98f0c…`) while explicit `cellM:1` drifts (`9723033f…`). This is runtime evidence, not an assertion from docs.
-- `[SOURCE]` The divergence is a deterministic consequence of `facade.ts:101-105,158-163` + `run-config.ts:318-335`; it is not a timing artifact. No tool in `src/farmbench/tools/registry.ts` exposes `stateHash` before/after flag selection.
-- `[SOURCE]` `bun test tests/unit/engine/grid-tick-wiring.test.ts` (17 pass, 8,246 expects) and `bun test tests/unit/parallel-rollup-cache.test.ts` (6 pass, 25 expects) cover realism tick/cache behavior, not standard-flag hash neutrality. No dedicated test asserts `cellM:1` standard neutrality.
-- `[SOURCE]` `lat.md/design-decisions.md#Evidence over claims:51-57` requires executable evidence for publication claims; the "explicit standard is hash-identical" claim is only enforced for `cellM:10`.
+## Observable evidence
 
-**Works:** the canonical case is provably neutral across a multi-phase seeded probe. **Broken for an agent:** there is no preflight tool, no physics-vs-provenance digest, and no test pinning non-default standard `cellM` neutrality. **Fix:** add a `compare_standard_config` tool that creates two throwaway seeded runs and returns `{hashEqual, navEqual, systemOrderEqual, physicsHashEqual}`; add a regression test that forbids `cellM !== 10` under `standard` unless a grid is enabled; publish the result in the validity evidence bundle.
+- `stateHash` equality at open and after 4 phases (stage 4) — engine-level, `[RUNTIME]`.
+- `parseRulesetId` failure mode and resolved spatial configs (stages 2–3) — `[RUNTIME]`.
+- `gridTickEnabled === false` for standard and no realism system in the tick — `[SOURCE]`.
+
+## Not observable
+
+- No `get_run_config` tool and no `runConfig` slice in `buildObservation` (`observe.ts:371` is the only ruleset read) — F1/F4.
+- CLI cannot pass `zonesEnabled`/`gridEnabled` (`cli/commands/run.ts:60-69`) — F1.
+- `enforceLOD`/`lodBriefingWarning` remain uncalled by production (F3); the warning that does reach `state.notices` comes from `grid-tick.ts:836-848` via `entry.lodWarning`.
+- `computeDirtyChunks`/`encodeFieldDelta` remain bench/test-only (F5).
+
+## Settlement
+
+The mechanic is no longer cosmetic — flags are resolved and hashed identically — but an agent cannot preflight or verify that neutrality from its own briefing. Fix order: F1 (tool + flags), F4 (observation slice), F3/F5 (dead-helper cleanup), F2 (physics digest). See [findings-and-fixes.md](findings-and-fixes.md).

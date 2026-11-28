@@ -1,32 +1,30 @@
 # Stage 11 — Ledger, NAV and settlement
 
-**Gate bottom line:** PASS with one silent no-op.
+**Gate bottom line:** PASS with one silent no-op
 
-Read the whole loop as: a stage-weighted mm decision is converted to litres, kWh and cents, persisted as field water, and priced once at the catalog tariff.
+a stage-weighted mm decision becomes litres, kWh and cents, changes persisted field water and is priced once at the catalog tariff.
 
 ## Trace
 
-- **Exposed** — `irrigate_field`, `winterise_irrigation`, `buy_water_right`, `manage_water_ops` and `repair_burst_pipe` are the posting entry points.
-- **Reachable** — Cash is checked before purchase/winterisation/repair; denied irrigation paths return unchanged state and typed codes.
-- **Executed** — `applyIrrigateCompletion` posts `Irrigate <order.id>` with `utilities` debit and `cash` credit and decrements cash once (`water-rights.ts:1359-1375`); `postLedgerEntry` validates balanced integer entries (`engine/ledger.ts#postLedgerEntry`).
-- **Effective** — A burst-blocked pass posts no cash and writes only a notice (`water-rights.ts:1094-1109`); an expired/missing right at completion silently no-ops — WF-03.
-- **Observable** — Ledger memos carry order ids and support dedupe (`agronomy.ts#weedCompletionCharges:420-425` precedent); notices are durable.
-- **Settled** — `engine/scoring.ts#waterRightCapitalCents:242-243` counts right capital once; NAV sums it at `:590,674,696`.
-- **Repeatable** — Repair after a Night-posted burst does not double-charge (`infrastructure.ts:577-634`); no dispatcher season was run.
+- **Exposed** — `irrigate_field`, `winterise_irrigation`, `manage_water_ops`, `buy_water_right`, `repair_burst_pipe`.
+- **Reachable** — All charges are state-derived; caller tariffs are ignored and echoed in `ignoredArgs`.
+- **Executed** — `applyIrrigateCompletion` posts one energy entry from the persisted tariff, consumes pumped ML and writes soil water; a denied irrigation posts no cash.
+- **Effective** — `scoring.ts#waterRightCapitalCents:242,590` counts right capital once; no double count was found.
+- **Observable** — Burst, capacity-clamp and over-allocation notices are durable.
+- **Settled** — One posting per completion. The expired/missing-right branch returns state unchanged with no notice — WF-03.
+- **Repeatable** — Same-id rights replace; no duplicate NAV; no dispatcher season was run.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Irrigation energy posts once | `water-rights.ts:1359-1375` | source-verified | PASS |
-| Denied burst pass posts no cash | `water-rights.ts:1094-1109` | source-verified | PASS |
-| Winterisation and burst bills single-posted | `registry-work-orders.ts:1936-1963; agronomy-charges.ts:44-63` | source-verified | PASS |
-| Water-right NAV counted once | `scoring.ts:242-243,590` | source-verified | PASS |
-| Expired-right completion is silent | `water-rights.ts:1110-1117` | source-verified | FAIL — WF-03 |
+| Single energy posting from persisted tariff | `water-rights.ts:1220-1247; ledger.ts#postLedgerEntry` | source-verified | PASS |
+| Water-right capital in NAV once | `scoring.ts:242,590` | source-verified | PASS (previously fixed) |
+| Expired-right completion is a silent no-op | `water-rights.ts:1110-1117` | source-verified | FAIL — WF-03 |
 
 ## Findings raised in this stage
 
-- **WF-03 (Medium)** — A missing or expired right at irrigation completion silently no-ops with no notice See [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-08 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-03 (Medium)** — expired-right completion silently no-ops. See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-08 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
 
 No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

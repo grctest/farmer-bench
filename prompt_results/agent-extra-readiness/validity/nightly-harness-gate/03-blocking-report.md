@@ -1,11 +1,27 @@
-# Stage 3 — Blocking report
+# Stage 03: Blocking report — is the emitted JSON reviewable?
 
-Inspect `blocked`, `exampleFailures`, `metamorphicFailures`, `exploitViolations`, `driverSamples` and the seed-set hash in the emitted JSON.
+Audit lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Runtime probe [R]:** `--nightly --master-seed 1` emitted `kind:'nightly_gate'`, `blocked:false`, `examples:20000`, `driverSampleCount:2`, `exampleFailures:[]`, `metamorphicFailures:[]`, `exploitViolations:[]`, `driverSamples` with 20 rows, and exit 0. The `seedSetHash` key was **not present** in the emitted JSON.
+## What works
 
-**Source-verified [S].** `src/farmbench/validity/nightly-harness.ts#runNightlyHarness:333-345` returns a `BlockingReport` that *does* include `seedSetHash: canonicalHash({seeds, exploitSeeds})` (`:344`). But `scripts/validity-gates.ts#runNightly:156-174` hand-picks the printed fields (`:159-170`) and omits `seedSetHash`, `driversSampled`, `horizonsSampled`, `yearDriversIncluded` and `endToEndFailures`. So the agent/operator cannot review the sampled seed set from the artifact even though the harness computed it.
+`runNightly` prints `blocked`, `reportHash`, `exampleFailures`, `metamorphicFailures`, `exploitViolations`, `driverSamples` and the full `artifact` (`:216-238`) ([S]). `runNightlyHarness` report includes `seedSetHash`, `driversSampled`, `horizonsSampled`, `yearDriversIncluded`, `endToEndFailures` ([S]). Probe: report keys include all of these, with `seedSetHash=792c4e6b…` and ten drivers sampled ([R], `nightly.json`).
 
-**What works [S].** `blocked` is computed from every failure family (`:324-332`): zero examples/drivers, below-minimums, example/metamorphic/end-to-end failures, exploit margin violation, or any non-deterministic/out-of-band driver sample. Exit code tracks it at `scripts/validity-gates.ts:175`.
+## What is broken or missing for an AI agent
 
-**Fix.** Print the full `BlockingReport` (or call `buildNightlyArtifact` and print that) so `seedSetHash`, sampled drivers/horizons and end-to-end failures are reviewable.
+`seedSetHash` is nested under `artifact.report`, not a top-level JSON key ([R]). A consumer reading only top-level fields will miss it; the `--check` path compares only `reportHash`, not the seed-set hash or sampled scope ([S]: `runNightly:193-215`).
+
+## How to fix it
+
+Promote `seedSetHash`, `driversSampled`, `horizonsSampled` and `belowMinimums` to top-level fields and include them in the `--check` comparison ([S]).
+
+## Evidence
+
+Probe `reportKeys` list and `seedSetHash` value ([R]); `--check` source ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.

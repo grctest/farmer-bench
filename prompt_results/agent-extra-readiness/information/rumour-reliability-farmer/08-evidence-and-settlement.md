@@ -1,12 +1,10 @@
-# Stage 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement (fixed seed)
 
-**Question:** over a fixed-seed 365-day year, does the trust signal drive real decisions, or is the mechanic cosmetic?
+Probes confirm generation/delivery and expose the trust-signal and flag-effect gaps. [runtime-probed]
 
-**Source-verified assessment (no runtime probe — `bun` unavailable).**
+- `seededBriefingRumours('1',0,10,8)` → 7 deterministic items; `[0]` confidence `0.01` vs band `RUMOUR_RELIABILITY.price = 0.45`. [runtime-probed]
+- `knowledgeFlagReduction('resistance_management_workshop') = 0.15`, `adjustedRiskRate(1,['grain_rescue_training']) = 0.75`. [runtime-probed]
+- Live-caller evidence for the flag effect: `info-events.ts:50-79` (persist) → `info-advice.ts:452` (fidelity) → `info-network.ts:482-487` (observation). [source-verified]
+- Full 365-day dispatcher run not executed (Bun absent, no live provider authorized); pure-function probes are sufficient because the disputed fields are deterministic mappings. [source-verified]
 
-- **Trust signal:** live and observable in every `get_observation` result via seven `RumourItem`s with published `confidence`, `tag`, `observedDay`, `claimDay` and `stale` fields (`registry/observe.ts:317`, `info-network.ts:208-232`).
-- **Event flags:** live via `attend_event`, persisted in `knowledgeFlags`, consumed by `get_advice` at `info-advice.ts:452`, and able to move a bounded sale price through the staged-signal path.
-- **Staleness inert:** `seededBriefingRumours(seed, yearIndex, observedDay, claimDay = observedDay)` defaults `claimDay` to `observedDay`. Its only live caller passes three arguments, so `stale = observedDay - claimDay > 2` is always false. A briefing rumour can therefore never be flagged stale even late in the season. This makes the published `stale` field cosmetic in the deployed path.
-- **Semantic mismatch:** the named reductions in `KNOWLEDGE_FLAG_REDUCTION` do not reach their named risk authorities (stage 6).
-
-**Verdict:** not cosmetic overall — trust and flags are live — but two seams undercut the contract. **Fix:** pass a real `claimDay` (e.g. seeded 0–3 days behind `observedDay`) into `seededBriefingRumours` from `get_observation`, and wire flag reductions to named risk paths.
+Verdict: trust signal is observable but not cleanly weighable; flag effect is observable but advice-only.

@@ -1,25 +1,39 @@
 # Verification — value-added + direct-marketing farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
-- **committed-artifact** — non-test `lat.md/` docs and root README/CHANGELOG.
-- **historical** — prior audit folders, not used as authority.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no test/check chain, CLI, dispatcher or live model.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs used as implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `crop-operations.md`, `marketing-channels.md`, `enterprise-economics.md`, `events-markets.md`, `compliance-trade.md`, `livestock-systems.md`, `finance.md`, `finance-night.md`, `tool-domains.md`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-All cited symbols exist: `PROCESSING_LINES` (`engine/value-added-processing.ts:44`), `buildProcessingLine` (`:502`), `processValueAddedBatch` (`:578`), `advanceProcessingNight` (`:824`, called by `engine/labor-system.ts:691`), `finishedGoodSaleGate` (`:417`), `valueAddedToolEntries` (`tools/registry/value-added-processing.ts:18`), `buildPostharvestLine` (`engine/postharvest.ts:320`), `processHarvestLot` (`:397`), `consumeInventoryQuantity` (`engine/storage-logistics.ts:481`), `cropAnimalExpansionToolEntries` (`tools/registry/crop-animal-expansion.ts:63`), `marketsToolEntries` (`tools/registry.ts`), `marketChannelsToolEntries` (`tools/registry.ts`), `specialtyMarketToolEntries` (`tools/registry/markets-specialty.ts:396`), `settledLotPriceCents` (`engine/market-sale-paths.ts:205`), `finishedGoodPriceCentsPerKg` (`engine/value-added-processing.ts:195`), `settleDueCollections` (`engine/marketing-contracts.ts:310`, Night caller at `:944`), `signForwardContract` (`:398`), `FORWARD_PREMIUM_BPS = 450` (`:129`), `identityPreservedSettlementCents` (`engine/specialty-contracts.ts:323`, caller `markets-specialty.ts:1380`), `cleanoutComplete` (`:247`), `refugeComplianceMet` (`:378`), `directCapacityRemaining` (`engine/direct-channels.ts:115`, callers `market-channels.ts:715,882,1066`), `finishedGoodSaleBlock` (`engine/food-safety.ts:342`), `traceabilityComplete` (`:310`), `recordChainAudit` (`engine/chain-audit.ts:115`, caller `value-added-processing.ts:751`), `assertValueAddedState` (`engine/state/invariants-extra.ts:863`, caller `invariants.ts:133`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`). No cited symbol was stale or absent.
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F10-01/02/03, resolved-status re-checks. |
+| committed-artifact | `lat.md`/CHANGELOG remediation claims; catalog line definitions. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
 
-## Source-derived facts
+## Recorded persona parameters
 
-- `PROCESSING_LINES` prices (cheese 8500, butter 9500, canning/etc.) are an engine register; the product catalog contains no `processed_*` rows, so `finishedGoodPriceCentsPerKg` derives from the engine profile.
-- `advanceProcessingNight` is called by the owner-only Night pass at `engine/labor-system.ts:691`; the spoilage haircut is guarded by `!batch.spoiled` and posts a balanced `losses`/`inventory` entry.
-- Spoiled-lot rejection exists in `tools/registry/markets.ts:145-148` and `tools/registry/market-channels.ts:661-664`, but NOT in `tools/registry/markets-specialty.ts` — source-verified parity gap F10-01.
-- `finishedGoodSaleGate` checks only traceability and withdrawal; `engine/market-system.ts:1180` and `markets-specialty.ts:995` call it with no separate spoilage check.
-- `record_isolation` now has a live writer (`tools/registry/markets-specialty.ts:726`), so the prior "IP isolation no writer" finding is stale/fixed.
-- `get_value_added_status` discloses engine prices and expected revenue; `valueAddedAlerts` fires only after spoilage.
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+
+## Direct source comparison that establishes F10-01
+
+- `markets.ts:145-148` and `market-channels.ts:661-668`: explicit `batches.some(b => b.outputLotId === lot.id && b.spoiled)` → `EXPIRED_PRODUCT`.
+- `markets-specialty.ts:995`: only `finishedGoodSaleGate(state, lot, state.clock)`.
+- `finishedGoodSaleGate` (`value-added-processing.ts:417-451`): checks graded lineage, `traceabilityComplete` and withdrawal only; returns `null` otherwise.
+- `advanceProcessingNight:818` sets `batch.spoiled = true` and haircuts `lot.valueCents`, but does **not** set a field that `finishedGoodSaleGate` reads. Therefore the specialty path has no spoilage block. This is a source-level parity defect, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
+|---|---|---|
+| Specialty spoiled-lot sale (F10-01) | **Open** | direct outlet comparison (source-verified). |
+| Spoilage gate duplication (F10-02) | **Open** | `finishedGoodSaleGate:417` lacks clause (source-verified). |
+| Post-expiry-only alert (F10-03) | **Open** | `valueAddedAlerts:1419` (source-verified). |
+| IP isolation no writer | **Resolved** | `markets-specialty.ts:726` live writer (source-verified). |
+| Duplicate batch mint | **Recently tightened** | `processValueAddedBatch:578` (commit `d65e9624`, source-verified). |
 
 ## Limits
 
-No dispatcher path was executed and no fixed-seed 365-day season was run. Source reasoning establishes the sale-gate parity defect and the live processing/settlement wiring, but cannot prove a sale settles or that a two-cycle operation pays back.
+No runtime success is asserted. Source reasoning establishes the outlet-parity defect and the live processing/settlement wiring; it cannot prove a sale settles, a write-down posts at runtime, or that the enterprise pays back over two cycles. Economic verdict: **Not verifiable**.

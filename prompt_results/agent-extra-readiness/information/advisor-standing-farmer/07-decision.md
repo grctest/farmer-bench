@@ -1,17 +1,16 @@
 # Stage 7 — Decision
 
-Does reweighted advice change a real `plant_field` or `spray_field` work order?
+**Question:** does reweighted advice change a real `plant_field` or `spray_field` work order?
 
 ## What works
 
-- Paid analyst signals *do* reach settlement on a different seam: `src/farmbench/engine/market-advice.ts#adviceSaleDecision` (via `sell_spot`) shifts realized sale price within `ADVICE_SALE_PRICE_CAP_BPS` (`lat.md/marketing-channels.md#Advice-led spot decisions`). That is advice-driven, but it is price advice, not `standingRating`-weighted advice. **[source-verified]**
+- A separate advice path does reach settlement: paid price advice flows through `adviceSaleDecision`/`sell_spot` (`lat.md/marketing-channels.md#Advice-led spot decisions`). Source-shaped advice is weighted by published source accuracy/bias/conflict through `adviceQualityMultiplier` (`info-network.ts`). **[source-verified]**
 
 ## What is broken / missing
 
-- There is no path from `standingRating`/`advisorAdvice` to `plant_field` or `spray_field`. The advice lines are prose; no work-order handler reads `advisorAdvice`. **[source-verified]**
-- `get_advice`'s payload carries `enablingTool: 'get_advice'` (`info-advice.ts:347`) but no recommendation id that a plant/spray tool consumes. **[source-verified]**
-- No runtime decision probe was run. **[environment-verified]**
+- Standing-derived weighting has no such consumer: it changes only the `advisorAdvice` text, and no `plant_field`/`spray_field` work order reads `standingWeight`. **[source-verified]**
+- No standing-variation probe was run (bun unavailable), so no band-dependent decision delta is demonstrated. **[source-verified]**
 
-## Fix
+## How to fix
 
-Publish a bounded, engine-derived recommendation (e.g. `recommendedInputProductId`/`rate`) from the standing-weighted advice and consume it in `plant_field`/`spray_field` with validation, so a band change is observable in a work order.
+- After F1/F3, add a consumer that applies `appliedWeighting` to a concrete plant/spray recommendation and records the basis on the work order so `get_field_status` shows a band-dependent decision at `--seed 1`.

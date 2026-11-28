@@ -1,27 +1,33 @@
 # Stage 08 — Profit, invariants and repeatability — biogas digester
 
-Gate classification: **Partially functional (economics unmeasured)**.
+Gate classification: **Technical pass / economics not established**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: invariants now cover digesters | `engine/state/invariants-extra.ts:291-315` |
-| source-verified: ledger/NAV survive tick | `engine/tick.ts#runTick, engine/scoring.ts#computeNav` |
-| source-verified: year stamp enables second cycle | `engine/diversified-enterprises.ts:1012, :1084` |
+| source-verified: year stamp persists (`lastSettledYearIndex`) | `engine/diversified-enterprises.ts:1084` |
+| source-verified: cash from ledger, invariant pass on tick/year boundary | `engine/tick.ts#runTick`; `engine/state/invariants.ts` |
+| source-verified: NAV delta single-counted | `engine/scoring.ts:757,1484`; `diversified-enterprises.ts:899` |
+| source-derived arithmetic: year one −2,000,000¢ capital + 1,000,000¢ flat + 2,000¢ digestate at 100 head | `engine/diversified-enterprises.ts:283-289,940-960,1015-1017` |
+| not re-probed: 365-day fixed-seed dispatcher run | none |
 
 ## Full implementation trace
 
-**Source-derived year-one arithmetic.** Capital −2,000,000¢; flat revenue +1,000,000¢; digestate at 100 head = 1,000 kg × 2¢ = +2,000¢ inventory basis; NAV delta +200,000¢. Cash before operating costs is −1,000,000¢.
+**Public tool/action.** Build → settle → apply, repeated per season; `get_enterprise_status` and `get_observation` for reconciliation.
 
-**Repeatability.** `lastSettledYearIndex` persists and a new year permits one new settlement and a new integer lot; a second build is refused.
+**Registration/availability.** Single-build guard and per-year settlement stamp make a second season require a new settlement call, not a second build.
 
-**Durability.** `runTick` calls `assertStateInvariants`; digester records, structure, inventory and ledger survive ticks and the year boundary.
+**Handler → engine mutation.** Year-two settlement is accepted because `lastSettledYearIndex !== clock.yearIndex`; a new digestate lot is minted with a year-qualified ID; prior settlement history is retained in the digester record.
 
-**Economics.** No fixed-seed 365-day dispatcher run was executed; neither generic reference profitability nor one seed establishes digester profitability.
+**Scheduler/Night.** Tick/ledger/NAV/invariant chain exists; no year-boundary reset of the digester record.
+
+**Persisted state/invariants.** Condition, year stamps, lot IDs and cash balances persist; no duplicate posting path found.
+
+**Observation/alert.** Status reports `lastSettledYearIndex`, `settlementDueDay`, lots and enabling tool; the observation mislabel (F-BG-01) remains a disclosure caveat.
+
+**Ledger/NAV/settlement.** Cash posts once per event; NAV delta counted once; decommission liability absent (F-BG-02).
 
 ## Conclusion
 
-Technical loop and guards are durable; economics are not established. Partially functional only in the economic sense.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Technical repeatability is supported by single-build and per-year guards; economic viability is not established by source arithmetic alone and no runtime season was probed. Evidence class: **source-verified** (arithmetic), **runtime-probed: none**.

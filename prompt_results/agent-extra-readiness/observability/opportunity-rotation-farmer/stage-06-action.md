@@ -1,11 +1,20 @@
 # Stage 6 — Action
 
-**Claim under test:** can the agent act on a newly surfaced opportunity through a real tool and settle it?
+**Lens audit stage** of the opportunity-rotation-farmer operational loop. Verdict: PASS — surfaced levers carry actionable tools..
 
-**Source-verified.** `src/farmbench/engine/observe.ts#buildObservation` lines 2424–2438 projects each `ProfitOpportunity` into `{id, tool, label, requires, enablingTool}` and validates `item.tool` through `validateRegisteredToolReference` before publishing; an invalid tool drops the opportunity entirely. `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` applies the same validation at lines 793–795. `lat.md/tools.md#Observations` says each entry "carries `tool`, `label` and `requires` so a text-only agent can act on it" — verified.
+## What works
+- Each observation entry carries a validated `tool`/`enablingTool`; `get_profit_levers` exposes the full list for action.
+- Acting on a lever settles through the normal registered tool path (`invokeTool`).
 
-The pivot probe showed the `pond` lever with a registered tool in the observation, so the named tool is discoverable. Whether a specific pond order settles state could not be checked without a dispatcher round.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Runtime-probed.** No `invokeTool` path was exercised; settlement is **source-verified only**. No claim of an executed pond action is made.
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** PASS on exposure/validation of the enabling tool; settlement not runtime-probed. Finding F3 (low, reserved-lever validation nuance).
+## Evidence
+- source-verified: `engine/observe.ts#buildObservation` (2523–2537) and `tools/registry.ts#TOOL_REGISTRY`.
+- runtime-probed: sampled entries (`sell_cull -> send_to_processing`, `poultry -> manage_poultry`, `crop -> plant_field`) all named registered tools.
+
+## Stage verdict
+PASS — surfaced levers carry actionable tools.

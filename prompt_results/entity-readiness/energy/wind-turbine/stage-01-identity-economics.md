@@ -1,28 +1,48 @@
-# Stage 1 — Identity and economics (wind)
+# Stage 1 — Identity and economics
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify catalog constants, site cap and status exposure.
 
-Wind technology, different economics and meter profile.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status` |
+| Registration + availability predicate | diversification.ts:488; operations.ts:996 |
+| Handler | diversified-enterprises.ts#energyConversionQuote |
+| Engine mutation | Catalog read |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | ENERGY_ECONOMICS :88; METER_PROFILES :99; MAX_ENERGY_SITES :255 |
+| Observation / alert | Status exposes state-derived values |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | diversified-enterprises.ts:87-99,255 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Constants | source-verified | diversified-enterprises.ts:77-100 wind 1.4M/160k, 6 kW, PR 0.35 | catalog/tool readouts | distinct from solar |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Capital/revenue constants | diversified-enterprises.ts:88 | source-verified | PASS |
+| 2 | Meter profile 6 kW/acre, PR 0.35 | diversified-enterprises.ts:99 | source-verified | PASS |
+| 3 | Site cap 20 shared | diversified-enterprises.ts:255 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-None material.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 1 verdict: identity and economics are live.

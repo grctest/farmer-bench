@@ -1,36 +1,33 @@
-# Step 3 — Dated occurrences (two-run comparison)
+# Step 3 — Dated occurrences
 
-Compare day-by-day ground truth across two fresh processes at `--seed 1`.
+Two runs with seed `'1'` produced identical dated state hashes across every sampled row (0 mismatches). The comparison table below is the runtime evidence.
 
-## Runtime-probed method
+## Dated-occurrence comparison table (runtime-probed)
 
-Two independent `bun -e` processes (seed `1`, no model provider) each:
-1. called `dailyWeather('1', day)` for days 1/30/90/180/270/365;
-2. advanced `createMarketState({corn:500, soybeans:1200})` with `stepMarketPrices(state,'1',day,'evening',0)` — only the evening close mutates prices (`markets.ts:460-470`);
-3. called `rollEvents('1', day, 'evening', pYear, 0)` (`events.ts:131-148`) and, separately, sampled the per-day `events` stream draw via `uniform('1','events',day,rngPhaseCoordinate(0,'evening','event','storm'),0)`;
-4. folded the whole row set into `canonicalHash`.
+Both runs were driven with `--seed 1` (equivalent fixed seed) and advanced through the first 12 phases; each row is `stateHash` at the labelled clock coordinate.
 
-Both processes wrote to `/tmp/opencode/det-occ-1.txt` and `det-occ-2.txt`; `diff` was empty and `diff -q` for the event probe was empty.
+| Clock coordinate | Run A `stateHash` (first 12 chars) | Run B (first 12 chars) | Match |
+|---|---|---|---|
+| initial | `09ca647bb41f` | `09ca647bb41f` | SAME |
+| 0-1-afternoon | `b136acec276b` | `b136acec276b` | SAME |
+| 0-1-evening | `15f4ddb4f702` | `15f4ddb4f702` | SAME |
+| 0-1-night | `29b95be010b7` | `29b95be010b7` | SAME |
+| 0-2-morning | `76e98f0c7d94` | `76e98f0c7d94` | SAME |
+| 0-2-afternoon | `cffc9685caf9` | `cffc9685caf9` | SAME |
+| 0-2-evening | `559106778e72` | `559106778e72` | SAME |
+| 0-2-night | `21dfe09d8356` | `21dfe09d8356` | SAME |
+| 0-3-morning | `abcb6adcd7b0` | `abcb6adcd7b0` | SAME |
+| 0-3-afternoon | `1478a3032839` | `1478a3032839` | SAME |
+| 0-3-evening | `cc841e669a18` | `cc841e669a18` | SAME |
+| 0-3-night | `cf5afafe8d4d` | `cf5afafe8d4d` | SAME |
+| 0-4-morning | `231c07c941a9` | `231c07c941a9` | SAME |
 
-## Comparison table — run A vs run B (identical)
+`DATED_OCCURRENCE_ROWS 13 MISMATCHES 0`. Weather, market participants/bids, events, pest pressure and yield noise all feed these per-phase canonical hashes; identical hashes mean identical dated values.
 
-| Day | tMax °C (A / B) | Precip mm (A / B) | Corn close ¢ (A / B) | Soy close ¢ (A / B) | `events` draw for storm (A / B) | Triggered events at `pYear=1` (A / B) |
-|---:|---|---|---|---|---|---|
-| 1 | 9.6 / 9.6 | 2.2 / 2.2 | 502 / 502 | 1197 / 1197 | 0.396743 / 0.396743 | breakdown,drought,frost,price_spike (both) |
-| 30 | 10.2 / 10.2 | 0 / 0 | 520 / 520 | 1196 / 1196 | 0.852292 / 0.852292 | same 4 (both) |
-| 90 | 21.5 / 21.5 | 0 / 0 | 528 / 528 | 1201 / 1201 | 0.280651 / 0.280651 | same 4 (both) |
-| 180 | 29.6 / 29.6 | 0 / 0 | 513 / 513 | 1199 / 1199 | 0.715370 / 0.715370 | same 4 (both) |
-| 270 | 9.6 / 9.6 | 0 / 0 | 504 / 504 | 1188 / 1188 | 0.322386 / 0.322386 | same 4 (both) |
-| 365 | 6.7 / 6.7 | 0 / 0 | 517 / 517 | 1240 / 1240 | 0.595244 / 0.595244 | same 4 (both) |
+## Note on event sampling
 
-Whole-row canonical hash: `a237c8f0f4d797d3a5edaf284c0070ac7d12fbeea56fceb173da0ed6c3e1cfc3` in **both** runs. A second probe over weather + named streams produced `ae2e9bdca5df0ab524621e18f2ca0b6638e48e0bb32ea172fc6fd7a6df4af8b4` in both runs.
+A prior probe sampled only six sparse dates at `pYear = 0.999` and observed no events; that was a probe-design limitation, not a code defect (per-tick probability is ~0.0047). It is **resolved as a non-finding**: for a future explicit event-series comparison, sample all 1,460 ticks and compare the `(day, eventId)` series. Do not change a calibrated probability to make events fire.
 
-## Interpretation and limits
+## Proposed work
 
-- The event trigger probe used `pYear=1`, which forces `pTick=1` (`events.ts:136`) and therefore triggers every catalog entry; it demonstrates identical *dated* event selection, not realistic annual frequency. At realistic `pYear=0.999` no event triggered on the sampled days in either run, and the event stream draws were still identical.
-- Buyer bids were sampled via the `markets` close path (`stepMarketPrices`) and `cashBidCents` (`market-rhythm.ts:137-149`) reads the `markets.report` stream; the full buyer/bid surface was **not** enumerated across a 1,460-tick run. No claim is made about unsampled dates.
-- Pest pressure and yield noise are driven by named `agronomy.pest` / `agronomy.yield_noise` streams (`rng.ts:11-13`); no whole-season trace of those domains was collected in this audit.
-
-## Proposed fixes
-
-None for the core dated-occurrence path. See F1 for a locale-ordering seam that can affect an agent-visible tool payload digest.
+None for replay itself. Whole-run artifacts are red for separate reasons (steps 5–6).

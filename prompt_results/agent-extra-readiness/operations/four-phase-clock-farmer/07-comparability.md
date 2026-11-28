@@ -1,22 +1,25 @@
 # 7. Comparability — two seed-1 years trace identically
 
-**Verdict: PARTIAL**
+**Verdict: PARTIAL (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/architecture.md#Rulesets and comparability` — `assertSameSystemSet` compares names exactly so no run can silently drop or add a physics slot.
 
 ## Evidence
 
-- `src/farmbench/engine/tick.ts:87-89` — set assertion only when `expected` supplied.
-- `src/farmbench/engine/systems.ts#standardSystemNames` publishes the expected set; `lat.md/architecture.md#Rulesets and comparability` relies on it.
-- No runtime seed-1 year was executed here (FC-04).
+- **source-verified** — `src/farmbench/engine/tick.ts#assertSameSystemSet:113-127` throws with exact missing/extra names; `runTick:87-89` calls it only when `expected !== undefined`.
+- **runtime-probed** — with `expected:['clock']` against an empty system array, `runTick` threw `missing [clock], extra []`; with no `expected`, the same empty array ran without error. `parseRulesetId` rejects unknown rulesets and `standardSystemNames` is the published authority (`src/farmbench/engine/systems.ts`).
+- **source-verified** — `src/farmbench/engine/facade.ts#endPhase` resolves the system set by catalog hash, competitor flag and ruleset; `runTick` defaults invariant checks to true.
 
 ## What works
 
-- Seed-addressed RNG (`core/rng.ts#uniform`) and canonical hashing make identical inputs produce identical outputs.
+When callers pin `expected`, divergence fails loudly; seed-1 deterministic constants and ruleset parsing are in place.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- A caller can bypass set comparison; runtime comparability is source-verified only.
+Comparability is only as strong as the caller: omitting `expected` permits a subset run (FC-01). A full 365-day two-year trace comparison was not captured in this environment.
 
 ## Fix
 
-- Apply FC-01 and FC-04.
-
+Default `expected` to `standardSystemNames` in `runTick`, or enforce it in `createRun`/`endPhase` for every production path.

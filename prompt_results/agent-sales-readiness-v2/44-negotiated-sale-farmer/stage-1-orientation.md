@@ -1,23 +1,11 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Do observation and reputation reads expose the counterparty profile while hiding the reservation price?
+**Works (source-verified + runtime-probed).** `get_negotiation_status` is dispatcher-reachable and at seed 1 returned `{"sessions":[],"contractFeeBands":[...]}` with no reservation field. `publicNegotiationSessions` (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-42`) maps a session to counterparty, subject, status, dates, max rounds, relationship score/factor, offers (farmer offers plus only the latest counterparty round) and `agreedPriceCents` — never the hidden reservation. This redaction was recently strengthened with the latest-counterparty-round selection (`:15-19,36-39`).
 
-## Design intent
+`get_reputation` / `get_market_standing` expose the counterparty profile and market context used to anchor the reservation (`lat.md/community-welfare.md#Counterparty reputation`, `lat.md/events-markets.md`).
 
-lat.md/tool-domains#Negotiation session redaction and lat.md/community-welfare#Counterparty reputation: reservation is hidden, reputation is visible.
+**Broken / missing.** No orientation defect. The hidden price is genuinely hidden from the public status read (source-verified and runtime-probed on an empty session set).
 
-## Source-verified evidence
+**Fix.** None.
 
-- `get_negotiation_status` (`src/farmbench/tools/registry/advanced-systems.ts:140`) returns redacted sessions; `src/farmbench/tools/registry/advanced-systems-negotiation.ts:30` returns `negotiationAgreedPriceCents(session)` but no reservation field, and `lat.md/tool-domains.md:69-79` documents session redaction.
-- Reputation/terms are observable through counterparty reads (`src/farmbench/engine/observe-views.ts:1027`, `:1192`, `:1266` with enablingTool get_market_standing).
-- The reservation is only computed internally (`src/farmbench/engine/negotiation.ts:181-217`) and never written to the agent-visible session data; it is not exposed in observation.
-
-## Verdict
-
-WORKS — profile/reputation visible, reservation hidden.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/events-markets.md`, `lat.md/tool-domains.md#Negotiation session redaction`.

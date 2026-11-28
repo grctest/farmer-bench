@@ -1,21 +1,30 @@
-# Stage 2 — Thermal band detection
+# Stage 2 — Thermal band detection: thresholds and tMax crossing into heat stress
 
-**Question:** where do `thermalBandsForDay`, `heatIntakeFactor` thresholds and heat stress begin?
+Purpose: verify band thresholds are real and reached. **Verdict: working, but thresholds are duplicated literals.**
 
-## Source-verified bands
+## Design intent
 
-- `thermalBandsForDay(dailyWx)` (`src/farmbench/engine/livestock-ration.ts:905-946`) requires a weather callback (fails loudly on missing weather):
-  - `tMaxC >= 35` → `thermalMortality += 0.02/365`, `thermalHealthPenalty += 1`.
-  - `tMaxC >= 32` → `thermalHealthPenalty += 0.5`.
-  - `tMaxC >= 32` with RH ≥55 → +0.2 / +0.6 / +1.0 at RH 55/70/80.
-  - `tMinC <= -20` → `+0.03/365` mortality and +1.5 health; `<= -15` → +0.5 health.
-- `heatIntakeFactor` starts at `tMaxC >= 32` with factor 0.95, falls linearly to 0.7 at 38 °C, then humidity uplift widens the loss, airflow adds up to +0.12, crowding subtracts up to 0.15, absent water subtracts 0.1, floored at 0.35 (`livestock-ration.ts:811-845`).
-- `heatFertilityFactor` starts at 27 °C and reaches 0.5 at 38 °C (`livestock-ration.ts:768-772`).
-- The tick consumes the bands via `thermalReserveForHerd` (`src/farmbench/engine/livestock-tick.ts:197-201`) using regime-aware `runWx` from `livestock.ts:381-386`.
+`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/nutrient-herd-detail.md#Body condition and hazards`:47.
 
-## Gaps / broken
+## Source verification
 
-- Thresholds are duplicated across three separate helpers (32 °C intake, 32/35 °C health bands, 27 °C fertility) with no shared constant, so a calibration change must be made in three places.
-- `get_herd_status` uses the THI threshold (`heatStressThresholdForHumidity`) while the tick uses dry-bulb 32/35 °C bands; they can disagree on the same day even without a regime difference.
+- `livestock-ration.ts:787-800` `heatIntakeFactor` slides intake from 32 °C (0.95) to 38 °C (0.7); `thermalBandsForDay` bands at 32/35 °C (`:917-926`) `[source-verified]`.
+- `livestock-tick.ts:236-253` and `livestock-husbandry.ts:214-239` both call `heatIntakeFactor` on tick weather `[source-verified]`.
+- Fertility threshold 27 °C and THI danger constants are separate literals (L6) `[source-verified]`.
 
-**Verdict:** works; thresholds are source-verified and diverge by read surface. **Runtime-probed: none.**
+## What works
+
+A daily tMax crossing 32 °C genuinely reduces intake and enters a health band; the heat factor is applied in both the health and gain paths.
+
+## What is broken or missing for an AI agent
+
+- **L6:** thresholds are unsynchronised across intake/health/fertility/THI helpers, so a "heat stress" label can differ by surface `[source-verified]`.
+- **M4:** the two call sites use different fallbacks `[source-verified]`.
+
+## How to fix
+
+Publish one `HEAT_BANDS` table and compute one heat factor per tick. See `findings-and-fixes.md` L6, M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

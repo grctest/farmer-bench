@@ -1,23 +1,15 @@
-# Stage 5: Agreed price
+# Stage 5 — Agreed price
 
-Is `negotiationAgreedPriceCents` the engine-derived price used for payment?
+**Works (source-verified).** `negotiationAgreedPriceCents(session)` (`src/farmbench/engine/negotiation.ts:487`) is the single agreed-price authority. Live callers:
 
-## Design intent
+- `src/farmbench/tools/registry/advanced-systems.ts:560` in `settle_negotiated_sale` — the value passed as `sellSpotLot`'s price (`:625-635`).
+- `src/farmbench/tools/registry/advanced-systems-negotiation.ts:40` in the redacted status read.
+- `src/farmbench/tools/registry/leases.ts:406` for lease negotiations.
 
-lat.md/marketing-channels: settlement pays the agreed price from the accepted session.
+The settlement tool also checks for an accepted offer (`:559-567`) and an already-settled marker (`:568-574`), so an agreed price only exists from a real accepted round. The data returned names both `priceCents: agreedPriceCents` and `ignoredPriceCents` for any caller value (`:659-664`).
 
-## Source-verified evidence
+**Broken / missing.** No agreed-price defect.
 
-- `negotiationAgreedPriceCents` (`negotiation.ts:487-491`) returns the last accepted farmer offer price.
-- `settle_negotiated_sale` (`advanced-systems.ts:560,630`) uses it as the `sellSpotLot` price and echoes it as `priceCents` (`:661`).
-- A caller `priceCents` is declared in the schema (`:539`) but only echoed as `ignoredPriceCents` (`:611,662-664`) — it never reaches the ledger.
+**Fix.** None.
 
-## Verdict
-
-WORKS — payment uses the session-agreed price; caller agreed prices are ignored.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/finance.md`, `lat.md/tool-domains.md`.

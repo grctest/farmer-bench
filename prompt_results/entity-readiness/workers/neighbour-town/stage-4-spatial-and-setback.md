@@ -1,28 +1,26 @@
 # Stage 4 — Spatial and setback interaction
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `neighbourIsDriftExposed` kind/flag/distance gates | `src/farmbench/engine/community.ts:550-568` | source-verified |
-| `driftComplaintRisk` distance/bearing weighting | `src/farmbench/engine/community.ts:571-609` | source-verified |
-| Work-order buffer from nearest sensitive neighbour distance | `src/farmbench/tools/work-order-planning.ts:454-457,491` | source-verified |
-| `get_drift_risk` tool | `src/farmbench/tools/registry/community.ts:1629-1660` | source-verified |
+| `kind === 'town'` unconditional exposure | `src/farmbench/engine/community.ts:554-562` | source-verified |
+| 2.5 km weights risk only | `src/farmbench/engine/community.ts:588-607` | source-verified |
+| Noise complaints resolve town by kind | `src/farmbench/engine/community.ts:679-684` | source-verified |
+| No town-id donation/setback gate | `TO-01` | source-verified |
 
 ## Complete trace
 
-- `driftComplaintRisk` weights sensitivity, proximity 1/(1+dist²), and wind/bearing alignment.
-- Work-order planning derives a buffer from `nearestSensitiveNeighbour(state).distanceKm`.
-- `get_drift_risk` publishes risk; `get_community` publishes the spatial flags.
-- Evidence: source-verified.
+- Towns are unconditionally drift-exposed (NB-02); distance only weights risk. Noise complaints do resolve a town neighbour by kind (`:679-684`), but that is a complaint target, not a distance gate.
+- No tool resolves `neighbour-town` for a donation/setback consequence (TO-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The 2.5 km south town is drift-exposed unconditionally through `kind === "town"` (community.ts:559), so distance only scales risk, not admission (NB-02).
-- Donation eligibility is genuinely kind-based and live through `DONATION_COUNTERPARTY_KINDS`; the 2.5 km distance is not used by a town-facing gate (TO-01).
+- Distance/water flags used — as weight only; hard town-facing gate — TO-01.
 
 ## Findings raised here
 
-- NB-02 (Low)
+- NB-02 (Low), TO-01 (Medium).

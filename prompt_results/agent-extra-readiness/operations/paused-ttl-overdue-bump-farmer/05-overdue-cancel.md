@@ -4,18 +4,15 @@
 Past `OVERDUE_AUTO_CANCEL_DAYS`, is the overdue order cancelled?
 
 ## Documented intent
-Docs: overdue orders cancel at 21 days with `overdue_window_closed`.
+`lat.md/scheduler.md:51`: overdue orders cancel at 21 days with `overdue_window_closed`.
 
 ## Source-verified trace
-`carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS`:48 = 21; `overdueCancelDue`:423-432 uses strict `> 21`; live caller `scheduler/index.ts`:1956-1970 cancels inline with notice `OVERDUE_ORDER`.
-
-## Runtime probe
-Not probed.
+`src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS:48 = 21`; `#overdueCancelDue:423-432` uses strict `>` (cancels at day 22). Live caller `src/farmbench/engine/scheduler/index.ts:1956-1970` cancels inline with `cancelWorkOrder(carried,'overdue_window_closed')` and `OVERDUE_ORDER` notice — not `applyResumeCancel` (no sunk-cost booking). The paused TTL path at `:1901` uses `>= 21`.
 
 ## Verdict
-**PARTIAL (Medium):** enforced, but strictly after day 21 (at day 22), unlike the paused TTL's `>=21`, and via a generic cancel without sunk-cost booking.
+**PARTIAL (Medium).** Enforced, but one day later than the paused bound and via a generic cancel that skips sunk-cost settlement.
 
-## Finding and fix
-Align comparator with `isPastAutoCancelThreshold` and route through `applyResumeCancel`.
+## Fix
+Align the comparator with `isPastAutoCancelThreshold` and route through `applyResumeCancel`.
 
-**Fix:** Medium
+**Evidence:** source-verified (`carry-over.ts:48,423-432`, `scheduler/index.ts:1952-1970`, `:1901`).

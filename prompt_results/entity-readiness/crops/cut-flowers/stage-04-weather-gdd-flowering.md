@@ -1,30 +1,49 @@
-# Stage 4 — Weather, Celsius GDD and flowering gate (cut_flowers)
+# Stage 4 — Weather, Celsius GDD and the flowering gate
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Confirm Celsius scaling, predicted flowering day and that flowering gates the cut.
 
-Celsius per-cut GDD, flowering gate, heat/hail/rain.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_forecast` / `get_field_status` |
+| Registration + availability predicate | info registry, phase * |
+| Handler | phenology.ts#gddForDay / #stageForGdd / #predictedFloweringDayFor; timing-curves.ts:146-151 |
+| Engine mutation | Stand stage/gddAccrued mutate |
+| Scheduler / Night caller | Night tick advances stand |
+| Persisted state + invariants | Stand state; cut windows from catalog |
+| Observation / alert | get_field_status publishes predicted flowering |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | cut_flowers.json:6-21; timing-curves.ts:146-151; phenology.ts:292-320; crop-completion.ts:1272-1282 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| GDD and stage | source-verified | phenology.ts#gddForDay / #stageForGdd; catalog 5/30 C 650 per cut | stand advance | flowering unlocks cut |
-| Flowering forecast | source-verified | phenology.ts#predictedFloweringDayFor:23,377,612 | observation | published from state |
-| Heat and water | source-verified | yield.ts#floweringHeatYieldFactor (timing-curves.ts:656), #WATER_STRESS_KY | biologicalYield | state-derived |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Celsius per-cut basis | cut_flowers.json:16-21 | source-verified | PASS |
+| 2 | flowering unlocks a cut | crop-completion.ts:1272-1282 + flowerStandHarvestReady | source-verified | PASS |
+| 3 | Flowering heat/rain damage helpers live | timing-curves.ts#floweringHeatYieldFactor:656; harvest overlay | source-verified | PASS |
+| 4 | Four cut windows fit the 365-day horizon | cut_flowers.json:6-15 (last ends day 263) | source-verified | PASS — source-derived arithmetic |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Flowering gate rechecked at completion (crop-completion.ts:1272-1282), so a booked cut cannot settle out of window.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 4 verdict: flowering gate and calendar are live; no runtime probe.

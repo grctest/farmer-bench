@@ -1,11 +1,20 @@
 # Stage 3 — Reading validity
 
-**Claim under test:** confirm an imagery order's `validUntilDay` is derived from its ordered date and revisit band.
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS with one LOW end-of-year edge case..
 
-**Source-verified.** `src/farmbench/engine/imagery.ts#orderImagery` (lines 140–209) computes `validUntilDay: Math.min(365, clock.day + profile.revisitDays)` (line 194) and `validUntilYearIndex: clock.yearIndex` (line 195), with `revisitDays` from `IMAGERY_PRODUCTS` (satellite NDVI 14, drone thermal/RGB 7; lines 22–44). `#imageryExpiry` (lines 85–90) builds the `InfoDate` from those fields, `#imageryDaysToExpiry` (lines 102–107) uses `compareInfoDates`, and `#imageryFresh` (lines 93–99) uses `infoNotExpired`. Noise is applied to the three indices at lines 169–185 and `confidence` is published at lines 186–187.
+## What works
+- `orderImagery` (`imagery.ts` 144–204) derives `validUntilDay` from the ordered day plus the product revisit band (`Math.min(365, clock.day + profile.revisitDays)`, 200) and records `validUntilYearIndex`, values and confidence.
+- Runtime probe: ordered day 1, `satellite_ndvi` (14-day revisit) -> `validUntilDay: 15`, `confidence: 0.808`, `daysToExpiryAtOrder: 14`, `freshAtOrder: true`.
 
-**Runtime-probed.** `seed:'1'`, day 8, synthetic order ordered day 1 with `validUntilDay = 10` (satellite 14-day band clamped for the probe): `daysToExpiry 2`, `fresh true`; `validUntilDay = 7`: `daysToExpiry -1`, `fresh false`. The derivation and freshness check agree.
+## What is broken / missing for an AI agent
+- The `Math.min(365, ...)` clamp can shorten validity for orders placed near year end (e.g. day 360 + 14 -> day 365 of the same year instead of day 9 next year), because `validUntilYearIndex` stays the ordered year. Not exercised by the seed 1 probe.
 
-**Caveat.** The `Math.min(365, …)` clamp means an order placed on day 360 with a 14-day revisit gets only 5 days of validity, still in the same year. F3 (Low).
+## How to fix
+- Compute the expiry with `addInfoDays(infoDate(orderedYearIndex, orderedDay), revisitDays)` and store its `yearIndex` as `validUntilYearIndex`, removing the 365 clamp.
 
-**Verdict:** PASS with a late-year clamp caveat.
+## Evidence
+- source-verified: `engine/imagery.ts#orderImagery` (194–204), `engine/info-state.ts#addInfoDays`.
+- runtime-probed: seed 1 order valid day 1 -> 15 as documented.
+
+## Stage verdict
+PASS with one LOW end-of-year edge case.

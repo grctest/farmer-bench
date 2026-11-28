@@ -1,21 +1,18 @@
-# Stage 5 — Property tax and gains (tax-aware farmer)
+# Stage 5 — Property tax and gains — tax-aware farmer
 
-**Stage verdict: Fully functional (technical).** Property tax accrual, land-sale gains and machine/structure disposal gains are all live with once-only markers and balanced ledger postings. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `propertyTaxNight` | engine Night helper | `src/farmbench/engine/finance/obligations-night.ts:450` | `applyPropertyTax` `property-tax.ts:21` | Night | obligations readout | source-verified |
-| `buy_land`/`sell_land` | actions | `leasesToolEntries` | `landBasisKey`/`recordPurchaseBasis` `leases.ts:642`; `landSaleGainCents` `tax.ts:729`, `postLandSaleGain` :748 | marker-guarded | — | source-verified |
-| machine/structure disposal | `sell_machine`, `sell_structure` | `machinery.ts`, `structures.ts` | `applyPendingAssetSaleGains` `tax.ts:912` reads `ASSET_SALE_MEMO_PREFIXES` (:344) and posts via `postAssetDisposalGain` with `ASSET_SALE_TAX_PREFIX` (:832) | Night `financial-lifecycle.ts:394` | no duplicate gain | source-verified |
+| `propertyTaxNight`, `buy_land`/`sell_land` | engine + M/A/E tools | obligations-night + leases registry | `applyPropertyTax` and `landSaleGainCents`/`postLandSaleGain` post once | Night property-tax pass | installments and gain observable | source-verified |
+| `sell_machine`/`sell_structure` | M/A/E tools | machinery/structures registries | `applyPendingAssetSaleGains` (`tax.ts:912`) posts disposal gains with basis and markers | Night lifecycle | no parity gap | source-verified |
 
 ## Complete trace
 
-The dated TAX-04 finding that equipment/structure disposals lacked tax treatment is closed: sale ledger memos are scanned by `applyPendingAssetSaleGains`, basis is read from `programsState.funds[taxBasisKey(assetId)]`, and a capital gain is posted to `capital_gains` with a deduplicating marker. Land gains use an analogous `LAND_SALE_TAX_PREFIX` marker. Parcel and equipment disposals now both have a capital-gain seam; their basis keys differ by design (`landBasisKey` vs `taxBasisKey`), so parity is structural rather than literal.
-
-## Findings raised in this stage
-
-- None. TAX-04 closed.
+Land sale gains and machine/structure disposal gains are both posted with basis and once-per-year markers; parcel closing costs are engine-derived. The stale 'no equipment gain parity' claim is resolved (TAX-04). No finding.

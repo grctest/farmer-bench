@@ -1,42 +1,32 @@
-# Stage 6 — Marketing
+# Stage 6 — Marketing — crops-only farmer
 
-**Question:** Do `sell_spot` (with `scheduleHaul`), `settle_elevator`, contracts, limit orders, elevator slots and haul loads settle freight/shrink/dockage/liens with engine-authoritative prices and no duplicate postings?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+Evening `sell_spot`, `settle_elevator`, contracts, limit orders, elevator slots, `haul_load` and delivery must settle freight/shrink/dockage/liens once — while `scheduleHaulBooking` remains a helper, not a public tool.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
-|---|---|---|---|
-| `sellSpotToolEntries` registered | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` spread into `marketsToolEntries` (`tools/registry/markets.ts:217`) | source-verified | Pass |
-| `scheduleHaulBooking` is a helper, not a registered tool | `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` line 598; no `name: 'scheduleHaulBooking'` registration | source-verified | Pass |
-| Crop products redirect from `sell_product` | `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` line 22; `markets.ts:717` | source-verified | Pass |
-| `settle_elevator` ignores caller prices | `lat.md/tool-catalog.md` line 39 (`ignoredArgs` for price/basis/premium) | source-verified | Pass |
-| Settlement price is engine-derived | `engine/market-sale-paths.ts#settledLotPriceCents` line 205; used by `markets.ts:592`, `market-channels.ts:933`, specialty/logistics | source-verified | Pass |
-| Elevator ticket includes freight/dockage/lien | `engine/elevator.ts#buildSettlementTicket` line 871; `rankHaulDestinations` (`logistics.ts:435`) | source-verified | Pass |
-| Contracts are state-valid and dated | `lat.md/agent-readiness.md` v2 pass: HTA/basis/min-price contracts state-valid `pricingVariant` | source-verified | Pass |
-| Collected receivables reconcile | `postLedgerEntry` and market-system Night settlement | source-verified | Pass |
+| Gate | Tool / action | Registration & availability | Handler → settlement | Evidence |
+|---|---|---|---|---|
+| Exposed | `sell_spot`, `settle_elevator`, `sign_marketing_contract`, `place_limit_order`, `get_elevator_slots`, `haul_load`, `schedule_delivery` | `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`, `tools/registry/markets.ts` | registered; crop redirect via `market-sale-redirect.ts#cropSaleRedirectFor` | source-verified |
+| Helper vs tool | `tools/registry/logistics.ts#scheduleHaulBooking` | `:598`; **no tool registration**; only caller is `markets-tool-sell-spot.ts:71,305` | helper, not discoverable as a tool (CRO-02) | source-verified |
+| Delivery | `scheduleHaul:true` on `sell_spot` | enforceDelivery checks delivered/settlement ticket (`:283–308`) | freight/shrink/moisture dockage/liens | source-verified |
+| Settlement | `engine/elevator.ts#buildSettlementTicket`, `engine/market-sale-paths.ts#settledLotPriceCents` | `:205` | engine quote only; caller prices ignored | source-verified |
+| Collections | `engine/marketing-contracts.ts` | receivable due dates | one posting per sale | source-verified |
 
 ## Trace
 
-- **Public tools:** `sell_spot` (with `scheduleHaul:true`), `settle_elevator`, `sign_marketing_contract`, `place_limit_order`, `get_elevator_slots`, `haul_load`, `schedule_delivery`, `get_market_report`, `sell_product` (redirect).
-- **Handler:** `sellSpotToolEntries` consumes a graded lot, calls `scheduleHaulBooking` internally when requested, computes price via `settledLotPriceCents`, and posts cash/receivable once.
-- **Engine mutation:** inventory decrement, cash/receivable posting, buyer standing, contract/delivery records.
-- **Night caller:** market system settles limit orders and delivery-window misses (`engine/market-system.ts`).
-- **Observation:** `get_elevator_slots`, market report rhythm, sale result with `ignoredArgs`.
-- **Ledger/NAV:** balanced posting; buyer standing affects future quotes; liens gate elevator settlement.
+- **Exposed / reachable:** all real sale tools registered; `scheduleHaulBooking` is intentionally a helper (prompt flags this).
+- **Executed / effective:** `sell_spot` with `scheduleHaul:true` books and settles once; redirect guides crop products out of `sell_product`.
+- **Observable / recoverable:** slots, freight and delivery rejections named; helper is not discoverable via tool catalog (CRO-02).
+- **Settled / durable:** engine quote, no duplicate cash/receivable posting.
+- **Repeatable:** repeat sales respect delivery windows and standing.
 
 ## What works
-
-All caller price keys are ignored at every crop outlet; the same `settledLotPriceCents` authority is used by spot, elevator, specialty, direct and logistics paths. The crop redirect from `sell_product` is unit-aware (`['sell_spot','settle_elevator']` for bushel-only lots), so a crop-only agent is guided to the right tool instead of a `NOT_FOUND` dead end.
+All-outlet engine quotes, delivery enforcement, settlement ticket and anti-mint posting.
 
 ## What is broken or missing
+CRO-02 (Medium) — `scheduleHaul`/`deliverySlot` and `receivableDueDay` are not documented in the `sell_spot` schema description, so an agent cannot tell the helper is reachable only through that tool.
 
-`scheduleHaulBooking` is not a tool; an agent that tries to call it directly gets no registration. The single documented path is `sell_spot` with `scheduleHaul:true`, and this prerequisite is not visible in the tool name or its schema description. Collection timing for receivables is not published in the sale result.
-
-## Fix
-
-Add `scheduleHaul` and `deliverySlot` to the `sell_spot` schema description with an explicit note that `scheduleHaulBooking` is internal, and add `receivableDueDay` to every sale result.
-
-## Regression scenarios
-
-- **Positive:** `sell_spot` with `scheduleHaul:true` books a load, settles at the engine quote and posts one cash entry.
-- **Negative:** a caller supplies `priceCentsPerBu: 9999`; the key is echoed in `ignoredArgs` and cash matches the engine quote.
+## How to fix
+Document `scheduleHaul`/`deliverySlot` in `sellSpotToolEntries` schema description and add `receivableDueDay` to sale results.

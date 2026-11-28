@@ -1,31 +1,41 @@
-# Stage 06 — Crop history and rotation memory (per-field `zones` state (1-6 management zones))
+# Stage 06 — Crop history and rotation memory (field zones (spatial sub-field truth))
+
 **Stage verdict:** Partially functional
+
 ## Scope
-Per-zone histories and rotation penalty.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `field-history.ts#withFieldAndZoneHistory`/`#withZonedHistory` and `#mergeFieldZoneHistoriesToField` are live at lines 370,397,531 and bound to four seasons (source-verified).
-- crop-zones.ts#rotationPenaltyForZone (1113) consumes rotationAcceptance (source-verified).
+Verify per-zone history persists across seasons and actually changes the next stand.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- Field-level rotation quality is live via `crop-quality.ts#refinedRotationQualityFactor` (`agronomy.ts:1521`) reading harvest-written `fieldHistory` (source-verified).
+- Per-zone history is written inline as `zone.priorCropHistory` (`crop-zones.ts:1034-1041`) but the shared mirror `withFieldZoneHistories` has no caller, so `zonedRotationPenaltyFactor` (`agronomy.ts:1525`) reads an empty `field.zoneHistories` and returns 1 (source-verified). F-04/F-06.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+| Field-level rotation quality | engine/crop-quality.ts#refinedRotationQualityFactor:582; agronomy.ts:1521 | source-verified | yes |
+| Per-zone rotation effect | engine/agronomy.ts#zonedRotationPenaltyFactor:1525 (empty mirror) | source-verified | no — F-04/F-06 |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Per-zone histories and rotation penalty.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify per-zone history persists across seasons and actually changes the next stand.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PARTIAL | per-zone history not mirrored into the live penalty |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PARTIAL | per-zone bounded store helper-only |
+
 ## Linked findings
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
-- F-04: Rotation-quality helper chain has no live caller
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- F-04: Field-level rotation quality is live, but per-zone rotation memory is never mirrored into the live penalty
+- F-06: Per-zone history helpers are unwired and no invariant rejects duplicate/out-of-order history
+
 ## Conclusion
-per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+field zones (spatial sub-field truth): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

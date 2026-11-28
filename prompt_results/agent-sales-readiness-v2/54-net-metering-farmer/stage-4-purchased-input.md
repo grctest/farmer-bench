@@ -1,16 +1,20 @@
-# Stage 4: Purchased input
+# Stage 4: Purchased input — The net-metering farmer
 
-Status: **`electricity` is buy-only with no sale counterpart.**
+**Stage verdict: works-by-design.** Electricity is catalogued buy-only at 12c/kWh with no sale/credit counterpart row.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/catalog-domains.md#Products, markets, and finance` describes catalogued inputs; the prompt asks whether the electricity row is buy-only.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/catalog/data/products/utility.json` publishes `electricity` with `base_price.amount_cents:12`, `unit:"kWh"`, `price_index:null`, `supplier_id:null`; there is no `electricity_sale` or credit product.
+- **source-verified:** `src/farmbench/engine/input-market.ts#seedOrderDepositCents` and the input-order path treat utility products as costs; no catalog entry exposes a sellable electricity lot.
+- **runtime-probed:** the only export credit on this run comes from `sell_power_export` (stage 6), not from buying the catalog row; buying electricity cannot produce a receivable.
 
-## What the source shows
-- `src/farmbench/catalog/data/products/utility.json`: one product `electricity`, category utility, 12c/kWh.
-- `sellLivestockProduct` rejects non-livestock (`src/farmbench/tools/livestock/registry-livestock-sales.ts:403-408`); `sell_forage` accepts hay/silage only (`src/farmbench/tools/registry/markets.ts:521-528`). Verdict: **buy-only confirmed**; export is a separate metered path.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens54b.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0 (catalog read); 12c/kWh is cost-only
+- Source symbols inspected: `src/farmbench/catalog/data/products/utility.json#electricity`, `src/farmbench/engine/input-market.ts#seedOrderDepositCents`, `lat.md/catalog-domains.md#Products, markets, and finance`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

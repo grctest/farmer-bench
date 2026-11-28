@@ -1,17 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation: cold forecast, wind-chill, herd status, reserves and housing
 
-**Question:** does the agent see the cold forecast, wind-chill, herd status, feed/bedding reserves and housing capacity?
+Purpose: the agent must see winter pressure versus supply. **Verdict: two read-side defects can hide the pressure.**
 
-## Source-verified reads
+## Design intent
 
-- `get_observation` publishes `weather.tMinC`, `windMs`, per-herd `windChillC`, `coldDanger`, `nutrition.feedDaysRemaining`, `waterDaysRemaining`, `frozenWaterFraction` and `shelterKind` (`src/farmbench/engine/observe-views.ts:1450-1502,2102-2160,2200-2240`; `observe.ts:896-934`).
-- `get_winter_ration` (`src/farmbench/tools/registry/field-work.ts:1301-1358`, order 24.9, read-only) returns `hayKgPerHeadDay`, `silageKgPerHeadDay`, `beddingKgPerHeadDay`, `frozenWaterFraction`, `iceBreakingHoursPerDay`, plus `enablingTool: 'manage_livestock'`, `heatingEnablingTool: 'manage_water_ops'`, `shelterEnablingTool: 'move_herd'`. It uses regime-aware `weatherForRunDay` for its default tMin (`:1319-1325`).
-- `get_herd_status` (`foundation.ts:112`, handler :214-417) publishes `thermal.windChillC`, `coldDanger`, `coldThreshold`, `housingId`, occupancy and `reserves` via `reserveQualityReport` (`:227-238,308-316,393-417`).
-- Housing placement is reachable through `move_herd` (`src/farmbench/tools/registry/housing.ts:282-376`).
+`lat.md/weather.md#Daily weather`:7; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/community-welfare.md#Housing and pasture`:59.
 
-## Gaps / broken
+## Source verification
 
-- `get_herd_status` derives weather from raw `dailyWeather(seed, day)` (`foundation.ts:219-225`), while the tick uses `weatherForRunDay({ climate, ... })` (`livestock.ts:379-386`). A cool regime can make the status under-report cold by ~2–3 °C.
-- The status `newborn.beddingDry` uses a hard-coded 2-day window (`foundation.ts:444-447,455-460`), while the engine uses `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`). The agent can be told bedding is dry when the settlement already charges a shortfall.
+- `foundation.ts:219-225` uses `dailyWeather`, not `weatherForRunDay` (H2) `[source-verified]`; the tick uses regime-aware weather (`livestock.ts:377-386`) `[source-verified]`.
+- `foundation.ts:484,496` uses a 2-day bedding-dry window versus the engine's 7 (M3) `[source-verified]`.
+- `observe-views.ts:2413-2421` is regime-aware, so `get_observation` and `get_herd_status` disagree `[source-verified]`.
 
-**Verdict:** works but two read-surface inconsistencies. **Runtime-probed: none.**
+## What works
+
+`get_observation` publishes herd weather, feed/water reserve cover and housing capacity with regime-correct tMin.
+
+## What is broken or missing for an AI agent
+
+- **H2:** `get_herd_status` cold signal is regime-blind `[source-verified]`.
+- **M3:** the same tool can report bedding dry three days before the engine applies cold-wet losses `[source-verified]`.
+
+## How to fix
+
+Share `herdWeatherFor` and import `BEDDING_DRY_DAYS`. See `findings-and-fixes.md` H2, M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

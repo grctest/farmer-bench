@@ -1,41 +1,24 @@
-# Stage 12: Profit, invariants and repeatability — neighbour coffee
+# Stage 8: Profit, invariants and repeatability — neighbour coffee
 
-**Stage verdict: Not verifiable.** A second season works mechanically; owner-hour economics are not measurable from source.
+**Stage verdict: Not verifiable.** Reads repeat with fresh lag and persistence, but the value of a noisy free read is unmeasured.
 
-Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
+Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
-| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
-| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
-| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
-| Repeat | src/farmbench/tools/registry/info-advice.ts:367-376,569-576 | source-verified | dedupe key includes day; next day is a new key |
-| Economics | src/farmbench/engine/market-advice.ts:68,438-455 | source-verified | 1% cap; no measured advice-led profit |
+| Repeat season | `src/farmbench/tools/registry/info-advice.ts:367-376 / market-advice.ts:286-315` | source-verified | new day → new key, new lag, new signal |
+| Capped value | `src/farmbench/engine/market-advice.ts:68,438-455` | source-verified | free price signal also capped at 100 bps |
+| No A/B probe | `docs/reference/scripted-year-baseline.json` | committed-artifact | dated baseline; no free-vs-paid NAB comparison |
 
 ## Complete end-to-end trace
 
-- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
-- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
-- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
-- No runtime probe was authorized or run.
-- Committed baseline artifacts are dated and not attributed to this provider.
-- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
-- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Owner-hours are charged each read; no fixed-seed comparison of NAV with/without the free signal was run.
+- A second season resolves fresh signals through the same Night path.
 
 ## Findings at this stage
 
-### ADV-04 — Medium: Economic value of a noisy free read is not verifiable from source
+NC-01/NC-03 characterize the limits; economics not verifiable.
 
-Evidence: No fixed-seed A/B dispatcher comparison was run; the capped price drift may not exceed the decision cost in owner-hours.
-
-Fix: Add a fixed-seed comparison of NAV with and without the free signal, net of owner-hours.
-
-Regression (+): A free signal improves a marketing decision in a fixed-seed season.
-
-Regression (-): It does not; owner-hours are spent for no cash benefit.
-
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -1,24 +1,27 @@
-# Stage 3: Price effect
+# Stage — Price effect
 
-**Auditor question.** Trace reputationPriceMultiplier and counterpartySalePriceCents; does reputation change cash?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-A trusted buyer should pay more than a low-standing buyer, from engine state only.
+Does reputation change cash?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/reputation.ts#reputationPriceMultiplier:106-109` is `0.95 + score/1000` (neutral 50 → 1). `engine/buyer-standing.ts#getBuyerStanding:81-125` blends reputation, delivery standing and regulator compliance into `priceMultiplier`; `engine/market-system.ts#counterpartySalePriceCents:1040-1057` multiplies the state market price by that multiplier. Live caller: `tools/registry/markets-tool-sell-spot.ts:206-217`; also `market-sale-paths.ts:230-244` applies the multiplier after the grade floor, `marketing-contracts.ts:1040` for forward settlement, and `elevator.ts:1193` for terms.
+`reputation.ts#reputationPriceMultiplier:106`; `market-system.ts#counterpartySalePriceCents`; `buyer-standing.ts#buyerStandingBlock`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Pure-helper probe: score 15/50/85 → price 0.965/1/1.035; terms 0.93/1/1.07. Runtime-probed pure helpers.
+## Verified result
 
-## Verdict
+WORKS — price moves with score; a blacklisted buyer is refused before quoting.
 
-**WORKS — reputation reaches realized cash through multiple sale paths.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

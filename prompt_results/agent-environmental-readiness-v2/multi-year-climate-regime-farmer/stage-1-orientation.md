@@ -1,16 +1,28 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation: regime label and catalog-backed outlook
 
-**Question:** does the agent see the current year's regime label and a catalog-backed outlook?
+Purpose: the agent reads the current year's regime before choosing crops and planting dates. **Verdict: data is published correctly; the tool description is stale.**
 
-## Source-verified reads
+## Design intent
 
-- `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts:1791-1822`, order 114, `readOnly: true`, phase `*`) returns `{ regime, history, definition, lastUpdateYearIndex, lastUpdateDay }`. `definition` is looked up from `context.catalog.climate.regimes` by `active.regimeId`, so the agent can see the catalog band (`definition.precipitation_multiplier`, `temperature_delta_c`, `growing_season_shift_days`, `min_years`/`max_years`).
-- The observation mirrors the live regime: `buildObservationContext` builds `climateView` with `regime: { regimeId, kind, severity, endsYearIndex, endsDay }` and `enabledExtremePack` (`src/farmbench/engine/observe-views.ts:2383-2398`), attached as `climate` at `observe.ts:2584`.
-- Regime truth is persisted on `state.climate.regime` by `advanceClimateState` (`weather.ts:1011-1055`) from the first Night tick, so a seeded session has a real label from year zero onward — `lat.md/weather#Climate regimes` explicitly says year zero reports a real regime.
+`lat.md/weather.md#Weather and climate#Climate regimes`:37-41 documents catalog-backed regimes; `lat.md/information-programs.md#Advice and rumours`:9 and `#Information dating`:47 frame the outlook as dated information. `lat.md/tool-catalog.md#Info, compliance, and systems`:49 lists the systems tools.
 
-## Gaps / broken
+## Source verification
 
-- **Stale tool description:** `climateTool.description` says `Returns an empty regime when the run is still in neutral year zero` (`advanced-systems.ts:1799-1800`). That contradicts both source (`climateRegimeForYear` draws for every `yearIndex >= 0`, `weather.ts:842-861`) and `lat.md/weather#Climate regimes`.
-- No "outlook" beyond the active record and bounded history is published; `get_climate` exposes the `definition`, but not a forward multi-year sequence (the live engine rolls year-by-year).
+- `tools/registry/advanced-systems.ts:1791-1816` `get_climate` returns `regime`, `history`, `definition` (resolved from `context.catalog.climate.regimes` by `regimeId`), `lastUpdateYearIndex` and `lastUpdateDay` `[source-verified]`.
+- `weather.ts:1011-1055` `advanceClimateState` gives year 0 a real regime; the "empty in neutral year zero" wording at `advanced-systems.ts:1800` contradicts it `[source-verified]`.
 
-**Verdict:** label and catalog definition are visible; description is misleading. **Runtime-probed: none.**
+## What works
+
+The agent can see the active regime kind, bounded history, the matching catalog definition and the last update stamp through a registered read-only tool. The definition is genuinely catalog-backed in seeded runs.
+
+## What is broken or missing for an AI agent
+
+- **M4:** the stale description tells the agent the regime is empty in year zero, so it may discount the most important planning signal `[source-verified]`.
+
+## How to fix
+
+Rewrite the `get_climate` description as specified in `findings-and-fixes.md` M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

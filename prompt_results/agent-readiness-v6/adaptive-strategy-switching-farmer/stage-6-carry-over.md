@@ -1,48 +1,48 @@
 # Stage 6 — Carry-over
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation.
+`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; `autoResumeDecision`, paused/overdue orders, Night automation and continued costs after pivot.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation. | source-verified |
-| Reachable | Scheduler tools (scheduler.ts#schedulerToolEntries), `advance_one_day` (labor.ts:871). | source-verified |
-| Executed | Registered once each; resume requires explicit conditions and state-derived capacity. | source-verified |
-| Effective | `autoResumeDecision` is called by the night scheduler, the scheduler tool and carry-over helper (carry-over.ts:651). | source-verified |
-| Observable/recoverable | Paused orders surface alerts naming repair/activation enabling tools. | source-verified |
-| Settled/durable | No duplicate charge on resume; cancel leaves sunk costs in the ledger. | source-verified |
-| Repeatable/economical | Pause an order with a breakdown, repair the machine, then resume; assert capacity is re-derived and the order completes once. / Resume without conditions or with an unqualified operator; assert a specific rejection with no partial work. | source-verified |
+| Exposed | carry-over/scheduler tools registered once. | source-verified |
+| Reachable | Work-order state prerequisites; pause/resume conditions. | source-verified |
+| Executed | `autoResumeDecision` called by Night scheduler and scheduler tools. | source-verified |
+| Effective | Paused/overdue orders resume or cancel on schedule; carry-over costs persist. | source-verified |
+| Observable/recoverable | `get_work_order_resume` discloses conditions; enabling tools named. | source-verified |
+| Settled/durable | Wages/lease/carry-over post once across ticks. | source-verified |
+| Repeatable/economical | Content-addressed idempotency after phase changes; no silent work stoppage. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation.
-- **Registration and availability predicate:** Scheduler tools (scheduler.ts#schedulerToolEntries), `advance_one_day` (labor.ts:871).
-- **Handler:** Registered once each; resume requires explicit conditions and state-derived capacity.
-- **Engine mutation:** `autoResumeDecision` is called by the night scheduler, the scheduler tool and carry-over helper (carry-over.ts:651).
-- **Scheduler / Night caller:** Night scheduler advances resumable orders; old domains keep incurring costs only while their records exist.
-- **Persisted state and invariants:** Resume conditions persist on work orders and pass scheduler invariants.
-- **Observation / alert:** Paused orders surface alerts naming repair/activation enabling tools.
-- **Ledger / NAV / settlement:** No duplicate charge on resume; cancel leaves sunk costs in the ledger.
+- **Public tool / action and schema:** `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`.
+- **Registration and availability predicate:** `schedulerToolEntries`; work-order presence.
+- **Handler:** `setResumeConditions`/`autoResumeDecision` manage pause/resume/cancel.
+- **Engine mutation:** Orders resume/cancel; carry-over costs persist.
+- **Scheduler / Night caller:** `runScheduler` calls `autoResumeDecision`; Night automation active.
+- **Persisted state and invariants:** Content-addressed idempotency; `assertStateInvariants`.
+- **Observation / alert:** Resume conditions observable with enabling tools.
+- **Ledger / NAV / settlement:** Carry-over wages/lease post once.
 
-Exact source symbols: src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions; src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries.
+Exact source symbols: src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions / #autoResumeDecision; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries; src/farmbench/runner/dispatcher.ts#invokeTool.
 
 ## Positive path
 
-Pause an order with a breakdown, repair the machine, then resume; assert capacity is re-derived and the order completes once.
+Pivot mid-season and confirm a paused order resumes via Night automation with carry-over costs once.
 
 ## Negative / guard path
 
-Resume without conditions or with an unqualified operator; assert a specific rejection with no partial work.
+Set invalid resume conditions; assert specific rejection and unchanged work-order state.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

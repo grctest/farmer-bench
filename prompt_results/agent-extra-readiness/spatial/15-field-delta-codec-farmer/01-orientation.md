@@ -1,13 +1,19 @@
-# Stage 1 — Orientation (seed 1)
+# Stage 1 — Orientation
 
-**Verdict: PARTIAL.** Snapshot ids, layer names and dirty-chunk ids are visible; checksums and delta payloads are not.
+Under `--seed 1` the agent should see snapshot ids, checksums and a replay path before acting.
 
-**Doc intent.** `lat.md/persistence-formats.md#Grid snapshots`: records bind to phase commits and `getGridStatus` exposes dirty chunk ids; `lat.md/spatial-realism.md#Grid snapshots`: snapshot/restore round-trips on a fixed cadence.
+## What works
 
-**Source-verified.** `get_grid_status` is `gridToolEntries` in `src/farmbench/tools/registry/grid.ts:78-184` (registered `tools/registry.ts:43,126`), not `observability.ts`. When a run store is attached (`grid.ts:111-115`) it calls `getGridStatus` (`persistence/grid-snapshots.ts:128-156`), which returns `{ snapshotId, fields:[{fieldId, seed, layer, dirtyChunkIds}] }`. The tool pages rows at 25 (`grid.ts:88-102`) and reports `snapshotId` in the envelope (`:178`). No checksum, layer value or delta bytes are returned. `input-schema-fallbacks.json` includes `get_grid_status`, so the name is dispatchable.
+`gridSnapshotStatus` (`src/farmbench/persistence/grid-snapshots.ts:128-153`) returns `snapshotId` plus per-field `{fieldId, seed, layer, dirtyChunkIds}`; `getGridStatus` (`:156`) is its public alias. `get_grid_status` (`tools/registry/grid.ts:78-184`) surfaces those as `snapshotId` and `snapshotLayers`. Replay is a real CLI path: `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:163-187`) is called from `cli/commands/replay.ts:104`.
 
-**Runtime-probed.** On the in-memory store: `gridStatus` returned `snapshotId: 1` with 18 layer rows per field, each `dirtyChunkIds: [0]`. A full `bun run farmbench smoke --seed 1` was **not** run (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** An agent can learn "which chunks are dirty at the latest snapshot" but cannot compare a replay checksum against the pre-replay value through tools — the very comparison that would reveal F-15-01.
+No per-layer checksum or delta payload is projected; the only checksum in the tool is the cached field-level one in `liveGridSummary` (`grid.ts:69-73`). A codec mismatch or lost chunk is not visible in the agent pre-action view.
 
-**Fix.** Add `checksum: gridLiveChecksum(...)`, `recordHash` and per-delta FNV checksums to the tool rows.
+## How to fix it
+
+Add `deltaChecksum` and a per-layer checksum to `snapshotLayers` rows and a `replayAvailable: true` flag sourced from `restoreGridSnapshotsForReplay`.
+
+## Evidence
+
+[source-verified] `grid-snapshots.ts:128-187`; `cli/commands/replay.ts:103-104`; `tools/registry/grid.ts:160-179`. [runtime-probed] harness `gridStatus.snapshotId=1`, 18 field rows, `dirtyChunkIds=[0]`.

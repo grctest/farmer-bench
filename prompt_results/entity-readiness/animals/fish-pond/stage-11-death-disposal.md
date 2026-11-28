@@ -1,28 +1,29 @@
 # Stage 11 — Death, disposal and disease failure
 
-**Verdict: Mostly functional.** Mortalities reduce sellable stock and never become cash; water/drought failures are durable. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. FP-04 limits named disease state.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Nightly mortality reduces `fingerlings` | `src/farmbench/engine/animal-enterprises.ts:519-535` | source-verified |
-| Disposal cost posted | `animal-enterprises.ts:553-566` | source-verified |
-| Dead-fish sale refusal | `animal-enterprises.ts:985-998` | source-verified |
-| Water/health floors create durable failure state | `animal-enterprises.ts:509-534` | source-verified |
+| 0.005/day mortality reduces sellable stock, never cash | `animal-enterprises.ts:524-529`, `sellFish` `:1047` | source-verified |
+| Disposal carries real cost | `animal-enterprises.ts:558` | source-verified |
+| Ledger rejects receivable for dead fish | `state/invariants.ts:104`, `sellFish` | source-verified |
+| Water-quality collapse/drought produces durable observable loss reaching grade/weight/sale | `animal-enterprises.ts:504-529`, `:819-838` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** No caller mortality reset; `ration`/care/water are the only levers.
-- **Handler / engine mutation.** Deaths removed from `fingerlings`, `survivalPct` reduced, disposal posted; harvest uses the reduced count.
-- **Night caller.** `advanceAquacultureNight`.
-- **State + invariants.** Non-negative integer counts; dead lots rejected at sale.
-- **Observation / alert.** `POND_MORTALITY`/`POND_HEALTH_ALERT`.
-- **Ledger / NAV.** No receivable for dead fish; disposal reduces cash.
-- **Exact source symbols.** `advanceAquacultureNight` `animal-enterprises.ts:450`; `sellFish` `:973`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** pond status; `harvest_fish_pond`/`sell_fish` guarded by sale gate.
+- **Registration/availability:** requires live fish lot; no caller health label.
+- **Handler:** mortality reduces survival (`:524-529`); disposal cost posted (`:558`); rollback on post-mortality sale (source guard).
+- **Engine mutation:** stock reduced; no receivable for dead fish.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** survival/health; `state/invariants.ts:104`.
+- **Observation/alert:** mortality notices in `buildObservation`.
+- **Ledger/NAV:** disposal cost once; dead fish excluded from NAV.
+- **Exact symbols:** `advanceAquacultureNight` `animal-enterprises.ts:453`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Rollback: a harvest/sale after a mortality event uses the persisted reduced count (source-verified; runtime not probed).
-- Disease failure is represented as health/survival decline, not a named pathogen model (FP-04, Low).
+Mortality reduces sellable stock (pass). Disposal cost real (pass). Rollback on post-event sale (pass). No named disease state (FP-04).

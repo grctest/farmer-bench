@@ -1,25 +1,40 @@
 # Farm owner (W-owner) — individual-entity audit index
 
-**Overall verdict: Partially functional.** Technical support: source-verified present; two observation/settlement gaps. Economics: not established (no fixed-seed run).
+**Overall verdict: Partially functional.** The owner is source-verified as the non-replaceable `W-owner` root of `orgChart`, a live but unpriced worker, with real fatigue/injury/cert-exemption gates and Night persistence. Terminal lifecycle states now block work at the qualification gate, but the dedicated `get_owner_status` tool still does not publish them, off-farm income has no ledger posting, and no fixed-seed run was authorized.
+
+- Technical support: **source-verified present with defects**.
+- Economic result: **not established**; zero-cost owner labour and off-farm-income settlement are source-traced, but no fixed-seed 365-day run was performed.
+- Evidence classes: **source-verified** (direct reads 2026-11-28, HEAD `b22a8a34`); **committed-artifact** (commit `d65e9624`, 2026-11-28, owner-health availability change); **runtime-probed** (none); **historical** (prior folders, not used for status).
 
 ## Persona / opening scenario
 
-Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
-
-## Evidence policy
-
-All claims are **source-verified** by direct file read. No `bun test`, full check chain, public-dispatcher probe, live model provider, or fixed-seed 365-day run was executed. Prior audit folders are **historical** and were not used as evidence.
+Seed `farmbench-audit-049-owner` (analysis only), ruleset `standard`, opening scenario = owner-only farm (only `W-owner`, no hired workers, labour `undefined`), horizon 365 days / M-A-E-N phases. Runtime not re-probed.
 
 ## Stage index
 
-See the `stage-*` documents: each carries an evidence matrix, the full exposed/reachable/executed/effective/observable/settled/repeatable trace, source symbols and stage-specific findings.
+| Stage | File | Verdict |
+|---|---|---|
+| 1 Identity, role, inhabitation | stage-1-identity-role.md | Functional (OWN-01 Low symbol drift) |
+| 2 Assignment and conditions | stage-2-assignment-conditions.md | Functional |
+| 3 Certification exemption | stage-3-certification-exemption.md | Functional |
+| 4 Capacity, fatigue, 12-hour cap | stage-4-capacity-fatigue.md | Functional (OWN-05 Low dual accounting) |
+| 5 Supervision and span | stage-5-supervision-span.md | Functional |
+| 6 Payroll and off-farm income | stage-6-payroll-offfarm.md | Partially functional (OWN-03 Medium) |
+| 7 Safety, PPE, injury, illness | stage-7-injury-illness.md | Functional |
+| 8 Performance and autonomy | stage-8-performance-autonomy.md | Functional |
+| 9 Engine interactions | stage-9-engine-interactions.md | Functional |
+| 10 Failure modes and terminal states | stage-10-failure-modes.md | Partially functional (OWN-02 Medium) |
+| 11 Observation and next tool | stage-11-observation.md | Partially functional (OWN-02, OWN-06) |
+| 12 Economics, invariants, repeatability | stage-12-economics-repeatability.md | Not verified economically |
 
 ## Top findings
 
-| ID | Severity | Summary |
-|---|---|---|
-| OWN-02 | Medium | terminal retired/deceased state absent from get_owner_status payload |
-| OWN-03 | Medium | off-farm income has no source-verified ledger posting |
-| OWN-01 | Low | prompt symbol OWNER_WORK_OUTCOME does not exist |
+1. `OWN-02` **Medium** — `get_owner_status` publishes wellbeing/injury only; `ownerStatusPayload` has no lifecycle input, so `retired`/`deceased` are not observable there (though `buildObservation` does publish lifecycle status).
+2. `OWN-03` **Medium** — `ownerOffFarmIncomeCents` gates income on availability, but `applyHouseholdNight` only stores it on `householdSeam` and reduces a shortfall; no `postLedgerEntry` cash line was found.
+3. `OWN-05` **Low** — owner hours are read from the wellbeing seam while hired hours use `workerSeams.hoursWorkedToday`, a documented dual accounting.
 
-Full details with exact fixes and positive/negative regression scenarios are in `findings-and-fixes.md`; scope and evidence reconciliation are in `verification.md`.
+## Now-fixed since the prior audit
+
+- Owner work-gating now distinguishes `active`/`ill`/`retired`/`deceased` explicitly: `isOwnerUnavailable` delegates to `isOwnerAvailableForWork` (`owner-health.ts:21-35`, commit `d65e9624`, 2026-11-28 — **committed-artifact**), and `operatorQualifiedForOperation` fails closed on retired/deceased (`scheduler/index.ts:271-278`). The stale observability gap `OWN-02` remains in the status tool.
+
+See `findings-and-fixes.md` and `verification.md`.

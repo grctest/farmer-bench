@@ -1,22 +1,24 @@
 # 5. Phase commit — settle exactly once at each boundary
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/runner-internals.md#Phase advancement module` — `advanceSessionPhase` commits a completed phase; `lat.md/simulation.md#Tick ordering` — `runTick` advances the clock then runs systems then checks invariants.
 
 ## Evidence
 
-- `src/farmbench/runner/phase-advance.ts:98-159` — `advanceSessionPhase` calls `endPhase` and `commitSessionPhase` once per completed phase.
-- `src/farmbench/runner/session-commit.ts#commitSessionPhase` owns transcript slicing and watermarks (`lat.md/runner-internals.md#Concurrency and commit helpers`).
-- `phase-advance.ts:134-146` — budget diagnostics attach exactly once on the final budget tick.
+- **source-verified** — `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` calls `endPhase` then `commitSessionPhase`; `#advanceInteractivePhase` drives the evening→night→morning cascade; `#advanceSleepDays` loops per phase with the `wakeInDays * MAX_END_DAY_TRANSITIONS` guard.
+- **runtime-probed** — three seed-1 `end_phase` calls advanced ticks 0→1→2→4 across day 1 into day 2 morning; the tick-3 (night) boundary was crossed inside the cascade, i.e. the night phase committed before morning began — no skipped settlement.
 
 ## What works
 
-- A single commit per phase is the live path; idempotency envelopes prevent duplicate replay of a call.
+Every boundary is stepped by `runTick` (which advances the clock once per phase) and committed by the phase-advance module.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No double-commit or skipped commit observed. The transcript records tool-call ticks, not one entry per committed phase, so commit counts are inferred from clock deltas rather than transcript length.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage; optionally record a commit marker per phase for direct auditability.

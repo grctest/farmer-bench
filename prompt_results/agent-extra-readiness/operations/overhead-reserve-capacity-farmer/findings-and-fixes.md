@@ -1,16 +1,20 @@
 # Findings and fixes
 
-Severity-ranked. Each row cites a file/symbol pair with its live-caller chain, or a `--seed 1` probe that was actually run.
+Severity-ranked. Every row cites a current-source `path:symbol` pair with its live-caller chain, or a `--seed 1` probe executed this run.
 
-| Severity | Finding | Evidence (source or probe) | Exact fix |
+| Severity | Finding | Evidence (label) | Exact fix |
 |---|---|---|---|
-| High | `schedulableCrewSlots` has no live caller and no truck/machine parameter | capacity.ts#schedulableCrewSlots:483-496; only public re-exports at public/engine.ts:806, engine-operations.ts:142; live path crewSlotsAfterReserves at scheduler/index.ts:693 | Wire with slot params or remove and fix scheduler.md#Capacity |
-| Medium | `get_action_capacity` headline crewHours ignores reserve | registry/scheduler.ts:245-250 vs availableCrewHours:261 | Make crewHours reserve-adjusted or rename to nominalCrewHours |
-| Medium | No bound/schedulable truck-slot fields in capacity readout | registry/scheduler.ts:263-272 exposes trucks only; dispatch gate at scheduler/index.ts:1357-1358,1413-1416 | Expose boundTrucks + schedulableTrucks |
-| Low | One-slot floor after reserve not surfaced to agent | capacity.ts#crewSlotsAfterReserves:468-476 | Document in tool description |
+| High | `schedulableCrewSlots` has no live caller and no truck/machine parameter | `capacity.ts#schedulableCrewSlots:483-496`; only re-exports `public/engine.ts:806`, `public/engine-operations.ts:142`; live path `crewSlotsAfterReserves` at `scheduler/index.ts:693` (source-verified) | Wire with slot params or remove and update `scheduler.md:35` |
+| Medium | No bound/schedulable truck-slot fields in `get_action_capacity` readout | `registry/scheduler.ts:266-272` exposes `machines`/`trucks`/`boundMachines`/`schedulableMachines` only; dispatch gate `scheduler/index.ts:1357-1358,1414-1416` (source-verified + runtime-probed field list) | Expose `boundTrucks` + `schedulableTrucks` beside the existing fields |
+| Low | One-slot floor after reserve not surfaced to the agent | `capacity.ts#crewSlotsAfterReserves:468-476` (source-verified) | Document in the `get_action_capacity` tool description |
+| Low | Overload/queue behavior not runtime-probed this pass | `07-overload-probe.md` source-only (source-verified) | Add a `--seed 1` over-order probe asserting `queued` growth and bound caps |
+
+## Now fixed / resolved vs. the prior audit
+- **Headline `crewHours` ignores reserve / agent cannot see binding limit** — mitigated: `get_action_capacity` now emits `overheadReserveHours`, `overheadReserveHoursPerDay`, `availableCrewHours`, `schedulableCrew` (runtime-probed: 1.36 / 1.36 / 5.66 / 1). The stale Medium finding is reduced to a Low naming/documentation issue.
+- **Reserve deducted per phase** — confirmed live: `scheduler/index.ts:2059-2064` uses `resolveOverheadReserveHours` + `reservePhaseShareHours`, and the tool reads the same figure.
+- **`DEFAULT_CAPACITY_RESOURCES` overridden by live state** — confirmed runtime-probed (crew 1, machines 10 vs baseline 2/1).
 
 ## Evidence conventions
-- **Source-verified** = read directly from `src/` or `lat.md/` at audit time; every claim cites `path:symbol` plus its live-caller chain.
-- **Runtime-probed** = an actual command was executed for this audit (listed in `08-evidence-and-settlement.md` and `findings-and-fixes.md`).
-- **Not probed** = no runtime command was run for that claim; do not treat it as empirically confirmed.
-- A published helper with no in-repo caller, an advisory-only notice, or a metric that cannot change a decision is recorded as a finding, not a pass.
+- **source-verified** = current `src/`/`lat.md/` read this run with a live-caller chain.
+- **runtime-probed** = `--seed 1` probe executed this run (see `08-evidence-and-settlement.md`).
+- **committed-artifact** = committed docs/constants read this run.

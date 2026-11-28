@@ -8,15 +8,15 @@ Prompt §3.5 requires the `UNKNOWN_TOOL` check not to fire twice or accept the r
 
 ## Reality (source-verified)
 
-- `src/farmbench/engine/enabling-tool-integrity.ts:93` — module-level `installedToolNames` is the single source; `:100-104` `installRegisteredToolNames` overwrites it with `registeredToolNames(tools)`.
-- `:119-132` — `validateRegisteredToolReference` performs exactly one branch (pass-through or `validateToolReference`) and returns the first result; there is no second validation pass in the helper.
-- `src/farmbench/tools/registry.ts:647` — one installation call at module construction; a source search for `installRegisteredToolNames` found only the definition and this call.
-- `src/farmbench/engine/observe-alerts.ts:45,186,425,1584,2314` and `engine/profit-opportunities.ts:793` call `validateRegisteredToolReference` at emission points, not re-install it.
+- `src/farmbench/engine/enabling-tool-integrity.ts:93` — module-level `installedToolNames` is the single source; `installRegisteredToolNames` overwrites it with `registeredToolNames(tools)`.
+- `:119-132` — re-read this pass: `validateRegisteredToolReference` performs exactly one branch (pass-through or `validateToolReference`) and returns the first result; no second pass exists in the helper.
+- `src/farmbench/tools/registry.ts` — a fresh search confirms one installation call at module construction; a source search found only the definition and this call.
+- Observation/emission helpers (`engine/observe-alerts.ts`, `engine/profit-opportunities.ts`) call `validateRegisteredToolReference` at emission points, not re-install it.
 
-## Observed (runtime-probed)
+## Observed
 
-The probe installed a synthetic name set once in-process; `UNKNOWN_TOOL` was rejected after that single installation with one `reason` field. No reload/reinstall probe was executed, so the "no acceptance after reload" portion is source-verified rather than runtime-probed.
+Source-verified this pass. Prior-pass runtime probe (retained, not re-run here): a synthetic name set installed once in-process rejected `UNKNOWN_TOOL` with a single `reason`. No reload/reinstall probe was executed, so "no acceptance after reload" is source-verified: a later install replaces the set wholesale (not appends), so stale names are dropped.
 
 ## Classification
 
-**Guarded.** If a future reload calls `installRegisteredToolNames` again, the set is replaced wholesale (not appended), so stale names are dropped; a name absent from the new set will be rejected.
+**Guarded.**

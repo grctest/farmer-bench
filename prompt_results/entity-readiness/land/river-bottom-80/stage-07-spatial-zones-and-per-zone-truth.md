@@ -1,33 +1,32 @@
-# Stage 7 — Spatial zones and per-zone truth — `river_bottom_80 (River bottom 80)`
+# Stage — Spatial zones and per-zone truth (river_bottom_80 (River bottom 80))
 
-Zone construction, bounds, rollup and yield factor are committed to state and observable under realism_v1; standard runs stay neutral when zone keys are absent.
+`assertFieldZones`, `FIELD_ZONES_MIN=1`/`MAX=6`, `ZONE_YIELD_POTENTIAL_MIN=0`/`MAX=200`, `ZONE_ACRES_TOLERANCE=0.01`, `buildFieldZonesFromSamples`/`FromPlan`, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneHistories` and `realism/zone-nav.ts#zoneCropValues` are committed and observable via `zoneBriefingAlerts` under `realism_v1`; absent zone keys remain bit-identical under `standard`.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `assertFieldZones` with 1–6 zones and 0–200 potential | source-verified | PASS | field-zones.ts:68,27-36,106 |
-| `buildFieldZonesFromSamples` / `buildFieldZonesFromPlan` / `rollupZoneScalars` | source-verified | PASS | field-zones.ts:310,377,249 |
-| `fieldZonesYieldFactor` / `zoneCropValues` | source-verified | PASS | field-zones.ts:170; realism/zone-nav.ts |
-| `zoneBriefingAlerts` wired | source-verified | PASS | realism/zone-observation.ts:36; observe-views.ts:241,2865 |
+| Zone commit | field-zones.ts#assertFieldZones, #fieldZonesYieldFactor | source-verified | present |
+| Zone observation | realism/zone-observation.ts#zoneBriefingAlerts | source-verified | present |
+| Standard neutrality | provenance-standard flag exclusion | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
-- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
-- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
-- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
-- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
-- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
-- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** zone tools, `get_field_status`.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Zone rollup.
+- **Engine mutation:** Zones committed to state.
+- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Observation:** `buildObservation` (observe.ts:2377), `noticeEnablingTool`/`namedDeadlines` (observe-alerts.ts).
+- **Ledger/NAV:** Zone yield factor at settlement.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Fully functional** — zone truth is committed and observable.
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

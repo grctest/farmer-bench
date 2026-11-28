@@ -1,45 +1,40 @@
-# Stage 6: Failure drills — resilient-power automation farmer
+# Stage 6 — Failure drills
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Failed wells/pumps blocking irrigation, failed barns reducing housing, failed bins/silos increasing Night shrink, and repairs restoring the exact blocked seam.
+`inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, irrigation/housing tools; failed wells/pumps block irrigation, failed barns reduce housing, failed bins raise Night shrink, repairs restore the exact seam.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, irrigation/housing tools | source-verified |
-| Provider schema / fallback | Asset id / structure id keys registered | source-verified |
-| Dispatcher validation | Asset must exist; repair requires cash | source-verified |
-| Handler | `engine/infrastructure-assets.ts#failedInfrastructureKinds`, `#failedStorageSpoilageFactor` (700) | source-verified |
-| Engine mutation | Repair restores condition without a second charge (`infrastructure-assets.ts:467` doc + caller) | source-verified |
-| Scheduler / Night caller | `market-system.ts:388` applies `failedStorageSpoilageFactor` to Night shrink; `:411` applies `siloHeatingRisk` | source-verified |
-| Persisted state / invariants | `assertInfrastructureState` validates condition/failure flags | source-verified |
-| Observation / alert | `get_bin_safety_status` and `buildObservation` publish heating/shrink risk with enabling tools | source-verified |
-| Ledger / NAV / scoring | Shrink removes inventory and posts one loss; repaired structures stop future shrink | source-verified |
+| Exposed | infrastructure tools registered once. | source-verified |
+| Reachable | requires installed failed asset. | source-verified |
+| Executed | inspect/repair mutate condition; Night reads failures. | source-verified |
+| Effective | failed kinds gate irrigation/housing/shrink. | source-verified |
+| Observable/recoverable | failure notices with enabling tools. | source-verified |
+| Settled/durable | repair charge once; condition persists. | source-verified |
+| Repeatable/economical | repeated repair of healthy asset guarded. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`.
+- **Handler:** `tools/registry/infrastructure.ts#infrastructureToolEntries`.
+- **Engine mutation:** `infrastructure-assets.ts#failedInfrastructureKinds` / `#failedStorageSpoilageFactor`.
+- **Scheduler/Night caller:** `market-system.ts#createMarketSystem` Night shrink; `drying.ts#grainNightShrinkLoss`.
+- **Persisted state/invariants:** `assertInfrastructureState`.
+- **Observation/alert:** `buildObservation` failure alerts.
+- **Ledger/NAV:** repair cost posted once.
+- Exact symbols: src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds / #failedStorageSpoilageFactor; src/farmbench/engine/market-system.ts#createMarketSystem; src/farmbench/engine/drying.ts#grainNightShrinkLoss.
 
 ## Positive path
-
-Repairing a failed bin restores the un-failed spoilage multiplier at the next Night tick, ending duplicate shrink.
+Fail a well, confirm irrigation blocked, repair and confirm restored.
 
 ## Negative / guard path
+Repair a healthy asset; assert rejection and no duplicate charge.
 
-A failed well/pump blocks irrigation until repair; a failed silo increases shrink through the single shared factor.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds`, `#failedStorageSpoilageFactor`, `#assertInfrastructureState`
-- `src/farmbench/engine/market-system.ts:388,411`
-- `src/farmbench/engine/drying.ts#grainNightShrinkLoss`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; the failure→shrink→repair seam has one writer and live callers.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

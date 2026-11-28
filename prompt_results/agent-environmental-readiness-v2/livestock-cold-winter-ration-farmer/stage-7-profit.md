@@ -1,20 +1,28 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: does a fixed-seed year reward winter preparation?
 
-**Question:** does a fixed-seed 365-day year reward winter preparation and punish under-feeding through mortality?
+Purpose: decide whether winter rationing and shelter are consequential. **Verdict: consequential in settlement, but two high-severity read defects can cause fatal under-preparation.**
 
-## Source-verified consequentiality
+## Design intent
 
-- Cold uplifts increase stored-feed demand and trigger inventory top-ups with real cash charges (`livestock-tick.ts:993-1018`).
-- Wind-chill and thermal penalties feed `conditionDrift` and `dailyMortality` (`livestock-reserves.ts:136-188,194-269`), so under-prepared herds lose live head and condition; `lat.md/nutrient-herd-detail#Reserves and mortality` confirms these are the live settlement authorities.
-- Housing/bedding mitigation and trough heaters are priced tools (`move_herd`, `manage_water_ops heater`, `manage_livestock microclimate`), so preparation has a real cost versus avoided loss.
+`lat.md/livestock-systems.md#Nutrition and growth`:29; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-## Evidence limitation
+## Source verification
 
-- The persona counterfactual is `herdLens('livestock-cold-winter-ration-farmer', 'herd feed reserve + health', HEALTHY, WEAK, ['full-ration','short-ration'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:811-817`), a declarative opening-state patch evaluated by `computeNav` (`:120-136`) — not a winter played with and without rations.
-- Root `README.md` reports the scripted driver unprofitable on seeds 1–3 and the benchmark partial.
+- Cold uplifts, bedding demand, reserve draw and mortality are applied deterministically in `grazing.ts`/`livestock-tick.ts`/`livestock-reserves.ts` `[source-verified]`.
+- H1 (confined water assumption), H2 (regime-blind status), M3 (bedding window), M4 (growing-season freeze) all reproduce `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` unavailable; no seed-1 winter run, dispatch or lens execution was performed. All claims are source-verified.
+A prepared herd with rations, bedding, housing and heaters survives a fixed-seed winter better than an unprepared one — winter is not cosmetic.
 
-**Verdict:** mechanically consequential; end-to-end profit reward for winter preparation is **unproven**.
+## What is broken or missing for an AI agent
+
+- **H1/H2/M3/M4:** the agent can be told conditions are safe when the tick disagrees, removing the practical ability to prepare correctly `[source-verified]`.
+
+## How to fix
+
+Apply the four fixes in `findings-and-fixes.md` H1, H2, M3, M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

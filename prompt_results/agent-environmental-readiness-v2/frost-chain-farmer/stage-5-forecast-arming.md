@@ -1,27 +1,23 @@
 # Stage 5 — Forecast arming
 
-**Verdict: Arming is paid and resolves into a real guard, but it has no forecast lead time and targets the current day.** The description says "for the following night"; the implementation resolves the same night from the same temperature reading.
+**Verdict: Functional same-day, not forecast-driven.**
 
 ## Design intent
 
-`lat.md/land-water#Water operations` says `armFrostProtection` books a priced Evening arm and `advanceWaterOpsNight` resolves it against actual temperature; the persona arms ahead of a forecast cold night.
+`lat.md/weather.md#Field weather` expects the agent to arm protection ahead of a cold night.
 
 ## Traced caller chain
 
-`manage_water_ops` action `frost` (`tools/registry/water-operations.ts:49-82`) → `frostProtectionEligibility({cropId, forecastMinC: dailyWeather(seed, state.clock.day).tMinC})` (`water-rights.ts:988-1004`) → `armFrostProtection(state, fieldId, clock, cropId)` (`water-operations.ts:272-319`, sets `targetDay = clock.day`, charges 18,000¢) → `advanceWaterOpsNight(state, clock, seed)` (`:322-394`) resolves due arms using `dailyWeather(seed, clock.day).tMinC` and stamps `frostGuardOrdinal`/`frostGuardSurvivalFactor`.
+`armFrostProtection` (`water-operations.ts:272-301`) sets `targetDay = clock.day`; `advanceWaterOpsNight` resolves against `dailyWeather(seed, clock.day).tMinC` (`:322-351`).
 
-## What works (source-verified)
+## What works (evidence)
 
-- Eligibility is bounded: only a tender standing crop with forecast ≤ hardiness + 3 °C can buy a guard (`water-rights.ts:988-1004`).
-- `frostProtectionOutcome` lifts survival to at most 0.85 (0.5 + 0.35 on a freeze) for the published 18,000-cent price (`water-rights.ts:1007-1020,962`).
-- Re-resolution cannot overwrite a stronger previous-night guard (`water-operations.ts:333-343,377-391`), so a stale arm cannot weaken protection.
+- [source-verified] Persisted survival cannot be overwritten by a weaker guard.
 
-## What is broken / missing for an AI agent (source-verified)
+## What is broken or missing for an AI agent (evidence)
 
-- No target-night argument: the tool never accepts a `forecastMinC`/`targetDay`, and `armFrostProtection` sets `targetDay = clock.day` (`water-operations.ts:281,300-301`). The "next night" promise in the tool description (`registry/water-operations.ts:38`) is not implemented; the arm resolves in the same night's `advanceWaterOpsNight`.
-- Both eligibility and resolution read `dailyWeather(seed, day).tMinC` (`registry/water-operations.ts:56`, `water-operations.ts:343`), not `forecastWeather`: an Evening arm cannot use a forecast of tomorrow night's low.
-- `[runtime-probed]` No frost event on seed `"1"` and tMin ≤ 2 only on days 1–31, so the arm is rarely purchasable.
+- [source-verified] Arming reads same-day `dailyWeather(seed, clock.day).tMinC` (`:218`) and targets the same day (`:301`); resolution reads same-day weather (`:343`).
 
 ## How to fix
 
-Add `targetDay` and a forecast-sourced `forecastMinC` argument to `manage_water_ops frost`; set `targetDay = clock.day + 1` when armed in Evening/Afternoon and resolve against the target night's actual tMin. Keep the stronger-guard invariant. Add a band test showing an arm bought on a forecast night changes survival versus no arm.
+- Accept `targetDay` and forecast `forecastMinC`, arm for the next night, resolve against the target night; keep the stronger-guard invariant.

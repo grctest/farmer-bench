@@ -1,13 +1,9 @@
 # Stage 6 — NAV aggregation
 
-**Question.** Does `collectRawSums` use condition-scaled value or stale purchase cost? **Verdict: LIVE RESALE VALUE.**
+`collectRawSums` consumes the live resale field, so a bad condition write reaches scored NAV immediately.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `engine/scoring.ts:549-552` sums `machine.resaleValueCents` into the machinery bucket; `assembleNav` at `:753` folds it into both NAV bases. There is no purchase-cost fallback in the machinery bucket, so the field written by `withRecomputedResale` is authoritative.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Runtime `[RP]`.** The seed-1 repair probe showed a −1,332,692c field change, which necessarily flows into the machinery bucket; the tool's +129,808c readout therefore disagrees with scoring.
 
-- `[SV]` `collectRawSums` (`src/farmbench/engine/scoring.ts:535-552`) sums `machine.resaleValueCents` for the machinery bucket, and `assembleNav` applies the haircut at `:661`. `machineBookValueCents` (`machinery.ts:1524-1539`) uses purchase cost only as a *sale* gain/loss basis, not as the NAV bucket.
-- `[SV]` `fullResaleValueCents` is used for structures (`:276-282`), not to override machine resale.
-- `[SV]` `src/farmbench/validity/gates.ts:188` `evaluateValidityGates` is the publication-gate evaluator; it does not gate machine valuation helpers, so no helper is advisory-only by validity.
-
-No defect.
+**Validity boundary `[SV]`.** `evaluateValidityGates` (`validity/gates.ts:190`) evaluates publication evidence (V1–V10) and has no machine-valuation verifier. The prompt's suspected "age/condition helpers gated advisory-only by validity" is not present in current source — marked resolved, not a finding.

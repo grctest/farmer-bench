@@ -1,26 +1,19 @@
 # Alert ceiling
 
-**Verdict: GUARDED (severity-ranked, reported).** The 25-alert cap keeps the highest-severity rows and discloses what was dropped.
+**Docs:** `lat.md/remediation-state.md#Agent observability`, `lat.md/tools.md#Observations`. **Source:** `engine/observe-alerts.ts#alertPriority:2354`, `providers/prompt.ts#selectPromptAlerts:230`, `providers/prompt.ts:491-498,659`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/remediation-state.md#Agent observability]]: "`buildDayPrompt` keeps the highest-severity alerts, deduplicates by id and reports dropped counts." The prompt expects "no more than the documented number of critical alerts and deadlines may be dropped."
+No more than 25 alerts survive; severity (not insertion order) decides which are dropped, and drops are reported.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/providers/prompt.ts:178` `MAX_PROMPT_ALERTS = 25`.
-- `src/farmbench/providers/prompt.ts:230-246` `selectPromptAlerts(alerts)` sorts by `alertPriority(left) − alertPriority(right) || byId(left, right)`, dedups by id with the highest-severity row winning, and returns `{ranked, unique, duplicates}`.
-- `:391-395` `alertRanking` is applied to `observationForPrompt`, so the severity order is in place **before** any trimming.
-- `:618` `currentObservation = observationForPrompt`; `:488-496` the `alerts` trim step keeps `value.alerts.slice(0, MAX_PROMPT_ALERTS)` and accumulates `alertsDropped` and `criticalAlertsDropped`.
-- `:656` both counts are emitted in the prompt window metadata when nonzero; `:61-63` declares the fields.
-- `:303-329` the hard-floor path keeps at most 8 critical alerts from the severity-ranked array.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Flood with alerts | `selectPromptAlerts` sorts by `alertPriority` (high→medium→low) then id, dedupes by id with highest severity winning (`prompt.ts:230-246,391-395`) `S` | guarded |
+| Cap at 25 | `MAX_PROMPT_ALERTS = 25`; excess sliced and counted as `alertsDropped` / `criticalAlertsDropped` (`:178,491-498,659`) `S` | guarded |
+| Floor truncation | Retains at most 8 critical alerts plus 5 nearest deadlines (`prompt.ts:308-329`) `S` | guarded |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Flooding with >25 alerts: the first 25 ranked unique alerts survive; each dropped critical alert is counted in `criticalAlertsDropped` and reported. No silent drop.
-- Duplicate ids collapse before the cap, so an attacker cannot consume all 25 slots by repeating one id.
-- This is a prompt-only projection: canonical `state.notices`/`state.alerts` are unchanged; no tool rejection code is involved.
-
-## Assessment
-
-Pass for the severity ceiling. `needs runtime confirmation` for the actual rendered alert list on a flooded seed-1 state.
+**HELD.** No open finding on this path.

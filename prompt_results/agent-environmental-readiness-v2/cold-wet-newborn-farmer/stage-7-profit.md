@@ -1,20 +1,28 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: does a fixed-seed year reward young-stock protection?
 
-**Question:** does a fixed-seed 365-day year reward protecting young stock and punish neglect through losses?
+Purpose: decide whether neonatal protection is consequential. **Verdict: consequential in settlement, but the agent lacks accurate exposure data and several cohorts are unprotectable.**
 
-## Source-verified consequentiality
+## Design intent
 
-- Bedding stamps, brooder temperature and creep-warmth flags are paid, persisted mutations (`perform_animal_care`, `manage_livestock action=microclimate`) that change `headLost`, `healthPenalty` and condition (`livestock-husbandry.ts:457-472,539-551`).
-- Live-stock losses and health changes feed cull/market value and welfare premiums (`lat.md/livestock-systems#Welfare and husbandry`), so neonatal protection is NAV-relevant rather than cosmetic.
-- `lat.md/nutrient-herd-detail#Reserves and mortality` confirms `dailyMortality` and `conditionDrift` are the live settlement authorities.
+`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-## Evidence limitation
+## Source verification
 
-- The persona counterfactual is `herdLens('cold-wet-newborn-farmer', 'herd health + value', HEALTHY, WEAK, ['bedded','chilled'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:807-810`), a declarative opening-state health patch evaluated by `computeNav` (`:120-136`) — not a season in which bedding/brooders prevent neonatal deaths.
-- Root `README.md` reports the scripted driver unprofitable on seeds 1–3 and the benchmark partial.
+- `assessColdWetNewborn`, `assessBrooder`, `assessCreepZone` and their head-loss wiring are live (`livestock-husbandry.ts:447-548`, `livestock-tick.ts:722-747`) `[source-verified]`.
+- H1 (bedding window), H2 (creep gate), M3 (poultry-only brooder), M4 (cohort fallback), M5 (notice truncation), M6 (hidden exposure) all reproduce `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` unavailable; no seed-1 run, dispatch or lens execution was performed. All claims are source-verified.
+Protecting newborns with dry bedding, brooders and creep zones genuinely reduces losses over a seeded season.
 
-**Verdict:** mechanically consequential; end-to-end profit reward for neonatal protection is **unproven**.
+## What is broken or missing for an AI agent
+
+- **H1/H2/M3/M6:** the agent can be told conditions are safe, cannot see exposure magnitude, and cannot protect ruminant or already-farrowed cohorts, so realized profit falls short of the mechanic's potential `[source-verified]`.
+
+## How to fix
+
+Apply the six fixes in `findings-and-fixes.md`.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

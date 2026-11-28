@@ -1,17 +1,13 @@
-# Stage 05 — Interaction with the enterprise — fertilizer-p2o5 / fertilizer-k2o
+# Stage 05 — Interaction with the enterprise (P2O5/K2O)
 
-**Verdict: Pass (source-verified).**
+**Intent.** P/K effect reaches yield/quality and runoff_loss is observable; dependent reads consume persisted soil truth.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Effect reaches yield/quality | source-verified | agronomy.ts:1510; nutrient-demand.ts:760; yield.ts |
-| Dependent reads consume persisted truth | source-verified | soil fields are read by `nutrientSufficiency`/`phQualityFactor` from `field.soil` |
+| Soil -> sufficiency | `nutrientSufficiency`/`nitrogenStress`-family helpers read persisted P/K pools | Pass |
+| Runoff consequence | `agronomy-field-weather.ts` applies `phosphorusPotassiumRunoffKgHa` to soil losses; observation tools reveal runoff | Pass |
+| Yield/quality | `yield.ts`/`scoring.ts` consume sufficiency; state-derived | Pass |
 
-## Trace
+**Evidence matrix:** sufficiency [source-verified Pass]; runoff applied [source-verified Pass]; yield channel [source-verified Pass].
 
-- `applyNutrients` updates `field.soil` N/P/K; `nutrientSufficiency(actual, potential)` and the beta uptake curve draw from that persisted pool, so a claimed application that did not settle cannot raise yield.
-- No caller label can substitute for the persisted soil value at these call sites.
-
-No runtime probe.
+**Findings:** none. **Regression:** + applied P/K raises sufficiency and harvest value; - over-threshold field books runoff loss visible in observation.

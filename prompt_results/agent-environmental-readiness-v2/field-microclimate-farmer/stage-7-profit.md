@@ -1,20 +1,29 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: do identical regional conditions yield different field results?
 
-**Question:** does a fixed-seed 365-day year make per-field microclimate consequential so identical regional weather yields different field results?
+Purpose: decide whether microclimate is consequential in a fixed-seed year. **Verdict: consequential for profiled fields on the weather/hail/frost path, but three surfaces drop the profile.**
 
-## Source-verified consequentiality
+## Design intent
 
-- `fieldWeather` changes per-field tMin/tMax/precip from the same regional day (`weather.ts:730-786`); those values feed crop GDD and quality (`agronomy.ts:880-890`, `agronomy-field-weather.ts:94-104`).
-- `hailDamageForField` scales damage by the field multiplier (`weather.ts:1318-1327`) and `crop-completion.ts:1592-1640` prices field-specific harvest moisture into the lot. These are real NAV-relevant settlements.
-- The published field profile catalog (`weather.ts:640-683`) has materially different drydown (0 vs 0.72 %/day) and hail multipliers (0.85 vs 1.45), so differentiation is substantive when applied.
+`lat.md/spatial-realism.md#Grid truth`:15; `lat.md/crops.md#Yield and harvest`:27; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-## Evidence limitation
+## Source verification
 
-- The persona counterfactual is `cropLens('field-microclimate-farmer', 'growing crops yield', 160, 80, ['sheltered','exposed'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:803-806`). It is a declarative yield patch (`lifecycle-drivers-environmental.ts:441-455`) evaluated by `computeNav` on two opening states (`:120-136`) — not a season in which two fields share weather and diverge.
-- Root `README.md` reports the scripted driver unprofitable on seeds 1–3. No fixed-seed two-field microclimate comparison is committed.
+- `weather.ts:770` and `agronomy-field-weather.ts:104` apply frost/elevation offsets to field temperature and stand risk; `weather.ts:1318` applies the hail multiplier `[source-verified]`.
+- `harvest-moisture.ts:30-54` applies drydown rate where the seam is present `[source-verified]`.
+- Dropping surfaces: cell path (M3), harvest settlement (M2), default observation (M5), one-field default scenario (L6) `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` unavailable; no seeded run, dispatch or lens execution was performed. All claims are source-verified.
+Two fields with different profiles genuinely diverge in temperature, stand risk, hail damage and (when profiled) harvest moisture under the same sky.
 
-**Verdict:** mechanically consequential; end-to-end profit differentiation is **unproven** and requires agent-authored profiles beyond the default single field.
+## What is broken or missing for an AI agent
+
+- **M2/M3/M5/L6:** the agent cannot rely on profile differences reaching cell simulation, settlement or the default observation, and most default fields have no profile, so the advantage is opt-in `[source-verified]`.
+
+## How to fix
+
+Resolve profiles in settlement and cells, publish them in observation, and derive them for every field. See `findings-and-fixes.md` M2, M3, M5, L6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

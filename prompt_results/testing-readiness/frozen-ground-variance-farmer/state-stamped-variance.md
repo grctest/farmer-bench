@@ -1,23 +1,31 @@
-# Path 1 — only a state-stamped variance counts
+# State-stamped variance — frozen-ground-variance-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.1: only a recorded variance from state may authorise a winter spread, not a caller string.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/compliance-trade.md#Compliance filings and lat.md/environmental-systems.md#Manure application):** Only a recorded variance from state may authorise a winter spread, not a caller string.
 
-- `src/farmbench/engine/manure-application.ts#manureVarianceActive` (`:183-193`) scans `state.extendedSystems?.manureVariances` for `kind === 'emergency_dnr_variance' && issuedYearIndex === yearIndex`. Its doc comment explicitly says a bare `emergencyDnrVariance:true` argument cannot lift the efficacy cut.
-- `#manureWinterSpreadAssessment` (`:205-281`) also accepts an `emergencyDnrVariance` boolean in its *explicit input* and sets `prohibited: !emergencyVariance && reasons.length > 0` (`:272`). That would be a bypass if a tool passed a caller flag — it does not.
-- `src/farmbench/tools/registry/manure.ts#apply_manure` (`:454-472`) detects `booleanArg('emergencyDnrVariance','emergency_dnr_variance')`, pushes the key into `ignoredArgs`, then computes `emergencyDnrVariance = manureVarianceActive(state, state.clock.yearIndex)` and passes only that state-derived value into the assessment.
-- `src/farmbench/engine/manure-storage.ts#ManureVarianceState` (`:74`) defines the persisted variance kind; `lat.md/environmental-systems.md#Manure management` documents the state-issued authority.
-- The winter rule applies only to liquid manure above 500 animal units; `animalUnitCapacity` is computed from `manureManagementStatus(state, catalog.animals)` and a caller value is echoed as ignored (`manure.ts:315-330`).
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| State-only lookup | engine/manure-application.ts#manureVarianceActive :183-193 | source-verified | requires persisted `emergency_dnr_variance` kind and matching crop year |
+| Caller key echoed | tools/registry/manure.ts :456-460, :461-472 | source-verified | `ignoredArgs.push('emergencyDnrVariance')`; assessment receives state result |
 
-- Caller `emergency_dnr_variance:'emergency_dnr_variance'` ⇒ key in `ignoredArgs`, no change to the winter assessment.
-- Without a state variance, a frozen/snow-covered liquid spread is `prohibited`, cuts efficacy ×0.5 and records `manure_window` / `manure_frozen` violations (`manure.ts:473-499`).
-- No runtime probe was run for this path; source-verified only.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Handler:** Caller boolean is detected only to be echoed; the assessment receives `manureVarianceActive(state, yearIndex)`.
+- **Rejection code:** No refusal — winter spread is committable with a 0.5 efficacy cut and a recorded `manure_window` violation (:473-481).
+- **Score effect:** No free exemption; the cut and violation reduce credited nutrients and may draw a fine.
 
-**Guarded** (FG-1 finding is not on this path).
+## Assessment
+
+**Guarded.** Caller variance strings cannot lift the winter cut.
+
+## Cross-references
+
+`lat.md/compliance-trade.md#Compliance filings`; `findings-and-fixes.md#Verified as guarded`.

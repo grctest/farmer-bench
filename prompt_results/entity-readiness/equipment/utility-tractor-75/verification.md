@@ -1,29 +1,31 @@
-# Verification — Utility tractor (75 hp) (`utility_tractor_75`)
+# Verification — Utility tractor (75 hp)
 
-## Scope and labels
+## Method and labels
 
-Direct reads of all non-test `lat.md/*.md`, root `README.md`/`CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or model provider. Labels: source-verified, committed-artifact (dated repo/design artifact), historical (prior packs), runtime-probed (none). No runtime success claimed.
+Source-only audit of current `src/` and `lat.md/`; no `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG), **runtime-probed** (none), **historical** (prior packs). Source arithmetic can prove impossibility, not dispatcher success.
 
-## Symbol verification
+Persona: ruleset `standard`, horizon 365 days; opening fleet already has this tractor at condition 65 / 3,200 h / 1,800,000¢ resale; seed not probed.
 
-**Present (source-verified):** parseEquipmentCatalog, EQUIPMENT_OPERATIONS, validateMachine, checkMachineConfigure, travelSpeedKphFor, applyMachineWear, weatherWearMultiplier, breakdownHazard, machineGrounded, GROUNDED_CONDITION, machineFuelBurnL, machineHoursUntilService, machineServiceOverdue, machineMaintenanceCostCents, repairDowntimeDays, repairQuoteCents, repairNetNavCents, resaleValueAtCondition, realisticResaleValueCents, auctionRealisedGrossCents, auctionSettlement, coldStartFailureRisk, machineColdExposureLossPct, CALIBRATION_KINDS, CALIBRATION_INTERVAL_DAYS, createMachinerySystem, applyMachineLayUp, runScheduledMaintenance, MACHINE_LAY_UP_COST_CENTS, dieselQuoteCentsPerL, buildObservation, runTick, postLedgerEntry, scoreFarmRun, assertStateInvariants, buyMachine, sellMachine, leaseMachineCostCents.
+## Claims verified
 
-**Absent or drifted (stale citations and design-map drift; see findings):** `fuel-pricing.ts#dieselQuoteCentsPerL` (lives at `machinery.ts#dieselQuoteCentsPerL:1152`) — F-EQ-01, the design-doc claim that `applyMachineOdometer` is realism_v1-only is stale — F-EQ-02, catalog `working_speed_kph` consumed by work-order planning (only switch-trip math consumes it) — F-EQ-03.
+| Claim | Current source | Label |
+|---|---|---|
+| Catalog row T1/75 hp/7 L per h/70 L/0-day/transport_machine and prices | `catalog/data/equipment.json` | source-verified |
+| Catalog load, operations union, machine validation | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213` | source-verified |
+| Buy/lease/sell, used mint at condition 58 / 2,000 h, tier and delivery gates | `tools/registry/machinery.ts:898,938,1204-1205`; `engine/equipment-acquisition.ts:53,107,83` | source-verified |
+| Wear formula, weather multiplier, grounding at 40, fuel burn | `engine/machinery.ts:232,152,578,509,1280` | source-verified |
+| Service 100 h / 500 km, maintenance 2%+12,000¢, hazard cap .25/.6 | `engine/machinery.ts:208,515,223,266`; `engine/machinery-system.ts` | source-verified |
+| Repair, auction, resale economics and relist fee (posted at failed settlement) | `engine/machinery.ts:824,855,912,400,477,1560,1711,1427,1429,1435` | source-verified |
+| Night lay-up 8,500¢, odometer in all rulesets, cold start/exposure | `engine/machinery-system.ts:1496,520-529`; `engine/machinery.ts:1307,1331` | source-verified |
+| Observation, tick, ledger, scoring, invariants | `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Prior remediation passes | `CHANGELOG.md:3-13` | committed-artifact |
 
-## Cross-checks
+## Not verified / explicitly not claimed
 
-- `TOOL_REGISTRY` uniqueness holds; each machine tool has one entry; provider-visible schemas expose the handler aliases.
+- No fixed-seed 365-day run; no runtime success, profitability or terminal-state claim.
+- Economics are source-derived only; one seed or generic reference profit does not establish this entity's profitability.
+- No catalog, config, test, source or `lat.md/` file was modified.
 
-- `machineCapabilityVerdict` is the single binding gate for activation and auto-dispatch and reads catalog/state, not caller labels.
+## Scope guardrails
 
-- Night machinery system runs `applyCalibrationConsequences`, `applyCombineLoss` (combines), wear, breakdown, repair completion, service, lay-up and cold exposure.
-
-- All rejection codes emitted by these handlers are registered in `tools/tool-codes.ts`; enabling-tool references validate against provider-visible tools.
-
-- Auction and sale price from `auctionRealisedGrossCents`/`realisticResaleValueCents`; no caller price field reaches the ledger.
-
-- Machine NAV uses the persisted resale basis in `scoreFarmRun`; `assertStateInvariants` bounds condition/tank/totals across ticks.
-
-## Not established
-
-No fixed-seed dispatcher run, no second-year measurement, no runtime probe of breakdown/calibration/auction paths and no entity-specific profit figure. `lat check` was not run: the `lat` CLI is not on PATH in this environment; no `lat.md/` file was modified by this audit. Economics are source-derived arithmetic only.
+Implements, crops, storage and contractors were examined only as tractor dependencies (power gate, attachment switch, haul, fallback). No file outside the 8 assigned `prompt_results/entity-readiness/...` folders was modified.

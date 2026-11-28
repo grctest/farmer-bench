@@ -1,29 +1,29 @@
 # Verification — Co-op and price-hedging farmer
 
-## Documents read
+Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `community-welfare.md`, `marketing-channels.md`, `enterprise-economics.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `scoring.md`, `catalog-domains.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `season-workflows.md`. Root `README.md` and `CHANGELOG.md`.
+## Method and labels
 
-## Source modules traced
+- **source-verified**: direct reads of the named registry/engine symbols and their live callers.
+- **committed-artifact**: dated reference baseline (seeds 1–3 unprofitable), not proof of current runtime.
+- **historical**: prior leads retained only where current source reconfirms them.
+- **runtime-probed**: none — no dispatcher probe, no test chain, no live model provider (no operator authorization).
 
-`tools/registry/finance.ts`, `tools/registry/markets.ts`, `tools/registry/advanced-systems.ts`, `tools/registry/community.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `engine/coop.ts`, `engine/coop-system.ts`, `engine/finance/transfers-night.ts`, `engine/finance/lending-night.ts`, `engine/marketing-contracts.ts`, `engine/options.ts`, `engine/markets.ts`, `engine/market-system.ts`, `engine/financial-lifecycle.ts`, `engine/finance/lifecycle-night.ts`, `engine/negotiation.ts`, `engine/reputation.ts`, `engine/buyer-standing.ts`, `engine/observe.ts`, `engine/scoring.ts`, `engine/state/invariants-advanced-systems.ts`.
+## Per-finding re-verification
 
-All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| F21-01 | Open (Medium) | `contractRollOutcome` now uses `DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU`, validates `feeCentsPerUnit` against `CONTRACT_FEE_BANDS.htaRoll`, and sets `ignoredFeeOverride` for out-of-band values. | **FIXED — removed from open findings** |
+| F21-02 | Open (Medium) | `contractCancelOutcome` now defaults to `htaShortfallCancellationFeeCentsPerBu() * quantity`, validates against `CONTRACT_FEE_BANDS.htaShortfallCancellation`, and ignores out-of-band values. | **FIXED — removed from open findings** |
+| F21-03 | Open (Low) | `advanced-systems.ts#settle_negotiated_sale` still falls back to `numberArg(input, 'quantity', lot.quantity)`. | **Still open** |
+| V21-01 | Fixed | `negotiatedSalePriceWithinBand` is called before `sellSpotLot`; caller price ignored. | **Remains fixed** |
 
-## Evidence classes used
+## Claims deliberately not made
 
-- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
-- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
-- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
+- No assertion that a roll/cancel/negotiation dispatcher path executed successfully.
+- No claim of seed-1 persona profitability; the committed reference is unprofitable on all three published seeds.
+- No claim that the published fee bands are economically adequate — only that they now bound caller overrides.
 
-No claim in this audit is **runtime-probed**.
+## Sources read
 
-## Not run
-
-No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
-
-## Caveats and unresolved checks
-
-- Prior finding V21-01 (caller fairPriceCents seeds negotiation reservation) is remediated: `open_negotiation` ignores caller value and derives an engine/catalog mark.
-- Callers of `contractCancelOutcome` / `contractRollOutcome` were not executed; fee findings are code-trace conclusions.
-- No fixed-seed co-op/hedging run was performed; persona profitability is unproven.
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/community-welfare.md`, `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/catalog-domains.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/season-workflows.md`; and source files `tools/registry/finance.ts`, `tools/registry/markets.ts`, `tools/registry/advanced-systems.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `engine/coop.ts`, `engine/coop-system.ts`, `engine/marketing-contracts.ts`, `engine/options.ts`, `engine/markets.ts`, `engine/market-system.ts`, `engine/negotiation.ts`, `engine/reputation.ts`, `engine/financial-lifecycle.ts`, `engine/observe.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-advanced-systems.ts`, `runner/dispatcher.ts`.

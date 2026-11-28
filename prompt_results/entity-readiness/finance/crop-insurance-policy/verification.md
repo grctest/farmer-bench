@@ -1,35 +1,30 @@
 # Verification — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Evidence classes
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Method
 
-- **source-verified** — read directly from current `src/` in this audit.
-- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
-- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
-- **historical** — prior audit/design claims, not used to establish status.
+Source-first direct reads of current `src/`; no `bun test`, full check chain or live model provider; no fixed-seed dispatcher probe authorized. Runtime success is not claimed.
+## Symbol verification
 
-## Declared frame
+`createInsurancePolicy` catalog-bound terms, `indemnityCents` live at day-365 settlement (`insurance-night.ts:233-238`), `preventedPlantingCents` 0.55 and dedupe key, appeal/denial machinery, premium billing on due day, insurance-maintained covenant (`lender.ts:374-378`), lien gate, `assertInsuranceState` payout guard, balanced ledger and observation deadlines/hold flags — all **source-verified**.
+## Finding verification
 
-seed `1` (declared only), ruleset `standard`, shipped opening finance/insurance state, 365 days / 1,460 ticks. No probe executed.
+| ID | Severity | Evidence class | Current status |
+|---|---|---|---|
+| CI-01 | Medium | source-verified / committed-artifact | open |
+| CI-02 | Medium | source-verified / committed-artifact | open |
+| CI-03 | Medium | source-verified / committed-artifact | open |
+| CI-04 | Low | source-verified / committed-artifact | open |
 
-## Symbol status
+## What source-only evidence cannot establish
 
-| Prompt-cited symbol | Status | Evidence |
-|---|---|---|
-| `createInsurancePolicy` | present | `engine/insurance-engine.ts:140-204` |
-| deadlines 15/137/200 | present only as defaults; live path 74/196/227 | `insurance-engine.ts:171-175`; `calibrated-finance.ts:215-225`; `tools/registry/insurance.ts:207-229` — CI-01 |
-| `indemnityCents` | present, live at settlement | `insurance-engine.ts:228-236`; `finance/insurance-night.ts:233-238` |
-| `preventedPlantingCents` factor 0.55 | present | `insurance-engine.ts:239-258` |
-| `finance/insurance-night.ts` | present | `engine/finance/insurance-night.ts:60-341` |
-| `lienSaleGuard` / `COVENANT_CHECK_DAY` / thresholds | present | `engine/lender.ts:34,66-88,661-691,795+` |
-| `COUNTERPARTY` / reputation multipliers / `recordDefaultReputation` | present but not wired to insurance | `engine/reputation.ts:18-42,106-126,255-266`; `INSURANCE_ADJUSTER_SERVICE.standingNeutral` — CI-04 |
-| `get_insurance_status` | present, no caller overrides | `tools/registry/observe.ts:1133-1208` |
-| `runTick` / `postLedgerEntry` / `computeNav` / `assertStateInvariants` | present | cited in stage files |
-| `scoreEventResponse` payout | advisory-only per prompt guardrail; not treated as payout | `engine/events.ts` |
+Dispatcher success, runtime idempotency and entity profitability are not claimed; committed artifacts are dated evidence only.
 
-## Cross-checks performed
+## Verdict
 
-Read relevant lat.md design docs and root README/CHANGELOG; traced registry → schemas → availability → dispatcher validation → handlers → engine → Night finance composer → observation → ledger/NAV → invariants; searched callers for every named helper; confirmed `indemnityCents` has a live Night caller, insurance-maintained covenant evaluated, adjuster standing-neutral, fraud fine conditionally skipped.
-
-## Not done
-
-No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.
+**Partially functional** — core instrument loop is source-verified present with the findings above; economic viability is not evidenced by a per-entity fixed-seed path.

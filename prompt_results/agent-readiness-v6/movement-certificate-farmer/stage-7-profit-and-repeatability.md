@@ -1,28 +1,23 @@
-# Stage 7 — Profit and repeatability (not verifiable)
+# Stage 7 — Profit and repeatability (Not verifiable)
 
-Paperwork loops are mechanically live; no authorized multi-move/legal-sale 365-day run was performed.
+Movement documentation and sale legality are live in source, but persona profitability needs an authorized counterfactual.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | movement/certificate/sale tools |
-| Reachable | Pass | source-verified | livestock domain |
-| Executed | Pass | source-verified | handlers and gate |
-| Effective | Pass | source-verified | legal sales unblocked; evasion fines priced |
-| Observable | Pass | source-verified | status tools and audit report |
-| Settled | Pass | source-verified | non-destructive blocks |
-| Repeatable | Not verifiable | — | no fixed-seed run; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Durable | Pass | source-verified | bounded history retains certificates needed by later sales; `assertStateInvariants`, `assertLivestock`, `assertCareLedgers` |
+| Economical | Not verifiable | committed-artifact | no compliance lens in baseline; seeds 1–3 unprofitable (`README.md:3`) |
 
 ## Trace
 
-The 256-row movement cap retains the earliest purchase row and its certificate (`appendHerdMovement`), so a certificate needed by a later sale is not erased by rollover. Multiple documented moves and sales are mechanically possible. No persona-specific NAV delta was measured.
+MV-01's duplicate cap is a drift risk, not a runtime blocker; MV-02 leaves verification advisory. No fixed-seed documented-move vs unreported-move counterfactual exists. Technical support is partially established; economic viability is not.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Certificate survives rollover | source-verified | `livestock-movements.ts:133-155,383` |
-| No counterfactual | — | no probe; `README.md:3` committed-artifact |
+| Invariants bound movement state | source-verified | `state/invariants-livestock.ts`, `invariants-community.ts` |
+| No counterfactual | committed-artifact | baseline lens set; `README.md:3` |
 
-Finding: MV-04. No **runtime-probed** claim.
+Finding MV-04 (low). No runtime probe.

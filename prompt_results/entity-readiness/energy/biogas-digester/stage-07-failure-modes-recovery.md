@@ -6,25 +6,28 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: all emitted codes registered | `tools/tool-codes.ts` |
-| source-verified: no caller economics | `tools/registry/diversification.ts:368-394` |
+| source-verified: insufficient herd → `SCALE_NOT_MET` + `buy_livestock` | `engine/diversified-enterprises.ts:913-923` |
+| source-verified: insufficient cash → `INSUFFICIENT_FUNDS` with required/cash data | `engine/diversified-enterprises.ts:941-950` |
+| source-verified: duplicate build → `ALREADY_BUILT`; duplicate settlement → `ALREADY_SETTLED` | `engine/diversified-enterprises.ts:937-938,1012-1014` |
+| source-verified: forged payment impossible (handler accepts only state, clock) | `engine/diversified-enterprises.ts:999-1002`; `tools/registry/diversification.ts:394` |
+| source-verified: blocked digestate → `NO_DIGESTATE_INPUT`/`ALREADY_APPLIED`/`UNKNOWN_FIELD`/`FIELD_IS_ENERGY_SITE` | `engine/diversified-enterprises.ts:1104-1135` |
 
 ## Full implementation trace
 
-**Insufficient herd.** `SCALE_NOT_MET` with requiredHead/currentHead and `buy_livestock`.
+**Public tool/action.** `build_digester`, `settle_biogas_revenue`, `apply_digestate` (`tools/registry/diversification.ts`).
 
-**Insufficient cash.** `INSUFFICIENT_FUNDS` with requiredCents and cashCents; no posting.
+**Registration/availability.** Each handler validates before mutating; failures return the incoming `state` unchanged.
 
-**Duplicate build/settlement.** `ALREADY_BUILT` / `ALREADY_SETTLED`; state unchanged.
+**Handler → engine mutation.** All rejection branches precede `postLedgerEntry` and inventory/field mutation. Power-unavailable build returns `PRECONDITION_FAILED` with `buy_automation` / `refuel_generator` enabling tools (`:925-935`). Digestate rejections name `build_digester`, `settle_biogas_revenue` or `get_fields`.
 
-**Caller-forged payment.** No amount argument exists on either handler; the tool ignores free-form keys.
+**Scheduler/Night.** No asynchronous failure path; state is unchanged on rejection, so a retry after satisfying the gate works.
 
-**Blocked digestate.** `FIELD_IS_ENERGY_SITE`, `UNKNOWN_FIELD`, `ALREADY_APPLIED`, `NO_DIGESTATE_INPUT` (mapped to `INVENTORY_SHORT`) all registered and non-destructive.
+**Persisted state/invariants.** No partial postings; integer cash and inventory preserved.
 
-**Dispatcher.** Unregistered codes become `HARNESS_ERROR`; all codes in these paths are registered, so no harness fault is source-verified.
+**Observation/alert.** Codes are specific and non-destructive; enabling tools are disclosed in result data.
+
+**Ledger/NAV/settlement.** No cash or NAV moves on rejection.
 
 ## Conclusion
 
-Every enumerated rejection is specific, registered and recoverable. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Guard paths fail safely and are recoverable. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

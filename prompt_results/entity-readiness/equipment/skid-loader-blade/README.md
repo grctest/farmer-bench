@@ -1,42 +1,50 @@
-# Skid loader blade — individual-entity readiness audit (index)
+# Entity readiness — `skid_loader_blade` (Skid loader blade)
+**Overall verdict: Partially functional.** Technical support: source-verified end to end with one Medium workflow gap and one Low observation drift. Economic viability: not evidenced by a per-entity fixed-seed path.
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed for this audit.
+## Evidence classes used here
 
-## Audit frame (declared, not executed)
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
 
-- **Entity:** `skid_loader_blade` (Skid loader blade), 2.1 m working width, 180,000¢ new / 90,000¢ used / 4,800¢ per month lease. Catalog-distinct T1 machine, not a caller label on `skid_loader`.
-- **Persona:** an agent playing one 365-day season whose goal includes acquiring, mounting, using, maintaining and reselling this attachment.
-- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening state (no skid loader or attachment in `starting_fleet`), year 0 day 1; **horizon:** 365 days / 1,460 ticks.
-- **Authorization:** no operator authorization for a fixed-seed public-dispatcher probe; `bun test`, the full check chain and live providers were not run. Claims are **source-verified** or **committed-artifact** (README/CHANGELOG). Nothing is labeled runtime-probed.
+Source-derived arithmetic can prove an impossibility, but cannot prove that a dispatcher path succeeds.
+## Scope guardrails
 
-## Overall verdict
+Only `skid_loader_blade` and the `construct` work it enables are in scope. The base skid loader, structures and contractors are examined only where an attachment action depends on them. The three attachments are proven distinct by catalog id and machine record, never collapsed into a caller label.
 
-**Partially functional.**
+## Findings summary
 
-- **Technical support: partially functional (source-verified).** Catalog identity, acquisition, mount, construct completion, wear/service, observation and resale/NAV have live handlers and engine callers. The attachment-specific construct gate cannot be expressed through the public `start_work_order` schema.
-- **Economics: not verifiable.** No fixed-seed 365-day per-attachment profit evidence exists; a source audit cannot establish viability.
-
-## Top findings
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| BLF-01 | High | `start_work_order` schema omits `requiredAttachmentId`/`attachmentKind`, so `machineCapabilityVerdict`'s attachment gate is unreachable at dispatch. |
-| BLF-02 | Medium | `configure_machine` refuses a loader attachment without an explicit operation or live bound order. |
-| BLF-03 | Medium | No entity-specific economics/repeatability evidence. |
-| BLF-04 | Low | 70 L tank is stamped on each attachment; the prompt's shared-loader-tank premise is stale. |
-| BLF-05 | Low | "Grading/snow" has no distinct operation; catalog exposes only generic `construct`. |
+| BLF-02 | Medium | Configure-before-bind workflow refused |
+| BLF-03 | Medium | Entity economics and repeatability not evidenced |
+| BLF-04 | Low | Fuel attribution and published-rate drift |
+| BLF-05 | Low | Prompt framing implies an operation the catalog does not expose |
+
+## Now-fixed items
+
+| ID | Prior severity | Finding |
+|---|---|---|
+| BLF-01 | was High | RESOLVED — attachment-specific construct gate unreachable from public tool |
+| BLF-DOC | was Low | RESOLVED — repair-quote basis documentation drift |
 
 ## Stage index
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1 Identity and catalog | `stage-01-identity-catalog.md` | Functional |
-| 2 Acquisition and distinctness | `stage-02-acquisition-distinctness.md` | Functional |
-| 3 Configuration and mount | `stage-03-configuration-mount.md` | Partially functional |
-| 4 Construction work enabled | `stage-04-construction-work.md` | Partially functional |
-| 5 Field conditions and wear | `stage-05-field-conditions-wear.md` | Functional |
-| 6 Service, repair and lay-up | `stage-06-service-repair-layup.md` | Functional (not probed) |
-| 7 Observation and alerts | `stage-07-observation-alerts.md` | Functional |
-| 8 Resale and NAV | `stage-08-resale-nav.md` | Functional |
-| 9 Failure modes and recovery | `stage-09-failure-modes-recovery.md` | Partially functional |
-| 10 Profit, invariants, repeatability | `stage-10-profit-invariants-repeatability.md` | Not verifiable (economics) |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 01 | [Identity and catalog](stage-01-identity-catalog.md) | Functionally supported in source | none |
+| 02 | [Acquisition and distinctness](stage-02-acquisition-distinctness.md) | Functionally supported in source | none |
+| 03 | [Configuration and mount](stage-03-configuration-mount.md) | Partially functional | BLF-02 |
+| 04 | [Construction work enabled](stage-04-construction-work.md) | Functionally supported in source | none |
+| 05 | [Field conditions and wear](stage-05-field-conditions-wear.md) | Partially functional | BLF-04 |
+| 06 | [Service, repair and lay-up](stage-06-service-repair-layup.md) | Functionally supported in source | none |
+| 07 | [Observation and alerts](stage-07-observation-alerts.md) | Partially functional | BLF-04 |
+| 08 | [Resale and NAV](stage-08-resale-nav.md) | Functionally supported in source | none |
+| 09 | [Failure modes and recovery](stage-09-failure-modes-recovery.md) | Functionally supported in source | none |
+| 10 | [Profit, invariants and repeatability](stage-10-profit-invariants-repeatability.md) | Partially functional | BLF-03, BLF-05 |
 
-`verification.md` lists symbol status and evidence class for every claim.
+## Artifacts
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, resolved items.
+- [verification.md](verification.md) — symbol-level verification and evidence classes.

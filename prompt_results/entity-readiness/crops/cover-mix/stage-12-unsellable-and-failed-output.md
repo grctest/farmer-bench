@@ -1,29 +1,49 @@
-# Stage 12 — Unsellable and failed output (cover_mix)
+# Stage 12 — Unsellable and failed output — explicit
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify settledLotPriceCents, buildSettlementTicket and invariants refuse to turn the mix into money.
 
-Unsellable by design; failure reduces credit rather than minting cash.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_*`, `terminate_intercrop` |
+| Registration + availability predicate | market + field-work registry |
+| Handler | harvest.ts:548-555; market-sale-paths.ts:221-229; state/invariants.ts |
+| Engine mutation | No lot minted; zero price on null quote |
+| Scheduler / Night caller | Night settlement/invariants |
+| Persisted state + invariants | Ledger and field state |
+| Observation / alert | UNSELLABLE_CROP / zero-price codes |
+| Ledger / NAV settlement | No cash mint |
+| Exact source symbols | harvest.ts:548-555; timing-curves.ts:1016-1036 (contract helpers inapplicable to null price) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Hard no-sale | source-verified | harvest.ts#harvestToInventory:547-555; settledLotPriceCents:219-229 | all outlets | zero cash from cover lot |
-| Fallback not applicable | source-verified | timing-curves.ts#CONTRACT_GATED_CROPS:991-1013 excludes cover_mix | contractSettlementMode | returns 'contract' but no lot can exist |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | No saleable lot | harvest.ts:548-555 | source-verified | PASS |
+| 2 | Contract fallback helpers cannot price a null-price crop | market-sale-paths.ts:221-229 | source-verified | PASS |
+| 3 | Poor biomass reduces N credit | crop-operations.ts:1109-1111 | source-verified | PASS |
+| 4 | Double service-credit posting fully guarded | crop-operations.ts:1140 | source-verified | PARTIAL — CM-03 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | CM-03 |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Failure paths reduce biomass fraction and therefore N/residue, but no explicit service-credit haircut exists because no posting caller exists (CM-01).
+- **CM-03 (Low, open)** — Service-credit watermark is field-year, not a general once-per-crop guard
+
+## Stage verdict
+
+Stage 12 verdict: fail-closed; service-credit replay guard is field-year scoped.

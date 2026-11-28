@@ -1,18 +1,7 @@
-# Stage 9 — When to sell, and price by quality (feedlot)
+# Stage 9 — Sale and price
 
-Intent: sell near 650 kg/180 d; lower grade or withdrawal reduces/blocks price; no flat 210¢ override.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+`livestockSaleGate:274-411` gates shipment on standstill, quarantine, withdrawal, disease and market readiness; `cullClassForHerd:1400-1423` returns `ready`/`not_ready` for feedlot from weight share (≥70% of 650 kg) and health. `processorDeliveryAcceptance:738-781` pays by graded lb using state-derived grade; a lower grade or active withdrawal reduces or blocks price. No caller can override weight, grade or price, and settlement posts cash once via `postLedgerEntry`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Sale gate | source-verified | `livestockSaleGate:274+` with maturity/withdrawal/standstill checks. |
-| Cull class | source-verified | `cullClassForHerd:1400-1422` feedlot branch: `ready` when weight share 0.7–1.4 and healthy; `not_ready` otherwise with `monthsLate`. |
-| Price by grade | source-verified | catalog 210¢/lb × grade discounts from `beefCarcassGrade`; caller overrides ignored. |
-| Settlement once | source-verified | sale handlers post ledger once; no dispatcher probe. |
-
-## Works / gaps
-Readiness and grade state-derived; no seeded proof of once-only settlement.
-
-## Fix / regression
-Expose `marketReady`, `grade`, `quoteCentsPerLb` in observation. +: 650 kg healthy → prime quote; −: withdrawal/disease → blocked or downgraded.
+No seeded cash comparison was run (FF-F5); higher-grade economics are source-derived from `grade-discounts.ts`.

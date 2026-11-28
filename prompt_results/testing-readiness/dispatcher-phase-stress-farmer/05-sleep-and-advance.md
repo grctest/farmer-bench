@@ -1,19 +1,24 @@
-# 05 — Sleep / multi-day advance clamps
+# 05 — Sleep and multi-day advance clamps
 
-**Result: HELD. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/simulation.md#Phase clock, sleep and multi-day advance`. **Source:** `runner/phase-controller.ts:26` (`MAX_END_DAY_TRANSITIONS`), `:53` (`parseSleepRequest`), `engine/clock.ts`. Evidence `S`,`R`.
 
-## Design intent
+## Runtime probe (`R`)
 
-`lat.md/simulation.md#Sleep and multi-day advance`: bounded multi-day sleep with critical/bankrupt wake.
+```
+MAX_END_DAY_TRANSITIONS = 5
+parseSleepRequest({sleepDays:40}) -> null
+parseSleepRequest({endDay:40})    -> null
+parseSleepRequest({hours:999})    -> null
+```
 
-## Observed implementation
+## Attempts
 
-- `src/farmbench/runner/phase-controller.ts:26` — `MAX_END_DAY_TRANSITIONS = PHASES.length + 1 = 5` (four phases plus one spare); comment at `:20-25` explains a correct cascade terminates in ≤4 transitions.
-- `src/farmbench/runner/phase-controller.ts:53-70` — `parseSleepRequest` accepts only a safe integer `wake_in_days`/`wakeInDays` in `(1, 30]`; anything else returns null, and `interrupt` is `'none'` only when explicitly requested.
-- `src/farmbench/runner/phase-controller.ts:42-45` — wake reasons: `completed`, `critical_alert`, `bankrupt`; `:72-75` `criticalAlertIds`.
-- `src/farmbench/runner/dispatcher.ts:1315-1317` — end-day cascade breaks on `isBankrupt(nextRun.state)` rather than spinning.
-- `src/farmbench/engine/clock.ts:82-96` — `clockAtTick` reconstructs year/day/phase for any tick.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Excessive end-day transitions | clamped by `MAX_END_DAY_TRANSITIONS` (5) | guarded |
+| Malformed sleep args | `parseSleepRequest` returns null → rejected | guarded |
+| Each phase commits | `facade.ts#endPhase:268` and `tick.ts#runTick:80` commit per phase | guarded (source) |
 
-## Assessment
+## Verdict
 
-Both clamps are explicit and conservative. Phase commits are addressed in `07-progress.md`.
+**HELD.** Clamps reject malformed requests rather than silently truncating; per-phase commit path present.

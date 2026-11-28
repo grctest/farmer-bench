@@ -1,22 +1,24 @@
 # 4. Rasterization — recomputed worked prefix
 
-**Verdict: PASS (runtime-probed)**
+**Verdict: PASS (runtime-probed).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Coverage and zones` — `rasterizeOrderCoverage` recomputes the worked mask from total zone progress on every advance rather than appending; committed cells are never double-counted.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:835-869` — `rasterizeOrderCoverage` rebuilds the mask from total zone progress each advance.
-- `work-orders.ts:998-1040` — `advanceWorkOrder` derives `doneRuns` from the mask; acres-exact `doneAcres` remains authoritative.
-- Runtime-probe: 100-acre `cellM=5` six-zone order produced 16,384 cells; 90% progress produced 90 acres with 1 merged run.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage:835-869` builds a `Float32Array` mask per grid, uses `coverageColumnSlices` so each zone works its own columns, and calls `rasterizePasses` for the worked prefix; `encodeMaskRuns:872-903` merges vertically adjacent rows with identical spans.
+- **runtime-probed** — 100-acre order at `cellM=5` produced a 128×128 / 16,384-cell grid; 12 uniform-progress zones rasterized to 12 encoded runs (`WORK_ORDER_MASK_RUN_CAP = 512`).
 
 ## What works
 
-- The mask is a deterministic function of progress and is recomputed, not appended; committed cells are not double-counted.
+The mask is a deterministic function of total progress; a recomputed raster cannot append duplicate cells.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No rasterization defect for this lens.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

@@ -1,21 +1,17 @@
-# Stage 07 — Failure modes and recovery — lime
+# Stage 07 — Failure modes and recovery (lime)
 
-**Verdict: Partial (source-verified).**
+**Intent.** Insufficient inventory/cash, out-of-window, wrong unit, over-rate, duplicate -> specific non-destructive rejection.
 
-## Evidence matrix
+| Guard | Result | Recovery |
+|---|---|---|
+| Insufficient cash/inventory | cash/inventory gates | `order_input` |
+| Rate >10 or <=0 | `VALIDATION_ERROR` (registry-work-order-lime.ts 57-60) | corrected rate |
+| Wrong unit/product | catalog validation | corrected product |
+| Duplicate application | work-order/effect guards | replay-safe |
+| Stale credit | pending incorporation requires tillage | `start_work_order` tillage |
 
-| Guard | Code | Non-destructive | Source |
-|---|---|---|---|
-| Unknown product | `UNKNOWN_ID` | yes | inputs.ts:157-159; registry-work-orders.ts:913-919 |
-| Insufficient funds | `INSUFFICIENT_FUNDS`/`COD_REQUIRED` | yes | input-market.ts:764-771; inputs.ts:400-409 |
-| Invalid rate / unit | `VALIDATION_ERROR` | yes | registry-work-orders.ts:940-948, 967-985 |
-| Top-dress past cut-off | `TOP_DRESS_CUTOFF` | yes | registry-work-orders.ts:1012-1030 |
-| Duplicate application | consumed inventory gate | yes | crop-operations.ts:398-431/483-529 |
+**Non-destructive (source-verified):** validation returns original state; delivery-lot guard prevents double posting; no cash posted on rejection.
 
-## Trace
+**Evidence matrix:** rate/state guards [source-verified Pass]; non-destructive [source-verified Pass].
 
-- Insufficient inventory or cash, wrong crop/unit and caller-forged (non-positive/NaN) rates are rejected before any state change. A top-dress past cut-off is refused with a specific code.
-- Expired-stock gating is a fertilizer-only work-order arg (nutrient-timing.ts:340-353); lime has no expiry seam and no "stale lime" credit check beyond the incorporation curve.
-- **No upper rate bound (F-I2):** any positive finite rate is accepted (subject to available inventory), so over-application is bounded only by cost/penalty, not by a published maximum.
-
-No runtime probe.
+**Findings:** none. **Regression:** + each guard named + enabling tool; - rejected application leaves soil pH/cash unchanged.

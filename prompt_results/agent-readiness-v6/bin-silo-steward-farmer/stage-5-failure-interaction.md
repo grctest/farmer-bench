@@ -1,44 +1,40 @@
-# Stage 5: Failure interaction — bin/silo steward farmer
+# Stage 5 — Failure interaction
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`inspect_infrastructure_asset` / `repair_infrastructure_asset`; failed bin/silo flags, Night spoilage multiplier, shrink postings, sale-side effects and restoration without duplicate charges.
+`inspect_infrastructure_asset`, `repair_infrastructure_asset`; failed bin/silo flags, Night spoilage multiplier, shrink postings, sale-side effects, restoration without duplicate charges.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `infrastructure.ts#infrastructureToolEntries` | source-verified |
-| Provider schema / fallback | asset id keys registered | source-verified |
-| Dispatcher validation | Asset must exist and be failed for repair | source-verified |
-| Handler | `infrastructure-assets.ts#failedStorageSpoilageFactor` (700); repair clears failure without a second charge (doc at `:467`) | source-verified |
-| Engine mutation | `market-system.ts:388` folds the failed factor into `prepMultiplier` for the one shrink formula | source-verified |
-| Scheduler / Night caller | `market-system.ts` Night pass posts shrink once | source-verified |
-| Persisted state / invariants | `assertInfrastructureState` checks condition/failure | source-verified |
-| Observation / alert | `get_bin_safety_status` exposes failure and enabling tool | source-verified |
-| Ledger / NAV / scoring | Shrink removes inventory and posts a loss; repair posts one priced charge | source-verified |
+| Exposed | infrastructure tools registered once. | source-verified |
+| Reachable | requires failed asset. | source-verified |
+| Executed | inspect/repair mutate condition. | source-verified |
+| Effective | `failedStorageSpoilageFactor` raises Night shrink. | source-verified |
+| Observable/recoverable | `get_bin_safety_status` + alerts. | source-verified |
+| Settled/durable | repair charge once; condition persists. | source-verified |
+| Repeatable/economical | repeated repair guarded. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `inspect_infrastructure_asset`, `repair_infrastructure_asset`.
+- **Handler:** `tools/registry/infrastructure.ts#infrastructureToolEntries`.
+- **Engine mutation:** `infrastructure-assets.ts#failedStorageSpoilageFactor` / `#failedInfrastructureKinds`.
+- **Scheduler/Night caller:** `market-system.ts#createMarketSystem` Night shrink.
+- **Persisted state/invariants:** `assertInfrastructureState`.
+- **Observation/alert:** bin safety status.
+- **Ledger/NAV:** repair cost posted once.
+- Exact symbols: src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor / #assertInfrastructureState; src/farmbench/engine/market-system.ts#createMarketSystem.
 
 ## Positive path
-
-Repairing a failed structure restores the normal spoilage multiplier at the next Night tick, ending excess shrink.
+Fail a bin, confirm higher Night shrink, repair and confirm restored rate.
 
 ## Negative / guard path
+Repair a healthy bin; assert rejection and no duplicate charge.
 
-A failed structure multiplies shrink until repaired; the factor is applied once inside the canonical formula, not as a second posting.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `#assertInfrastructureState`
-- `src/farmbench/engine/market-system.ts:386-388`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; the failed-asset link has one Night caller and one shrink writer.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

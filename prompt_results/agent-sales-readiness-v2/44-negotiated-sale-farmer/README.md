@@ -1,33 +1,33 @@
-# The negotiated sale farmer — agentic readiness audit (v2)
+# The negotiated sale farmer — agentic readiness audit (v2, re-run)
 
-Re-audit under one narrow lens: hidden seed-derived reservation price, geometric concessions and a hard band on the engine-derived agreed price. Option hedging and auction mechanics are out of scope.
+Audited under one narrow lens: hidden reservation price, geometric concessions and a hard band on the agreed price. The agent opens a negotiation, submits offers across rounds, watches counter-quotes converge, settles only at an engine-derived in-band price, and expects a caller-supplied out-of-band price to be rejected. Auctions and elevator pools are out of scope.
 
-## Scope and method
+## Grounding and evidence labels
 
-- Read-only grounding in non-test `lat.md` docs ([[lat.md/marketing-channels#Marketing channels]], [[lat.md/community-welfare#Community and welfare#Counterparty reputation]], [[lat.md/events-markets#Markets and risks#Markets and prices]], [[lat.md/tool-domains#Tool domains#Negotiation session redaction]], [[lat.md/validity-evidence]], [[lat.md/agent-readiness]]) plus root `README.md`; plans/deferred/tests/cache docs excluded.
-- Symbols opened in current source: `negotiatedSalePriceWithinBand`/`seededReservationPriceCents`/`counterQuoteForRound`/`submitNegotiationOffer`/`negotiationAgreedPriceCents` (`src/farmbench/engine/negotiation.ts:116,181,256,366,487`), `settle_negotiated_sale`/`make_negotiation_offer` (`src/farmbench/tools/registry/advanced-systems.ts:444,532`), redaction (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:30`).
-- **Runtime probe: attempted, not completed.** Three fixed-seed `bun src/farmbench/cli.ts --help` attempts (working bun 1.3.14 at `/home/opencode/.npm/_cacache/_npx/60c3515df86f25b1/node_modules/@oven/bun-linux-x64-baseline/bin/bun`; `bun`/`tsx` are not on PATH) each aborted with `error: EIO reading ".../src/farmbench/cli/commands/<random>.ts"` before any tool call. Copying `src/` out of the mount also failed with EIO. No runtime result is claimed: every finding below is **source-verified** (definition + live-caller chain in current `src/`) or **artifact-verified** (`docs/reference/scripted-year-baseline.json`, `src/farmbench/runner/scripted.ts`). No live model provider was invoked.
+- Non-test `lat.md/*.md` only (no `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) plus root `README.md`; focus on `lat.md/marketing-channels.md`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/events-markets.md`.
+- **source-verified** = definition + live-caller chain opened in current `src/`; **runtime-probed** = observed `--seed 1` `farmbench play` result (bun 1.4.5); **committed-artifact** = `scripted-year-baseline.json` / `scripted.ts`. No live model provider; no files outside this folder modified.
 
 ## Verdict
 
-**Partially ready.** The reservation is seed/state-derived and hidden, concessions converge geometrically through a live round, offers persist, and settlement pays only the engine-agreed price inside a 0.5×–2× band before any cash moves. Gaps: the settlement tool's provider schema relies on common keys, and no seed-1 artifact exercises the loop.
+**Ready with gaps.** Reservation is state-derived and redacted, concessions are geometric and used by live rounds, the hard band blocks out-of-band prices, and settlement posts real cash at the engine agreed price while reporting the caller price as ignored. Two gaps remain: no committed multi-round settlement scenario and a thin provider schema for `settle_negotiated_sale`.
 
 ## Document index
 
-| Stage | Document | One-line status |
+| Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Reputation visible, reservation hidden. |
-| 2. Reservation | [stage-2-reservation.md](stage-2-reservation.md) | Seed/state-derived, no caller input. |
-| 3. Concessions | [stage-3-concessions.md](stage-3-concessions.md) | Geometric ladder used by a live round. |
-| 4. Offers | [stage-4-offers.md](stage-4-offers.md) | `make_negotiation_offer` persists state. |
-| 5. Agreed price | [stage-5-agreed-price.md](stage-5-agreed-price.md) | Session price pays; caller price ignored. |
-| 6. Hard band | [stage-6-hard-band.md](stage-6-hard-band.md) | Out-of-band rejected before posting. |
-| 7. Settlement | [stage-7-settlement.md](stage-7-settlement.md) | Real cash; thin per-tool schema entry. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | No reference-year negotiation scenario. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-04. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Counterparty profile readable; reservation hidden (runtime-probed status read). |
+| 2. Reservation | [stage-2-reservation.md](stage-2-reservation.md) | Seed/state derived; caller cannot set it. |
+| 3. Concessions | [stage-3-concessions.md](stage-3-concessions.md) | Geometric schedule used by a live round. |
+| 4. Offers | [stage-4-offers.md](stage-4-offers.md) | `submitNegotiationOffer` persists session state. |
+| 5. Agreed price | [stage-5-agreed-price.md](stage-5-agreed-price.md) | Engine agreed price is the payment basis. |
+| 6. Hard band | [stage-6-hard-band.md](stage-6-hard-band.md) | Out-of-band prices rejected before posting. |
+| 7. Settlement | [stage-7-settlement.md](stage-7-settlement.md) | `settle_negotiated_sale` posts real cash; caller price ignored. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | No committed negotiation scenario. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 2 open + 2 resolved. |
 
-## Cross-cutting facts
+## Cross-cutting facts (source-verified)
 
-- Session chain: `open_negotiation` (`advanced-systems.ts:305`) → `make_negotiation_offer` (`:444`) → `submitNegotiationOffer` (`negotiation.ts:366`) → `negotiationAgreedPriceCents` (`:487`) → `settle_negotiated_sale` (`advanced-systems.ts:532`).
-- Band = [floor(0.5×mark), ceil(2×mark)] (`negotiation.ts:110-127`); reservation spread uses `profile.reservation_spread_pct` clamped by a 0.5–1.5 relationship factor (`:150-217`).
-
+- Session chain: `open_negotiation` (`advanced-systems.ts:310+`) → `seededReservationPriceCents` (`engine/negotiation.ts:181`, callers `:267,305,402`) → `submitNegotiationOffer` (`:366`, tool caller `advanced-systems.ts:486`) → `counterQuoteForRound` (`:256`, caller `:445`).
+- Settlement chain: `negotiationAgreedPriceCents` (`negotiation.ts:487`; callers `advanced-systems.ts:560`, `advanced-systems-negotiation.ts:40`, `leases.ts:406`) → `negotiatedSalePriceWithinBand` (`:116`, caller `advanced-systems.ts:599`) → `sellSpotLot` (`:625-635`).
+- Redaction: `publicNegotiationSessions` (`tools/registry/advanced-systems-negotiation.ts:8-42`) exposes offer history and agreed price but no reservation field.
+- Registry: `advancedSystemsToolEntries` includes `settle_negotiated_sale` (`advanced-systems.ts:529-541`).

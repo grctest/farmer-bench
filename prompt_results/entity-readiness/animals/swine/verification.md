@@ -1,39 +1,50 @@
-# Verification — swine herd
+# Verification — swine herd (re-audit 2026-11-28)
 
-## Method
+## What was verified, and how
 
-Direct source reads only. No `bun test`, no `lat check`, no full check chain, no live model provider, and no fixed-seed dispatcher probe (not authorized). **No claim is labelled `runtime-probed`.**
+All material claims are **source-verified** by direct reads of the current files. No `bun test`, `lat check`, full check chain or live model provider was run. No fixed-seed public-dispatcher probe was run (no operator authorization), so **no claim is `runtime-probed`**. Dated prior outputs are **committed-artifact** only.
 
 ## Coverage
 
-All 12 section-3 stages have a document with an evidence matrix and the complete tool→handler→engine→Night→observation→ledger→invariants trace. See stage files and README index.
+| Stage | Document | Evidence class | Result |
+|---|---|---|---|
+| 1 Identity/catalog/acquisition | `stage-01-identity-catalog-acquisition.md` | source-verified | pass with SW-02 |
+| 2 Housing/siting | `stage-02-housing-siting.md` | source-verified | pass with SW-04 |
+| 3 Ration/nutrition | `stage-03-ration-nutrition.md` | source-verified | pass with SW-05 |
+| 4 Weather/thermal | `stage-04-weather-thermal.md` | source-verified | pass |
+| 5 Health/biosecurity | `stage-05-health-biosecurity.md` | source-verified | fail SW-01; SW-06 |
+| 6 Breeding/lifecycle | `stage-06-breeding-lifecycle.md` | source-verified | pass with SW-03/SW-05 |
+| 7 Daily chores | `stage-07-daily-chores.md` | source-verified | pass with SW-07 |
+| 8 Products/grading | `stage-08-products-grading.md` | source-verified | pass with SW-07 |
+| 9 Sell/cull/price | `stage-09-sell-cull-price.md` | source-verified | pass |
+| 10 Manure | `stage-10-manure.md` | source-verified | pass |
+| 11 Death/disposal | `stage-11-death-disposal.md` | source-verified | pass |
+| 12 Profit/repeatability | `stage-12-profit-invariants-repeatability.md` | source-verified | technical only |
 
-## Symbol presence (current source)
+## Symbol-presence checks (current source)
 
-| Prompt symbol | Present | Location |
+| Symbol named in prompt | Present? | Current location / note |
 |---|---|---|
-| `parseAnimalCatalog` / `ANIMAL_IDS` | yes | `catalog/animals.ts:17`, `catalog/schemas.ts` |
-| `createLivestockSystem` / `HERD_HOUSING_CAPS` / `HERD_CAPACITY_CAPS` | yes | `engine/livestock.ts`, `engine/livestock-constants.ts:50`, `tools/.../registry-livestock-sales.ts:1315` |
-| `SPECIES_RATIONS` / `evaluateRation` / `heatIntakeFactor` | yes | `engine/livestock-ration.ts:57/:194/:800` |
-| `SPECIES_GROWTH_CURVES` / `COLOSTRUM_WINDOW_DAYS` / `BREEDING_WINDOWS` | yes | `engine/livestock-growth.ts:48`, `engine/livestock-nutrition.ts:28`, `engine/livestock-breeding.ts:36` |
-| `advanceReproduction` (dead) / `advanceReproductionNight` (live) | yes / yes | `engine/livestock-growth.ts:402`, `engine/advanced-reproduction.ts:214` |
-| `advanceHerdForTick` / `advanceHerdDetail` / `advanceHerdDisease` | yes | `engine/livestock-tick.ts`, `engine/livestock-detail-tick.ts`, `engine/livestock-disease.ts:151` |
-| `recordTreatment` / `withdrawalTicksRemaining` / `feedHazardHealthFactor` | yes | `engine/livestock-health.ts:35/:66/:149` |
-| `cullClassForHerd` / `processorDeliveryAcceptance` / `livestockSaleGate` / `herdWelfare` / `transportWelfare` | yes | `engine/livestock-cohorts.ts:1383`, `engine/livestock-processing.ts:738`, `engine/livestock-sale-gate.ts:274`, `engine/livestock-welfare.ts:88/:320` |
-| `CARE_TASK_SPECS` / `predationRisk` | yes | `engine/care.ts:54`, `engine/predation.ts:364` |
-| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | yes | stage 12 evidence matrix |
-| `ASFs`/`PRRS`/30-day trace-back | **absent** | SW-01 |
+| `parseAnimalCatalog` / `ANIMAL_IDS` | yes / `swine` present | `catalog/animals.ts:17`, `catalog/schemas.ts` |
+| `createLivestockSystem` / `HERD_HOUSING_CAPS` / `HERD_CAPACITY_CAPS` | yes | `engine/livestock.ts`, `livestock-constants.ts:56`, `registry-livestock-sales.ts:1318` |
+| `SPECIES_RATIONS.swine` / `evaluateRation` / `heatIntakeFactor` | yes | `livestock-ration.ts:84-87`/`:194`/`:800` |
+| `SPECIES_GROWTH_CURVES.swine` / `COLOSTRUM_WINDOW_DAYS` / `BREEDING_WINDOWS` | yes | `livestock-growth.ts:75`, `livestock-nutrition.ts`, `livestock-breeding.ts:40` |
+| `advanceReproduction` (growth) / `advanceReproductionNight` | yes / yes | `livestock-growth.ts:402` (**no live callers**), `advanced-reproduction.ts:214` (live) |
+| `advanceHerdForTick` / `advanceHerdDetail` / `advanceHerdDisease` / `recordTreatment` / `withdrawalTicksRemaining` / `feedHazardHealthFactor` | yes | `livestock-tick.ts`, `livestock-detail-tick.ts`, `livestock-disease.ts:151`, `livestock-health.ts:35/:66/:…` |
+| `cullClassForHerd` / `processorDeliveryAcceptance` / `livestockSaleGate` / `herdWelfare` / `transportWelfare` | yes | `livestock-cohorts.ts:1383`, `livestock-processing.ts:738`, `livestock-sale-gate.ts:274`, `livestock-welfare.ts:88` |
+| `CARE_TASK_SPECS` / `predationRisk` | yes | `care.ts:54`, `predation.ts:364` |
+| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | yes | `observe.ts:2377`, `tick.ts:80`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104` |
 
-## Source-derived arithmetic
+## Source-derived arithmetic (no runtime claim)
 
-- 114-day gestation and 160-day farrowing interval both fit a 365-day year.
-- 120-day grow-out to 140 kg at 0.85 kg/day ceiling is consistent with `SPECIES_GROWTH_CURVES.swine`.
-- 100-head cap and 8-sow cap are enforced before state mutation.
+- 114-day gestation + 160-day farrowing interval both fit inside a 365-day horizon.
+- 1.5 → 7 → 140 kg over 120 d at FCR 3.0; wean gate 0.35 × 7 = 2.45 kg.
+- No ASF/PRRS pathogen id exists anywhere in `livestock-disease.ts` (SW-01).
 
 ## Not established
 
-- Dispatcher reachability/idempotency, fixed-seed profitability, runtime NAV durability, ASF capability (absent).
+- Any dispatcher reachability/idempotency at runtime; fixed-seed 365-day profitability; NAV durability; harness-fault freedom.
 
 ## Scope compliance
 
-Only `prompt_results/entity-readiness/animals/swine/` was written; source, tests, config, `lat.md/`, and other audit folders were untouched.
+Only `prompt_results/entity-readiness/animals/swine/` was written. Source, tests, config, `lat.md/`, golden artifacts and other audit folders were not modified.

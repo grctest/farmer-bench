@@ -1,24 +1,27 @@
-# Stage 6: Wiring in crop-completion.ts
+# Stage — Wiring
 
-**Auditor question.** Inspect crop-completion.ts wiring; are the stone and rock helpers called at harvest, not just exported?
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-The suspected seam was that both helpers were advisory-only and never wired.
+Are the stone and rock helpers called at harvest, not just exported?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/crop-completion.ts:127` imports `stoneBruiseDockagePct` and `:80` imports `rockIngestionOutcome`; call sites are `:1739` (dockage), `:1897` (rock outcome), `:1907` (downtime), `:2447` (damage probability). This directly refutes the suspected dead-wiring seam. `soil-grading.ts` and `harvest.ts` publish the helpers, but the harvest settlement owns the mutations.
+`src/farmbench/engine/crop-completion.ts:1739,1897,1907,2447,2497`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Source-verified with exact line numbers; no runtime probe of a stony harvest was performed.
+## Verified result
 
-## Verdict
+WORKS — the suspected dead wiring is stale: both helpers are live at harvest with quantity, ledger and machine-state effects.
 
-**WORKS — both helpers are called at harvest and their results mutate quantity, ledger and machinery state.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-No fix; keep the wiring covered by regression tests.
+## Fix pointer
 
+No change; keep regression coverage.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

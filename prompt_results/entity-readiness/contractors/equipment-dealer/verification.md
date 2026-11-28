@@ -1,120 +1,57 @@
-# Verification — Equipment dealer audit
+# Verification — Equipment dealer re-run
 
 ## Method and persona
 
-Source-only audit. Findings were formed from current `src/` reads before any
-prior audit was consulted; prior reports were not used to establish status.
-A fixed seed (`1`), `standard` ruleset, canonical opening and 365-day / 1,460-tick
-horizon are recorded for every claim. No dispatcher probe, `bun test`, full check
-chain, or live model provider was executed; **no runtime success is claimed**.
-Committed reference artifacts are dated evidence, not proof of today's source.
+Source-only re-audit against current `src/`. Stale finding claims were re-verified one by one; resolved claims are relabeled FIXED rather than reported as open gaps. Prior reports were used only to preserve finding IDs and probe ideas, never to establish current status. No fixed-seed dispatcher probe, `bun test`, full check chain, or live model provider was run; **no runtime success is claimed**. Committed artifacts are dated evidence, not proof of today's source.
 
 | Parameter | Recorded value |
 |---|---|
-| Seed | `1` (source-level reasoning only) |
+| Seed | `1 (fixed; used only for source-level control-flow/arithmetic reasoning)` |
 | Ruleset | `standard` |
-| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Opening scenario | canonical standard opening (CANONICAL_OPENING_ID) |
 | Horizon | 365 days / 4 phases per day / 1,460 ticks |
-| Runtime re-probe | **Not authorized — not performed** |
+| Runtime re-probe | Not authorized — not performed |
 
 ## Documents read (contract §1)
 
-Read (direct reads, non-test Markdown at `lat.md/` root, plus `README.md` and
-`CHANGELOG.md`): `agent-readiness.md`, `remediation-state.md`,
-`code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
-`navigation.md`, `providers.md`, `finance.md`, `finance-night.md`,
-`information-programs.md`, `season-workflows.md`, `scheduler.md`, `scoring.md`,
-`invariants.md`, `state-seams.md`, `entity-readiness-implementation.md`,
-`provenance-integrity.md`, `compliance-trade.md`, `marketing-channels.md`,
-`events-markets.md`, `enterprise-economics.md`, `validity-evidence.md`.
-`plans/` and `deferred/` were not used to establish current status;
-`lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no
-results in this environment, so `lat locate`/direct reads were used instead.
+Direct reads of non-test Markdown at `lat.md/` root plus `README.md` and `CHANGELOG.md`, treating `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Domain docs consulted included providers.md, information-programs.md, compliance-trade.md, enterprise-economics.md, finance.md, finance-night.md, machinery-labor.md, livestock.md, livestock-systems.md, marketing-channels.md, scheduler.md, scoring.md, invariants.md, state-seams.md, entity-readiness-implementation.md and validity-evidence.md. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no results in this environment, so `lat locate` and direct reads were used.
 
 ## Shared source authorities inspected
 
 | Concern | Source-verified authority |
 |---|---|
-| Tool registry / duplicate guard | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (throws on duplicate at module load), `#findTool`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas` |
-| Dispatcher guards | `src/farmbench/runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `src/farmbench/runner/tool-validation.ts#validateToolArgs` (uses `validationInputSchema ?? inputSchema`) |
-| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced posting, `POST-` sequence), `#accountBalanceCents`, `#assertLedgerBalanced` |
-| Scoring / NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`, `SCORING_POLICY_HASH` |
-| Tick | `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`, `assertStateInvariants` on validated ticks |
-| Invariant hub | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (delegates per-domain checks) |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildObservationContext/#buildObservationTail`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Season horizon | `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` = 365; 4 phases/day, 1,460 ticks |
+| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
+| Dispatcher / schema | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
+| Tick / invariants / observation | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
 
-## Entity-specific source files and symbols inspected
+## Entity-specific source inspected
 
-- `info-network.ts#PUBLISHED_ADVICE_SOURCES#adviceSource`
-- `tools/registry/info-advice.ts#infoAdviceToolEntries`
-- `reputation.ts#COUNTERPARTY`
-- `equipment-advice.ts#dealerEquipmentRecommendation`
-- `info-advice.ts#get_advice`
-- `tools/registry/machinery.ts#buy_machine#recommendationId`
-- `engine/quote.ts` (absent)`
-- `machinery.ts#equipmentLeadTimeDays#FALLBACK_LEAD_TIME_DAYS`
-- `tools/registry/machinery.ts:1322-1324`
-- `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION; catalog/data/equipment.json`
-- `tools/registry/machinery.ts:1003-1019`
-- `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION`
-- `tools/registry/machinery.ts:926,1140-1148`
-- `equipment-acquisition.ts#buyMachine`
-- `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS`
-- `credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRatePct#creditRateBps`
-- `tools/registry/machinery.ts#dealerFinancingTerms`
-- `negotiation.ts#counterpartyKind`
-- `info-advice.ts:443-470`
-- `machinery.ts#resolveFactoryOptions#checkMachineConfigure`
-- `foundation-seams.ts#COMBINE_BOUNDS#SPRAYER_BOUNDS`
-- `tools/registry/machinery.ts#buy_machine#machine-auction`
-- `machinery.ts#AUCTION_RELIST_COST_CENTS#withRecomputedResale`
-- `tool-codes.ts`
-- `tools/registry/machinery.ts#buy_machine`
-- `scheduler/capacity.ts#capacityResourcesForState`
-- `scheduler/machine-capability.ts#machineCapabilityVerdict`
-- `info-network.ts#adviceSource`
-- `tools/registry/machinery.ts#buy_machine#dealerFinancingTerms`
-- `ledger.ts#postLedgerEntry#accountBalanceCents`
-- `scoring.ts#scoreFarmRun#computeNav`
-- `machinery.ts#dealerRepairQuoteCents`
-- `info-advice.ts#get_advice#adviceReadId`
-- `machinery.ts#buy_machine`
-- `credit.ts#creditRateBps`
-- `docs/reference/scripted-year-baseline.json`
-- `invariants.ts#assertStateInvariants`
-- `tick.ts#runTick`
-- `credit.ts#creditDisbursementRateKey`
-- `machinery-system.ts#createMachinerySystem`
+`engine/info-network.ts#PUBLISHED_ADVICE_SOURCES#get_advice; engine/quote.ts#equipmentDealerQuote; engine/equipment-advice.ts#dealerEquipmentRecommendation; engine/machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS#equipmentLeadTimeDays; engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRateBps; engine/negotiation.ts#counterpartyKind`
 
-All citations were re-derived from current source; line numbers quoted in findings refer to the files as read for this audit.
+## Checks performed
+
+- Every stale finding re-derived from current symbol locations; line numbers in findings refer to files as read on this re-run.
+- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME`; provider schema checked via `exportToolSchemas` with `validationInputSchema ?? inputSchema`.
+- Callers searched for every named helper; a helper or new module without a live caller is reported as a finding (e.g. equipment-dealer H-1 residual).
+- Success and rejection branches traced to a persisted write or explicit no-op; fee/fine postings checked against `postLedgerEntry` and cash recomputation.
+- Stale findings resolved by source edits in recent commits are separated under 'Now-fixed items'; none is counted as an open gap.
+
+## Checks explicitly not performed
+
+- No fixed-seed public-dispatcher probe (operator authorization not given).
+- No `bun test`, `bun run check`, catalog/architecture/API gates or reference replay.
+- No live provider, season run or harvest-window feasibility simulation.
+- No modification of source, tests, config, `lat.md/`, prompts, golden/reference artifacts or folders outside the assigned deliverable folders.
 
 ## Evidence labels used in this folder
 
 - **source-verified** — read directly from the cited current source file/symbol.
 - **source-derived** — arithmetic or control-flow consequence of source, not executed.
-- **committed-artifact** — dated file (e.g. reference baseline); not runtime proof.
-- **historical** — prior audit/report, preserved only as a pointer, never as status.
+- **committed-artifact** — dated file, not runtime proof.
+- **historical** — prior report, preserved only as a pointer, never as status.
 - **runtime-probed** — none. No probe was run or claimed.
 
-## Checks performed
+## Contradictions with stale claims
 
-- Exact symbol locations re-derived from current `src/` (line numbers and owners noted in findings).
-- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME` construction.
-- Dispatcher validation path checked: `validateToolArgs` uses `validationInputSchema ?? inputSchema`.
-- Ledger balance, cash recomputation, invariant hub and tick ordering checked at shared seams.
-- Success and rejection branches traced to a persisted state write or to an explicit no-op.
-- Callers searched for every named helper; helpers without a live caller are recorded as findings or caveats.
-
-## Checks explicitly not performed
-
-- No fixed-seed public-dispatcher probe (operator authorization not given).
-- No `bun test`, `bun run check`, catalog/architecture/API gates, or reference replay.
-- No live provider, no season run, no harvest-window feasibility simulation beyond source arithmetic.
-- No modification of source, tests, configuration, `lat.md/`, golden/reference artifacts or other audit folders.
-
-## Contradictions with the prompt's a-priori claims
-
-- The prompt's 800 bps / 365-day loan and 7/14/21/28/35/42-day tier ladder are stale: source uses prime+rating spread over 1,095 days and catalog fallbacks 14/28 days with 0/7/14/21/35 day rows.
-- The declared seller conflict is visible in `PUBLISHED_ADVICE_SOURCES` and changes recommendations, but only as a hard new/used branch (M-3).
-- No runtime advantage of buying dealer advice is claimed; the reference year is dated evidence, not proof of today's source.
+- H-1 (module): Missing engine/quote.ts#equipmentDealerQuote — MODULE FIXED — source-verified — `src/farmbench/engine/quote.ts` now exists (added in commit d65e9624, 117 lines) exporting `equipmentDealerQuote(state, catalog, input)` with an ignored caller-price-key list. The 'no such file/symbol' portion of the stale H-1 is resolved; only the absence of a live caller remains (reported above as the residual M-1).

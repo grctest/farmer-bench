@@ -1,17 +1,13 @@
-# Stage 3 — Capacity in bunches and the entry gate
+# Stage 3 — Capacity in bunches and the entry gate (flower cooler)
 
+**Intent.** A cooler accepts bunches only up to remaining bunch capacity, with a specific non-destructive refusal.
 
-**Verdict: Not functional (source-verified).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| No bunch-capacity field | source-verified | state/storage-state.ts (no `bunchCapacity`) |
-| `storageCapacityAvailable` counts structure units, not bunches | source-verified | storage-logistics.ts (bushel/L/sq_ft based) |
-| `hold_flowers` does not check capacity | source-verified | tools/registry/storage.ts:1034-1129 |
-| No over-capacity rejection code | source-verified | same |
+| Handler | `holdFlowers` (storage.ts 1034-1131) validates lot identity/positive quantity and writes setpoints, returns OK; no capacity summation, no `OVER_CAPACITY`/`COOLER_FULL` code | Fail (F-C2) |
+| Capacity unit | `FLOWER_SALE_UNIT` bunch is used for lot identity; no structure field counts bunches | Fail (F-C1/F-C2) |
+| Anti-forgery | caller cannot override quantity (lot is state-owned), good | Pass |
 
-## Trace
+**Evidence matrix:** holdFlowers body [source-verified F-C2]; no capacity field [source-verified F-C1]; lot-derived quantity [source-verified Pass].
 
-`holdFlowers` validates only that the lot is an ornamental bunch lot (`isFlowerLot`, unit `bunch`), positive quantity, and that temperature/RH come from the catalog profile; it then writes `storageQuality` and returns `OK` (storage.ts:1049-1129). There is no structure to fill, no remaining-capacity computation and no `OVER_CAPACITY` rejection, so a full/over-capacity store cannot refuse or emit a next-step notice. Grain-bin/root-cellar capacity logic (`binEntryAllowed`, `storageCapacityAvailable`) is not reused for bunches, which is correct, but no bunch-capacity equivalent exists (**F-C2**).
+**Findings:** F-C2 (High). **Regression:** + half-full cooler accepts only remaining bunches (post-fix); - over-capacity deposit refused, lot remains unheld.

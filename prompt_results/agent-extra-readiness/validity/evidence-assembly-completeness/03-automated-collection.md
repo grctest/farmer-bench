@@ -1,25 +1,9 @@
 # Stage 3 — Automated collection
 
-Intent: which sections does `collectAutomatedValidityEvidence` generate, and which stay opt-in?
+Verdict: works; skip is silent. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`evidence.ts#collectAutomatedValidityEvidence:123-151` auto-fills V6 (`collectExploitSuiteEvidence`), V7 (`collectDominanceEvidence`) and V9 (`capabilityEnforcementReport` over `providerVisibleTools()`/`exportToolSchemas()`); V1–V5/V8 stay opt-in. `scripts/validity-gates.ts#runCollection:552-575` additionally merges engine exploit probes and archive/cal inputs.
 
-`evidence.ts#collectAutomatedValidityEvidence:114-142`:
-- `collectDeterministicChecks = false` → `buildValidityEvidence(base)` only (`:123`).
-- Otherwise fills `exploits` (`:131`), `dominance` (`:132`), `security` (`:133-140`) with `base.X ?? collector()` — so supplied values win.
-- Tool boundary is *measured*: `declaredTools = providerVisibleTools()` names, `exposedTools = exportToolSchemas()` names (`:127-128`).
-- V1–V5 and V8 are never generated; they remain opt-in through `base`.
+Probe: with no `--base`, assembled keys are `v6,v7,v9`; with `--base` containing `v4` and `v8` sections, keys become `v4,v6,v7,v8,v9` — the normalization fix works.
 
-## Evidence matrix
-
-| Claim | Class | Evidence |
-|---|---|---|
-| Auto sections are V6/V7/V9 only | runtime-probed | `collectAutomatedValidityEvidence()` → keys `v6,v7,v9`. |
-| Partial bundle stays incomplete | runtime-probed | `validityEvidenceComplete(auto)` false; `missingEvidenceSections(auto)` = V1,V2,V3,V4,V5,V8. |
-| Skips fail closed | source-verified | `collectDeterministicChecks:false` returns `buildValidityEvidence(base)`, which omits V6/V7/V9 if absent → gates report them missing. |
-
-## Works / broken
-Auto-collection is correct and fail-closed. There is no agent-facing switch to run it from the dispatcher; it is reachable through `scripts/validity-gates.ts#runSelfCheck:209` and `#runCollection:364-369` only.
-
-## Fix
-Expose a `collect_validity_evidence` public tool that returns the collected object plus `missingEvidenceSections`, so an agent can drive the loop without shell access.
+Gap: `collectDeterministicChecks:false` (`:126-132`) returns the base with no `skippedSections` marker, so a deliberate skip is indistinguishable from a gap (E15-F3).

@@ -1,6 +1,6 @@
 # Stage 2 — Domain derivation
 
-`activeDomains` must derive from real state presence, not from a config flag, and must grow through a live tool path.
+`activeDomains` must derive from real state presence and grow through a live tool path.
 
 ## Intent (docs)
 
@@ -8,10 +8,21 @@
 
 ## Source-verified
 
-- `src/farmbench/engine/active-domains.ts#activeDomains:11-35` implements exactly that list: `farm` always (`:12`); `livestock` when `state.livestock.length > 0` (`:13-15`); `apiary` and `bees` when `state.apiary.length > 0` (`:16-18`); `machinery` when `state.machinery.machines.length > 0` (`:19-21`); `storage` when `state.structures.length > 0` (`:22-24`); `manure` when `...compliance.manureManagementPlan.initialFiledAt !== undefined` (`:25-30`); `aquaculture` when pond count > 0 (`:31-33`).
-- `hasDomain` (`:6-8`) delegates to `activeDomains`, and `activeEnterpriseDomains` (`:38`) is a pure alias, so there is one authoritative derivation.
-- Live consumers: `observe.ts:2441` (agent view), `tools/registry.ts:722` and `runner/dispatcher.ts:1124` (tool gating), `observe-alerts.ts:1296` (alerts), `facade.ts:187,247` (state validation).
+- `src/farmbench/engine/active-domains.ts#activeDomains:11-35` implements exactly that list; `hasDomain:6-8` delegates to it and `activeEnterpriseDomains:38` is an alias. **[source-verified]**
+- Live consumers: `observe.ts:2540`, `facade.ts:187,247,308` (validation), `tools/registry.ts` and `dispatcher.ts` (tool gating), `observe-alerts.ts` (alerts). **[source-verified]**
+
+## Runtime probe (seed 1) — [runtime-probed]
+
+```
+node --experimental-strip-types --input-type=module -e "
+import {activeDomains,domainCapabilityMap,assertDomainCapabilities} from './src/farmbench/engine/active-domains.ts';
+const s={livestock:[],apiary:[],machinery:{machines:[]},structures:[],extendedSystems:{}};
+console.log(activeDomains(s)); console.log(domainCapabilityMap(s)); assertDomainCapabilities(s);"
+→ ['farm']
+→ livestock/apiary/machinery/storage rows {enabled:false, present:true, note:'… (legacy)'}
+→ assert ok
+```
 
 ## Verdict
 
-**Functional.** Domain activation is a pure projection of state; any tool that appends a herd/colonies/machine/structure/pond or files an MMP grows it immediately on the next observation. No config flag can fake a domain.
+**Functional.** Domain activation is a pure projection of state; no config flag can fake a domain.

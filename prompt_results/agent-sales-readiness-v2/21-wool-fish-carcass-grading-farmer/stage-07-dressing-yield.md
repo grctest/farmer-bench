@@ -1,24 +1,27 @@
-# Stage 7: Dressing yield
+# Stage — Dressing yield
 
-**Auditor question.** Under --seed 1, compare lots with different yields; the price gap must be real.
+Audit lens: Lot grades and dressing yields set animal-product value; check which products and grading paths actually exist.
 
-## Design claim
+## What this stage checks
 
-Yield should be a persisted, state-derived lot property that changes the settlement price.
+Do lots with different yields realize different cash under `--seed 1`?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`tools/registry/markets.ts#send_to_processing` uses fixed literals: feedlot `0.62` (`:1245`), swine `0.74` (`:1251`), broiler `0.72` (`:1255`); `tools/livestock/registry-livestock-depth.ts:121` holds a separate 0.74 book-value helper. A `src/`-wide search finds no `dressingYieldPct` field, no tool argument and no lot/observation entry. Caller `weightKg`/`transport` values are explicitly ignored (`markets.ts:1350-1362`).
+`src/farmbench/tools/registry/markets.ts:1245,1251,1255`; `tools/livestock/registry-livestock-depth.ts:143`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`.
 
-No two lots can differ in yield under a fixed seed; the required counterfactual is unobservable. The pure-helper probe yields no dressing-yield value because no such helper exists.
+## Verified result
 
-## Verdict
+FAIL — yields are literals (0.62 beef, 0.74 pork, 0.72 broiler) with a second 0.74 book-value literal; no `dressingYieldPct` symbol exists anywhere in `src/`, so there is no state or tool path to vary yield.
 
-**BROKEN for this stage — the mechanic is a hardcoded coefficient, not a lot attribute.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01)
 
-Persist a bounded state-derived `dressingYieldPct` (health/weight/ration), surface it in observation, drive both processing payouts from it, and add a counterfactual test asserting different payout cents for the same head count at different yields.
+## Fix pointer
 
+Persist a state-derived yield on the herd/lot seam, surface it in observation, and use it in both payout paths.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

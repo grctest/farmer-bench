@@ -1,17 +1,33 @@
-# Stage 10 — Standing and reputation consequences
+# Stage 10: Standing and reputation consequences
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **standing and reputation consequences** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Honour | `adjustReputation(..., COUNTERPARTY.contractor, +2, ...)` `machinery.ts:3043-3056` and `coop-system.ts:1171-1198` | source-verified |
+| Cancellation | `adjustReputation(..., -3, ...)` `coop-system.ts:553-557` | source-verified |
+| Capacity effect | `reputationAdjustedContractorCapacityPct` reads the persisted score on the next `contractorContext` (`machinery.ts:524-534`)) | source-verified |
+| Observation | `contractorScore`/`contractorBand` `observe-views.ts:3398-3399` | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| +2 honour / −3 cancel | `machinery.ts:2998-3011`; `coop-system.ts:528-557,1171-1198` | source-verified | Present |
-| Updated score read on next booking | `machinery.ts:513-521`; `contractor-capacity.ts:423-437` | source-verified | Present |
-| 0/50/100 → 0.8/1.0/1.2 | `contractor-capacity.ts:493` | source-verified | Present |
-| Surfaced in status | `machinery.ts:1995-1997` | source-verified | Market read |
 
-## Trace
-`adjustReputation` bounds and stamps the score (`reputation.ts:199-239`). Booked recorded-only hires gain +2 at Night (`coop-system.ts:1194`); cancellations/expiries lose 3 (`528-557,914-962`). The next quote uses the persisted score (`machinery.ts:520`), and the market read publishes `contractorScore` (`1995`).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Honour | `adjustReputation(..., COUNTERPARTY.contractor, +2, ...)` | source-verified |
+| Cancellation | `adjustReputation(..., -3, ...)` | source-verified |
+| Capacity effect | `reputationAdjustedContractorCapacityPct` | source-verified |
+| Observation | `contractorScore` | source-verified |
 
-## Verdict
-**Functional** for reputation mechanics.
+## Findings raised by this stage
+
+None.

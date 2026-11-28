@@ -1,24 +1,27 @@
-# Stage 6: Processor acceptance
+# Stage — Processor acceptance
 
-**Auditor question.** Check processorDeliveryAcceptance; does a low score reject or reprice a load?
+Audit lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-## Design claim
+## What this stage checks
 
-The processor gate should reject substandard loads and price accepted loads consistently.
+Does a low score reject or reprice a load?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`processorDeliveryAcceptance` (`livestock-processing.ts:738-778`) returns `accepted`, `reasons`, `nextSlotDay`, `grade` and `priceMultiplier = 1 + welfarePremium - weightPenalty`. In `tools/registry/markets.ts#send_to_processing` the accepted payout is `payoutPerHead * transportOutcome.effectiveHead * transportOutcome.payoutMultiplier * processorStanding.priceMultiplier` (`:1339-1347`); `deliveryAcceptance.priceMultiplier` is only echoed in `data` (`:1430`). Because acceptance requires weight within bounds, `weightPenalty` is zero on every accepted load, so the welfare premium is not lost — it is applied once via the canonical transport settlement.
+`tools/registry/markets.ts:1294-1345`; `livestock-processing.ts#processorDeliveryAcceptance`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
 
-Source-verified; helper probe `welfarePremiumMultiplier` gives the same premium used by both paths.
+## Verified result
 
-## Verdict
+PARTIAL — low score rejects (`DELIVERY_REJECTED`) and accepted loads reprice via `processorTransportSettlement` and `processorStanding.priceMultiplier`; `deliveryAcceptance.priceMultiplier` is computed but never applied, so accepted loads lose no weight price.
 
-**WORKS with a maintainability caveat — two published welfare multipliers can drift if one is edited.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Apply or delete `deliveryAcceptance.priceMultiplier` in `send_to_processing` so one authority prices welfare.
+## Fix pointer
 
+Apply or delete the redundant multiplier to prevent future divergence.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

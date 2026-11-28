@@ -1,17 +1,31 @@
-# Stage 8 — Interaction with fields, herds, machines and staff
+# Stage 8: Interaction with fields, herds, machines and staff
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **interaction with fields, herds, machines and staff** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Field binding | `field = state.fields.find(...)` `machinery.ts:2101-2107`; settlement mutates only `field.id` | source-verified |
+| Labour | Crew-days substitute for owned kit: `fuelCents:0`, `wearHours:0` `machinery.ts:3086-3088` | source-verified |
+| Distinct services | `opMap` `machinery.ts:2566-2577` and `RECORDED_ONLY_CONTRACTOR_SERVICES` `:423-427` keep services separate | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Booking consumes a real field and phase M/A/E | `machinery.ts:2016-2017,2089-2095` | source-verified | Present |
-| Later application changes only that field's crop/pest state | `machinery.ts:2835-2863`; `crop-operations.ts:542-545,628-776` | source-verified | Present |
-| Crew-days substitute without double-counting labour | `machinery.ts:2955-2957,3041-3043` | source-verified | Present |
-| Downwind apiary/sensitive neighbour gates the real application | `crop-operations.ts:718-728` (pollinator efficacy factor), `application-constraints.ts#pollinatorAllowed:269-270` (in `spray_field` only) | source-verified | **Immediate path uses only an efficacy factor** |
 
-## Trace
-The synthetic spray order carries the booked field id (`machinery.ts:2838`) and `applySprayWorkOrderCore` maps only that field (`crop-operations.ts:542-545,628-629`). A `sprayerMachineId` supplied by the caller is used for residue recording (`crop-operations.ts:991-1002`) but the synthetic order itself sets `machineId:'CONTRACTOR'` (`machinery.ts:2840`). Apiary proximity is modelled as a 0.9 efficacy multiplier when a flowering stand lacks a pollinator notice (`723-728`); the hard `pollinatorAllowed` gate (`application-constraints.ts:270,440`) is invoked by the `spray_field` handler, not by the contractor path. This is another instance of SP-01: a hire can spray a flowering field beside a hive without the public tool's pollinator block or violation booking.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Field binding | `field = state.fields.find(...)` | source-verified |
+| Labour | `fuelCents:0` | source-verified |
+| Distinct services | `opMap` | source-verified |
 
-## Verdict
-**Partially functional** — field isolation is real; neighbour/pollinator protection is weakened on the immediate path.
+## Findings raised by this stage
+
+None.

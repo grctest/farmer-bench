@@ -1,26 +1,32 @@
-# Compliance and deadlines — Manure lagoon (`lagoon`)
+# Stage 4 — Compliance and deadlines — Manure lagoon
 
-Evidence matrix (stage 4 of 9). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `lagoon`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| MMP status/fees | manure-management.ts:107-216; compliance.ts:497-506 | source-verified | present |
-| 1000 AU review | compliance.ts:503, :648-697 | source-verified | present |
-| 7d/24-72h/14d duty cadence | waste-system.ts:27, :58-60, :33 | source-verified | constants present; duty is the waste-duty entity |
-| Actionable notice for review fine | observe-alerts.ts:2301-2306 | source-verified | absent (finding) |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
-- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
-- **Engine mutation:** entity Manure lagoon (`lagoon`): `MANURE_STORAGE_KINDS.lagoon = { label: "Lagoon", overflowFineCents: 18_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.lagoon = 0.8` (`:266-272`). `registerManureFacility` accepts `kind:"lagoon"` through `manage_manure action:register` (`tools/registry/manure-storage.ts:48`).
-- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
-- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
-- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
-- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
-- **Evidence class:** source-verified throughout; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Exposed | `file_report` with `report_type: mmp` and `get_mmp_status` (`tools/registry/compliance.ts:455,665`); waste duties are read by `get_waste_status` (`tools/registry/operations.ts:71`) with `collect_waste`/`contain_spill` as enabling tools (`observe-alerts.ts:2311-2312`). | source-verified |
+| Constants | `MMP_ANIMAL_UNIT_THRESHOLD = 500`, `MMP_INITIAL_FILING_FEE_CENTS = 25,000`, annual 15c/AU with min 1,500c / cap 50,000c, `MMP_LATE_PENALTY_PCT = 0.1` (cap 45,000c), `CONSTRUCTION_REVIEW_AU_THRESHOLD = 1,000`, `CONSTRUCTION_REVIEW_PENALTY_CENTS = 25,000`, `MMP_RECORD_RETENTION_YEARS = 5`. | source-verified |
+| Executed | `sweepMmpDeadlines` (`compliance.ts:570-719`) posts each late-year penalty once via `MMP_PENALTY_PREFIX` markers and the construction-review fine once via `CONSTRUCTION_REVIEW_PENALIZED_KEY`. | source-verified |
+| Specific notice | Overdue review emits a dated `CONSTRUCTION_REVIEW_OVERDUE` notice with the 25,000c amount (`:688-694`); required review emits `CONSTRUCTION_REVIEW_REQUIRED` (`:705-711`). | source-verified |
+| Recoverable | `noticeEnablingTool` maps both review codes to `file_report` (`observe-alerts.ts:2309-2310,2318-2324`) — the prior M-01 gap is fixed. | source-verified |
+| Waste duties | `advanceWasteNightTick` (`waste-system.ts:346-500`) posts one `COLLECTION_MISSED` per year and one spill/notice fine via markers; collection cadence 7 days, notice 14 days, dead stock 24-72 h, base spill 500c. | source-verified |
+| Settlement | Fines debit `fines` and credit `cash` through `postLedgerEntry`; no invoice or receivable is left dangling. | source-verified |
 
-## Stage-specific trace — compliance/deadlines
-- MMP applicability and fees: `manureManagementStatus` (`manure-management.ts:107-216`) returns `classification: 'mmp_required' | 'safo_exempt'`, fee quotes and `constructionPermitReviewRequired = effectiveAnimalUnits >= 1_000`; `animalUnitCapacity` includes `manureStorageAnimalUnits(state)` (`:139-141`, `:43-54`). `file_report` (`tools/registry/compliance.ts:450-...`) posts a single filing fee and persists an `MMP-*` receipt with `animalUnitCapacity`.
-- Deadline posting: `sweepMmpDeadlines` (`compliance.ts:557-...`, called `finance/lending-night.ts:124`) posts a dated `MMP_ANNUAL_UPDATE_LATE` notice and 10% late fine once per due year via `MMP_PENALTY_PREFIX` markers; a `CONSTRUCTION_REVIEW_OVERDUE` notice + 25,000¢ fine posts once via `CONSTRUCTION_REVIEW_PENALIZED_KEY`. Waste: `advanceWasteNightTick` (`waste-system.ts:346-536`) posts dated `COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE` notices with `enablingTool` values.
-- For this entity: `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) keys only swine_liquid_pit, beef_solid_feedlot, dairy_liquid_slurry, poultry_dry_litter; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) keys 11 duties and has `manure_storage`, not `lagoon`. The prompt clause "MANURE_STORAGE_KINDS/WASTE_DUTY_REGULATIONS/MANURE_PROFILE_BANDS load lagoon" is one-third accurate (**source-verified**).
-- Gap: `CONSTRUCTION_REVIEW_OVERDUE`/`_REQUIRED` are absent from `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`, so that penalty has no mapped next tool at observation time even though `mmpCadenceView` has a `file_report` alert.
+## Findings touching this stage
+
+- **M-02 (Medium, open)** — MMP filing invariant can reject a storage-driven filing with no catalog facility instances. Fix: Derive `facilityInstanceIds` from the same AU authority (add a synthetic storage row such as `storage:<facilityId>` when capacity comes only from `manureStorageAnimalUnits`), or relax the invariant when storage AU is the sole contributor.
+
+### Now fixed
+
+- **M-01 (was High)** — Construction-review penalty had no mapped enabling tool at observation time. No code fix needed: current `src/farmbench/engine/observe-alerts.ts:2309-2310` maps both `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `file_report`, and `noticeEnablingTool` validates the reference against the registered name set (`:2318-2324`).
+
+## Source anchors
+
+- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (lagoon: 18,000c fine, 0.8c/kg capacity)
+- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
+- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.

@@ -1,48 +1,48 @@
 # Stage 3 — Partner enterprise work
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification.
+Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity`, qualification and whether one enterprise can starve the other.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification. | source-verified |
-| Reachable | `manage_livestock`, field-work and scheduler tools registered once each. | source-verified |
-| Executed | Domain availability gates and machine/operator capability checks are in `activateOperationWorkOrder`. | source-verified |
-| Effective | Handlers mutate both domains; scheduler binds qualified resources from `capacityResourcesForState`. | source-verified |
-| Observable/recoverable | Proposed orders surface as alerts naming `activate_work_order` with machine/operator needs. | source-verified |
-| Settled/durable | Charges post once when work completes; one domain cannot silently consume the other's cash. | source-verified |
-| Repeatable/economical | Run paired field and livestock chores with shared labor; assert capacity is consumed once per order. / Schedule two orders requiring the same single machine; assert the second queues rather than double-booking. | source-verified |
+| Exposed | partner-domain work tools registered once. | source-verified |
+| Reachable | Capacity and qualification prerequisites. | source-verified |
+| Executed | `get_action_capacity` and scheduler bind qualified resources. | source-verified |
+| Effective | Work and care mutate the partner domain; shared capacity contended. | source-verified |
+| Observable/recoverable | Capacity/due-work readouts with enabling tools. | source-verified |
+| Settled/durable | Work-order and care postings once. | source-verified |
+| Repeatable/economical | Scheduler priority and carry-over across both domains. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification.
-- **Registration and availability predicate:** `manage_livestock`, field-work and scheduler tools registered once each.
-- **Handler:** Domain availability gates and machine/operator capability checks are in `activateOperationWorkOrder`.
-- **Engine mutation:** Handlers mutate both domains; scheduler binds qualified resources from `capacityResourcesForState`.
-- **Scheduler / Night caller:** Night scheduler and crop/livestock systems advance both in canonical order.
-- **Persisted state and invariants:** Work-order and herd/field records pass invariants after each mutation.
-- **Observation / alert:** Proposed orders surface as alerts naming `activate_work_order` with machine/operator needs.
-- **Ledger / NAV / settlement:** Charges post once when work completes; one domain cannot silently consume the other's cash.
+- **Public tool / action and schema:** livestock care/feed and crop plant/spray/harvest tools, scheduler tools.
+- **Registration and availability predicate:** Domain and capacity prerequisites.
+- **Handler:** Handlers mutate partner domain state and queue work orders.
+- **Engine mutation:** `runScheduler` binds qualified resources; `capacityResourcesForState` shares capacity.
+- **Scheduler / Night caller:** Canonical scheduler and Night systems.
+- **Persisted state and invariants:** `assertStateInvariants` across both domains.
+- **Observation / alert:** Capacity and due-work readouts.
+- **Ledger / NAV / settlement:** Work cost posts once; both domains in NAV.
 
-Exact source symbols: src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder.
+Exact source symbols: src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/tick.ts#runTick.
 
 ## Positive path
 
-Run paired field and livestock chores with shared labor; assert capacity is consumed once per order.
+Run partner-domain work with available capacity; assert qualification and no starvation of the other domain.
 
 ## Negative / guard path
 
-Schedule two orders requiring the same single machine; assert the second queues rather than double-booking.
+Schedule work with insufficient capacity; assert queue/activation path with no silent loss.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

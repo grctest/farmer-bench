@@ -1,39 +1,30 @@
 # Stage 4 — Settings and calibration
 
-**Entity:** `grain_dryer / DryerState` · **Verdict: Functional**
+**Entity:** `grain_dryer` / `DryerState` · **Verdict: Mostly functional** (GD-03)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage action=dry_batch/dry/aerate` (`tools/registry/storage.ts:1506-1529`); `grain_dryer_controller` automation (`automation-profiles.ts:125`); keys `airTemperatureC`, `capacityBuPerHour`, `fuelLitresPerBu`, `availableHours`, `structureId` in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#dryBatch` (`:606-1000`) via `resolveDryer` (`:262-275`), `planDryerBatch` (`:655`), `dryingHeatShare` (`:667`), `dryerFuelLedgerLines` (`:295`); `automation-effects.ts:378-417,526` | source-verified |
-| Engine mutation | `engine/drying.ts#estimateDrying` (`:132`), `#planDryerBatch` (`:590`), `#dryerBatchHours` (`:498`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#commercialDryingFeeCents` (`:1102`); `engine/storage-logistics.ts#advanceWetHoldingClocks` (`:405`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`); `engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` (`:477`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `manage_storage action=dry_batch`; `buy_automation` controller | source-verified |
+| Handler | `registry/storage.ts:1375`; `automation-effects.ts:388-392` | source-verified |
+| Engine mutation | `drying.ts#dryerBatchFuelGallons:538`, `#dryerBatchHours:500`, `#dryingCostCents`; `state.dryer.fuelLitresPerBu` | source-verified |
+| Calibration authority | `calibrated-livestock.ts#dryingFuelGalPerBuPerPoint:477-481` (band `:457`) | source-verified |
+| Schema | `input-schema-fallbacks.json#buy_automation` generic keys only | source-verified |
+| Observation / ledger | `observe.ts:2377`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Calibrated rate from band | `calibrated-livestock.ts:457,477-481`; `drying.ts:71,520-556` | source-verified | Effective | PASS |
-| Temperature from state, caller ignored | `drying.ts:1038-1046`; `storage.ts:652-667` | source-verified | Executed | PASS |
-| Generic automation schema | `input-schema-fallbacks.json#buy_automation` | committed-artifact | Exposed | PASS |
+| Batch math uses calibrated `fuelLitresPerBu` | `drying.ts:538`; `storage.ts:1375` | source-verified | Effective | PASS |
+| Out-of-band setting fails safely | `resolveDryer:262-275` + `drying.ts:605-624` bounds | source-verified | Reachable | PASS |
+| Temperature governs heat damage | `drying.ts:1053` above 35 °C | source-verified | Effective | PASS (GD-01 threshold) |
+| Settings observable | `observe.ts:2377`; `storage.ts` status | source-verified | Observable | PASS |
+| `buy_automation` has dryer-specific keys | generic `assetKind`/`kind`/`linkedId` only | source-verified | Exposed | PARTIAL (GD-03) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** Exposed PARTIAL · Reachable/Executed/Effective/Observable/Settled PASS · Repeatable PARTIAL.
 
-## Findings
+**Findings:** GD-03 (Low); GD-01 threshold carries.
 
-- **GD-03 (Low)** — Prompt-cited `buy_automation` dryer keys are absent by design. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

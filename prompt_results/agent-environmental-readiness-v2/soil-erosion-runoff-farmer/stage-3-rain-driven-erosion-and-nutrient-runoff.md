@@ -1,11 +1,13 @@
 # Stage 3 — Rain-driven erosion and nutrient runoff
 
-**Verdict: FUNCTIONAL for settlement; observation estimate diverges from settled truth.**
+Rainfall must actually remove soil and P/K with real state mutation.
 
-- Erosion: `src/farmbench/engine/agronomy.ts:1006-1013` calls `soil.ts#erosionLossKgHaPerYear` (`:1117-1131`) with `annualRainMm: 900 + localWeather.precipMm * 10`, slope from soil class, `coverPct` and residue, then applies the tillage multiplier. Loss is persisted as `erosionLossKgHa` (`:1072`) and a nightly fraction debits pools via the private `applyNightlyErosionLoss` (`:728-747`, called at `:1033-1036`). `soilLostKgHa` accumulates on the stand (`:1480-1485`).
-- P/K runoff: `src/farmbench/engine/agronomy-field-weather.ts:297-317` calls `soil.ts#phosphorusPotassiumRunoffKgHa` (`:1250-1286`) with settled `runoffDepthMm`, slope and cover, then debits P/K through `applyNutrientFlux`. Only "managed" fields (crop/residue/erosion record) are charged.
-- Waterway sediment: `agronomy.ts:1014-1024` calls `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa` (`:601-619`) for tiled fields and folds it into `erosionLossKgHa` (`:1025-1027`). The conveyance-aware seam `waterwaySedimentLossForField` (`:626-641`) is **not** called in production.
-- **Finding:** observation uses `slopePct: 0` (`observe-views.ts:1803`) and `coverPct` derived only from residue presence (`:1804`), so the agent's `runoffPKgHa/runoffKKgHa` read cannot match the settled runoff on a sloping field.
-- **Finding:** `soil.ts#applyErosionSoilDebit` (`:1302-1350`), which carries enriched P/K/N/OM out of the field, has **no production caller**; the live debit is the simpler private helper in `agronomy.ts`.
+**Design intent:** `lat.md/crops.md#Soil` lists `erosionLossKgHaPerYear` and `phosphorusPotassiumRunoffKgHa` as priced losses; `lat.md/weather.md#Per-field weather and soil settlement` describes quarter-day settlement.
 
-Design intent: `lat.md/crops.md#Soil` ("erosionLossKgHaPerYear and phosphorusPotassiumRunoffKgHa price losses").
+**What works (source-verified):** `erosionLossKgHaPerYear` (`soil.ts:1117`) is called with slope, annual rain, cover, residue and tillage multiplier (`agronomy.ts:1006-1012`); P/K runoff is computed for managed fields (`agronomy-field-weather.ts:301-309`) and debited through `applyNutrientFlux` (`:310-317`); nightly soil loss is capped at 0.2% (`agronomy.ts:1028-1035`).
+
+**What is broken (source-verified, Medium):** waterway sediment settlement calls `waterwaySedimentLossKgHa` directly (`agronomy.ts:1014-1024`) and bypasses `waterwaySedimentLossForField` (`tile-drainage.ts:626`), which is the seam that applies `waterwayConveyanceShare`. The conveyance-aware helper is now used only in the observation tool (`observability.ts:2252`), so a maintained grassed waterway does not reduce settled sediment loss even though the read reports conveyance. This is F-3.
+
+**Also still dead (source-verified, Medium-High):** `applyErosionSoilDebit` (`soil.ts:1302`) has no production caller; the live path is private `applyNightlyErosionLoss` (`agronomy.ts:728,1035`). The richer pool-aware debit advertised by docs is not the settlement path (F-2).
+
+**Verdict:** erosion and P/K runoff settle for real; sediment conveyance and the enriched debit are not wired.

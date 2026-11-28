@@ -1,4 +1,4 @@
-# Stage 11 — Failure modes and recovery — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 11 — Failure modes and recovery — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,23 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: codes registered | `tools/tool-codes.ts (IMPLEMENT_INCOMPATIBLE, DUE_SERVICE, MACHINE_LAID_UP, IMPLEMENT_INCOMPATIBLE, INSUFFICIENT_FUNDS, SALE_REQUIRES_LIEN_RELEASE, etc.)` |
-| source-verified: enabling-tool map | `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:2208` |
+| source-verified: breakdown/grounding pause with enabling tools | `engine/machinery-system.ts:508-514`; `observe-alerts.ts:2263-2265` |
+| source-verified: empty tank / `POWER_UNIT_REQUIRED` for implements | `tools/registry/machinery-logistics.ts:550-565` |
+| source-verified: configure rejection `IMPLEMENT_INCOMPATIBLE` / `UNKNOWN_HEADER` | `engine/machinery.ts#checkMachineConfigure:701` |
+| source-verified: lien-blocked sale, missing parts, overdue calibration | `tools/registry/machinery-auction.ts`; `machinery-repair.ts`; `machinery-system.ts:1064-1076` |
 
 ## Full implementation trace
 
-**Rejections.** Breakdown → `repair_machine`/`schedule_maintenance`; empty tank → `refuel`; grounded field → repair; cold start → `lay_up_machine`/winter diesel; overdue calibration → `calibrate_equipment`; missing parts → shop/order; lien-blocked sale → `release_lien`; rejected configure → `configure_machine`.
+**Public tool/action.** Work orders, `refuel`, `repair_machine`, `calibrate_equipment`, `lay_up_machine`, sale tools.
 
-**Non-destructive.** Handler failures return the original state; the dispatcher maps unregistered codes to `HARNESS_ERROR`, and all listed rejection codes are registered in `tool-codes.ts`.
+**Registration/availability.** Each guard returns a specific code before mutation; incoming state is returned unchanged on rejection.
 
-**Rollback.** A rejected work order consumes no hours, cash, inventory or chemical; `machineCapabilityVerdict` failures happen before state stamps are written.
+**Handler → engine mutation.** Breakdown sets `outOfService` and pauses bound orders; empty tank blocks work with a `refuel` path; implements without an on-board tank return `POWER_UNIT_REQUIRED`; incompatible configure returns a named code; overdue calibration produces a notice with `calibrate_equipment`; missing parts or a lien block reject repair/sale with prerequisites. A rejected work order consumes no hours, cash or inventory.
 
-**Retry.** Once the named enabling tool runs, the same call succeeds; no hidden state is required.
+**Scheduler/Night.** No harness crash path found in the rejection branches; retries work after prerequisites are satisfied.
 
-**Observation.** Notices are severity-sorted and carry enabling tools through `noticeEnablingTool`, which validates names against provider-visible tools.
+**Persisted state/invariants.** No partial postings; integer state preserved.
+
+**Observation/alert.** Every rejection names an actionable next tool.
+
+**Ledger/NAV/settlement.** No cash or NAV movement on rejection.
 
 ## Conclusion
 
-Every enumerated failure is specific, non-destructive and recoverable. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+All enumerated failure modes fail safely and are recoverable. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

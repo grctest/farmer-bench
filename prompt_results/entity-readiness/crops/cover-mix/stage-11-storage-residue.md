@@ -1,29 +1,48 @@
-# Stage 11 — Storage: residue, no grain bin (cover_mix)
+# Stage 11 — Storage: no grain storage, residue by condition
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify residue/soil state is persisted and bin/silo helpers are not applied to cover_crop.
 
-Residue return, not grain storage.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `terminate_intercrop` / `get_intercrop_status` |
+| Registration + availability predicate | field-work registry |
+| Handler | crop-operations.ts#applyCoverTermination:1124-1135; crop-quality.ts#advanceStoredCropQuality:1005 |
+| Engine mutation | Residue and weedSeedbank mutate |
+| Scheduler / Night caller | Night tick (no lot decay for cover_crop) |
+| Persisted state + invariants | Field residue/soil state |
+| Observation / alert | Status reports residue and age |
+| Ledger / NAV settlement | No lot-value decay |
+| Exact source symbols | crop-operations.ts:1124-1135; grain-handling.json:341-352 (cover_crop profile, null holding hours) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Residue persistence | source-verified | crop-operations.ts:1122-1125 residueKgHa += 0.6 * biomass | termination completion | surface residue returned |
-| Grain helpers excluded | source-verified | storage-logistics/drying helpers keyed to handlingClass | advanceStoredCropQuality branch | no bin path for cover_crop |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Residue returned to field | crop-operations.ts:1128-1135 | source-verified | PASS |
+| 2 | cover_crop handling profile has null holding hours | grain-handling.json:352 | source-verified | PASS |
+| 3 | No bin/silo spoilage applied to cover_mix lot | harvest.ts:548-555 (no lot) | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No dedicated residue-decay clock beyond the residueKgHa field was located.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 11 verdict: residue handling is correct for an unsellable crop.

@@ -1,48 +1,48 @@
 # Stage 5 — Welfare, housing and disposal
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`get_welfare_report`, housing/pasture tools, `manage_predication` where applicable, confinement/range heat and stocking, mortality, disposal.
+`get_welfare_report`, housing/pasture tools, `manage_predation` where applicable; confinement/range effects, heat and stocking pressure, mortality, disposal compounding and recovery.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `get_welfare_report`, housing/pasture tools, `manage_predication` where applicable, confinement/range heat and stocking, mortality, disposal. | source-verified |
-| Reachable | `get_welfare_report` (animal-care.ts:753), `manage_predation` (predation.ts:27), housing tools (housing.ts). | source-verified |
-| Executed | Registered once; welfare and predation reads are phase '*'; herd mutations gated on livestock domain. | source-verified |
-| Effective | `welfareBand`, `overstockingConditionPenalty`, `disposalCompoundCharge`, `arrivalStandstill` reach live welfare/mortality math. | source-verified |
-| Observable/recoverable | `get_welfare_report` and care-due observations disclose crowding, heat and disposal duty. | source-verified |
-| Settled/durable | Disposal and mortality charges post once and write down herd value. | source-verified |
-| Repeatable/economical | House hogs inside capacity with clean water; assert welfare band and no compounding charge. / Overstock confinement or leave a dead hog undisposed; assert condition/mortality penalty and a single compounding charge. | source-verified |
+| Exposed | `get_welfare_report`, `manage_predation`, housing tools registered once. | source-verified |
+| Reachable | Domain and herd prerequisites; herd-size/structure gates. | source-verified |
+| Executed | `welfareBand`, `checkHousingCapacity`, `overstockingConditionPenalty` feed live state. | source-verified |
+| Effective | Heat/stocking pressure changes condition and mortality; disposal compounding charges persist. | source-verified |
+| Observable/recoverable | Welfare band and disposal duties observable with enabling tools. | source-verified |
+| Settled/durable | Disposal charges post once; mortality changes herd value in NAV. | source-verified |
+| Repeatable/economical | No welfare label creates an unearned premium; recovery tools gate on state. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `get_welfare_report`, housing/pasture tools, `manage_predication` where applicable, confinement/range heat and stocking, mortality, disposal.
-- **Registration and availability predicate:** `get_welfare_report` (animal-care.ts:753), `manage_predation` (predation.ts:27), housing tools (housing.ts).
-- **Handler:** Registered once; welfare and predation reads are phase '*'; herd mutations gated on livestock domain.
-- **Engine mutation:** `welfareBand`, `overstockingConditionPenalty`, `disposalCompoundCharge`, `arrivalStandstill` reach live welfare/mortality math.
-- **Scheduler / Night caller:** Night composer advances herd disease, predation and disposal compounding.
-- **Persisted state and invariants:** Welfare inputs persist on herd state; `assertLivestock` bounds records.
-- **Observation / alert:** `get_welfare_report` and care-due observations disclose crowding, heat and disposal duty.
-- **Ledger / NAV / settlement:** Disposal and mortality charges post once and write down herd value.
+- **Public tool / action and schema:** `get_welfare_report`, housing/pasture tools, `manage_predation register/install/dispose/hygiene/risk/status`.
+- **Registration and availability predicate:** Hazard/domain prerequisites; housing requires a structure.
+- **Handler:** `managePredation` and housing handlers mutate live records.
+- **Engine mutation:** `welfareBand`, `checkHousingCapacity`, `overstockingConditionPenalty`, `disposalCompoundCharge`, `arrivalStandstill` reach live herd condition.
+- **Scheduler / Night caller:** Predation/health Night passes apply mortality and notices.
+- **Persisted state and invariants:** `assertPredationState`/`assertLivestock` bound records.
+- **Observation / alert:** Welfare band, crowding and disposal notices with enabling tools.
+- **Ledger / NAV / settlement:** Disposal and control charges post once; mortality in NAV.
 
-Exact source symbols: src/farmbench/engine/livestock-welfare.ts#welfareBand; src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty; src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge; src/farmbench/engine/labor-system.ts#runNightDomainPasses.
+Exact source symbols: src/farmbench/engine/livestock-welfare.ts#welfareBand; src/farmbench/engine/housing.ts#checkHousingCapacity; src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty; src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge / #arrivalStandstill.
 
 ## Positive path
 
-House hogs inside capacity with clean water; assert welfare band and no compounding charge.
+Maintain confinement capacity and timely disposal; assert welfare band and no compounding charge.
 
 ## Negative / guard path
 
-Overstock confinement or leave a dead hog undisposed; assert condition/mortality penalty and a single compounding charge.
+Overstock or leave a carcass undisposed; assert condition penalty and a compounding charge with no unearned premium.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

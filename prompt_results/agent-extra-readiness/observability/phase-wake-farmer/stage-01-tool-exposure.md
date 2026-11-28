@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** is the sleep tool registered, dispatcher-routed, and callable from a fixed-seed run?
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS — sleep tool exposed and callable..
 
-**Source-verified.** Multi-day sleep is an argument form of `end_phase`, declared in `src/farmbench/tools/registry/clock.ts` (tool description at line 20: `wake_in_days=1-30`, `interrupt=critical|none`). The tool's handler computes `wouldWakeNow` and `wakeTriggers` at lines 65–98. `end_phase`/`end_day` entries are part of `TOOL_REGISTRY` through the registry barrel, and dispatcher admission goes through `src/farmbench/runner/dispatcher.ts#invokeTool`/`#invokeToolCore`. `src/farmbench/runner/phase-controller.ts#parseSleepRequest` (lines 53–70) is the shared parser: safe integer in `(1,30]`, `interrupt` defaults to `critical`. `src/farmbench/runner/phase-advance.ts#advanceSleepDays` bounds cascades (`lat.md/simulation.md#Sleep and multi-day advance`).
+## What works
+- `sleep`/`end_phase` (name `end_phase`, description includes `wake_in_days` and `interrupt`) is implemented in `src/farmbench/tools/registry/clock.ts` and registered via `TOOL_REGISTRY`.
+- Runtime probe: `end_phase` with `wake_in_days: 3, interrupt: 'none'` returned `code: OK` from the seeded session.
 
-**Runtime-probed.** No dispatcher sleep invocation was executed (bun unavailable). The wake helpers were probed directly; tool registration is **source-verified only**.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on registration/routing (source-verified); fixed-seed sleep round NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/clock.ts` (tool definition at 20, invoke at 55–106).
+- runtime-probed: `--seed 1` `end_phase` OK with sleep args.
+
+## Stage verdict
+PASS — sleep tool exposed and callable.

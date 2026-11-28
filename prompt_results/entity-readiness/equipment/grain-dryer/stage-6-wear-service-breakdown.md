@@ -1,39 +1,29 @@
 # Stage 6 — Wear, service and breakdown
 
-**Entity:** `grain_dryer / DryerState` · **Verdict: Partial**
+**Entity:** `grain_dryer` / `DryerState` · **Verdict: Partially functional** (GD-05)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage action=dry_batch/dry/aerate` (`tools/registry/storage.ts:1506-1529`); `grain_dryer_controller` automation (`automation-profiles.ts:125`); keys `airTemperatureC`, `capacityBuPerHour`, `fuelLitresPerBu`, `availableHours`, `structureId` in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#dryBatch` (`:606-1000`) via `resolveDryer` (`:262-275`), `planDryerBatch` (`:655`), `dryingHeatShare` (`:667`), `dryerFuelLedgerLines` (`:295`); `automation-effects.ts:378-417,526` | source-verified |
-| Engine mutation | `engine/drying.ts#estimateDrying` (`:132`), `#planDryerBatch` (`:590`), `#dryerBatchHours` (`:498`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#commercialDryingFeeCents` (`:1102`); `engine/storage-logistics.ts#advanceWetHoldingClocks` (`:405`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`); `engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` (`:477`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `service_automation`; `get_machinery_status` | source-verified |
+| Handler / gate | `registry/storage.ts#dryerIsServiced:286-292` (reads `outOfService`/`conditionPct`) | source-verified |
+| Automation wear | `automation-assets.ts:237-239,468` (controller condition, -1/service) | source-verified |
+| Missing dryer wear pass | `applyMachineWear`/`breakdownHazard` (`machinery.ts:232,266`) apply to `state.machinery.machines`, not `state.dryer`; no `state.dryer` roll in `machinery-system.ts` | source-verified |
+| Observation / ledger | `observe-alerts.ts`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Failure gate observable | `dryerIsServiced` (`storage.ts:286`) | source-verified | Observable | PASS |
-| Service work order reachable | `repair_dryer` enabling tool (`storage.ts:614`) | source-verified | Reachable | PASS |
-| Condition decay/hazard | absent Night dryer wear roll | source-verified | Effective | FAIL |
+| Failed dryer removes drying capacity | `dryerIsServiced:286-292` | source-verified | Effective | PASS |
+| Wet lot stays on holding clock when dryer fails | `storage-logistics.ts:405` | source-verified | Effective | PASS |
+| Controller condition wears via automation assets | `automation-assets.ts:237` | source-verified | Effective | PASS |
+| Dryer itself wears with running hours | no Night pass on `state.dryer` | source-verified | Effective | FAIL (GD-05) |
+| Pre-failure alert | `observe-alerts.ts` (controller notices) | source-verified | Observable | PARTIAL |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PARTIAL · Effective FAIL (GD-05) · Observable PARTIAL · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed/Reachable/Executed PASS · Effective PARTIAL · Observable PARTIAL · Settled PASS · Repeatable PARTIAL.
 
-## Findings
+**Findings:** GD-05 (Medium).
 
-- **GD-05 (Medium)** — Dryer has a failure gate but no Night wear/hazard progression. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

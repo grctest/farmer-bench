@@ -1,36 +1,32 @@
-# Oilseed sunflower buyer — agentic readiness audit (v2)
+# Audit pack index — oilseed sunflower buyer farmer
 
-Audit of one narrow lens: `sunflower` is an oilseed sold in pounds to oil manufacturers while `sunflower_flowers` bunches are a separate florist channel; the two units and outlets must not leak. Home life, pollination and honey are out of scope.
+Re-run against current `src/` and `lat.md` (2026-11-28). This pack fully replaces the previous stale content. Lens: `sunflower` oilseed sells in pounds to an oil manufacturer while ornamental `sunflower_flowers` bunches use a separate florist channel; units and outlets must not leak.
 
-## Scope and method
+**Verdict: PARTIAL.** The missing oil-buyer channel, the ornamental product, and the per-pound declarations on direct channels are now **fixed**. The remaining defect is that the engine's sunflower base quote is a bushel literal about 2.7× the catalog ¢/lb reference, with three competing price authorities.
 
-- Grounded in `lat.md/catalog-domains#Products, markets, and finance`, `lat.md/marketing-channels#Direct channels`, `lat.md/enterprise-economics#Chains and sale paths`, `lat.md/core-primitives#Units`, `lat.md/crops#Crops and soil#Crop quality and rotation memory`, `lat.md/flowers#Markets and settlement`, `lat.md/simulation#Phase clock`, `lat.md/validity#Exploits, metamorphic, and counterfactual`, and root `README.md`.
-- Caller chains source-verified over 601 TS files; catalog JSON read directly. The `--seed 1` CLI probe was attempted five times and blocked each time by injected `EIO`; no ledger delta observed or claimed.
+## Evidence legend
 
-## Verdict
+- **source-verified** — direct source read with caller chain.
+- **runtime-probed** — fixed-seed CLI probe attempted; result recorded.
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json`.
 
-**Unit isolation works, but the oil buyer price is miscalibrated.** The prompt's suspected "no oil manufacturer channel and no `sunflower_flowers` product" is false: `oil_crush` is a lb-denominated direct channel and `sunflower_flowers` is a catalog flower crop. The real defect is price authority: the market bushel quote (2,000c/bu) converted at 30 lb/bu pays ~67–69c/lb, roughly 2.7× the catalog 25c/lb and the RMA 750c/bu basis; generic direct channels with no declared unit can bypass the conversion entirely.
+Probe command for every stage: `bun src/farmbench/cli.ts run --seed 1` (fixed seed 1). **Runtime status:** `bun` absent; Node 26 cannot load `bun:` imports (`ERR_UNSUPPORTED_ESM_URL_SCHEME`), so no fresh dispatcher delta was produced. Stage docs quote the committed seed-3 proxy delta and label it as such.
 
-## Document index
+## Stage documents
 
-| Stage | Document | Status |
+| Stage | Document | Verdict |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Catalog lb unit, oilseed class, test weight and buyers observable. |
-| 2. Oilseed lot units | [stage-2-oilseed-lot-units.md](stage-2-oilseed-lot-units.md) | Harvest books lb lots; `oilseedLbPerBushel` has live callers. |
-| 3. Oil-manufacturer buyer | [stage-3-oil-buyer.md](stage-3-oil-buyer.md) | `oil_crush` exists, but pays ~2.7× the catalog ¢/lb reference. |
-| 4. Unit leakage guard | [stage-4-unit-leakage.md](stage-4-unit-leakage.md) | Ornamentals rejected from oil channels; generic channels lack unit declaration. |
-| 5. Grade truth | [stage-5-grade-truth.md](stage-5-grade-truth.md) | Lot grade prices the sale; no ornamental grade applied. |
-| 6. Caller-price rejection | [stage-6-caller-price.md](stage-6-caller-price.md) | Caller price/unit keys ignored. |
-| 7. Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | Crop, channels and flower product loaded; price tables conflict. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Cash path real; proxy lens only. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | F-01…F-05. |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Oilseed lot units | [stage-2-oilseed-lot-units.md](stage-2-oilseed-lot-units.md) | works |
+| 3 Oil-manufacturer buyer | [stage-3-oil-manufacturer-buyer.md](stage-3-oil-manufacturer-buyer.md) | works / mispriced |
+| 4 Unit leakage guard | [stage-4-unit-leakage-guard.md](stage-4-unit-leakage-guard.md) | works |
+| 5 Grade truth | [stage-5-grade-truth.md](stage-5-grade-truth.md) | works |
+| 6 Caller-price rejection | [stage-6-caller-price-rejection.md](stage-6-caller-price-rejection.md) | works |
+| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | proxy-only evidence |
 
-## Cross-cutting facts
+Findings: [findings-and-fixes.md](findings-and-fixes.md) — 4 findings (1 High / 1 High evidence / 1 Medium / 1 Info), plus now-fixed items.
 
-- `catalog/data/crops/sunflower.json`: `base_price = {amount_cents: 25, unit: 'lb'}`, `yield_ceiling = 2200 lb/ac`, provenance `estimate/low`. `catalog/data/crops/sunflower_flowers.json`: `base_price = 900c/bunch`, `category: 'flowers'`.
-- `engine/markets.ts:280-284` sets sunflower `DEFAULT_PRICE_PROFILES` base 2,000c/**bu**; `engine/calibrated-finance.ts:179-182` sets RMA projected/harvest price 750c/bu = 25c/lb × 30.
-- `catalog/data/grain-handling.json` sunflower `test_weight_lb_per_bu: {min: 28, max: 32}`, so `oilseedLbPerBushel` (`engine/crop-quality.ts:1726-1735`) returns 30.
-- `oil_crush` channel (`catalog/data/markets/markets.json`): `capacity_unit: 'lb'`, `unit_by_crop: {sunflower: 'lb'}`, premium 4%, 500,000 lb/day.
-- Conversion at `tools/registry/market-channels.ts:895-907`: `2000 / 30 ≈ 67c/lb`, then `directSalePriceCents` adds 4% → ~69c/lb.
-- Unit gate: `market-channels.ts:466-535` rejects a named lot whose unit differs from the channel's declared/derived unit and rejects ornamental lots in non-flower channels.
-- Registered lens: `proxyLens(marketLens('65-oilseed-sunflower-buyer-farmer', 'sunflower oil manufacturer quote (priced proxy)', 560, 300))` at `runner/lifecycle-drivers-environmental.ts:1513-1520`.
+## Grounding docs
+
+`lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance`, `lat.md/marketing-channels.md#Marketing channels#Direct channels`, `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths`, `lat.md/core-primitives.md#Core primitives#Units`, `lat.md/crops.md#Crops and soil#Crop quality and rotation memory`, `lat.md/flowers.md#Catalog identity and units`.

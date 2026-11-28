@@ -1,19 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+## Contract
 
-Does threshold-driven treatment change yield and cash, not just a notice?
+Threshold-driven treatment must change yield and cash, not only a notice.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Vertebrate pests:59-71`: controls and hidden pressure feed damage/yield and cash.
+`wildlifeFieldFactor` (`engine/wildlife.ts:430-462`) multiplies field yield by remaining damage after controls; both the install tool and `scout_wildlife` post ledger entries. Status surfaces the economics only for installed controls (`:172-195`).
 
 ## Evidence
 
-- **Source-verified:** damage is applied in `wildlife.ts#wildlifeFieldFactor:430-462` from hidden pressure with `economicThresholdPressure` floor and `wildlifeDamageRemainingForSpecies:357-378` (control efficacy). Cash/ledger effects are in `installWildlifeControl:619-650`.
-- **Runtime-probed:** install control produced a real `WC-001` record, one ledger posting path and cash `-208,000`; `controlEfficacy('WC-001')=0.78`. In the day-102 dispatcher probe, `wildlifeFieldFactor` was `1` with no seam, with a scout-only seam and with the control — because hidden pressure/vulnerability did not exceed the floor at that field/day; this is an **unobserved effect in this probe**, not proof the mechanic is dead (source shows the path).
-- **Source-verified non-finding:** `claimPayoutCents` and `settleEnergyContracts` comparators are live in `tools/registry/insurance.ts:795,1106` and `tools/registry/diversification.ts:224` (checked for the at-most-once audit sibling).
+- **source-verified:** damage and settlement chains.
+- **runtime-probed:** cash/control mutation on install; no pre-install recommendation observed ([H2](findings-and-fixes.md)).
 
 ## Verdict
 
-**Cash settlement works; yield effect is source-verified but not observed in my probe.** Findings F1 (threshold advisory) and F3 (probe reachability) in [findings-and-fixes.md](findings-and-fixes.md).
+**Partial.** Settlement is real; agent-facing guidance before spending is missing.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

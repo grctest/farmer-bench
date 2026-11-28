@@ -1,10 +1,14 @@
-# 6 — Delta determinism
+# Stage 6 — Delta determinism
 
-`encodeDelta` produces order-independent, checksummed bytes; the live grid-chunk variant adds authoritative edge lengths.
+`src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta:48-91` sorts dirty chunk ids (`:53-55`), packs little-endian Float32 values in sorted order, base64-encodes them, and attaches an FNV-1a checksum (`:89`). `#decodeDelta:94-124` verifies the checksum before overlaying onto a copy of the base (base is not mutated). `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta:48-91` sorts dirty ids ascending, packs little-endian Float32 values, base64-encodes via `Buffer` (or `btoa` fallback), and sets `checksum = hashBytes(bytes)` (FNV-1a, `:127-134`). No timestamps or wall-clock input.
-- `[PROBE]` Encoding `[0,6]` vs the reversed id list produced identical `payloadB64` and `checksum 23441a3e`; `decodeDelta(prev, delta)` restored `curr` bit-for-bit; `prev` was unmodified.
-- `[SOURCE]` Live 2-D path: `grid-tick.ts#encodeChunkSlices:1160-1183` packs `cellsOfChunk` slices, records `chunkLens` from `chunkCellRange`, then calls `encodeDelta(packed, total === 0 ? [] : [0], total)` (`:1181`). `#encodeRecordFieldDelta:1217-1245` is used by `persistence/grid-snapshots.ts:73` for every layer (keys sorted at `:70-72`). `#decodeFieldDelta:1248-1279` calls `decodeDelta:1260` and validates each chunk's `chunkLens` against geometry before overlaying.
-- `[PROBE]` The SQLite commit probe persisted 18 layer rows with `grid-chunk-delta-v1` records; `restoreGridSnapshotsForReplay` reapplied them successfully (verified in the prompt-08 probe).
+## `--seed 1` probe [RUNTIME]
 
-**Works:** byte-deterministic, checksummed, edge-safe deltas on a real persisted path. **Broken for an agent:** no tool exposes the delta checksum, so it cannot compare two replays itself. **Fix:** include per-layer `delta.checksum` and `chunkLens` in `get_grid_status.snapshotLayers`.
+- `computeDirtyChunks(prev,curr,10)` with changes in chunks 1, 5, 9 → `[1,5,9]`, sorted and complete.
+- Two `encodeDelta` calls produced identical `payloadB64` and checksum `23441a3e`; unsorted input `[9,1,5]` was normalized to `[1,5,9]`.
+- `decodeDelta` round-tripped bit-identically, left clean chunks untouched, and rejected a tampered checksum.
+- Live wrapper on the seeded field: `encodeFieldDelta` produced `gridChunks:2`, `chunkLens:2`, checksum `1508e0ae`; `decodeFieldDelta` returned a 1,620-float raster.
+
+## Verdict
+
+PASS — coarsened deltas cannot drift between runs at the codec level, and the wrapper supplies explicit `chunkLens` so 5/10 m edge chunks restore correctly.

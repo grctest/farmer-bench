@@ -1,26 +1,17 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — advice-rumour-price-signal farmer
 
-ADVICE SALE IS REAL; published lens is a spot-price proxy..
+**Status: Advice bridge posts real cash; published proof is a spot-price proxy.**
 
 ## What works
+- A fresh price signal shifts the `sell_spot` price by up to 1% and posts real ledger cash through the normal sale path; stale/unknown references are refused before any posting. (**source-verified**)
+- Committed artifact: lens row `advice-rumour-price-signal-farmer` seed 3 `deltaCents:16452, pass:true`. (**committed-artifact**)
 
-- A fresh signal shifts payable cash inside a 1% cap and writes the signal id into the ledger memo, so the advice advantage is observable in the journal (`markets-tool-sell-spot.ts:148-155,558-575`).
-- Committed artifact: seed 3 `advice-rumour-price-signal-farmer` cash delta +16,452c, `pass: true` (no `proxy` flag).
+## Broken / missing
+- The lens is `marketLens('advice-rumour-price-signal-farmer','market.corn price',525,310,['verified-signal','rumour'])` + `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1073-1079`): it never buys advice, stages a signal or emits a rumour, and publishes no `proxy` flag. A dead advice layer passes. (**source-verified** + **committed-artifact**)
+- No fresh dispatcher season probe this sweep (no bun). (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- The lens is `marketLens("advice-rumour-price-signal-farmer","market.corn price",525,310,["verified-signal","rumour"])` with spot sale steps — no advice request, no nightly delivery, no `signalRef` (`lifecycle-drivers-environmental.ts:630-655,1073-1079`).
-- Seed 1 scripted year is −20,105,289c and unprofitable.
-
-## How to fix
-
-- Add an advice-led paired counterfactual that requests advice, advances night, and sells with a delivered `signalRef`; flag spot-price lanes proxy.
+## Fix
+- Add an advice-led paired counterfactual on a profitable seed that stages a fresh price signal via `get_advice`, sells with `signalRef`, and contrasts with the unguided control; flag proxy lanes and regenerate the artifact.
 
 ## Evidence
-
-- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1073-1079`; committed artifact lens row; `README.md:3-5`.
-- Source-verified: Runtime-probe limitation: see verification.md.
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `tools/registry/info-advice.ts#infoAdviceToolEntries` → `engine/market-advice.ts#adviceSaleDecision` → `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; lens spec at `:1073`; artifact row.

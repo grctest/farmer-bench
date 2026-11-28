@@ -1,44 +1,39 @@
-# Stage 1: Orientation — colostrum-neonatal-farmer
+# Stage 1: Orientation — colostrum-and-neonatal farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-`get_herd_status` and `get_observation` exposing due births, calving dates, dystocia risk, newborns, colostrum reserve/window and mineral deficiencies before the window closes.
+`get_herd_status` and `get_observation`: due births, calving dates, dystocia risk, newborns, colostrum reserve/window and mineral deficiencies before the window closes.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | `give_colostrum` (`livestock`, `colostrum`, order 132); `get_herd_status` and `get_observation` reads are provider-visible | source-verified |
-| Risk read | `herdStatus` publishes `damSideDystociaRisk(herd)` | source-verified |
-| Colostrum read | `colostrumStatus` publishes window, reserve, newborns and coverage from `COLOSTRUM_WINDOW_DAYS = 2` | source-verified |
-| Minerals | `mineralStatus`/`mineralBalanceReport` are state-derived | source-verified |
-| Observation | `buildObservation` projects herd care/health seams with enabling tools | source-verified |
-| Hidden truth | Gestation and birth dates are persisted herd state, not caller-supplied at read time | source-verified |
-| Ledger / NAV | Reads post nothing | source-verified |
+| Exposed | Single herd-status/observation registrations | source-verified |
+| Reachable | Herd prerequisite; active livestock domains | source-verified |
+| Executed | `herdStatus` builds `colostrum`, `minerals`, `dystociaRisk` | source-verified |
+| Effective | `colostrumStatus`, `mineralStatus`, `damSideDystociaRisk` from state/clock | source-verified |
+| Observable | `COLOSTRUM_WINDOW_OPEN` alert names `give_colostrum`; `CALVING_RISK` names `manage_livestock action=assist_birth` | source-verified |
+| Settled | Read-only | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent reads an imminent calving, its dam-side dystocia risk, a live colostrum window and a state-derived mineral report, then acts.
+Before the window closes, an agent sees newborns un-fed, reserve litres, mineral flags and dystocia risk with enabling tools.
 
 ## Negative / guard path
 
-A herd with no birth inside two days has `windowOpen: false`, so feeding is refused. Prior CN-A (risk published but unused) is **closed** in current source.
+No birth yields `windowOpen: false` and no colostrum alert; closed mineral flags stay neutral.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/foundation.ts#herdStatus#give_colostrum
-- src/farmbench/engine/care.ts#damSideDystociaRisk
-- src/farmbench/engine/livestock-nutrition.ts#colostrumStatus#COLOSTRUM_WINDOW_DAYS
+- src/farmbench/tools/registry/foundation.ts#herdStatus (lines 294-410)
+- src/farmbench/engine/livestock-nutrition.ts#colostrumStatus#mineralStatus
 - src/farmbench/engine/observe.ts#buildObservation
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

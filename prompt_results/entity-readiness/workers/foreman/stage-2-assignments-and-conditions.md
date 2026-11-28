@@ -1,46 +1,40 @@
-# Stage 2: Best and worst assignment and working conditions
+# Stage 2: Best/worst assignments and working conditions
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
-
-**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-foreman`, 365 days. **Stage verdict: Partially functional (FOR-02 Low).** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Allowlist | FOREMAN_TASK_ALLOWLIST (delegation.ts:428-439): water_round/water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check | source-verified | nine chore kinds published |
-| Allowlist enforcement | foremanCanAssign (:441-443) used in assign_task (tools/registry/labor.ts:~1163) | source-verified | rejects non-allowed kind for a foreman manager |
-| Blocklist | FOREMAN_BLOCKED_OPERATIONS = [spray, harvest] (:446); foremanCanAssignOrder (:455) | source-verified | enforced in delegateWorkOrder (:653) and operatorQualifiedForOperation (scheduler/index.ts:308) |
-| Fatigue/hours | updateWorkerDay (labor.ts:112-132); workerAvailable (:270) | source-verified | same fatigue and 1.5x shift gate as other hired hands |
+| Allowlist | `FOREMAN_TASK_ALLOWLIST` (`delegation.ts:428-439`), `foremanCanAssign` (`:441-443`) | source-verified | consumed by `assign_task` (`tools/registry/labor.ts:1163`), **not scheduler** (FOR-02) |
+| Blocklist | `FOREMAN_BLOCKED_OPERATIONS = ['spray','harvest']` (`:446`), `foremanCanAssignOrder` (`:454-455`) | source-verified | enforced in `delegateWorkOrder` (`:622`) and `operatorQualifiedForOperation` (`scheduler/index.ts:308`) |
+| Rejection code | `FOREMAN_NOT_AUTHORISED` (`delegation.ts:304`, `:622`) | source-verified | specific, non-destructive |
+| Hours/fatigue | `updateWorkerDay` (`labor.ts:112-132`), `workerAvailable` (`:270-277`) | source-verified | foreman hours/fatigue accrue like any hired hand |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | `assign_task`, `delegate_work_order` registered once in their registries. |
+| Reachable | Valid employed foreman + allowed task/operation; blocklist checked before binding. |
+| Executed | Dispatcher → handler → `foremanCanAssign` / `foremanCanAssignOrder` → task or work-order mutation. |
+| Effective | Allowed chores persist as tasks; spray/harvest delegation refused. |
+| Observable/recoverable | Rejection names the blocklist/code; reassign to owner or another hand recovers. |
+| Settled/durable | Tasks and seams persist through Night. |
+| Repeatable/economical | Deterministic checks; no run executed. |
 
 ## Stage-specific trace
 
-The allowlist is enforced at the `assign_task` tool layer while the blocklist is enforced in both the delegation handler and scheduler qualification. Both gates are live, not notices.
+The allowlist covers `water_round`, `water_rounds`, `records_filing`, `parts_run`, `forage_cut_check`, `feeding_assist`, `fence_patrol`, `ditch_mowing`, `lane_culvert_check` (`delegation.ts:428-439`). The prompt says the allowlist is enforced in the scheduler; source shows it is enforced in the `assign_task` tool handler (`tools/registry/labor.ts:1163`) while the scheduler enforces only the blocklist (`scheduler/index.ts:308`). Both gates are live — FOR-02 is an attribution drift, not a dead mechanic.
 
 ## Stage findings and fixes
 
-- FOR-02 (Low): prompt says allowlist is enforced in the scheduler; source enforces it in tools/registry/labor.ts assign_task, while scheduler enforces the blocklist. Fix prompt wording at the two cited symbols.
+FOR-02 (Low). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: `assign_task` with an allowed chore and a foreman manager succeeds.
+- Negative: spray/harvest delegation returns `FOREMAN_NOT_AUTHORISED` with unchanged work orders.
+- Probe status: **not run**.

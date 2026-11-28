@@ -1,19 +1,33 @@
 # Verification — `flower_seed_and_plugs`
 
-All rows re-derived from current `src/`. No runtime probe, test suite or live provider was run.
+All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
 
-| Symbol | Location | Live caller / status | Class |
+## Symbol / live-caller verification
+
+| Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| `loadProductCatalog` / `ProductCatalogSchema` | loader.ts:33,216; products.ts:177,211 | catalog load | source-verified |
-| `CROP_IDS` / `FLOWER_CROP_IDS` | schemas.ts:43,68 | crop validation | source-verified |
-| flower seed SKUs | catalog/data/products/seed.json | `order_input` product lookup | source-verified |
-| `seedPopulationForCrop` / bands | seed-populations.ts:168-177,224 | crop-completion.ts:943 (canola only) | source-verified |
-| `varietiesForCrop` / `rankVarietiesCanonical` | varieties.ts:189,278 | registry-work-order-planting.ts:59,1297 | source-verified |
-| `placeInputOrder` / `deliverDueInputOrders` | input-market.ts:532,976 | inputs.ts / market-system.ts:715 | source-verified |
-| `mintOrderedSeedLot` / `relicenseSeedLot` | input-market.ts:475,465 | order delivery / relicensing | source-verified |
-| `requireSeedInventoryForPlantOrder` | input-market.ts:1297 | registry-work-order-planting.ts:33 | source-verified |
-| `seedCostCentsPerAcre` / `grossRevenueCentsPerAcre` | economics.ts:76,59 | cropEconomicIndicators | source-verified |
-| `buildObservation` | observe-views.ts:2353 | observation path | source-verified |
-| `assertStateInvariants` | state/invariants.ts:104 | tick/effects | source-verified |
+| seed.json flower SKUs | catalog/data/products/seed.json | 17 SKUs incl. 2 flower (counted) | source-verified |
+| FLOWER_CROP_IDS / CROP_IDS | catalog/schemas.ts:68 | catalog/crops.ts:144,219 | source-verified |
+| SEED_POPULATION_BANDS (flowers) | catalog/seed-populations.ts:168-177 | w3-read-tools; plant order | source-verified |
+| seedPopulationForCrop | catalog/seed-populations.ts:224 | w3-read-tools.ts:380 | source-verified |
+| createCropStand | engine/phenology.ts:352 | crop-completion.ts:1012 | source-verified |
+| varietiesForCrop / rankVarieties | engine/varieties.ts:189,198 | plant completion | source-verified |
+| placeInputOrder / deliverDueInputOrders | engine/input-market.ts:532,976 | order_input | source-verified |
+| mintOrderedSeedLot / isSeedProductId | engine/input-market.ts | delivery | source-verified |
+| requireSeedInventoryForPlantOrder | engine/input-market.ts:1297 | plant gate | source-verified |
+| seedLotPlantingEligibility | engine/varieties.ts:333 | activation | source-verified |
+| seedCostCentsPerAcre / grossRevenueCentsPerAcre | catalog/economics.ts | settlement | source-verified |
+| TOOL_REGISTRY / availableToolsForState | tools/registry.ts:578,714 | dispatcher | source-verified |
+| postLedgerEntry / assertStateInvariants | ledger.ts:141; state/invariants.ts:106 | settlement | source-verified |
 
-**Non-claims.** No plug SKU or flower variety claimed to exist. No population-to-stand claim. No dispatcher success or bunch-basis profit claim. Intermittent unreadable files were retried; no absent-symbol claim rests on a failed read.
+## Claim classification summary
+
+- **source-verified:** all stage facts, findings and line citations in this folder.
+- **committed-artifact:** none relied on as proof of current behavior.
+- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
+- **historical:** prior audit content treated as unverified and rewritten from source.
+
+## Explicit non-claims
+
+- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
+- No claim of flower_seed_and_plugs-attributable profitability for seed 1001 or any other seed.

@@ -1,7 +1,12 @@
-# Stage 4 — Colony poisoning (beekeeper coordination)
+# Stage 4 — Colony poisoning (beekeeper coordination / bloom spray)
 
-**Intent.** `spray_adjacent` exposure in `createApiarySystem` must damage colony strength and honey gain.
+**Intent.** `spray_adjacent` exposure in `createApiarySystem` should damage colony strength and honey gain (`lat.md/livestock.md#Apiary`).
 
-**Source-verified chain.** `bees.ts:1021-1051` rolls drift when: `(placement === 'spray_adjacent' || siting.code === 'SITING_SPRAYER_ROUTE')`, an active spray order on the field, not already exposed that day, **not coordinated**, and `uniform(...) < driftProbability`. On hit: `lastDriftExposureOrdinal` set, `driftHealthLoss = rules.spray_drift_health_loss_points` (catalog 5), health reduced at `:1143-1148`, and `beekeeperFallout` standing hit accrued (`:1042-1050`). Honey gain is reduced through `forageWeather * (1 - sitingHazard)` (`:1123`) and `nectarFlow` scaled by `(1 - sitingHazard)` (`:1103-1113`); `sitingHazard` for spray-adjacent is 0.15 (`:1053-1055`, `apiary-quality.ts:705-714`).
+**Source-verified [S].** `bees.ts:1021-1051` rolls drift once per day; on exposure it applies `spray_drift_health_loss_points` health loss and a `beekeeperFallout` standing hit, and reduces placed-hive honey via the siting/health multipliers (`:1052-1115`). Siting hazard from `assessHiveSiting` (`apiary-quality.ts:675-725`) also debits `colonyHealthPerDay`.
 
-**Verdict:** colony damage and honey loss are real. The trigger is narrow (exact placement/seam + active spray order + roll), so a careless spray beside an unregistered hive can escape harm — see stage 3 fix.
+**Runtime probe [R].** `beekeeperFallout({hivesAdjacent:true, bloomSpray:true, coordinated:false})` = `{standingHit:12, feeDockShare:0.25}` — a real cash/standing consequence, not a notice.
+
+**Findings.**
+- **Medium (F36-02) [S]** — poisoning only reaches colonies carrying the adjacency label; a `near_bloom` colony next to a sprayed field is not poisoned. **Fix:** geometry-based exposure for all placements.
+
+**Resolved:** `spray_adjacent` exposure damages colony health and honey gain — confirmed live.

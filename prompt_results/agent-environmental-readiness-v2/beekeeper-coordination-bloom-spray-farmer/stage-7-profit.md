@@ -1,11 +1,13 @@
-# Stage 7 — Profit (beekeeper coordination)
+# Stage 7 — Profit (beekeeper coordination / bloom spray)
 
 **Intent.** A fixed-seed 365-day year should reward coordinating and punish careless bloom spraying.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20` seeds 1–3 all `profitable:false`; `mechanicScenarios:47+` have no spray-coordination/beekeeper scenario. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has `standing` but it is a static neighbour-standing patch (`:80-87`), not a simulated notice-vs-no-notice season. No paired `notify`/no-notify apiary season with NAV/profit deltas is published.
+**Source-verified [S].** Coordination changes pollination settlement fee through `(1 - beekeeperFallout.feeDockShare)` (`bees.ts:1529`) and standing via `buyerStanding`; honey gain is affected by drift health loss (`bees.ts:1041-1051`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has a static `standing` patch but no coordination lens.
 
-**Runtime probe.** Pure functions only: `beekeeperFallout` coordinated vs not, and `driftDepositionFactor` aligned vs opposed. No full season was run (Bun unavailable; no provider invocation).
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
 
-**Finding (High).** No fixed-seed season proves coordination pays at the NAV/profit level. **Fix:** add a `beekeeper_coordination` careful/control driver that runs the same seeded year with `manage_sprayer action:notify` on every bloom spray versus none, and publish profit deltas plus standing and honey-loss totals.
+**Findings.**
+- **High (F36-01) [S]/[C]** — no published fixed-seed proof that coordination beats careless spraying; no `beekeeper_coordination` counterfactual. **Fix:** add a careful/control coordination lens with NAV/profit deltas.
+- **Medium (F36-02)/(F36-03) [S]/[R]** — adjacency labeling and boolean colony dose blunt the profit signal for `near_bloom` hives and large apiaries. **Fix:** geometry exposure + graded hazard factor.
 
-**Verdict:** per-event economics are live; season-level payoff unproven.
+**Resolved:** coordination is mechanically consequential (not cosmetic) — the gap is proof-of-profit and signal fidelity.

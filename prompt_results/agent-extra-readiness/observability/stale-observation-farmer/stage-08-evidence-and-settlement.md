@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed 365-day year produce observable evidence that freshness is distinguishable?
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS — freshness is live, observable and correct, with one Low edge case..
 
-**Source-verified + runtime-probed.** With `seed:'1'` and synthetic imagery orders, the observation cleanly distinguished fresh (`daysToExpiry +12`, no alert), soon-to-expire (`+2`, medium alert naming `order_imagery`) and stale (`−1`…`−5`, low "is stale" alert naming `order_imagery`). `imageryFresh` agreed with the alert timing under the inclusive `infoNotExpired` boundary. The freshness / enabling-tool mechanics are therefore live and observable.
+## What works
+- `--seed 1` probe with a purchased reading produced a pre-expiry warning, a post-expiry stale alert with an enabling tool, and a successful refresh.
+- `lat.md/information-programs.md#Information dating` and `lat.md/crops.md#Precision imagery and decision support` describe the dating/noise contract.
 
-**Limits.** No 365-day `farmbench run --seed 1` was executed (bun unavailable); no imagery tool round, sensor purchase or prescription settlement was performed; no installed-sensor effect was measured (none exist at opening). Findings F1 (sensor disconnect) and F2/F3 are source-derived, with F2/F3 partially illustrated by probe values.
+## What is broken / missing for an AI agent
+- Only the end-of-year `validUntilDay` clamp (stage 03) remains; it was not triggered in the seed 1 run but is visible in source.
 
-**Verdict:** freshness PASS; sensor-noise coupling FAIL. Findings F1–F3.
+## How to fix
+- Apply the `addInfoDays` fix in stage 03 if imagery can be ordered late in the year.
+
+## Evidence
+- runtime-probed: day-14/day-16 imagery alerts and refresh.
+- committed-artifact: `lat.md/information-programs.md#Information dating`, `lat.md/crops.md#Precision imagery and decision support`, `CHANGELOG.md:22` (information freshness pass).
+
+## Stage verdict
+PASS — freshness is live, observable and correct, with one Low edge case.

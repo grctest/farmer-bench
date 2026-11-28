@@ -1,16 +1,20 @@
-# Stage 7: Catalog and tool wiring
+# Stage 7: Catalog and tool wiring — The flower-cull-compost farmer
 
-Status: **Flower-cull product absent; sale channel present; nearest owners named.**
+**Stage verdict: dead-missing.** There is no flower-cull product or compost feedstock record; the nearest owners are the existing `cut_flowers` lot seam and the manure/compost path.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance` describes product records; `lat.md/flowers.md#Ornamental flower enterprise#Markets and settlement` names the flower sale seam.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `markets.json` has no cull outlet after the d65e9624e removal; `src/farmbench/catalog/schemas.ts:68` defines `FLOWER_CROP_IDS = ["cut_flowers","sunflower_flowers"]`, and `src/farmbench/engine/flower-contract.ts#isFlowerLot` identifies lots by product id or ornamental handling class.
+- **source-verified:** `src/farmbench/engine/manure-storage.ts#buildCompostPile` is the nearest compost owner; no flower-cull feedstock source is wired (F-02).
+- **runtime-probed:** cull lots were injected as `productId:"cut_flowers"`, `grade:"cull"`, `handlingClass:"ornamental"` and were refused by sale and donation; no dedicated cull product is needed for the boundary to hold.
 
-## What the source shows
-- No flower-cull product exists in catalog product files; `flower_cull` exists as a sale channel in `markets.json`.
-- Nearest verified owners: `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (cull haircut), `src/farmbench/engine/flower-contract.ts#FLOWER_GRADES`, `src/farmbench/engine/manure-storage.ts#buildCompostPile`, `src/farmbench/engine/waste-system.ts#WASTE_DUTY_KINDS`. `flowerLotGrade` (`src/farmbench/engine/flower-quality.ts:195`) has zero callers. Verdict: **partial**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60b.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; no cull product or compost feedstock record
+- Source symbols inspected: `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS`, `src/farmbench/engine/flower-contract.ts#isFlowerLot`, `src/farmbench/engine/manure-storage.ts#buildCompostPile`, `src/farmbench/catalog/data/markets/markets.json`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

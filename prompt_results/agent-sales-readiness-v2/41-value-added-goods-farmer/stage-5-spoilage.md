@@ -1,29 +1,9 @@
-# Stage 5: Spoilage
+# Stage 5 — Spoilage
 
-Does `EXPIRED_PRODUCT` reject an out-of-date lot before any cash is posted?
+**Works (source-verified).** `gradedLotSaleGate(state, lot, clock)` (`src/farmbench/engine/value-added-processing.ts:332-340`) returns `EXPIRED_PRODUCT` for a persisted `gradedSpoiled` lot and `WITHDRAWAL_ACTIVE` for an active withdrawal, reading only persisted fields so a caller cannot clear a hold through sale arguments. Batch spoilage is checked separately: `markets.ts:144-148` returns `EXPIRED_PRODUCT` when the lot's origin batch is `spoiled`, before any `sellSpotLot` call. So a spoiled batch genuinely cannot mint cash.
 
-## Design intent
+**Broken / missing (finding F-01, MEDIUM).** `markets.ts:171-179` maps the result of `finishedGoodSaleGate` to `WITHDRAWAL_ACTIVE` or, for *any* other block, `RESIDUE_REJECTED`. Because a graded-spoiled lot yields `EXPIRED_PRODUCT` from `gradedLotSaleGate`, the sale returns `RESIDUE_REJECTED` instead of the code the agent (and prompt) expects. The sale is still blocked (no cash), but the reason is wrong, so an agent may attempt a residue-clearing tool that cannot fix expiry.
 
-lat.md/compliance-trade#Food safety: shelf life and spoilage rejection block a sale.
+**Fix.** Preserve `EXPIRED_PRODUCT` in the mapping at `markets.ts:173-179` (e.g. `saleBlock === 'EXPIRED_PRODUCT' ? 'EXPIRED_PRODUCT' : 'RESIDUE_REJECTED'`) and add a test asserting the code for a `gradedSpoiled` lot.
 
-## Source-verified evidence
-
-- `advanceProcessingNight` (`value-added-processing.ts:824-895`, called by `src/farmbench/engine/labor-system.ts:84,691`) marks a batch `spoiled` when `now >= producedDay + shelfLifeDays` and posts a cash-neutral inventory/loss haircut.
-- `sellFinishedGoodLot` rejects any finished lot whose batch has `spoiled === true` with `EXPIRED_PRODUCT` before `sellSpotLot` (`:144-148`).
-- But `gradedLotSaleGate` (`value-added-processing.ts:332-358`) also returns `EXPIRED_PRODUCT` for a `gradedSpoiled` graded crop lot, and `sellFinishedGoodLot` remaps every non-withdrawal block to `RESIDUE_REJECTED` (`markets.ts:171-179`), so a spoiled graded lot is rejected with the wrong code.
-
-## Verdict
-
-PARTIAL — true finished lots are rejected with `EXPIRED_PRODUCT`; graded spoilage is mislabelled.
-
-## Finding (MEDIUM)
-
-A graded spoiled lot is blocked but reports `RESIDUE_REJECTED` instead of `EXPIRED_PRODUCT`, so an agent cannot distinguish spoilage from a residue hold.
-
-**Evidence:** value-added-processing.ts:332-339; markets.ts:171-179
-
-**Fix:** Map `saleBlock === 'EXPIRED_PRODUCT'` to `EXPIRED_PRODUCT` in the `sellFinishedGoodLot` branch (keep `WITHDRAWAL_ACTIVE` as is).
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/compliance-trade.md` (shelf life / food safety), `lat.md/marketing-channels.md`, `lat.md/error-model.md`.

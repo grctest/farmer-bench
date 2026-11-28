@@ -1,19 +1,14 @@
-# Stage 08 — Profit, invariants and repeatability — fertilizer-p2o5 / fertilizer-k2o
+# Stage 08 — Profit, invariants and repeatability (P2O5/K2O)
 
-**Verdict: Not verifiable (source-only).**
+**Intent.** Reconcile a fixed-seed year's cost vs yield/quality gain including runoff loss; repeat a second season.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Item | Current source | Evidence |
 |---|---|---|
-| Purchase/expense posted once via ledger | source-verified | input-market.ts:764+; crop-operations.ts settlement |
-| Invariants checked each tick | source-verified | state/invariants.ts:104,175 via tick.ts:103 |
-| Fixed-seed profitability for this input | not established | no runtime season executed |
+| Costs | catalog purchase + application posting | source-verified |
+| Benefit/loss | yield sufficiency + runoff loss | source-verified |
+| Persistence | soil pools/inventory persist | source-verified |
+| Invariants | `assertStateInvariants` | source-verified |
 
-## Trace
+**Economic result: Not verifiable.** No fixed-seed dispatcher run was executed; one seed/reference margin cannot establish entity profitability. Technical support: **Partially functional** (F-I1, F-I2, F-I4). **Evidence matrix:** channels [source-verified Pass]; persistence [source-verified Pass]; invariants [source-verified Pass]; profitability [not probed — Not verifiable].
 
-- Purchase posts cash/expense once; application posts the consumed-lot expense to the `fertilizer` account and credits inventory; both survive the tick. `assertStateInvariants` validates inventory/soil bounds and fertilizer work-order product ids (state/invariants.ts:756).
-- Reference basis: removal roughly 0.40 P2O5 and 0.30 K2O per corn bushel.
-- **Technical support:** Partial (guard-rail gaps F-I1/F-I2). **Economic viability:** Not verifiable — no fixed-seed run quantified the yield/quality gained against purchase cost.
-
-No runtime probe; no terminal-state claim.
+**Findings:** F-I5 (Medium). **Regression:** + margin reconciles to ledger; - negative inventory/cash rejected.

@@ -1,16 +1,16 @@
 # Stage 4 — Drying
 
-**Verdict: Works.** The agent can burn fuel to hit a target moisture; drying mutates moisture/quantity/grade and posts cost, with a real fuel gate.
+**Verdict: works, with one fuel-accounting seam.** The agent can burn fuel to hit a target moisture; drying mutates moisture/quantity/grade and posts cost, with a real fuel gate when a dryer exists. **[source-verified]**
 
 **Design intent.** `lat.md/crops.md` expects drying to be a priced decision, not free.
 
-**Source-verified trace (S).**
-- `drying.ts#estimateDrying` (`:132-190`) computes hours from `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500` (`:55`), `MAX_DRYER_BUSHELS_PER_CALL = 5000` (`:62`) and `dryerBatchFuelGallons` (`:538-560`) with `DRYER_FUEL_GALLONS_PER_BU_PER_POINT` (`:71`).
-- `dryGrainLot` (`:436-493`) applies the estimate to a lot; `planDryerBatch` (`:590`) and `registry/storage.ts` dry-batch dispatch (`:707`, `:790-935`) cap throughput, debit `storage` and credit `cash` for drying cost, separately post `dryerFuelLedgerLines(fuelCostCents)` (`:891-898`), and refuse `NO_DRYER_FUEL` with `enablingTool:'refuel_generator'` when persisted `fuelGallonsAvailable` is short (`:843-856`).
-- Forged dryer args are ignored; result reports `dryingTempSource:'persisted_dryer_state'` and `ignoredArgs` (`:817-825`, `:824`).
+**Current source trace.**
+- `drying.ts#estimateDrying` (132+) uses provisional capacity/cost constants and `#dryerBatchFuelGallons` (538); `#dryGrainLot` (~436-493) applies the estimate to a lot.
+- `tools/registry/storage.ts#dryBatch` (~790-935) caps throughput, debits `storage` and credits `cash` for drying cost, posts separate fuel ledger lines, and refuses `NO_DRYER_FUEL` with `enablingTool:'refuel_generator'` when persisted `fuelGallonsAvailable` is short (~843-856).
+- Forged dryer args are ignored; results report `dryingTempSource:'persisted_dryer_state'` and `ignoredArgs` (~817-825). `heatDamageShare` is read at ~92/731/818/929/965.
 
-**Runtime probe (R).** Not run for stateful drying (requires `bun`/fixture); formula constants read from source. Heat-damage helper was probed (stage 5).
+**Runtime probe.** Not run for stateful drying (needs a `FarmState` fixture and `bun`); constants read from source. **[source-verified]**
 
-**What works / gaps.** Real fuel and cash settlement, capacity and fuel gates, and anti-forgery. Gap: `NO_DRYER_FUEL` only applies when a persisted dryer exists; without one, `fuelCostCents = 0` (`:859`) so a no-dryer farm gets a free dry-down — a possible economy seam worth noting.
+**What works / gaps.** Real fuel and cash settlement, capacity and fuel gates, anti-forgery. Gap: at `tools/registry/storage.ts` (~756, ~859) `fuelCostCents = persistedDryer === undefined ? 0 : dryerFuelCostCents(fuelGallons)`, so a farm with no persisted dryer dries at zero fuel cost and has no effective air temperature for heat damage. **[source-verified]**
 
-**Fix.** If dryers are meant to be required, return `NO_DRYER` when `persistedDryer === undefined` instead of treating fuel as free (`tools/registry/storage.ts#dryBatch`, around `:859`).
+**Fix (Low).** Return `NO_DRYER` with an enabling tool (`build_dryer`/equivalent) or supply an engine-owned default dryer profile in `dryBatch`.

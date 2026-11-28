@@ -6,20 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Per-field revision | record_crop_plan | Handler forwards only plan fields; no amend/supersedes | `recordCropPlan` supports amend but never receives it | n/a | plan seam | result lacks revision | n/a | field-work.ts:1261, crop-plan.ts:40 | source-verified |
-| Whole-farm rebase | record_farm_plan amend:true | farmPlanToolEntries | `recordFarmPlan` validates prior plan | n/a | variance rebaselined | variance readout | n/a | farm-plan.ts:94,172 | source-verified |
-| Actual vs plan divergence | get_field_budget, get_field_status | Plans are assumption-only | `latestCropPlan` vs settled stand | Completion | stand/history truth | n/a | no settlement from plan | crop-plan.ts:303 | source-verified |
+| Per-field plan replacement exists in engine | n/a (engine) | `recordCropPlan` supports amend/supersedes | engine can revise | n/a | plan seam | n/a | n/a | crop-plan.ts#recordCropPlan | source-verified |
+| Public per-field handler omits amend | `record_crop_plan` | field-work handler sends no amend | no revision exposed | n/a | n/a | n/a | n/a | field-work.ts:1357-1373 | source-verified |
+| Whole-farm re-baselining is public | `record_farm_plan amend:true` | forwarded to `recordFarmPlan` | supersedes link created | n/a | farm-plan seam | n/a | n/a | farm-plan.ts:46 | source-verified |
+| Actual planting diverges transparently | reads | history vs plan both exposed | n/a | n/a | plan + history seams | n/a | n/a | crop-plan.ts, field-history.ts | source-verified |
 
 ## Complete source trace
 
-`record_farm_plan amend:true` re-baselines whole-farm variance and satisfies the plan invariant (`lat.md/agent-readiness.md:79`). The per-field `record_crop_plan` handler does not forward `amend`/`supersedes`, so a mid-season crop-plan change cannot replace a prior field plan (R-04). Divergence between actual planting and the filed plan is transparent because budgets are assumption-only and settlement reads the stand, not the plan.
+The engine `recordCropPlan` supports amendment and `supersedes`, and the whole-farm `record_farm_plan amend:true` path re-baselines transparently. The public per-field `record_crop_plan` handler, however, forwards only budget fields, so an agent cannot revise a filed field plan (R-04). Plan vs actual history are both readable, so divergence is transparent once reality intrudes.
 
 ## Stage findings
 
-- R-04: per-field amendment is not exposed.
+- R-04: `record_crop_plan` does not forward `amend`/`supersedes`.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

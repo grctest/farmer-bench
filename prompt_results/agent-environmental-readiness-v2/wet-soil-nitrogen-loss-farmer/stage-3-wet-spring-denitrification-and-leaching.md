@@ -1,10 +1,13 @@
 # Stage 3 — Wet-spring denitrification and leaching
 
-**Verdict: FUNCTIONAL for simulation; NOT reachable as a managed decision lever (wet-spring retention is advisory).**
+Saturated conditions must actually remove nitrate from the pool.
 
-- Denitrification: `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` (`:844-892`) returns `rate(0.04) × nitrate × exp(0.08(T−15)) × anaerobicFactor²`, gated at WFPS onset 0.5 / full 0.75 (`DENITRIFICATION_ONSET_WFPS`:451, `FULL_WFPS`:452). `updateSoilWithFlux` passes **pre-drain** WFPS (`:544-577`) so infiltrated rain and ponding count before gravity drainage — exactly the saturated-window mechanic.
-- Leaching: `leachingFactor = min(0.15, drainage/50)` and `leachingKgHa = (nitrate − denitrification) × factor` (`soil.ts:562, 579-582`). Both losses debit pools through `applyNutrientFlux` and are returned in `nitrogenProcessFlux` (`:583-611`), a real state mutation.
-- **Finding:** `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention` (`:32-50`, 25% fall / 8% otherwise loss scaled by spring rain, +10 with inhibitor) is only called by `fallNitrogenAssessment` (`src/farmbench/engine/nutrient-recommendations.ts:344-377`) — an advisory. The fertilize work order calls `fertilizerNutrientApplication` with **three arguments** (`src/farmbench/engine/crop-operations.ts:259-263`), leaving `nitrogenRetentionFactor` at its default of 1 (`fertilizer.ts:32-37`). A timed spring plan therefore does not change the applied N actually retained.
-- **Finding:** observation reports only mineralization and denitrification (`observe-views.ts:1866-1885`); leaching is missing even though `SoilUpdateResult.nitrogenProcessFlux` carries it (`soil.ts:78-82`).
+**Design intent:** `lat.md/crops.md#Soil` documents mineralization/leaching; `lat.md/nutrient-herd-detail.md#Timing and retention` requires wet-spring retention to matter; `lat.md/weather.md#Daily weather` supplies saturation inputs.
 
-Design intent: `lat.md/nutrient-herd-detail.md#Timing and retention`; `lat.md/crops.md#Soil`.
+**What works (source-verified):** `updateSoilWithFlux` computes denitrification from pre-drain WFPS and leaching from leachable nitrate (`soil.ts:544-610`) and returns `{ mineralizationKgHa, denitrificationKgHa, leachingKgHa }` in `nitrogenProcessFlux` (`:78-82,609`). `dailyDenitrificationLossKgHa` is also exposed by `get_nitrogen_balance` (`observability.ts:2425-2437`). N sufficiency gates growth (`agronomy.ts:1510`).
+
+**What is broken (source-verified, High):** wet-spring retention is half-wired. `registry-work-orders.ts:1295-1297` now stores `nitrogenRetentionFactor: fallNitrogen.retentionFactor` in work-order effect data, but `crop-operations.ts:261-265` calls `fertilizerNutrientApplication(productId, rateLbPerAcre, areaFraction)` with three arguments and never reads the stored factor; `fertilizer.ts:36` therefore defaults it to 1. `wetSpringRetention` (`nutrient-timing.ts:32`) remains advisory (validity/metamorphic only). A careful spring application cannot retain N against wet loss (F-1).
+
+**What is broken (source-verified, Medium):** observation publishes mineralization and denitrification but not `leachingKgHa` (`observe-views.ts:1907-1929`), even though the flux object contains it (`soil.ts:609`) (F-3).
+
+**Verdict:** losses are real; retention and leaching visibility are incomplete.

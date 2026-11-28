@@ -1,10 +1,17 @@
 # Aid and insurance
 
-Disaster aid, crop-loss notice and insurance windows are implemented as real gates with distinct rejection codes.
+Checks disaster-aid notice/document/acre gates, receivable lag and the 72-hour crop-loss window.
 
-- **S** `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (`:147`) checks event linkage, a 30-day notice clock, filed documents and an acre cap, returning a 45-day `dueDay`; input shape at `:117`. `src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries` exposes `claim_disaster_aid`.
-- **R** direct engine call with an unlinked event id → `{eligible:false, code:'UNLINKED_EVENT', paymentCents:0, dueDay:10}`; the helper also enforces `LATE_NOTICE`, `MISSING_DOCUMENT`, `UNVERIFIED_DOCUMENT`, `INVALID_ACRES` and `FUNDS_EXHAUSTED` by source inspection.
-- **S** crop-loss notice has a 72-hour window and a Dec-10 cutoff through `rmaClaimTimeliness` in `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`; `lat.md/information-programs.md#Insurance` documents it. Non-crop recovery is capped by `coinsurancePayoutCents`/`maxRecoveryCents`, so caller-minted losses are rejected (**STALE** earlier RF-17).
-- **S / finding** two aid paths remain (`apply_grant` programmes vs `claim_disaster_aid`) with different prerequisites; `UNLINKED_EVENT`/`INVALID_ACRES` collapse to `VALIDATION_ERROR` at the tool boundary. Finding EF-4 (Medium): unify on one `DisasterAidPolicy`, dedupe per `(eventId,fieldId,yearIndex)` and return distinct codes.
+## Documented intent
+- `lat.md/information-programs.md#Disaster aid`, `lat.md/finance.md#Receivables`: 30-day notice, documents, acre cap, 45-day lag; 72-hour crop-loss notice.
 
-Verdict: the gates work; path divergence and generic codes remain.
+## Current source
+- `evaluateDisasterAid` (`engine/disaster-aid.ts:147`) implements the rule set; `claim_disaster_aid` (`tools/registry/disaster-aid.ts:86`) calls it with distinct codes (`DISASTER_PREREQUISITE_MISSING`, `UNKNOWN_FIELD`, `ALREADY_FILED`, `VALIDATION_ERROR`). `[source-verified]`.
+- `apply_grant` (`tools/registry/programs.ts:252`) is a separate programme path with `VALIDATION_ERROR` for prerequisite failures; `log_loss_documents` anchors event/loss day/acres/documents. `[source-verified]` (`logistics.ts:2019`).
+- `profit-opportunities.ts:269` names `claim_disaster_aid` as an opportunity. `[source-verified]`.
+
+## Finding
+- **EF-4 (still open, Medium):** two aid paths with different prerequisite surfaces; codes are now distinct (earlier "generic codes" claim is **partly fixed**) but not unified on `evaluateDisasterAid`'s rule set. `[source-verified]`.
+
+## Verdict
+Aid gates: **pass**. Path unification: **gap**.

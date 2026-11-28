@@ -1,27 +1,28 @@
-# Stage 6 — No cash, only standing
+# Stage 6 — Payroll analogue: no cash, only standing
 
-**Verdict: Fully functional (product branch).** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Product branch: inventory only | `src/farmbench/tools/registry/community.ts:1281-1317` | source-verified |
-| Cash branch posts charity debit | `src/farmbench/tools/registry/community.ts:1346-1352` | source-verified |
-| NAV neutralisation | `src/farmbench/engine/scoring.ts:399-422` | source-verified |
+| Product donation posts no sale/receivable | `src/farmbench/tools/registry/community.ts:1281-1305` | source-verified |
+| Cash donation posts `charity` debit only | `src/farmbench/tools/registry/community.ts:1346-1352` | source-verified |
+| `buildSettlementTicket` never in donation path | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
+| Generic trade can mint a sale on same neighbour | `src/farmbench/tools/registry/community.ts:726-756` | source-verified |
+| NAV neutralizes donated points | `src/farmbench/engine/scoring.ts:400-422` | source-verified |
 
 ## Complete trace
 
-- Product donation reduces inventory quantity/value, writes a receipt and standing, creates NO ledger entry and NO receivable.
-- Cash donation is an expense (`charity`), not revenue.
-- `scoreFarmRun` subtracts donated points above neutral, so a gift books no NAV credit.
+- Donation handler debits inventory (product) or cash (cash gift), writes a `DonationRecord` and standing delta; no `sellSpotLot`/receivable is invoked.
+- `scoreFarmRun` subtracts `donationStandingPoints` so a donation gains no NAV credit; the split is undisclosed (NB-03).
+- FB-01 means the same neighbour can still be used as a cash sale outlet, collapsing the intended boundary.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- No cash or receivable minted by a product donation.
-- Inventory debit is matched by a genuine transfer record.
-- Cash gifts are an expense, not a sale.
+- No cash/receivable from donation — yes. Inventory debit matched by transfer — yes. No second sale via donation — yes; but generic trade path open — FB-01.
 
 ## Findings raised here
 
-- FB-02 (Medium)
+- FB-01 (High), NB-03 (Low).

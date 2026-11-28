@@ -1,30 +1,29 @@
 # Stage 2 — Housing and siting (best/worst)
 
-**Verdict: Mostly functional.** Density/welfare/water/ventilation are live; facility assignment rejects missing/full facilities. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-04 (no pre-purchase setback brief).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `HERD_HOUSING_CAPS.swine = 100` | `src/farmbench/engine/livestock-constants.ts:50-59` | source-verified |
-| Buy cap 100 authoritative + structure headroom | `registry-livestock-sales.ts:1472-1504` | source-verified |
-| Welfare from persisted housing, density, bunk/trough/creep, care | `src/farmbench/engine/livestock-welfare.ts:88-219` | source-verified |
-| Ventilation / water levers modify heat intake | `src/farmbench/engine/livestock-ration.ts:795-845` | source-verified |
-| Facility capacity check rejects over-full | `registry-livestock-sales.ts:1486-1504` | source-verified |
+| `HERD_HOUSING_CAPS.swine = 100`, 8-sow cap read at purchase/tick | `engine/livestock-constants.ts:56`, `registry-livestock-sales.ts:1315/:1458-1485` | source-verified |
+| Nonexistent/full facility rejected | `registry-livestock-sales.ts:1444-1504` | source-verified |
+| `herdWelfare` from persisted housing/density/ventilation | `engine/livestock-welfare.ts:88-133` | source-verified |
+| Ventilation/water levers change thermal outcome in-tick | `engine/livestock-ration.ts:800`, `engine/livestock-tick.ts:236-237` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `housing`/`housingId` on `buy_livestock`; facility rows in catalog; water quality/ventilation seams in livestock tools.
-- **Registration / availability.** Provider-visible buy and water/ventilation tools.
-- **Handler / engine mutation.** Species cap first, then structure headroom; welfare scores persisted housing kind, head/cap, trough spaces and creep warmth.
-- **Scheduler/Night caller.** `advanceHerdForTick` consumes density/heat; `herdWelfare` recomputed from state.
-- **Persisted state + invariants.** `herd.housingId`, `state.housings`, `herd.waterQuality`, `herd.creepZoneWarmed`; invariants bound head/reserves.
-- **Observation / alert.** `buildObservation` and `observe-alerts.ts` publish pen/housing issues with enabling tools.
-- **Ledger / NAV.** Housing capital in `state.structures`, counted once in NAV.
-- **Exact source symbols.** `HERD_HOUSING_CAPS` `livestock-constants.ts:50`; `herdWelfare` `livestock-welfare.ts:88`; `heatIntakeFactor` `livestock-ration.ts:800`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_livestock` facility arg; `husbandry_task`/`manage_livestock` water/ventilation levers.
+- **Registration/availability:** capacity checked by live caller; no caller-forged facility.
+- **Handler:** `buyLivestock` housing-type and structure headroom checks (`registry-livestock-sales.ts:1444-1504`).
+- **Engine mutation:** density/ventilation/water state → `heatIntakeFactor` → reserves/gain → health/welfare.
+- **Scheduler/Night:** nightly intake/health in `advanceHerdForTick` via `runTick`.
+- **Persisted state/invariants:** housing, head, ventilation/water state; `state/invariants.ts:104`.
+- **Observation/alert:** post-purchase welfare disclosures; no pre-purchase setback brief (SW-04).
+- **Ledger/NAV:** facility cost at purchase; no recurring capital post.
+- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:56`; `herdWelfare` `livestock-welfare.ts:88`; `heatIntakeFactor` `livestock-ration.ts:800`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- "8 L/head/day water" is catalog (`animals.json:104`) and `sizeWater` (`livestock-ration.ts:410`) uses it; ventilation/density/water levers change intake in the same tick (`:833-843`).
-- "Sited beside a well/downwind neighbour/sensitive crop" is covered by environmental setback tools, not by a swine-specific acquisition rejection — SW-04 (Medium).
+Caps enforced at buy and tick (pass). Full/nonexistent facility refused (pass). Welfare reads persisted state (pass). Well/neighbour/crop setbacks only in environmental tools, not at purchase (SW-04).

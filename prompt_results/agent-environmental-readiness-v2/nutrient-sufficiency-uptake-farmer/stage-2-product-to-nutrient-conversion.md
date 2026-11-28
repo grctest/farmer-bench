@@ -1,10 +1,11 @@
 # Stage 2 — Product-to-nutrient conversion
 
-**Verdict: EXPOSED, REACHABLE, FUNCTIONAL.**
+Fertilizer products must convert into real nutrient units added to the soil.
 
-- `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication:32-67` converts lb/ac to kg/ha and maps `fertilizer-n` → `nitrogenKgHa`, `fertilizer-p2o5` → elemental P via `p2o5KgHaToElementalPKgHa`, `fertilizer-k2o` → elemental K via `k2oKgHaToElementalKKgHa`; it validates product id, positive rate and area fraction `(0,1]`.
-- The fertilize work order calls it at `src/farmbench/engine/crop-operations.ts:259-263` with `(productId, rateLbPerAcre, order.acres / field.acres)` and applies the result through `soil.ts#applyNutrients` (`:636-645`), a real pool mutation. Split-N and urea-incorporation efficacy scale the N amount (`:246-273`).
-- `fertilise_field` is a registered tool with required args (`src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS:286-290`: field, product, rate) and a schema fallback key.
-- **Caveat:** the 4th parameter `nitrogenRetentionFactor` is always left at default 1 here (see [wet-soil N-loss stage 3](../wet-soil-nitrogen-loss-farmer/stage-3-wet-spring-denitrification-and-leaching.md)); conversion is live but wet-spring retention is not applied.
+**Design intent:** `lat.md/crops.md#Nutrients and fertilizer` states rate conversion is validated before pools are touched.
 
-Design intent: `lat.md/crops.md#Nutrients and fertilizer` — "Rate conversion is validated before any pool is touched."
+**What works (source-verified):** `fertilizerNutrientApplication` (`fertilizer.ts:32-67`) validates product ids and converts rates to N/P/K; the work order stores the product/rate (`registry-work-orders.ts:1281-1299`), and `crop-operations.ts:261-276` applies the result through `applyNutrients` (`soil.ts:636`), with split/incorporation efficacy folded in. Conversion is a real pool mutation.
+
+**What is broken (source-verified, Medium-High):** the work-order effect data now stores `nitrogenRetentionFactor` (`registry-work-orders.ts:1295-1297`) but `crop-operations.ts:261-265` calls the three-argument form, so `fertilizer.ts:36` defaults retention to 1. Converted N cannot be adjusted for wet-spring loss (F-1, shared with the wet-soil N-loss lens).
+
+**Verdict:** conversion is live and validated; retention is not applied.

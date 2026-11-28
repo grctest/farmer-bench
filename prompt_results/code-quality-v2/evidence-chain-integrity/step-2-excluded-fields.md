@@ -1,39 +1,10 @@
 # Step 2 — Excluded fields
 
-**Source-verified**: `src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS` (lines 28-70) and `#scoredAttemptCore` (lines 78-89).
+Evidence: **[SRC]**.
 
-## Correctly excluded
+- `scoredAttemptCore` (`manifests.ts:78-89`) projects only `SCORED_ATTEMPT_FIELDS`; `latencyMs`, `attemptWarnings`, `telemetryErrors`, `observerErrors`, and `contextError` are excluded. The doc comment at `:27` ("wall clock is excluded") is accurate for time but incomplete because an absolute path is environment-dependent. [SRC]
+- Still **bound** (finding 1): `archivePath` (`:63`), `archiveDigest` (`:64`), `harnessError`/`harnessErrors` (`:65-66`), `warnings` (`:67`), `operatorTelemetry` (`:68`), `seed` (`:33`), plus `preflight`, `requestCount`, `providerRetries`, `contextTokens`, `contextDegraded`, `modelSettings`. [SRC]
+- `season/attempt.ts:723-727` assigns `archivePath = join(opened.directory, 'archive.json')`; `opened.directory` derives from the operator `dataDir`, so the same scored outcomes on a different machine seal differently. [SRC]
+- `lat.md/code-quality-improvements.md:21` now states this split explicitly — the prior documentation finding is resolved. [SRC]
 
-`latencyMs`, `attemptWarnings`, `telemetryErrors`, `observerErrors`, `contextError` do **not** appear in `SCORED_ATTEMPT_FIELDS`, so they stay on the manifest without entering `contentHash`/`archiveSeal`. `createSeasonManifestBundle`'s `generatedAt` wall-clock timestamp is also outside the seal (only attempts are hashed).
-
-**Runtime probe**:
-
-```
-latency ignored: true
-warnings included: true
-```
-
-(two manifests differing only in `latencyMs` hash identically; differing `warnings` hash differently).
-
-## Included but questionable
-
-`SCORED_ATTEMPT_FIELDS` contains:
-
-- `archivePath` — assigned at `season/attempt.ts:723` as `join(opened.directory, 'archive.json')`, where `opened.directory` is `<dataDir>/runs/<provider>/<model>/<runId>` from `persistence/run-directory.ts#runDirectoryPath` (lines 36-50). This is an **absolute, operator-machine-specific path**.
-- `archiveDigest`, `harnessError`, `harnessErrors`, `warnings` (engine fallback diagnostics), `operatorTelemetry`, `seed`, `modelSettings`, `preflight`, `requestCount`, `providerRetries`, `contextTokens`, `contextDegraded`.
-
-**Runtime probe**: two otherwise-identical manifests with different `archivePath`/`archiveDigest` produce different `attemptContentHash` values:
-
-```
-with wallclock paths differ: true
-6b134899… vs 5e439a01… vs 5c4004fd…
-```
-
-## Assessment
-
-- No wall-clock value enters directly, so the literal "wall clock is excluded" statement in `SCORED_ATTEMPT_FIELDS`'s doc comment is defensible only if `dataDir` is identical everywhere — which it is not (settings resolves a platform/XDG default).
-- Including diagnostic arrays (`harnessErrors`, `warnings`, `operatorTelemetry`) means a retry that produces a different warning or telemetry count changes the scored-core hash even when the scored outcome is identical. `lat.md/code-quality-improvements.md#Determinism and canonical shape` explicitly excludes `attemptWarnings`, `telemetryErrors`, `observerErrors`, and `contextError` — but not these other diagnostic fields, so the docs are not strictly false; they are incomplete.
-
-## Proposed fix
-
-Split the manifest into a scored core (identity, outcome, score, nav, state hash, usage, committed seed, archive *root* digest) and evidence-only fields (paths, telemetry, warning/fault text). Use the relative archive path or omit it from the hash. Keep `sealManifestContentHashes` structure unchanged. This changes hashes when implemented, so it requires an explicit version bump and reference/golden regeneration — a separate authorized pass, not this audit.
+**Fix (finding 1)**: remove `archivePath`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry` from the scored core (bind the archive by its canonical `archiveDigest` or a relative path instead). This **changes hashes**: require a `CANONICAL_VERSION`/manifest-schema bump plus reference/golden regeneration in the same authorized change, and keep `lat.md/code-quality-improvements.md:21` in sync with the new list.

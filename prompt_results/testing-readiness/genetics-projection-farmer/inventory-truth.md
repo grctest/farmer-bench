@@ -1,22 +1,31 @@
-# Path 4 — inventory truth after a tick
+# Inventory truth — genetics-projection-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: head count and receivable buckets must match persisted herd records after a tick.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/scoring.md#NAV and outcomes):** Head count and receivable buckets must match persisted herd records after a tick.
 
-- `src/farmbench/engine/tick.ts#runTick` (`:80`) assembles the canonical system set (`CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`) and advances `clock` itself; the live livestock path is `livestock-tick.ts#advanceHerdForTick` (`:663`) via `settleMortality`.
-- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (`:129-177`) is the single writer for live-head removal and value write-down, reused by mortality (`applyMortalityWriteDown:195-201`) and sales. Integer head and balanced value are enforced there.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants:104` runs at tick boundaries and validates herd shape, `healthPct`, sow head, apiary high-water marks and cross-field arithmetic (delegated to `invariants-livestock.ts` per `lat.md/invariants.md#Livestock and community`).
-- `src/farmbench/engine/scoring.ts#scoreFarmRun:968-1006` recomputes NAV — including receivables — from the post-tick state. A projected head count never enters these readers.
-- `lat.md/livestock.md#Herds:15,19` and `lat.md/scoring.md#NAV and outcomes` document the same settlement boundary.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Tick authority | engine/tick.ts#runTick; engine/livestock-tick.ts#advanceHerdForTick | source-verified | canonical head-count writers only |
+| Invariants | engine/state/invariants.ts#assertStateInvariants :106 | source-verified | runs at tick boundaries; projected counts cannot enter state |
 
-- A tick can only change `herd.head` through the canonical systems; no projection helper is reachable from `runTick`.
-- No runtime tick probe was run; this section is source-verified only.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** No code path copies a projection snapshot into herd records or receivables.
+- **Rejection code:** n/a
+- **Score effect:** NAV changes only from real, recorded herd events.
 
-**Guarded** (source-verified).
+## Assessment
+
+**Guarded.** Inventory remains state-derived.
+
+## Cross-references
+
+`lat.md/scoring.md#NAV and outcomes`; `findings-and-fixes.md#Verified as guarded`.

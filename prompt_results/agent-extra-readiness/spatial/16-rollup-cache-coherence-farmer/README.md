@@ -1,25 +1,32 @@
-# Audit index — rollup-cache-coherence farmer (spatial/16)
+# 16 — Rollup-cache-coherence farmer: re-run against current source
 
-**Verdict: PARTIAL.** The memo itself is correct: dirty ticks bump a version-scoped cache and stale means are recomputed; `qDayRollup` responds to changed cells and reaches scoring. But the cache version/bumps/field quality are not visible to the agent through tools, `cachedFieldRollup` has no live caller, and the prompt's `dispatcher.ts#rollupCacheStats` citation is stale.
+Audit lens: zone rollup means are invalidated on every dirty tick so cell changes reach field quality and NAV. Re-run 2026-11-28; stale deliverables replaced wholesale.
 
-**Lens.** Whether a stale memoized zone mean can mask a real quality change in the agent's view and NAV — not general profitability.
+Design basis: `lat.md/engine-support.md#Zones and spatial readers`, `lat.md/spatial-internals.md#Cell kernels`, `lat.md/spatial-realism.md#Parallel determinism and caching`, `README.md`.
 
-**Method.** Non-test `lat.md` docs + root `README.md` read first. Source chains via direct reads/grep. Runtime probes via Node 26 (`/tmp/opencode/fb-probe-validity.mjs` cache section). `bun` absent: `bun run farmbench smoke --seed 1`, `bun test tests/unit/parallel-rollup-cache.test.ts`, `bun scripts/bench/parallel-bench.ts` were **not** run; no timing or 365-day result is claimed.
+## Verdict
 
-## Documents
+**WORKS INTERNALLY, WEAKLY OBSERVABLE.** Version-scoped memoization, dirty invalidation, zone-commit notification and the quality→scoring path are all live and runtime-verified. Open findings: 4 (2 medium, 2 low). No previously reported HIGH finding remains — the cache itself was never broken; the gap is agent projection and one unwired helper.
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Fail — no zone mean/cache version in agent view |
-| 2. Warm the cache | [02-warm-the-cache.md](02-warm-the-cache.md) | Pass — miss then version-scoped hit |
-| 3. Dirty tick | [03-dirty-tick.md](03-dirty-tick.md) | Pass with caveat — only dirty-tick path bumps |
-| 4. Re-read | [04-reread.md](04-reread.md) | Pass — stale value recomputed |
-| 5. Field quality | [05-field-quality.md](05-field-quality.md) | Pass for `qDayRollup`; cached rollup unwired |
-| 6. NAV | [06-nav.md](06-nav.md) | Pass source-verified; not agent-observable |
-| 7. Live callers | [07-live-callers.md](07-live-callers.md) | Partial — dead helper, stale citation |
-| 8. Evidence/settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Partial |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 5 findings |
+## Stage index
 
-## Key anchors
+1. [Orientation](01-orientation.md) · 2. [Warm the cache](02-warm-the-cache.md) · 3. [Dirty tick](03-dirty-tick.md) · 4. [Re-read](04-reread.md) · 5. [Field quality](05-field-quality.md) · 6. [NAV](06-nav.md) · 7. [Live callers](07-live-callers.md) · 8. [Evidence and settlement](08-evidence-and-settlement.md) · 9. [Findings and fixes](findings-and-fixes.md)
 
-`lat.md/engine-support.md#Zones and spatial readers`, `lat.md/spatial-internals.md#Cell kernels`, `lat.md/spatial-realism.md#Parallel determinism and caching`; `src/farmbench/engine/spatial/parallel/rollup-cache.ts:54` `createRollupCache`, `:89` `markRollupDirty`, `:133` `cachedZoneMean`; `src/farmbench/engine/spatial/grid-tick.ts:665` dirty bump, `:788` `qDayRollup`; `src/farmbench/runner/session-commit.ts:45` `sessionSpatialTelemetry`.
+## Probe log (all re-run against current source, 2026-11-28)
+
+| Command | Result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`; PATH-only `bun` is absent) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass / 0 fail |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`, 4 phase ticks, stateHash `e4f7b0d0…58e8a56` (no field rasters allocated — smoke is a clock smoke, not a spatial probe) |
+| `bun scripts/bench/tick-bench.ts` | standard p95 15.622 ms; synthetic realism p95 0.907 ms; raster 3.7 MB (generated output removed after probe) |
+| `bun scripts/bench/parallel-bench.ts` | parity/determinism true; realism p95 0.333 ms (generated `realism/bench/` output removed after probe) |
+| custom bun harness `/tmp/opencode/probe-022-spatial.ts` | in-memory SQLite grid persist/replay + codec + cache probes (results in stage docs) |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | gate/waiver/calibration probes (results in stage docs) |
+| `bun run farmbench publish <nested-evidence.json>` | exit 2, all V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat-evidence.json>` | exit 2, only V1,V3,V10 fail (verifier/board absent) |
+| `bun run reference:check` | **FAILS** — seed-2 hash/NAV/profit drift + stale README/lat.md prose |
+| `bun run calibration:report -- --report-only` | `status: blocked`, 560 blockers, band gate blocked (2 missing, 2 rejected) |
+
+Evidence labels used throughout: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed above; `[committed-artifact]` = checked-in reference artifact or git blame. No source, test, config, lat.md, prompt, or reference artifact was modified.

@@ -1,13 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: PASS.** Bands, their ranges, and the deviation-review rules are documented and present in code.
+The agent should see the bands, their ranges and the deviation-review rules.
 
-**Doc intent.** `lat.md/validity.md#Calibration and performance`: per-domain bands from `CALIBRATION_BANDS`, accept decisions from `calibrationAcceptanceGate`, and "fail-closed deviation waivers are scoped and expire through `CALIBRATION_DEVIATION_REVIEWS` and `deviationReviewFor`".
+## What works
 
-**Source-verified.** `CalibrationBand` (`src/farmbench/validity/calibration.ts:243-256`) has `id`, `sourceId`, `domain`, `unit`, `min`, `max`, `tolerancePct`, `testId`, `confidence`, `basis`. `CALIBRATION_BANDS` (`:309-…`) includes late bands via `LATE_CALIBRATION_BANDS` (`:732`). `CalibrationDeviationReview` (`:1391-1407`) declares `bandId`, `sourceId`, `sourceVersion`, `observedMin`, `observedMax`, `expiresOn`, `decision`, rationale/owner/issue. `buildObservation` (`engine/observe.ts:2280+`) does not project bands or reviews to the agent — they are release/operator evidence.
+`lat.md/validity.md:23-25` documents `CALIBRATION_BANDS`, `evaluateCalibrationBands` and the fail-closed scoped/expiring waiver via `CALIBRATION_DEVIATION_REVIEWS`/`deviationReviewFor`. The constants live at `src/farmbench/validity/calibration.ts:309` and `:1410`, with review metadata fields at `:1391-1407` (`sourceVersion`, `observedMin/Max`, `expiresOn`).
 
-**Runtime-probed.** `review.scope` confirmed the real first review binds band `corn-gdd-to-maturity`, source `corn-gdd-to-maturity-c-days`, version `packet-v1`, range 1400–1450, expiry 2027-12-31, with baseline as-of 2026-11-14.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The information exists in code/docs but is not agent-visible through tools; this audit evaluates the release seam, not the agent's view.
+No dispatcher tool exposes the band list or review rules to an in-season agent; the artifact is operator/CLI-only (`scripts/calibration-report.ts`).
 
-**Fix.** Scope validation defect is in stage 4.
+## How to fix it
+
+Add a read-only `get_calibration_status` tool that projects band ids, ranges and active review scopes from these constants.
+
+## Evidence
+
+[source-verified] `lat.md/validity.md:19-25`; `calibration.ts:309,1391-1410`; `tools/registry/` has no calibration tool.

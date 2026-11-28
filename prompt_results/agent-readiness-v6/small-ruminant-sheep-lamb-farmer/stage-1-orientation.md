@@ -1,6 +1,6 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
 
@@ -11,7 +11,7 @@ Stage verdict: **Partially functional**.
 | Gate | Evidence in current source | Class |
 |---|---|---|
 | Exposed | six named read tools registered once in their groups | source-verified |
-| Reachable | reads are phase '*' and provider-visible | source-verified |
+| Reachable | reads are phase `'*'` and provider-visible | source-verified |
 | Executed | handlers read persisted state | source-verified |
 | Effective | care-due and welfare views derive from herd state | source-verified |
 | Observable/recoverable | notices/deadlines with enabling tools | source-verified |
@@ -21,11 +21,11 @@ Stage verdict: **Partially functional**.
 ## Complete trace
 
 - **Public tool / action and schema:** `get_herd_status` (foundation.ts:112), `get_species_status` (species-husbandry.ts:77), `get_welfare_report` (animal-care.ts:753), `manage_predation` (predation.ts:27), `get_observation` (observe.ts:301), `get_profit_levers` (profit-levers.ts:20), all provider-visible reads.
-- **Registration and availability predicate:** Registered once each in their domain groups; `availableToolsForState` hides livestock mutation names until a herd exists, reads are phase `'*'`.
+- **Registration and availability predicate:** Registered once each; `availableToolsForState` hides livestock mutation names until a herd exists; reads are phase `'*'`.
 - **Handler:** Handlers project current state; `speciesChoreAlerts` and `careStatus` supply due reasons.
-- **Engine mutation:** No mutation; `buildObservation` projects herd care, notices, deadlines and opportunities.
+- **Engine mutation:** None; `buildObservation` projects herd care, notices, deadlines and opportunities.
 - **Scheduler / Night caller:** Read-only in all phases; no Night dependence.
-- **Persisted state and invariants:** Observation is rebuilt per round; `buildObservation` and `observe-views` carry per-herd care-due reasons and active events (observe-views.ts:2696).
+- **Persisted state and invariants:** Observation rebuilt per round; `buildObservation` and `observe-views` carry per-herd care-due reasons and active events.
 - **Observation / alert:** No ledger write; `get_nav_breakdown` is a separate read.
 - **Ledger / NAV / settlement:** Read-only, repeatable; economic lever list is advisory.
 
@@ -37,12 +37,12 @@ An agent with a sheep herd sees species detail kind, care-due reasons, welfare b
 
 ## Negative / guard path
 
-Due notices name an enabling tool only where a registered tool exists; `enabling-tool-integrity.ts#validateRegisteredToolReference` validates references pushed in at registry construction.
+Due notices name an enabling tool only where a registered tool exists; `enabling-tool-integrity.ts#validateRegisteredToolReference` validates references at registry construction.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. The shearing defects are raised in stage 5; see `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624` and `b22a8a34`). No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: `--seed 1` (recorded, not executed); ruleset `standard`; livestock detail `herd`; default/base opening; horizon 365 days (1460 ticks).

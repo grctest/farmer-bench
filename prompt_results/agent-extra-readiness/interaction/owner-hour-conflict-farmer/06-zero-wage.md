@@ -1,17 +1,20 @@
 # Stage 6 — Zero wage
 
-An unavailable owner must earn nothing from `offFarmWageCents` even if hours are supplied.
+Does an unavailable owner earn nothing from `offFarmWageCents` even if hours are supplied?
 
 ## Intent (docs)
 
-`lat.md/community-welfare.md#Owner wellbeing` — injury changes availability and therefore earnings.
+`lat.md/enterprise-economics.md#Ancillary income`: "an injured or ill owner stops the off-farm wage".
 
 ## Source-verified
 
-- `engine/ancillary-income.ts#offFarmWageCents:98-107` returns `0` immediately when `ownerAvailable === false` (`:105`), otherwise `Math.round(offFarmHours × wageCentsPerHour)`.
-- In `record_ancillary_income` the helper is called with the live `ownerAvailable` at `finance.ts:2107-2111`, so an unavailable owner's wage contribution to `grossCents` is zero.
-- However, wage-only calls by an unavailable owner are rejected earlier at `:1959-1968`, so the zero-wage branch is not what protects that path — the early rejection is. For custom-work calls, `grossCents` uses `units × rateCents` (`ancillaryIncomeCents` at `:2112-2117`), which is **not** zeroed by unavailability; only the wage component is.
+- `src/farmbench/engine/ancillary-income.ts#offFarmWageCents:98-107` returns 0 when `ownerAvailable === false`. **[source-verified]**
+- Live caller: `finance.ts#record_ancillary_income:2117-2121` passes `ownerAvailable`, so the wage term is zeroed on the real path. **[source-verified]**
+
+## Runtime probe (seed 1) — [runtime-probed]
+
+`offFarmWageCents(10, 5000, false) → 0`.
 
 ## Verdict
 
-**Partially functional.** The helper honors unavailability, but on the live tool path its zero branch is redundant for wage-only work and does not zero custom-work earnings (F3).
+**Works for wages.** The helper zero branch is redundant on the wage-only path because the tool refuses first (F4, Low), but the arithmetic contract holds.

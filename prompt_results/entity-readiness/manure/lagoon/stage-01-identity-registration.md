@@ -1,25 +1,31 @@
-# Identity and registration — Manure lagoon (`lagoon`)
+# Stage 1 — Identity and registration — Manure lagoon
 
-Evidence matrix (stage 1 of 9). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `lagoon`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| Registry entry for kind | `MANURE_STORAGE_KINDS.lagoon = { label: "Lagoon", overflowFineCents: 18_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACIT... | source-verified | present |
-| Capacity bound `MAX_MANURE_FACILITIES=12` | manure-storage.ts:95, :312 | source-verified | present |
-| Profile/duty tables name entity | manure-application.ts:37-66; waste-system.ts:552-604 | source-verified | S/MANURE_PROFILE_BANDS load lagoon" is one-third accurate (**source-verified**). |
-| Read surface | tools/registry/manure-storage.ts:70-103; compliance.ts:665; operations.ts:71 | source-verified | status/MMP/waste present; scouting absent |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
-- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
-- **Engine mutation:** entity Manure lagoon (`lagoon`): `MANURE_STORAGE_KINDS.lagoon = { label: "Lagoon", overflowFineCents: 18_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.lagoon = 0.8` (`:266-272`). `registerManureFacility` accepts `kind:"lagoon"` through `manage_manure action:register` (`tools/registry/manure-storage.ts:48`).
-- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
-- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
-- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
-- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
-- **Evidence class:** source-verified throughout; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Exposed | `manage_manure` / `action: register`, generated closed schema from `TOOL_ARG_KEYS_BY_NAME['manage_manure']` (action, facilityId/facility_id, kind, capacityKg)`, domain `field_work`, phase `M/A/E`; one registry entry (`tools/registry/manure-storage.ts:27-69`), provider-visible, no placeholder. | source-verified |
+| Reachable | `availableToolsForState` filters by phase and domain prerequisite (`tools/registry.ts:714-731`); registration needs only cash ≥ `capacityKg × 0.8c` and a unique id; no certification gate. | source-verified |
+| Executed | Handler normalizes aliases via `stringArgAny`/`numberArg` and calls `registerManureFacility` (`manure-storage.ts:296-344`); rejects duplicate id `ALREADY_CONTAINED`, over-cap `RECORD_CAP_EXCEEDED` (MAX_MANURE_FACILITIES = 12), bad capacity `VALIDATION_ERROR`, no cash `INSUFFICIENT_FUNDS`. | source-verified |
+| Effective | Stores `{kind:lagoon, capacityKg, levelKg:0, conditionPct:100}`; posts one `storage` debit and `cash` credit via `pay` (`:205-252`); NAV-neutral until structured. | source-verified |
+| Observable | `manage_manure action:status` publishes capacity, level and `daysToFull` (`tools/registry/manure-storage.ts:70-103`); `manureAlerts` publishes fill alerts (`manure-storage.ts:942-1029`). | source-verified |
+| Settled | Ledger/cash posted once; `assertManureStorageState` requires unique ids, kind in the three-kind table and 1 ≤ level ≤ capacity (`invariants-extra.ts:1129-1188`). | source-verified |
+| Repeatable | Registration is idempotent-safe by duplicate rejection; a second registration of the same id is non-destructive. | source-verified |
 
-## Stage-specific trace — identity
-- `registerManureFacility` (`manure-storage.ts:291-338`) rejects duplicate id (`ALREADY_CONTAINED`), >`MAX_MANURE_FACILITIES = 12` (`RECORD_CAP_EXCEEDED`), non-finite capacity <1 (`VALIDATION_ERROR`) and insufficient cash (`INSUFFICIENT_FUNDS`). Registered record: `{id, kind, capacityKg, levelKg:0, conditionPct:100}`.
-- `get_mmp_status` (`tools/registry/compliance.ts:665-685`) projects `manureManagementStatus`; `get_waste_status` (`tools/registry/operations.ts:71`) and scouting do **not** read `manureStorage` (**source-verified**: no `manureStorage` reference in any `scout*` tool). `manage_manure action:status` is the facility read surface.
-- `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) keys only swine_liquid_pit, beef_solid_feedlot, dairy_liquid_slurry, poultry_dry_litter; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) keys 11 duties and has `manure_storage`, not `lagoon`. The prompt clause "MANURE_STORAGE_KINDS/WASTE_DUTY_REGULATIONS/MANURE_PROFILE_BANDS load lagoon" is one-third accurate (**source-verified**).
+## Findings touching this stage
+
+- **M-03 (Medium, open)** — Facility condition never decays; NAV carries full registration cost indefinitely. Fix: Add a bounded condition decay for `manureStorage.facilities` in a Night pass, or document the no-wear policy and lock the NAV basis explicitly in `lat.md/environmental-systems.md`.
+- **M-04 (Medium, open)** — No scouting/status surface beyond `manage_manure action:status`. Fix: Add facility fill/days-to-full to `scout_field`, or document `manage_manure action:status` as the sole facility read in `lat.md/environmental-systems.md`.
+- **M-05 (Low, open)** — Storage invariant hardcodes facility/windrow/haul caps. Fix: Import the named constants into `invariants-extra.ts` and add a bounded feedstock-vs-facility mass-reconciliation check.
+- **M-06 (Low, open)** — Prompt identity premise is stale: facility, species and duty tables are distinct. Fix: In audit prompts and facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for lagoon, with `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` identified as separate species and duty tables.
+
+## Source anchors
+
+- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (lagoon: 18,000c fine, 0.8c/kg capacity)
+- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
+- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.

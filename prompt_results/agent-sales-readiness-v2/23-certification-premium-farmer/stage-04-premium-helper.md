@@ -1,24 +1,27 @@
-# Stage 4: Premium helper
+# Stage — Premium helper
 
-**Auditor question.** Find live callers of certificationPremiumPct; does it multiply a settled price?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-The published premium percentage must increase cash, not just appear in a readout.
+Does `certificationPremiumPct` multiply a settled price?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/certifications.ts#certificationPremiumPct` (`:223`) is called by `resolveCertificationSale` (`:960` with `requireRecords:true`) and is re-exported publicly (`public/engine.ts:357`). `resolveCertificationSale` is called by `tools/registry/markets.ts:609`, `market-channels.ts:916`, `markets-tool-sell-spot.ts:336`, `tools/livestock/registry-livestock-sales.ts:716` and `markets-specialty.ts:1710`; each multiplies the engine quote by `(1 + premiumPct/100)` — e.g. `registry-livestock-sales.ts:975-980` and `markets-tool-sell-spot.ts:562`.
+`src/farmbench/engine/certifications.ts#certificationPremiumPct:223`; sale handlers at `registry-livestock-sales.ts:977`, `markets-specialty.ts:1727`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Artifact-backed: mechanic scenario `certification_welfare_sale` reports `targetAccount:'cash'`, `targetValueFlowCents:46000`, `ledgerBalanced:true` with `apply_certification` → `get_welfare_report` → `sell_spot` (seed 1). Not re-run by this audit.
+## Verified result
 
-## Verdict
+WORKS — the pct is multiplied into payable cents on five live sale paths.
 
-**WORKS — the premium is multiplied into a real cash posting on every sale path.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

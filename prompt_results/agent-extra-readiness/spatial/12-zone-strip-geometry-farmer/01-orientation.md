@@ -1,10 +1,13 @@
-# 1 — Orientation (seed 1)
+# Stage 1 — Orientation
 
-The agent sees zone acres via `get_field_status(include_zones:true)` and grid geometry via `get_grid_status`, but not the strip row ranges that connect them.
+Under `--seed 1` the agent sees each field's acres indirectly (zone tools) and grid geometry via `get_grid_status`, but not strip row ranges or headland rows. `[SOURCE][RUNTIME]`
 
-- `[PROBE]` `bun run farmbench smoke --seed 1` → 4 phases, day 2 / morning / tick 4, `stateHash e4f7b0d0…` (standard, no grid). A seed-1 `realism_v1` run had `F-001`, 200×809 cells, one zone `Z-01` of 40 acres.
-- `[SOURCE]` `src/farmbench/tools/registry/observability.ts#get_field_status:435-490` emits zone rows (`id`, `acres`, soil/stand summary) when `include_zones !== false`; `src/farmbench/tools/registry/grid.ts#get_grid_status:143-180` emits `grid` geometry and `liveGrid.cellM/checksum/zoneMoistureMm`. Neither exports each zone's `startRow/rows/cols` strip.
-- `[SOURCE]` `zoneStripsForField` (`grid-tick.ts:316-367`) computes those strips internally and the tool calls it at `tools/registry/grid.ts:56` only to compute `zoneMoistureMm`; the strip objects are discarded.
-- `[SOURCE]` `lat.md/spatial-realism.md#Field zones:13` documents acres→full-width row strips with largest-remainder rounding and tail headland.
+## What is exposed
 
-**Works:** acres and grid dimensions are separately observable. **Broken for an agent:** it cannot see or audit the acreage→row mapping that determines its zone rollups. **Fix:** include `strips: zoneStripsForField(...)` and `coveredCells` per zone in `get_grid_status` rows.
+- `get_grid_status` (`tools/registry/grid.ts:78-183`) returns `grid.cellM`, width/height cells, `chunkCells`; it computes strips at `:56` but exposes none of their ranges. `[SOURCE]`
+- Zone acres are available through `src/farmbench/tools/registry/observability.ts#get_field_status(include_zones:true)` and `#get_zone_detail`, built by `src/farmbench/engine/zone-observability.ts:143-226`. `[SOURCE]`
+- `bun run farmbench smoke --seed 1` [RUNTIME] → 4 phases; seeded field `F-001` has one zone `Z-01`.
+
+## Verdict
+
+PARTIAL (F2) — add `{startRow, rows, cols, coveredCells}` and `headlandRows` to the tool payload.

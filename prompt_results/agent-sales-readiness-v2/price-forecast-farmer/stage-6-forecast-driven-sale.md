@@ -1,25 +1,17 @@
-# Stage 6 — Forecast-driven sale
+# Stage 6 — Forecast-driven sale — price-forecast farmer
 
-CONFIRMED GAP: no sale handler reads a forecast submission..
+**Status: GAP — no sale path reads a forecast submission.**
 
 ## What works
+- An agent can act on a forecast as a decision: read the calibration, then choose when to call `sell_spot`. `sell_spot` settles at the engine quote through `spotQuoteForLot`. (**source-verified**)
+- Advice signals do have a bounded sale bridge (`adviceSalePriceMultiplier`), but that is a different information channel (see the advice pack). (**source-verified**)
 
-- Advice signals can move a spot sale (`markets-tool-sell-spot.ts:129-155,558-575`) — but via `signalRef`, not a forecast.
-- Marketing plans are stored and scored for coherence/acres/shares (`marketing-plan.ts:createMarketingPlanRecord/evaluateMarketingPlan`), with target price validated but not used in settlement.
+## Broken / missing
+- `forecastSubmissions` readers are limited to info-state/info-economy/info-value (`engine/info-state.ts`, `tools/registry/info-economy.ts`, `tools/registry/info-value.ts`); `sell_spot` reads only `signalRef` (`tools/registry/markets-tool-sell-spot.ts:129-155`), not a forecast id. Marketing plans are explicitly intent records (`lat.md/marketing-channels.md#Marketing plans`). (**source-verified**)
+- The named suspect seam is therefore only half-resolved: price forecasting is live, but the "forecast-driven sale" loop the prompt describes has no tool or state seam. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Recursive search finds `forecastSubmissions` readers only in `info-state.ts`, `info-economy.ts` (count/submit/calibration) and `info-value.ts`. No handler in `tools/registry/markets.ts` reads a submission; `sell_spot` accepts `signalRef`, never a forecast id.
-- `targetPriceCentsPerUnit` is validated/stored but not consumed by `evaluateMarketingPlan` or any sale path.
-
-## How to fix
-
-- Add `sell_on_forecast` that reads a submission and band, compares with `spotQuoteForLot`, defers or sells, and writes the forecast id into the ledger memo.
+## Fix
+- Add a bounded `sell_on_forecast` tool that resolves a fresh submission's target day/price against `spotQuoteForLot` and returns an enabling suggestion or a scheduled sale — never a caller-set price — or relabel the mechanic as measurement-only in `lat.md`.
 
 ## Evidence
-
-- Source-verified: recursive symbol search across `src/`; `markets-tool-sell-spot.ts:129-155,558-575`; `marketing-plan.ts:299-367`.
-
-Lens: Documented price forecasts with intervals and forecast-driven selling versus weather-only forecast variables.
-
-Persona: Seed-1 agent submitting price forecasts with intervals, reading calibration and selling early or late on the forecast.
+- `engine/info-state.ts#ForecastSubmission`; `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` signalRef path; absence of any forecast consumer in sale paths (source-verified search).

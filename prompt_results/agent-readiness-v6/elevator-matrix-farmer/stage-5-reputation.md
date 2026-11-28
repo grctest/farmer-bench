@@ -1,41 +1,29 @@
-# Stage 5: Reputation
+# Stage 5 — Reputation (elevator-matrix farmer)
 
-Trace sale/default/delivery-miss effects into buyer standing, price and terms and verify a missed window changes later settlement rather than only emitting a notice.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_market_standing` (market-channels.ts `markets/*`), `get_reputation` (community.ts `community/*`); `recordSaleReputation` (reputation.ts:245), buyer-standing.ts price/terms multipliers.
+Sale/default/delivery-miss effects reach buyer standing, price and terms, and a missed window changes later settlement through live settlement calls (V30-01 fixed).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | market-channels.ts#marketChannelsToolEntries; community.ts#communityToolEntries | source-verified | Pass |
-| Executed | reputation.ts#recordSaleReputation:245 via buyer-standing.ts:144/finance.ts:222 | source-verified | Pass |
-| Effective | buyer-standing.ts:111-117 → settledLotPriceCents | source-verified | Pass |
-| Missed-window effect | market-system.ts#deliveryMissPenaltyCents:729 | source-verified | Pass |
-| Observable | get_market_standing | source-verified | Pass |
-| Settled/durable | Night fund posting | source-verified | Pass |
-| Dead seam | elevator.ts:1198 | source-verified | V30-01 |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_market_standing` (`*`) | `market-channels.ts:311` | source-verified |
+| `get_reputation` (`*`) | `community.ts` | source-verified |
+| Standing effects | `reputation.ts#recordSaleReputation:245` / `#getReputationScore:152` | source-verified |
+| Price/terms in settlement | `logistics.ts:1662-1665`; `market-sale-paths.ts#settledLotPriceCents:205` | source-verified |
+| Miss penalty | `market-system.ts#deliveryMissPenaltyCents:729` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_market_standing` (`*`), `get_reputation` (`*`)
-- **Registration and availability predicate:** Both read tools phase `*` with active domain.
-- **Handler / dispatcher validation & normalization:** Standing accessor blends reputation and delivery misses (buyer-standing.ts:96-99).
-- **Engine mutation:** Sale and default events adjust reputation through `recordSaleReputation`/`adjustReputation`.
-- **Scheduler / Night caller:** Miss funds settled by market-system Night.
-- **Persisted state and invariants:** Standing values bounded and persisted.
-- **Observation / alert / recovery:** Standing readouts expose penalty, blacklist and enabling tools.
-- **Ledger / NAV settlement:** Penalty debits receivable/cash through settlement.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** two read tools, `phase:'*'`.
+- **Registration & availability:** `market-channels.ts`/`community.ts`; no phase lock.
+- **Handler:** read standing/reputation; no mutation.
+- **Engine mutation:** sales/misses call `recordSaleReputation` and update buyer standing.
+- **Scheduler/Night caller:** Night delivery-miss handling updates standing (stage 6).
+- **Persisted state/invariants:** standing persists across ticks/year.
+- **Observation/alert:** standing disclosed by read tools.
+- **Ledger/NAV settlement:** standing multiplier reaches posted price via `applyReputationTermsToSettlement` (V30-01 fixed).
+- **Exact source symbols:** `reputation.ts#recordSaleReputation/#getReputationScore`, `logistics.ts:1662`, `market-system.ts#deliveryMissPenaltyCents`.
 
-## Findings raised here
-
-- V30-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** The prior dead-helper gap is resolved; reputation is live in settlement.

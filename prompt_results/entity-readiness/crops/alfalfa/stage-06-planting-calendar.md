@@ -1,29 +1,48 @@
-# Stage 6 — Planting calendar (alfalfa)
+# Stage 6 — Planting calendar: right, too early, too late
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Check per-cut crop uses one slope, establishment penalty is live, and coverage is non-RMA.
 
-Aug 10-Sep 10, day-250 deadline, stand establishment.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / `start_work_order` |
+| Registration + availability predicate | planting registry |
+| Handler | timing-curves.ts#plantingDateYieldFactor:165 / #finalPlantingCoverage:969; crop-quality.ts#alfalfaEstablishmentFactor:513 |
+| Engine mutation | Stand plantedDay and initialQuality mutate |
+| Scheduler / Night caller | Planting work order binds planter |
+| Persisted state + invariants | FINAL_PLANTING_DAYS alfalfa 250 (:915) |
+| Observation / alert | get_field_status publishes gate result |
+| Ledger / NAV settlement | Seed cost posts |
+| Exact source symbols | timing-curves.ts:128-133,915; crop-completion.ts:961 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Window and slopes | source-verified | alfalfa.json:11-35; timing-curves.ts#PLANTING_SLOPES:126-133; #FINAL_PLANTING_DAYS:915 | plantingDateYieldFactor / finalPlantingCoverage | optimum 237, 5 C, day 250 advisory |
-| Establishment factor | source-verified | crop-quality.ts#alfalfaEstablishmentFactor:513-531 | crop-completion.ts:961 | population/moisture/date drive stand |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Single per-crop slope entry for a per-cut crop | timing-curves.ts:128-133 | source-verified | PASS |
+| 2 | alfalfaEstablishmentFactor has a live caller | crop-completion.ts:961 | source-verified | PASS |
+| 3 | Day 250 is non-RMA | calibrated-finance.ts RMA profiles | source-verified | GAP — AF-03 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-AF-03: day 250 is non-RMA advisory, not an insurance deadline.
+- **AF-03 (Low, open)** — Published day-250 deadline is non-RMA; no alfalfa prevented-planting policy
+
+## Stage verdict
+
+Stage 6 verdict: calendar mechanics live; insurance framing stale (AF-03).

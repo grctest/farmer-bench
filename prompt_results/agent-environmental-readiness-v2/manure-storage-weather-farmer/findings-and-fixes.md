@@ -1,27 +1,36 @@
-# Findings and fixes — manure storage weather
+# Findings and fixes — manure storage-weather (current source)
 
-All items are **source-verified**; no runtime probe was executed (`bun` unavailable in this shell).
+Severity-ranked. Evidence: `[source-verified]` (file/symbol + live-caller chain), `[runtime-probed]`, `[committed-artifact]`.
 
-## HIGH-1 — Finished compost never consults the state-issued winter variance
+## F1 — MEDIUM: pooled night fill split evenly across facilities
 
-`src/farmbench/engine/manure-storage.ts#applyFinishedCompost` line 847 uses the legacy calendar predicate `isWithinProvisionalWinterManureBan(clock.day)` and applies a flat `efficacyFactor *= 0.5` plus a `manure_window` violation. The calibrated authority `src/farmbench/engine/manure-application.ts#manureWinterSpreadAssessment` and the persisted-variance check `#manureVarianceActive` have no live caller on this path — their only consumer is `src/farmbench/tools/registry/manure.ts:447-482` for ordinary `apply_manure`. `lat.md/environmental-systems.md#Manure storage and valorization` explicitly promises the variance exemption for compost, so documentation and source disagree.
+`advanceManureStorageNight` divides the herd-pool delta by facility count instead of allocating by capacity or herd linkage, so multi-facility farms get wrong per-facility fill even though the total is conserved. [source-verified]
 
-**Fix:** in `applyFinishedCompost`, derive `animalUnitCapacity` via `manureStorageAnimalUnits(state)`, call `manureVarianceActive(state, clock.yearIndex)`, pass both (plus any state-derived snow/frozen inputs) to `manureWinterSpreadAssessment`, and gate the cut/violation on `assessment.prohibited`. Keep the function's signature free of a caller variance boolean.
+- Evidence: `src/farmbench/engine/manure-storage.ts:459-466` — `generation = manureReconciliation(state).fillKg / current.facilities.length`; `drawdown` similarly divided. `lat.md/environmental-systems.md#Manure storage and valorization` promises design-capacity tracking. [committed-artifact]
+- Fix: allocate `fillKg` to facilities pro-rata by `capacityKg` (or by an explicit facility→herd binding), and apply `appliedTodayKg` to the facility named on each application record.
+- Verified fixed? No.
 
-## MEDIUM-2 — Published daily generation is not the Night settlement input
+## F2 — LOW: `status` omits explicit fill fraction / freeboard / MMP cadence / turn-due fields
 
-`src/farmbench/engine/manure-storage.ts#dailyManureKg` (per-head calibrated sum) is surfaced as `dailyGenerationKg` in `registry/manure-storage.ts:78`, but `advanceManureStorageNight` lines 451-456 fill from `manureReconciliation(state).fillKg` (herd-pool delta clamped at zero). `dailyManureKg` only feeds `daysToFull` and the status row. An agent planning against the headline number will mispredict fill whenever the herd pool was already drawn down by field application.
+Stage 1 asks the agent to read these directly; the tool returns only alert IDs and raw kg. [source-verified]
 
-**Fix:** make the status's primary `fillKg` the reconciliation value (already published as `nightFillKg`) and label `dailyManureKg` strictly as `calibratedPerHeadEstimate`, or have `daysToFull`/status both call the reconciliation authority.
+- Evidence: `src/farmbench/tools/registry/manure-storage.ts:70-103` exposes `capacityKg/levelKg/daysToFull`, `dailyGenerationKg/nightFillKg` and `alerts: string[]`; the numeric detail lives in `manureAlerts` messages (`manure-storage.ts:942-1021`) and `mmpCadenceView`.
+- Fix: add `fillFraction`, `freeboardKg`, `mmpCadence: {...}` and `turnDue` arrays to the `status` data block using the existing helpers, so the enabling tool can be attached per field.
+- Verified fixed? No.
 
-## MEDIUM-3 — Winter weather does not reach winter spread gating
+## F3 — LOW: compost winter gate hardcodes `'farmbench'` seed
 
-`manureWinterSpreadAssessment` accepts `snowCoverCm` and `groundFrozen`, and `lat.md/weather.md#Daily weather` says frozen/wet days gate spreading. Its live caller (`registry/manure.ts:461-470`) supplies AU and day but no weather-derived snow/frozen state; `applyFinishedCompost` uses only a day range. The calibrated bands therefore run on calendar day, not on generated weather.
+The frozen/snow assessment behind finished-compost application uses `dailyWeather('farmbench', clock.day)`, diverging from the seeded season used by the run and by the rest of the storage system. [source-verified]
 
-**Fix:** derive snow/frozen inputs from `dailyWeather(seed, clock.day)` (temperature below freezing, precipitation as snowfall) at the `apply_manure`/`applyFinishedCompost` call sites, and pass them into the assessment.
+- Evidence: `src/farmbench/engine/manure-storage.ts:855`; contrast `labor-system.ts:935` which passes the session seed, and `manure-storage.ts:450-453` which receives `seed` for the compost RNG.
+- Fix: thread the Night `seed` (or `ToolInvocationContext.seed`) into `applyFinishedCompost` and pass it to `dailyWeather`.
+- Verified fixed? No.
 
-## LOW-4 — Status hides numeric fill fraction and freeboard behind alert prose
+## Now-fixed items (previous suspected seams resolved against current source)
 
-`registry/manure-storage.ts#status` publishes `capacityKg`/`levelKg`/`daysToFull` but encodes fill fraction and freeboard only in `manureAlerts` messages/ids (`manure-storage.ts:935-960`). An agent must parse alert strings to rank facilities.
-
-**Fix:** add `fillFraction` and `freeboardPct` numeric fields to each facility row in the `status` response.
+- **Night system is live:** `advanceManureStorageNight` called from `finance-system.ts:147`; fill, overflow fine and compost cure all mutate state. [source-verified]
+- **Single debit is enforced:** `storageDrawn !== true` filter in `appliedTodayKg` (`manure-storage.ts:440-443`) prevents double-charge. [source-verified]
+- **Export is at-most-once:** `saleSettled` lot retirement at `registry/manure.ts:59-79` pays zero on retirement and `ALREADY_SETTLED` on repeat; `haulManure` is the only writer (`manure-storage.ts:58,634,674`). [source-verified]
+- **Variance is state-issued:** `manureVarianceActive(state, clock.yearIndex)` gates the winter exemption; no caller boolean is read (`manure-storage.ts:854-870`). [source-verified]
+- **Per-head baselines feed volume:** `dailyManureKg` uses `calibratedSpecies`/`manureForDays` (`manure-storage.ts:419-427`). [source-verified]
+- **Tool is exposed/routed:** `manureStorageToolEntries` registered at `registry.ts:158`. [source-verified]

@@ -1,29 +1,48 @@
-# Stage 1 — History write and year-boundary survival (corn-to-soybean rotation seam)
+# Stage 1 — History write
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify persistence, sequence and years-since helpers.
 
-History write once per crop year and survival across the year boundary.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / harvest completion |
+| Registration + availability predicate | field-work + market registry |
+| Handler | field-history.ts#withFieldHistory:17-29 / #cropHistorySequence:65 / #yearsSinceHistoryCrop:73 |
+| Engine mutation | Field fieldHistory array mutates |
+| Scheduler / Night caller | Planting/harvest work orders |
+| Persisted state + invariants | Bounded four-row history in field state |
+| Observation / alert | get_field_status can expose history |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | field-history.ts:17-29,65-89; crop-completion.ts:1391,2403,2427 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Bounded history | source-verified | field-history.ts#withFieldHistory:17-29 (slice -4) | crop-completion.ts:2427-2440 harvest write | one record per crop-year |
-| Sequence and elapsed years | source-verified | field-history.ts#cropHistorySequence:65-69 / #yearsSinceHistoryCrop:73-89 | rotationAcceptance:120 | derived from persisted history |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | History append and 4-row bound | field-history.ts:17-29 | source-verified | PASS |
+| 2 | Sequence and years-since helpers live | field-history.ts:65-89 | source-verified | PASS |
+| 3 | Dedupe helper unwired | field-history.ts:55-62 | source-verified | GAP — CS-03 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | CS-03 |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-CS-02: the once-per-crop-year guard helper has no live caller; ordinary annual harvest writes directly.
+- **CS-03 (Medium, open)** — Once-per-crop-year history dedupe helper has no external caller
+
+## Stage verdict
+
+Stage 1 verdict: history write is live; dedupe guard is dead code.

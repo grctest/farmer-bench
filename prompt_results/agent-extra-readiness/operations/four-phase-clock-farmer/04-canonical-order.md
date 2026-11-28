@@ -1,23 +1,24 @@
 # 4. Canonical order — systems invoked in documented order
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/simulation.md#Tick ordering` — one choke point runs every phase tick in canonical order; `lat.md/architecture.md#Rulesets and comparability` — `runTick` throws on system-set divergence.
 
 ## Evidence
 
-- `src/farmbench/engine/tick.ts:26-43` — 16 slots from `clock` through `observation`.
-- `tick.ts:99-101` — `for (const system of systems) current = system.run(current, systemContext)`.
-- `tick.ts:130-149` — `validateSystemOrder` rejects unknown, duplicate or out-of-order systems.
-- `src/farmbench/engine/systems.ts#createStandardSystems` is the production assembler (`lat.md/simulation.md#Tick ordering`).
+- **source-verified** — `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` (16 slots: clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation); `runTick:99-101` iterates `systems` in order after advancing the clock at 95-98; `validateSystemOrder:130-149` rejects unknown/duplicate/out-of-order names.
+- **runtime-probed** — `CANONICAL_SYSTEM_ORDER.length === 16`; `runTick(state, [], {})` with no `expected` did not throw; `runTick(state, [], {}, ['clock'])` threw `tick systems must match the expected set exactly; missing [clock], extra []`.
 
 ## What works
 
-- The order is iterated on every tick and validated for ordering.
+The order is iterated on every tick and validated; exact-set comparison is live when a caller supplies `expected`.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Set-completeness is opt-in (FC-01).
+`assertSameSystemSet` is invoked only when `expected !== undefined` (`tick.ts:87-89`), so a caller can omit it and pass a subset silently (FC-01, Medium). This contradicts the unconditional wording in `lat.md/architecture.md#Rulesets and comparability`.
 
 ## Fix
 
-- Apply FC-01.
-
+Make `expected` mandatory for production callers or default it to `standardSystemNames` when omitted.

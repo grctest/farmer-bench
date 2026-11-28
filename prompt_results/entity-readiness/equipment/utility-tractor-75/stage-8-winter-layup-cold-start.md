@@ -1,4 +1,4 @@
-# Stage 8 — Winter lay-up and cold start — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 8 — Winter lay-up and cold start — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,29 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: lay-up cost 8,500¢ | `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1455` |
-| source-verified: Night lay-up applier | `engine/machinery-system.ts#applyMachineLayUp:1541` |
-| source-verified: cold-start risk 0.25 on summer diesel in freeze | `engine/machinery.ts#coldStartFailureRisk:1307` |
-| source-verified: cold loss ≤8%/night, ≤6 exposures | `engine/machinery.ts#machineColdExposureLossPct:1331; engine/machinery-system.ts#applyMachineColdExposure:1647` |
+| source-verified: lay-up cost 8,500¢ | `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS:1496` |
+| source-verified: `applyMachineLayUp` runs at Night in all rulesets | `engine/machinery-system.ts:520-529` |
+| source-verified: cold-start risk 0.25 with summer diesel in freeze | `engine/machinery.ts#coldStartFailureRisk:1307` |
+| source-verified: cold exposure up to 8%/night, ≤6 exposures | `engine/machinery.ts#machineColdExposureLossPct:1331` |
 
 ## Full implementation trace
 
-**Public tool/action.** `lay_up_machine` / `unlay_machine` (`machinery-logistics.ts:1117`, `:1344`), `refuel` with winter grade.
+**Public tool/action.** `lay_up_machine`, `refuel` (winter grade), `get_machinery_status`.
 
-**Schema/registration.** Lay-up schema admits `machineId`/`machine_id`, structure and grade aliases; one entry each.
+**Registration/availability.** Lay-up is phase-gated and posts the published cost once per request; winter diesel can be requested even with a full tank by swapping the load.
 
-**Availability.** Cash ≥8,500¢, serviceable machine, no active order and a covered shed are required; handler returns `UNKNOWN_MACHINE`/`INSUFFICIENT_FUNDS` specifically.
+**Handler → engine mutation.** `lay_up_machine` sets `layUpRequested`; the Night machinery pass calls `applyMachineLayUp` (with `applyMachineOdometer` and `applyMachineColdExposure`) unconditionally, charging `MACHINE_LAY_UP_COST_CENTS`. `coldStartFailureRisk` returns 0.25 for summer diesel in a freeze, and `machineColdExposureLossPct` caps loss at 8% per night for at most 6 exposures a year. These consume persisted diesel grade, freeze and exposure state, not a notice string.
 
-**Engine mutation.** `applyMachineLayUp` runs at Night (automatic in `realism_v1`, opt-in via `layUpRequested` in `standard`), posts 8,500¢ repairs↔cash, stamps `laidUp`/`layUpYearIndex` and uses `withRecomputedResale`. `applyMachineColdExposure` skips covered machines and caps at 6 exposures/year.
+**Scheduler/Night.** Night pass at `machinery-system.ts:520-529` is live in `standard` (the prior doc drift is fixed; see F-EQ-02 in `findings-and-fixes.md`).
 
-**Scheduler/Night.** `machineLaidUpForYear` removes a stored machine from capacity and binding until the year rolls over or `unlay_machine`.
+**Persisted state/invariants.** Lay-up stamp, diesel grade, exposure count and condition persist.
 
-**Observation.** `MACHINE_LAID_UP` maps to `unlay_machine`; `MACHINE_COLD_EXPOSURE` maps to `lay_up_machine` in `observe-alerts.ts`.
+**Observation/alert.** Status exposes cold-start risk; notices name `refuel` / `lay_up_machine`.
 
-**Ledger/NAV.** Storage prep posts once per machine/year; cold loss writes resale through the canonical helper.
+**Ledger/NAV/settlement.** Lay-up cash posts once; exposure loss changes condition/resale from state.
 
 ## Conclusion
 
-Storage prep, exposure cap and cold-start risk consume persisted state. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Lay-up and cold-start mechanics are wired and state-derived. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

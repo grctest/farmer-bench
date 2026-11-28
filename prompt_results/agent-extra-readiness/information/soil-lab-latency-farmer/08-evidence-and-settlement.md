@@ -1,20 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+## Contract
 
-Does the delayed, noisy value reach cash and state, rather than instant ground truth?
+Delayed, noisy value must reach cash/state rather than instant ground truth.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Soil testing:17-24` and root `README.md`: published helpers must have live callers and real settlement effects.
+Only the $15×composites fee reaches the ledger (`field-work.ts:839-855`, cash at `:881`). The credit path at `:901-907` is unreachable at submit, and no Night system consumes it. `get_soil_report` (`observe.ts:884-1016`) surfaces status, age, warnings, samplingConditions, credit and IDW as read-only data.
 
 ## Evidence
 
-- **Runtime-probed:** seed-1 submission: cash `10,000,000→9,997,000` (only the −3,000¢ fee), soil nitrate `95→95`; at availability day 3 the report publishes a 47.5875 kg/ha credit but no state/cash change occurs.
-- **Source-verified:** the only state writes from the tool are the ledger/fee, `field.soilTests` append, optional worker fatigue, and the (unreachable-at-submission) `applyNutrientFlux` block (`field-work.ts:790-832`). `interpolateSoilTestIdw` and `soilTestNitrateCredit` are read-only consumers in `observe.ts`.
-- **Source-verified:** `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:26-44` has no soil-test settlement system; `src/farmbench/persistence/snapshot-storage.ts` persists soil tests via `state_json` only.
-- **Verified non-finding:** the "credit applied before availability" seam alleged in older folders is absent from current source (Stage 3); it is replaced by the "credit never applied after availability" defect.
+- **runtime-probed:** seed 1 submit changed cash only by the fee; credit application value 0.
+- **source-verified:** tick system list and absence of a settling system.
 
 ## Verdict
 
-**Broken for value capture.** The information is observable and correctly delayed, but its economic effect is a fee; delayed value never settles. Finding F3 in [findings-and-fixes.md](findings-and-fixes.md).
+**Broken — [S1](findings-and-fixes.md):** season-level evidence is the fee plus advisory text, not a settled nutrient/NAV effect.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

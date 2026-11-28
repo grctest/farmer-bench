@@ -1,25 +1,34 @@
 # Stage 9 — Interaction with the enterprise it serves (irrigation pivot)
 
-The asset's output is consumed by downstream settlement; claims are limited to the path this entity directly depends on.
+At least one applicable gate is incomplete; see the findings below.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Storage capacity | source-verified | `engine/storage-logistics.ts:371-389` `storageCapacityAvailable` and `storedQuantityInStructure` bound lot intake; `engine/drying.ts:91,122` `safeStorageMoisture` gates wet lots. |
-| Failed bin spoilage | source-verified | `engine/infrastructure-assets.ts:691-719` `FAILED_BIN_SPOILAGE_STEP=0.25`; `failedStorageSpoilageFactor` is called by `engine/market-system.ts:388` and `tools/registry/storage.ts:1563`. |
-| Dryer | source-verified | `engine/drying.ts:55` `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR=500`; 0.02 gal/bu/point at `calibrated-livestock.ts#dryingFuelGalPerBuPerPoint`. |
-| Water to yield | source-verified | `engine/water-rights.ts:1077+` `applyIrrigateCompletion` updates field water; `engine/yield.ts:89` `waterStressFactor` is used by `engine/agronomy.ts:1435`. |
+| Crop water | source-verified | `yield.ts#waterStressFactor` (`:89`) consumes the field water balance that `irrigate_field` writes; no yield benefit without a run. |
+| Fallback | source-verified | `hire_contractor` provides capacity when the pivot is out of service. |
 
 ## Complete trace
 
-- **Executed** — completion hooks call the matching engine applier exactly once.
-- **Effective** — inventory/lot/field/herd state changes, not just a notice.
-- **Settled** — ledger entries post once; no grain, milk or stand is minted from a rejected action.
-- **Observable** — notices and status disclose capacity/spoilage/grade state.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Partially functional**
+## Stage-specific symbols
 
-Applicable findings: winter-fee.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **winter-fee** (Medium) — Field winterisation charges 6,000¢ and can complete without a pivot binding. Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Partially functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

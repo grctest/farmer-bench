@@ -1,13 +1,21 @@
-# Stage 6 — Observation
+# Stage 6 — Observation (seasonal predation)
 
-**Question:** do risk bands, introductions and hygiene alerts surface before losses?
+## Intent
 
-**Source-verified findings:**
-- `src/farmbench/engine/observe-views.ts:2200-2211` computes `predationRiskBand` from `herd.predation.events.length`: `≥3 → high`, `≥1 → medium`, else `low`. This is a **count of past events**, not the forward seasonal `predationRisk` used by the Night roll.
-- `src/farmbench/engine/predation.ts:440-464` already provides the correct `predationRiskView` (`nightlyRiskPct`, `peakDay`, `daysToPeak`) and `predationRisk` (`:364`) is the shared authority — but `observe-views.ts` does not import/call either.
-- `src/farmbench/tools/registry/predation.ts:119-127` exposes `manage_predation action=risk` with the forward view; `src/farmbench/tools/registry/foundation.ts:492-496` separately computes an event-count band for `get_herd_status` — a second, divergent projection.
-- `predationAlerts` (`predation.ts:739+`) and `manage_predation action=status` surface hygiene and event follow-up after the fact.
+`lat.md/tool-domains.md` intends risk bands, introductions and hygiene alerts to surface before losses, through one consistent projection.
 
-**Assessment (HIGH):** The passive band is reactive, so an agent relying on `get_observation` learns of risk only after kills have accrued. The correct forward signal is reachable only by an explicit, non-obvious tool call. This is the central readiness defect for this lens.
+## Verified implementation
 
-**Fix:** in `observe-views.ts`, replace the event-count band with `predationRiskView(state, seed)` mapping `nightlyRiskPct` to `high/medium/low`, and add `daysToPeak` plus active `fox_raid`/`wildlife` flags. Make `foundation.ts` reuse it.
+- `predationRiskBand` (forward) is published by `observe-views.ts:2249-2256`; `observe.ts:927-929` declares the fields. `source-verified`.
+- `manage_predation action=risk` emits a forward view (`tools/registry/predation.ts:119-127` → `predationRiskView`). `source-verified`.
+
+## Verdict
+
+**Partial.** Two gaps:
+
+- **F2 (MEDIUM):** `get_herd_status` still emits `predationRiskBand` from event counts (`foundation.ts:525-530`) while `buildObservation` uses `nightlyRiskPct` and `manage_predation risk` uses the full forward view. The same farm can read `low` in one tool and `high` in another. `source-verified`.
+- **F4 (LOW):** `fox_raid`/`wildlife` event flags are absent from observation (stage 3). `source-verified`.
+
+## Fix
+
+Centralize the band in one helper consumed by `observe-views.ts`, `foundation.ts` and `registry/predation.ts`; add the active event flags to the herd view.

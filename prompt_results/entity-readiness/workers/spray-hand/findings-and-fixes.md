@@ -1,21 +1,21 @@
 # Findings and fixes — Spray hand
 
-Evidence classes: every finding is **source-verified** unless marked otherwise. No runtime probe was executed; nothing here is claimed as runtime-probed.
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
-| ID | Severity | Finding | Source evidence |
-|---|---|---|---|
-| SH-01 | Low | `src/farmbench/engine/labor-management.ts` (American) does not exist; the live hiring authority is British `labour-management.ts` plus tool handlers. | `engine/labour-management.ts:22` |
-| SH-02 | Medium | Both earned certs can satisfy the `spray_hand` mapping without an assigned seam specialty, so 'requires specialty assignment' is not strictly true. | `engine/scheduler/index.ts:332-340` |
-| SH-03 | Medium | Weather/neighbour sensitivity are not all hard binding gates at the spray tool; some advisory reads exist. | `engine/scheduler/index.ts:270; tools/registry/community.ts:1629` |
-| SH-04 | High | Night −12 recovery is conditional; a working/overtime spray hand may not recover. | `labor-system.ts:1015-1025` |
-| SH-05 | Medium | Night settles to `wagesPayableCents`; cash only via `pay_payroll`. | `labor-system.ts:1052` |
-| SH-06 | High | No fixed-seed 365-day run authorized; spray-hand profitability unprobed. | `source-only` |
+| ID | Severity | Status | Evidence class | Finding | Source evidence |
+|---|---|---|---|---|---|
+| SH-01 | Low | open | source-verified (documentation drift) | `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; the single live hiring authority is `src/farmbench/engine/labour-management.ts` (British spelling) plus the tool handlers. Keep the old citation visible as drift. | `src/farmbench/engine/labour-management.ts:22,514,717` |
+| SH-04 | Medium | partially-fixed | source-verified | Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is still skipped for overtime workers (`cycle.overtimeHours > 0`), injured hands, and hands with outstanding `nightWorkExposure` (`+5` per exposure instead). The earlier claim that *any* booked order hours suppress recovery is fixed. | `src/farmbench/engine/labor-system.ts:876-893,1010-1044`; `src/farmbench/engine/labor.ts:104-108,143` |
+| SH-05 | Medium | open | source-verified | Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extendedSystems.labourManagement`, not posted; however injury comp claims are now posted to ledger/insurance at Night (a recently fixed nuance). | `src/farmbench/engine/labor-system.ts:1052-1056,1107-1154,1193-1221`; `src/farmbench/tools/registry/labor-payroll.ts:19` |
+| SH-06 | High | open | source-only | No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts are dated evidence, not proof of today's source. | `source-only; no runtime evidence` |
+| SH-02 | Medium | open | source-verified | Both earned spray certs satisfy the `spray_hand` mapping without an assigned seam specialty (`effectiveSpecialty` cert-equivalence), so 'requires specialty assignment' is not strictly true — certs alone can bind a spray order. | `src/farmbench/engine/scheduler/index.ts:332-341,372-377` |
+| SH-03 | Medium | open | source-verified | Weather/wind/hive/neighbour-sensitivity reads are partly advisory; not all are hard binding gates at the spray tool, so bad-condition assignment can be accepted with a penalty rather than a specific rejection. | `src/farmbench/engine/scheduler/index.ts:270-393`; `src/farmbench/tools/registry/community.ts:1629` |
 
 ## Fix proposals and regression scenarios
 
-- **SH-01** — Fix: Keep the old citation visible as documentation drift; verify British module is single authority. Positive regression: British module exports hireWorker/hireMarketCandidate. Negative regression: American module absent.
-- **SH-02** — Fix: Document the cert-based equivalence. Positive regression: A certified unspecialized hand binds spray. Negative regression: An uncertified hand is blocked.
-- **SH-03** — Fix: Promote conditions to binding gates or document advisory status. Positive regression: High wind blocks a spray order. Negative regression: A blocked order consumes no chemical.
-- **SH-04** — Fix: Apply recovery unconditionally to surviving hands. Positive regression: An 11h applicator sheds 12 fatigue. Negative regression: An injured applicator stays unavailable.
-- **SH-05** — Fix: Document two-phase settlement. Positive regression: `pay_payroll` debits cash once. Negative regression: Zero payable posts nothing.
-- **SH-06** — Fix: Authorize seeded probe. Positive regression: Seeded run reaches terminal state. Negative regression: Guard paths fail safely.
+- **SH-01** — Fix: Update doc citations to the British-spelling module; keep the legacy citation annotated as drift. Positive regression: `labour-management.ts` exports `hireWorker`/`hireMarketCandidate`/`trainWorker`. Negative regression: No American-spelling module resolves in current source.
+- **SH-04** — Fix: If unconditional recovery is desired, apply `NIGHT_FATIGUE_RECOVERY_POINTS` to all surviving employed hands at Night and charge night-work exposure as a separate additive debit. Positive regression: An 11h (non-overtime) hand sheds 12 fatigue at Night; an overtime hand does not. Negative regression: An injured or night-exposed hand is not returned to availability by the −12 rule.
+- **SH-05** — Fix: Document the two-phase settlement (accrue at Night, debit at `pay_payroll`) and the comp-claim posting in the design doc. Positive regression: One `pay_payroll` call moves the payable to cash exactly once. Negative regression: A second `pay_payroll` call with zero payable posts no cash change.
+- **SH-06** — Fix: Obtain operator authorization for a minimal fixed-seed public-dispatcher probe and record seed/ruleset/opening scenario/horizon. Positive regression: A seeded run reaches terminal state with intact invariants. Negative regression: Guard paths fail with specific codes and no harness fault.
+- **SH-02** — Fix: Document cert-equivalence, or require the seam specialty in addition to certs if the prompt's strict reading is desired. Positive regression: A certified unspecialized hand binds spray (current). Negative regression: An uncertified hand is blocked with a specific code.
+- **SH-03** — Fix: Promote the remaining conditions to binding gates with specific codes, or document their advisory status and penalty. Positive regression: High wind blocks a spray order with a specific code. Negative regression: A blocked order consumes no chemical and mints no crop quality.

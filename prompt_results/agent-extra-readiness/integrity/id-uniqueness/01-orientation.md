@@ -1,18 +1,19 @@
 # Stage 1 — Orientation
 
-## Question
+## Contract
 
-From the docs, what are the twelve id collections plus machine/operator ids and their uniqueness promise?
+Enumerate the id collections and the uniqueness promise (`lat.md/core-primitives.md#Identifiers`).
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/core-primitives.md#Identifiers:9-16`: `ID_PREFIXES` fixes twelve run-local prefixes (`F, M, I, W, H, L, B, P, C, WO, POL, DOC`), `nextSequenceNumber` takes one past the highest used sequence rather than `length + 1` so cull-and-rebuy cannot mint a duplicate, and `uniqueNoticeId` suffixes repeated same-tick bases. `lat.md/invariants.md#Invariant hub:9-16`: the hub rejects duplicate ids at each validated tick.
+`core/ids.ts:3-16` defines 12 branded prefixes (F,M,I,W,H,L,B,P,C,WO,POL,DOC). `assertUniqueIds` (`invariants.ts:1093-1173`) checks parcels, machines, term loans, structures, inventory, herds, apiary colonies, events, obligations, notices, scheduled items, work orders, fields, leases, leased parcel/field, labour workers and work-order bound machine/attachment/operator ids.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/core/ids.ts#ID_PREFIXES:3-16`, `#nextSequenceNumber:117-131`, `#uniqueNoticeId:182-187`, `#uniquePrefixedId:190-200`.
-- **Source-verified:** `state/invariants.ts#assertUniqueIds:1078-1158` checks parcels, machines, term loans, structures, inventory lots, herds, apiary colonies, events, obligations, notices, scheduled items, work orders, fields, leases (plus leased parcel/field), labour workers, bound machines, attachments and operators; insurance policies are delegated via `assertInsuranceState` (`invariants-insurance.ts:15-25`). DOC ids have no state collection, so no sweep is required.
+- **source-verified + committed-artifact:** `core/ids.ts` and `lat.md/core-primitives.md#Identifiers`.
 
 ## Verdict
 
-**Docs and hub scope align.** No finding at this stage.
+**Works.** Every documented collection has a live per-collection uniqueness check.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

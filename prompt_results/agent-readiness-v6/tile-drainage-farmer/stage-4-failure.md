@@ -2,46 +2,43 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium M-63-1.
 
 ## Scope
 
 Storm blowout probability, automatic repair-order creation, `repair_tile`, activation/recovery, engine-derived repair cost and duplicate-repair prevention.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Seeded probability | `stormTileBlowoutProbability` uses weather rain/wind, slope, condition and outlet-blocked state; draw from the `weather` RNG stream | source-verified |
-| Night application | `settleFieldWeatherAndSoil` applies `applyTileBlowout` once per field/day | source-verified |
-| Notification | Unique `NOTICE-TILE-BLOWOUT-<field>-<year>-<day>` notice; alert names `repair_tile` | source-verified |
-| Auto work order | `createWorkOrder` pushes a `construct` order with `effectData.kind:'repair_tile'` and engine-derived cost, but no machine/operator binding | source-verified |
-| Duplicate guard | Existing open `repair_tile` work orders suppress new blowout rolls and notices | source-verified |
-| Direct repair | `repair_tile` (`operations`, `M/A/E`) returns `NO_BLOWOUT` when none, charges `tileBlowoutRepairCostCents` and calls `repairTileBlowout` | source-verified |
-| Completion path | `crop-completion` consumes `effectData.kind === 'repair_tile'` when an order runs | source-verified |
-| Activation alias | No `repair_tile` operation/activation alias was found in work-order registration; `activate_work_order` needs a bound machine/operator the auto order lacks | source-verified |
-| Ledger / NAV | Repair posts `structures`/cash once; drainage condition restored | source-verified |
+| Exposed | `repair_tile` is a provider-visible registration; blowout notice published | source-verified |
+| Reachable | Auto repair order created but unbound; direct `repair_tile` is reachable | source-verified |
+| Executed | `applyTileBlowout` mutates drainage; notice `TILE_BLOWOUT` queued; `createWorkOrder` appends unbound order | source-verified |
+| Effective | `repairTileBlowout` restores drainage and posts engine-derived cost when invoked directly | source-verified |
+| Observable | Notice and `enablingTool: 'repair_tile'` published | source-verified |
+| Settled | Direct repair debits once; auto order has no activation alias | source-verified |
+| Repeatable | Pending order suppresses duplicate blowout rolls | source-verified |
 
 ## Positive path
 
-A storm blows out tile, a notice and alert name `repair_tile`, and the direct tool restores drainage with one engine-derived charge.
+A direct `repair_tile` call restores drainage, debits the engine-derived cost and clears the throttle.
 
 ## Negative / guard path
 
-**M-63-1:** the auto-queued repair order cannot be activated by the agent because it has no bound resources and no alias; only the direct tool is actionable. A pending order also suppresses further blowout rolls, so relying on the queue leaves the field throttled.
+**M-63-1:** the auto order is `construct` + `effectData.kind: 'repair_tile'` with no machine and no activation alias, so it cannot complete through the order path; duplicate direct repairs must be guarded by the caller.
 
 ## Exact source citations
 
+- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil (lines 131-195)
 - src/farmbench/engine/tile-drainage.ts#stormTileBlowoutProbability#applyTileBlowout#tileBlowoutRepairCostCents#repairTileBlowout
-- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil
-- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries (repair_tile)
-- src/farmbench/engine/crop-completion.ts
-- src/farmbench/engine/observe-alerts.ts
+- src/farmbench/tools/registry/infrastructure.ts#repair_tile
+- src/farmbench/tools/registry-work-order-activation.ts (no repair_tile alias)
 
 ## Evidence labels
 
-**source-verified** for all rows; prior TD-02 lead **historical**. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **M-63-1 (Medium):** auto repair order is not agent-actionable.
+- **M-63-1 (Medium):** unbound auto repair order with no activation alias.

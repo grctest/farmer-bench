@@ -1,14 +1,9 @@
 # Stage 4 — Standstill gate
 
-**Question.** Does `saleGateForHerd` block an ineligible cull or merely advise? **Verdict: REAL BLOCK.**
+`saleGateForHerd` is a real blocking gate on the settlement path, not a notice. Its result is not published in the cull observation slice.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `saleGateForHerd` (`engine/livestock-cohorts.ts:1493-1534+`) returns `allowed:false` with codes including `WITHDRAWAL_BLOCKED`, `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK` and `DEADSTOCK_NOT_SALEABLE`. `livestockSaleGate` (`engine/livestock-sale-gate.ts:274-405`) calls it at `:360` alongside arrival standstill (`:304-318`), quarantine (`:319-328`), control zone (`:346-357`), dead ids (`:380-397`) and certificate requirements. `liveHeadSaleGateBlock` (`registry-livestock.ts:2082-2148`) is called before any cash move in `sellLivestock` (`:2252-2254`) and in `cull_livestock` (`animal-care.ts:899-901`). Blocked sales return the code plus `enablingTool`, `daysRemaining`, `withdrawalTicksRemaining` and `blockedIds`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV]`.** `observe-views.ts:871-881` publishes only quote/class/reason; an agent cannot see `STANDSTILL_BLOCK` or withdrawal ticks until after attempting the sale. This is a discovery problem, not a settlement failure.
 
-- `[SV]` `saleGateForHerd` (`livestock-cohorts.ts:1493-1545+`) returns `allowed:false` with `WITHDRAWAL_BLOCKED`, `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK`, `DEADSTOCK_NOT_SALEABLE`; dead scoped ids checked first (`:1525-1537`).
-- `[SV]` Chain: `sellLivestock` -> `liveHeadSaleGateBlock` (`registry-livestock.ts:2252`; helper `:2082-2148`) -> `livestockSaleGate` (`livestock-sale-gate.ts:274`) -> `saleGateForHerd` (`:360-378`). `cull_livestock` uses same gate (`animal-care.ts:899-901`).
-- `[SV]` All blocks (standstill `:304-318`, quarantine `:319-328`, radius/control-zone `:329-358`, withdrawal `:360-378`, deadstock `:380-397`) return before ledger posting at `registry-livestock.ts:2344-2363`.
-- `[SV]` Second caller in milk handler (`registry-livestock.ts:1265-1273`) confirms it is not dead code.
-
-**Finding (LOW).** `slices.culls` (`observe-views.ts:859-871`) has no gate fields, so blocks are discovered only by attempting the sale. **Fix:** add `gateCode`/`daysRemaining` from `liveHeadSaleGateBlock` to the slice.
+**Fix.** Add `gateCode`, `daysRemaining` and `withdrawalTicksRemaining` from `liveHeadSaleGateBlock` to the cull rows, and expose `manage_livestock action:standstill_status` as a secondary enabling tool.

@@ -1,39 +1,52 @@
-# Burn-threshold farmer — readiness audit index
+# Audit index — 01-burn-threshold-farmer
 
-Scope: one narrow systems lens — **per-cell burn thresholds match the legacy scalars and never mean-dilute partial coverage**. Fixed-seed (`--seed 1`) persona via the public tool surface; no live model provider. Pest timing, irrigation hardware, marketing and livestock are out of scope except where burn thresholds change them.
+**Prompt:** `prompts/extra-prompts/spatial/01-burn-threshold-farmer.md`  
+**Lens:** Per-cell burn thresholds match legacy scalars and never mean-dilute partial coverage.  
+**Verdict:** PARTIAL — threshold parity holds; applied deposits disconnected and coverage diluted
 
-## Evidence conventions
+## Evidence legend
 
-- **[source-verified]** = exact file/symbol plus live caller chain in the current tree.
-- **[runtime-probed]** = command/probe actually run in this audit (`/tmp/opencode/fb020-probes/`, Bun 1.4.5). The older audit files already in this folder were read only as stale hypotheses; their top finding (grid kernel using local 2.5×/10× burn constants) was re-tested and is **no longer true** in the current source.
+- **source-verified** — file/symbol traced in current `src/` with a named live caller chain.
+- **runtime-probed** — freshly re-run against current source with `--seed 1` (or a module-level probe importing current symbols).
+- **committed-artifact** — pre-existing committed probe output retained as evidence; not re-run this audit.
 
-## Probes actually run
+## Stage index
 
-| Probe | Observed |
-|---|---|
-| `bun /tmp/opencode/fb020-probes/pure.ts` | N burn ratios 1.0/1.4/1.6/2.5/3.0/5.0 → scalar and grid factor identical (1/1/0.95/0.725/0.6/0.3); `qDayRollup({small:[0.3,1] @10 ac, large:[1,1,1,1] @90 ac})` → zone 0.65, field 0.965; worked-only variant → zone 0.30, field 0.93; `coverageCappedRate(2, 0.5) = 1` |
-| `bun /tmp/opencode/fb020-probes/state2.ts` | realism `realism_v1 --cellM 1` cropped field Night tick closed 52 chunks, `qDayByZone {Z-01: 1}`, `gridQuality` written |
-| `bun run farmbench run --seed 1` | 1460 steps, NAV 12,083,605 cents, hash `26d5020f…` |
+| Doc | Stage | Verdict |
+|---|---|---|
+| 01-orientation.md | Orientation — per-cell nutrient/spray state | Gap: tools expose no cell quality |
+| 02-threshold-table.md | Threshold table | Works as documentation; unwired as authority |
+| 03-burn-evaluation.md | Burn evaluation | Works for parity; not for tool-applied deposits |
+| 04-partial-coverage.md | Partial coverage | Broken — mean dilution |
+| 05-live-callers.md | Live callers | Mixed |
+| 06-ruleset-gating.md | Ruleset gating | Works (enforcement), doc gap |
+| 07-damage-settlement.md | Damage settlement | Works for grid-origin damage; gaps on applied damage |
+| 08-evidence-and-settlement.md | Evidence and settlement | Gap — mechanic not observable in seeded year |
 
-## Stage documents
+## What works
 
-1. [Orientation](01-orientation.md) — per-cell nutrient/spray/qDay state in `get_field_status` / observation.
-2. [Threshold table](02-threshold-table.md) — `spatialNutrientSprayThresholdTable` vs legacy scalar triggers.
-3. [Burn evaluation](03-burn-evaluation.md) — `burnFactorsForSoil` in the scalar and grid kernel.
-4. [Partial coverage](04-partial-coverage.md) — `workedFraction`, `coverageCappedRate` and mean dilution.
-5. [Live callers](05-live-callers.md) — every named helper traced to production or tests.
-6. [Ruleset gating](06-ruleset-gating.md) — standard vs realism reachability and doc coverage.
-7. [Damage settlement](07-damage-settlement.md) — qDay → quality → NAV.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — seeded-year evidence.
+- `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts:254-301`) is the single burn arithmetic used by both scalar (`crop-nutrients.ts:292`) and grid (`kernels.ts:155`) paths; the old local 2.5×/10× constants are gone (source-verified).
+- Threshold magnitudes (`N_BURN_FLOOR`, `PK_BURN_RATIO_TRIGGER`=25 with `PK_BURN_MIN_SOIL_KGHA`=1500, `SPRAY_OVER_RATE_TRIGGER`=1.5) are documented in `lat.md/spatial-internals.md#Cell nutrient and spray health:59-61` and implemented once (source-verified).
+- Ruleset gating is correct: `gridTickEnabled` (`grid-tick.ts:287-292`) returns false for `standard` and requires grid ref + zones otherwise (source-verified).
+- `qDayForCell` (`spatial-nutrients-spray-health.ts:1164`) throws unless sensitivities sum to 1 and uses a bounded geometric blend (source-verified).
+- Damage reaches settlement through `gridQualityFactorFor` and `qDayRollup` → `qDayByZone`/field quality → scoring (source-verified).
 
-## Ranked findings
+## Open findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+| ID | Severity | Summary |
+|---|---|---|
+| F1 | High | Tool applications update zoneSoils, never the grid N/P/K rasters driving burn |
+| F2 | High | qDayRollup averages unworked cells: [0.3,1] → 0.65, not worked-only 0.30 |
+| F3 | Medium | Threshold table unwired; constants/burnFactorsForSoil are the real authority |
+| F4 | Medium | qDay/burn fields absent from all tool reads |
+| F5 | Medium | Realism-only caveat absent from standard-facing docs |
+| F6 | Low | sprayDepositCell dead; grid physical quality hail-only |
 
-1. **F1 (High)** — work-order fertilizer/manure never writes the grid nutrient raster: `applyFertilizerToZones` mutates `zoneSoils`, while `layers.nitrogenKgHa` is written only at allocation/seed; per-cell burn therefore runs on static seeded N, not on tool-driven applications.
-2. **F2 (High)** — `qDayRollup` averages **all** cells in a zone, including unworked headland: probe `[0.3, 1] → 0.65` zone mean vs `0.30` worked-only, exactly the mean-dilution the lens forbids.
-3. **F3 (Medium)** — `spatialNutrientSprayThresholdTable` has no production caller; `burnFactorsForSoil` plus the constants are the real authority, so the published table is an undocumented parallel record.
+## Now-fixed / resolved
 
-## Documentation grounding
+- **Prior "2.5×/10× local kernel constants" finding is stale** — Current `kernels.ts:155` imports and calls the shared `burnFactorsForSoil`; threshold parity with the scalar path holds (source-verified). Retain the regression test as the guard. (source-verified)
+- **Mask-cap silent-null claim (prior audit) is stale** — `work-orders.ts:1036-1039` calls `noteMaskFallback`, routed to live effects at `scheduler/index.ts:959-965` (source-verified). (source-verified)
 
-Read: all non-test `lat.md/*.md` files (excluding `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) and root `README.md`. Primary: `lat.md/spatial-internals.md#Cell nutrient and spray health`, `#Level of detail`, `#Coverage masks`, `lat.md/spatial-realism.md#Grid truth`, `lat.md/simulation.md#Tick ordering`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/engine-support.md#Zone commits and spatial health`, `README.md#Rulesets`.
+Threshold parity and ruleset gating are live. Blockers are raster writeback (F1), within-zone dilution (F2) and observability (F4).
+
+See `findings-and-fixes.md` for exact file/symbol fixes and caller chains.

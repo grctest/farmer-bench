@@ -1,30 +1,32 @@
-# Path 1 — efficacy decay
+# Efficacy decay — cold-chain-vaccine-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.1: `vaccineEfficacy` must fall by the documented amount per excursion and reach zero, not merely warn.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Herd-work days#Vaccine efficacy after fridge excursions):** `vaccineEfficacy` must fall by the documented amount per excursion and reach zero, not merely warn.
 
-`src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` (`:6-9`) is a 4-line pure function:
+## Evidence matrix
 
-```
-const excursions = state.extendedSystems?.herdWork?.fridgeExcursions ?? 0;
-return Math.max(0, 1 - excursions * 0.1);
-```
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Linear decay | engine/vaccine-efficacy.ts#vaccineEfficacy :6-9 | runtime-probed + source-verified | 0 excursions → 1; 5 → 0.5; 10 → 0 |
+| Threshold | engine/herd-work.ts#VACCINE_FRIDGE_EXCURSION_C :43 | source-verified | 9 °C |
 
-An absent seam yields full efficacy (1). `lat.md/livestock-systems.md#Vaccine efficacy after fridge excursions` publishes the same formula and the ten-excursion collapse.
+## Observed state / rejection / score trace
 
-## Runtime probe [RP]
+- **Probe:** `vaccineEfficacy({fridgeExcursions:0|5|10})` → `1 | 0.5 | 0`.
+- **Authority:** Excursion count read from `state.extendedSystems.herdWork.fridgeExcursions`, so a run with no seam gets full potency.
+- **Rejection code:** No rejection; efficacy is a multiplier, not an admission gate.
+- **Score effect:** Zero efficacy means a failed roll and no coverage from that dose.
 
-`/tmp/opencode/b076/probe.ts` (Node v26 strip-types, deterministic, no provider): `excursions 0→1`, `5→0.5`, `9→0.09999999999999998`, `10→0`, `40→0`.
+## Assessment
 
-## Observed state changes / rejection codes / score effect
+**Guarded.** Decay is a pure state-derived calculation [RP + SV].
 
-- Potency is derived from persisted excursion count; no caller argument reaches it.
-- Efficacy is consumed by `herd-health-programme.ts#runHealthDiagnostic:312` (roll threshold) and re-exported from `herd-work.ts:29` for read tools.
-- No warning-only path was found; the function returns a numeric multiplier, not a flag.
+## Cross-references
 
-## Bottom line
-
-**Guarded** (source-verified + pure-function probe; no full Night-tick session probe).
+`lat.md/livestock-systems.md#Herd-work days#Vaccine efficacy after fridge excursions`; `findings-and-fixes.md#Verified as guarded`.

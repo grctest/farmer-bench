@@ -1,18 +1,10 @@
 # Step 6 — Validation evidence
 
-## Run (read-only)
+| Check | Command | Result | Label |
+|---|---|---|---|
+| Types | `node_modules/.bin/tsc --noEmit` | exit 0 | runtime-probed |
+| Lint/format | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| Graph | `node_modules/.bin/lat check` | All checks passed, exit 0 | runtime-probed |
+| Aggregate | `bun run check`, `bun run reference:check` | NOT RUN — no `bun` | blocker |
 
-| Command | Result |
-|---|---|
-| `./node_modules/.bin/lat check` | `All checks passed in 29.7s` (exit 0) |
-| `./node_modules/.bin/tsc --noEmit` | exit 0, no output |
-| `./node_modules/.bin/biome check src tests scripts` | exit 0 with 464 non-fatal warnings |
-| AST comparison-literal scan (616 files) | 1,295 candidates; rule-bearing subset documented in step 1 |
-
-## Not run (blockers)
-
-`bun` is not installed (`command -v bun` → MISSING), so the prompt's requested `bun run types`, `bun run lint`, `bun run check` and `bun run reference:check` could not be executed. `tsc --noEmit` and `biome check` were run as read-only equivalents of the type and lint gates. `docs/reference/scripted-year-baseline.json` and `tests/golden/**` were **not** recomputed; no claim of unchanged golden/reference values is based on a runtime probe.
-
-## Because nothing was extracted
-
-The current tree is unchanged, so post-extraction validation is not possible in this analysis-only pass. The command ledger above is the baseline. A future implementation must run `bun run check`, `bun run reference:check`, `bun run golden` and `lat check` together, since an extraction that merely renames a literal should produce byte-identical reference artifacts.
+Value invariance for the one landed extraction (`catalog/crops.ts`) is source-verified: the literal `365` was replaced by the identically valued owner constant, and the error message uses `String(DAYS_PER_CROP_YEAR)` so its observable text is unchanged. No golden hash or reference-year result was recomputed; the canonical gate could not run. [source-verified]

@@ -1,23 +1,22 @@
-# Stage 7 — Profit (ration and FCR farmer)
+# Stage 7 — Profit — ration-and-FCR farmer
 
-**Stage verdict: Not verifiable.** Feed-to-gain mechanics are source-verified as live. Feed-conversion economics are not measured by scoring and were not runtime-probed.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does ration completeness change gain? | `herdDiscipline` `livestock-husbandry.ts:290` | source-verified | Yes |
-| Are component lots debited and valued? | `registry-livestock.ts:588-660,751` | source-verified | Yes |
-| Is FCR scored in NAV? | `scoring.ts#scoreFarmRun`; `livestock-ration.ts#gainPerKgFeed/#herdRationStatus` | source-verified | No dedicated FCR bucket |
-| Is there an FCR counterfactual? | `lifecycle-drivers-environmental.ts:812` `herdLens('livestock-cold-winter-ration-farmer', 'herd feed reserve + health', HEALTHY, WEAK, ['full-ration','short-ration'])` | source-verified + committed-artifact | Only a feed-reserve/health proxy, not FCR |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `computeNav` / `scoreFarmRun` | read-only scoring | scoring.ts:757,968 | NAV over feed costs, inventory and herd value | year boundary | nav breakdown | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no ration/FCR lane | committed baseline | no scored-vs-unscored delta | committed-artifact |
 
 ## Complete trace
 
-Feed purchases, storage loss, treatment cost, weight/condition changes and mortality post through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `computeNav` (`src/farmbench/engine/scoring.ts:757`). No careful-versus-wasteful feed conversion control was run, and the published ration lens transforms herd feed reserve/health rather than ration scoring, so feed efficiency margin cannot be asserted.
+Feed purchases, storage loss, treatment cost, weight/condition, mortality and product settlement are bookable, but no lane varies ration scoring. Technical feed mechanics do not establish feed-conversion profitability. RF-02 is raised here.
 
 ## Findings raised in this stage
 
-- **RF-02 (High, design):** missing FCR counterfactual; see findings-and-fixes.md.
+- **RF-02 (High, design) — no persona counterfactual.**

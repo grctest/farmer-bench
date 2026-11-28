@@ -1,42 +1,43 @@
-# Findings and fixes — The landlord (counterparty audit)
+# Findings and fixes — The landlord stakeholder (source-first re-audit)
 
-### LD-01 (High) — Landlord negotiation standing uses a different key from leases and NAV
+Every finding below was re-derived by direct read of current source; all are **source-verified**. No finding from the prior report was resolved by the current source, so none is removed.
 
-`open_negotiation` reads `getReputationScore(state, COUNTERPARTY.landlord)` (generic `landlord`) at `tools/registry/advanced-systems.ts:383-385`. Lease renewal, rent renegotiation and NAV read `landlordReputationKey(state)`, which resolves `LeaseAgreement.landlordId` = `landlord-hansen` (`engine/lease-engine.ts:1221`, `tools/registry/community.ts:1468`, `engine/scoring.ts:426`). `engine/scenario.ts:589-593` seeds BOTH keys at 50. Good lease conduct moves only `landlord-hansen`, so a negotiation opened afterwards still starts neutral.
+### LD-01 (High) — `open_negotiation` reads generic `landlord` standing, not the named lessor
 
-- **Fix:** In `open_negotiation`, derive `relationshipScore` from `landlordReputationKey(state)` (or with `subjectId` for a specific lease) and publish the resolved key in `data.standingSource`.
-- **Positive regression:** After a renewal raises `landlord-hansen` to 60, `open_negotiation` reports `relationshipScore=60` and its factor/counter-quotes differ from a neutral run.
-- **Negative regression:** With no lease and no history the session resolves the generic `landlord` key at 50, reports that key explicitly, and never switches keys mid-session.
+`tools/registry/advanced-systems.ts:378-385` resolves `isLandlord` and then sets `relationshipScore = getReputationScore(state, COUNTERPARTY.landlord)` (generic key). Lease renewal, rent renegotiation and NAV instead use `landlordReputationKey` (`engine/reputation.ts:167-180`, `tools/registry/community.ts:1468`, `engine/scoring.ts:426`), which resolves `LeaseAgreement.landlordId = landlord-hansen` (`engine/scenario.ts:375`, `engine/lease-shared.ts:11`). `engine/scenario.ts:589-593` seeds both keys at 50. Good lease conduct therefore raises the named score but a newly opened negotiation still starts neutral. `standingSource` (`advanced-systems.ts:380-382,432`) is only the literal string `landlord_reputation`, not the resolved key.
+
+- **Fix:** In `open_negotiation`, derive `relationshipScore` from `landlordReputationKey(state, subjectId)` and publish the resolved key in `data.standingSource`.
+- **Positive regression:** After `landlord-hansen` reaches 60 via a renewal, `open_negotiation` reports `relationshipScore=60` and a shifted `relationshipFactor`/counter-quote.
+- **Negative regression:** With no lease history the generic key resolves to 50, is named explicitly, and the session never switches keys mid-life.
 
 ### LD-02 (Medium) — Prompt premise "no named landlord ID" is stale
 
-The claim that the farmer can only address an abstract landlord key is false in current source: `catalog/data/community/landlords.json` contains `landlord-hansen` ("Hansen Family Farm Lessor", 40 acres), `engine/lease-shared.ts:11` exports `NAMED_LANDLORD_ID`, `engine/scenario.ts:375` stamps it into the opening lease, and `get_community` exposes neighbours. This is prompt/doc staleness, not a source defect.
+`catalog/data/community/landlords.json:4-8` contains `landlord-hansen` ("Hansen Family Farm Lessor", 40 acres); `engine/lease-shared.ts:3-11` exports `NAMED_LANDLORD_ID`; `engine/scenario.ts:375` stamps it into the opening lease; `catalog/community.ts:9-71` validates unique lessor ids. The abstract `COUNTERPARTY.landlord` (`engine/reputation.ts:29`) is a fallback, not the only addressable identity. This is prompt/documentation staleness, not a source defect.
 
-- **Fix:** Update the audit prompt and readiness docs that assert a missing named lessor; keep the named key in the landlord interaction path.
-- **Positive regression:** A source read of `landlords.json` and `scenario.ts:375` shows one named lessor bound to the opening lease.
-- **Negative regression:** If the catalog row or `landlordId` stamp is removed, `landlordReputationKey` falls back to generic and NAV sees no named standing — detect that regression.
+- **Fix:** Update audit prompts/readiness docs that assert a missing named lessor; keep the named id in the landlord path.
+- **Positive regression:** A direct read of `landlords.json` and `scenario.ts:375` shows one catalogued lessor bound to the opening lease.
+- **Negative regression:** If the catalog row or `landlordId` stamp is removed, `landlordReputationKey` falls back to generic and NAV loses the named standing — detect that regression.
 
-### LD-03 (Medium) — Clawback is capped by current cash and uses a coarse breach proxy
+### LD-03 (Medium) — Clawback is cash-capped and coarsely triggered
 
-`applyLeaseClawback` debits `min(cashCents, restriction.clawbackCents)` and returns unchanged state when cash is zero (`engine/lease-engine.ts:1315-1319`). The Night trigger is any standing crop on the enrolled parcel (`engine/finance/transfers-night.ts:317-323`), not the specific `conservationRestriction.code`. A cash-poor producer can breach with no posted loss or notice.
+`engine/lease-engine.ts:1311-1315` debits `min(max(0, cashCents), restriction.clawbackCents)` and returns unchanged state when cash is zero. The Night trigger (`engine/finance/transfers-night.ts:310-323`) is any standing crop on the enrolled parcel, not the persisted `conservationRestriction.code`. A cash-poor producer can breach with no posted loss, only a `LEASE_CLARITY_BREACH` notice when cash > 0 (`lease-engine.ts:1340-1353`).
 
-- **Fix:** Post the full clawback to `accounts_payable` when cash is short and record a durable due amount; trigger from the restriction code rather than `cropStand !== undefined`.
-- **Positive regression:** A CRP-cover lease with a prohibited standing crop posts a `LEASE_CLARITY_BREACH` notice and a balanced fine/cash (or payable) entry for the full clawback.
-- **Negative regression:** With zero cash the obligation remains visible and payable; with a conforming cover crop no clawback posts and replaying the nightly pass posts at most one.
+- **Fix:** Post the full clawback to `accounts_payable` when cash is short with a durable due amount; trigger from `conservationRestriction.code` plus the actual field crop.
+- **Positive regression:** A CRP lease with a prohibited standing crop posts a balanced fine/cash (or payable) entry for the full clawback and one notice.
+- **Negative regression:** With zero cash an obligation remains visible and payable; a conforming cover crop posts nothing and a replay posts at most one entry.
 
-### LD-04 (Medium) — Negotiation expiry is published but a lapsed session has no reopen
+### LD-04 (Medium) — Expiry is observable but a lapsed session has no reopen
 
-Sessions expose `expiresYearIndex/expiresDay/maxRounds/offers` through `get_negotiation_status` (`tools/registry/advanced-systems-negotiation.ts:8-31`) and are expired by the Night sweep (`engine/financial-lifecycle.ts:211`). `submitNegotiationOffer` returns `EXPIRED` and marks status expired (`engine/negotiation.ts:380-385`), but no tool reopens the same session; recovery means opening a fresh session with a new id.
+`get_negotiation_status` (`advanced-systems.ts:137-162`) publishes `expiresYearIndex/expiresDay/maxRounds/offers` via `publicNegotiationSessions` (`advanced-systems-negotiation.ts:8-43`). The Night sweep (`engine/financial-lifecycle.ts:211`) calls `expireNegotiationSessions`; `submitNegotiationOffer` returns `EXPIRED` with `status: 'expired'` (`engine/negotiation.ts:380-385`). No tool reopens the same session; recovery means a fresh `open_negotiation` id.
 
-- **Fix:** Add a public `reopen_negotiation` tool (or allow `open_negotiation` with the expired `sessionId`) that re-derives standing and a new expiry from state.
-- **Positive regression:** After expiry, reopening yields a new open session whose relationship score equals persisted landlord standing and whose expiry is in the future.
+- **Fix:** Add a public `reopen_negotiation` tool (or allow `open_negotiation` with an expired `sessionId`) that re-derives standing and a new expiry from state.
+- **Positive regression:** After expiry, reopening yields an open session whose `relationshipScore` equals persisted named-lessor standing and whose expiry is in the future.
 - **Negative regression:** An offer against the expired session returns `EXPIRED`/`REFUSED` and mutates no cash, rent or standing.
 
-### LD-05 (Low) — `engine/reputation.ts` header claims reputation is never valued into NAV
+### LD-05 (Low) — `reputation.ts` header contradicts NAV pricing
 
-The module comment at `engine/reputation.ts:7` says "Nothing here is valued into NAV", but `engine/scoring.ts:424-429` prices landlord standing and `engine/scoring.ts:399-422` prices neighbour standing. This is documentation drift that could mislead an auditor about NAV effects.
+`engine/reputation.ts:7` still says "Nothing here is valued into NAV; it only changes prices, terms and access", but `engine/scoring.ts:400-428` prices neighbour standing and `landlordReputationKey` standing via `STANDING_CENTS_PER_POINT` (`:259`). `tools/registry/community.ts:362` likewise says relationships "do not affect NAV".
 
-- **Fix:** Update the comment to state that reputation changes prices/terms and selected NAV buckets (landlord standing, neighbour standing net of donated points).
-- **Positive regression:** A direct read of both files shows consistent wording after the fix.
-- **Negative regression:** No behavioural regression expected; a doc-only change must not alter canonical state hashes.
-
+- **Fix:** Update both descriptions to state that standing changes prices/terms and selected NAV buckets (landlord and neighbour standing net of donated points).
+- **Positive regression:** Direct reads of the three files show consistent wording.
+- **Negative regression:** Documentation-only change; canonical state hashes and behaviour unchanged.

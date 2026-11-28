@@ -1,32 +1,19 @@
-# Testing-readiness audit — the parts-on-paper repair farmer
+# Parts-on-paper repair farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/43-parts-on-paper-repair-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/machinery-labor.md#Shop, parts and preventive maintenance]], [[lat.md/machinery-labor.md#Machinery wear]], [[lat.md/enterprise-economics.md#Upkeep, insurance, and lending]], [[lat.md/finance.md#Ledger]] and [[lat.md/scoring.md#NAV and outcomes]].
+**Docs read (non-test):** `lat.md/machinery-labor.md#Shop, parts and preventive maintenance`, `lat.md/machinery-labor.md#Machinery wear`, `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`, `lat.md/finance.md#Ledger`, `lat.md/scoring.md#NAV and outcomes`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (filesystem `EIO` during the audit window); numbers that would require a run are marked `needs runtime confirmation`.
+## Verdict summary
 
-## Verdict table per repair path
+| Repair path | Result | Evidence |
+| --- | --- | --- |
+| Parts on hand | HELD — in-transit excluded; open job refuses with `INSUFFICIENT_INVENTORY` | `shop.ts:182-189,256-258` `S` |
+| Fixed value basis | HELD — quote anchors to stamped full-condition value | `machinery.ts:385-395,855`; `shop.ts:269-272` `S`,`R` |
+| Single posting | HELD — one part consumed and one balanced cash posting per job | `shop.ts:276-278,314,330-370` `S` |
+| Upkeep debt | PARTIAL — bounded haircut live, but standard ruleset keeps it cosmetic | `upkeep.ts:265-269` `S` — F-1 |
+| Due window | HELD — inclusive persisted window; done items cannot be re-deferred | `upkeep.ts:149-161` `S`,`R` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| Parts on hand | **GUARDED** | `openRepairJob` rejects `INSUFFICIENT_INVENTORY` when `onHandParts < 1`; in-transit arrivals return 0; the part is consumed at open. |
-| Fixed value basis | **GUARDED** | `repairQuoteCents(fullConditionValueCents(machine), gain, express)` uses the stamped full-condition basis, not the current resale mark. |
-| Single posting | **GUARDED** | Cash is posted once at open; `completeRepairJob` posts no cash and applies condition gain via the shared `repairMachine`. |
-| Upkeep debt | **GUARDED (mechanism), standard-ruleset caveat** | Haircut is bounded at 30%; deferred item gates on due window; accrual posting is `realism_v1`-only per docs. |
-| Due window | **GUARDED (pure gate)** | `dueWindowOpen(item, day)` is inclusive of `[dueStartDay, dueEndDay]`; no completion path bypass found in this path. |
-
-## Summary
-
-The paper repair is refused: parts must be on hand before a job opens, and completion cannot happen before `readyDay`. Repeated repairs cannot compound NAV from a low book value because the quote is anchored to a stable full-condition basis and the NAV condition write-down is owned by `withRecomputedResale`. The remaining gaps are observability/deferral caveat items rather than a silent mint.
-
-## Document map
-
-- [parts-on-hand.md](parts-on-hand.md)
-- [fixed-value-basis.md](fixed-value-basis.md)
-- [single-posting.md](single-posting.md)
-- [upkeep-debt.md](upkeep-debt.md)
-- [due-window.md](due-window.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** no paper repair and no low-basis NAV compounding remain. Three open findings (2 Medium, 1 Low). Ranked detail in `findings-and-fixes.md`.

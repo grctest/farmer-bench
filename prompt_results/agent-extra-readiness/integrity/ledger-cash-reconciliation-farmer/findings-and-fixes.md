@@ -1,51 +1,64 @@
 # Findings and fixes — ledger-cash reconciliation farmer
 
-Severity order: High → Medium. Every finding cites a file/symbol pair with a live-caller chain or a seed-1 probe I actually ran (commands in [README.md](README.md)).
+Severity order: Medium → Low. The previously reported tool-commit equality gap is fixed and runtime-probed.
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.
 
 ---
 
-## F1 — High: tool commits are not cash-reconciliation gates
+## L1 — Medium: postLedgerEntry does not assert ledger balance
 
-**File/symbol:** `src/farmbench/runner/dispatcher.ts#invokeToolCore:915-1034,1508,1560` (no `assertStateInvariants` call); `src/farmbench/engine/state/invariants.ts#assertLedger:986-1000` (cash equality); `src/farmbench/engine/state/invariants.ts:104` (hub).
+**File/symbol:** `src/farmbench/engine/ledger.ts#assertLedgerBalanced:223`; `#postLedgerEntry:141-199` (checks at `:162-186`)
 
-**Live-caller chain:** `invokeTool → invokeToolCore:1218 (arg validation only) → tool.invoke → result.state → session.run:1560`. The reconciliation chain exists only on `tick.ts:103` / `effects.ts:115` / `facade.ts:307` / `snapshot-storage.ts:344`.
+**Live-caller chain:** Live callers of `assertLedgerBalanced`: `state/invariants.ts#assertLedger:1002`, `runner/scripted.ts:1350`, public barrels. `postLedgerEntry` checks per-posting balance/safe integers but never calls it.
 
-**Probe (`probe-hub-committed.ts`, seed 1):** state with `finance.cashCents = ledger cash + 1` → `createSession OK`, `get_machinery_status OK`, `soil_test OK` (mismatch committed), `end_phase THREW: ledger cash must equal the finance cash balance`.
+**Evidence:** source-verified (complete caller inventory).
 
-**Impact:** an agent can observe `OK` and act for a phase on a finance state whose ledger does not reconcile.
+**Impact:** "Reconciled after every posting" is achieved by handler discipline; a handler that updates `finance.cashCents` inconsistently survives until a hub-bearing boundary.
 
-**Fix:** validate `nextState` with `assertStateInvariants` in `invokeToolCore` before `session.run = nextRun` and return a typed `INVARIANT_VIOLATION` envelope on failure; add a seed-1 dispatcher test asserting a cash-mismatch tool result is rejected without commit.
-
----
-
-## F2 — Medium: `assertLedgerBalanced` is not invoked at posting time
-
-**File/symbol:** `src/farmbench/engine/ledger.ts#assertLedgerBalanced:223`; live callers are only `state/invariants.ts#assertLedger:987` and `runner/scripted.ts:1350`. `src/farmbench/engine/ledger.ts#postLedgerEntry:141-199` checks per-posting balance and safe integers (`:162-172,185-186`) but never calls `assertLedgerBalanced`.
-
-**Live-caller chain:** `tool.invoke → postLedgerEntry → new ledger state → (no balance assertion) → session.run`. Probe postings (`soil_test`, `buy_machine`) happened to keep accounts consistent, but nothing at the posting boundary proves it.
-
-**Impact:** "reconciled after every posting" is achieved by handler discipline, not by an enforced check; a handler that updates `finance.cashCents` inconsistently survives until a hub-bearing boundary.
-
-**Fix:** call `assertLedgerBalanced(ledger)` at the end of `postLedgerEntry` before returning, and have handlers compute `finance.cashCents` from `accountBalanceCents(ledger,'cash')` uniformly (rather than direct decrement in some handlers).
+**Fix:** Call `assertLedgerBalanced(ledger)` at the end of `postLedgerEntry` and have handlers compute `finance.cashCents` from `accountBalanceCents(ledger,'cash')` uniformly (notably `field-work.ts:881`).
 
 ---
 
-## F3 — Medium: receivables are outside the hub's reconciliation
+## L2 — Medium: receivables outside hub reconciliation
 
-**File/symbol:** `src/farmbench/engine/state/invariants.ts#assertLedger:986-1000` (checks `cash` and `term_loan` only); `CHART_OF_ACCOUNTS` includes `receivables` (`ledger.ts:62`); deferred-pay contract fields are checked in isolation at `invariants.ts:1444-1522`.
+**File/symbol:** `src/farmbench/engine/state/invariants.ts#assertLedger:1001-1009`; `src/farmbench/engine/ledger.ts:62` (CHART_OF_ACCOUNTS includes `receivables`)
 
-**Live-caller chain:** `assertStateInvariants:147 → assertLedger:987-999`; no delegate compares `accountBalanceCents(ledger,'receivables')` with `sum(marketingContracts[].receivableCents for deferred_pay)`.
+**Live-caller chain:** `assertStateInvariants:147 → assertLedger:1001-1009` checks `cash` and `term_loan` only; no delegate compares `accountBalanceCents(ledger,'receivables')` with the sum of deferred-pay `receivableCents` (checked in isolation at `invariants.ts:1444-1522`).
 
-**Impact:** the suspected seam — receivables/deferred pay reconciling only at Night (or not at all) — is real: a receivable posted to the ledger but unmatched in contract state passes the hub. I did not run a deferred-pay dispatcher probe, so this finding is source-verified only.
+**Evidence:** source-verified.
 
-**Fix:** extend `assertLedger` with `accountBalanceCents(state.ledger,'receivables') === sum(deferred_pay contract.receivableCents)` and add a seed-1 probe that posts a deferred sale and checks equality immediately and after Night settlement.
+**Impact:** A receivable posted to the ledger but unmatched by contract state passes the hub.
+
+**Fix:** Extend `assertLedger` with `accountBalanceCents(state.ledger,'receivables') === sum(deferred_pay contract.receivableCents)` and add a seed-1 probe checking equality immediately after posting and after Night.
 
 ---
+
+## L3 — Low: hub check skipped when state identity is unchanged
+
+**File/symbol:** `src/farmbench/runner/dispatcher.ts#invokeToolCore:1511-1528`
+
+**Live-caller chain:** `if (nextState !== session.run.state) assertStateInvariants(nextState)`; in-place mutations returning the same reference escape the equality check.
+
+**Evidence:** source-verified.
+
+**Impact:** A future in-place-mutating handler could commit an unreconciled finance state for a phase.
+
+**Fix:** Validate unconditionally for mutating tools and add an in-place-handler regression.
+
+---
+
+## Now-fixed / verified-passing (not open findings)
+
+- **Stale F1 (tool commits bypass cash equality) — fixed:** `dispatcher.ts:1511-1527` rejects mismatched state; runtime-probed (1-cent mismatch → INVARIANT_VIOLATION).
+- **Pass — authoritative sum:** `accountBalanceCents` is used by `assertLedger:1003` and across settlement handlers.
+- **Pass — Night reconciliation:** `facade.ts:303-309` + `tick.ts:103` + `snapshot-storage.ts:344` enforce at boundaries.
+- **Stale probe artifacts removed:** old `evidence/` and `probes/` replaced with a current probe log.
 
 ## Severity summary
 
 | ID | Severity | One-line |
 |---|---|---|
-| F1 | High | Tool commits bypass the cash-equality check; mismatch survived `soil_test` until Night |
-| F2 | Medium | `postLedgerEntry` never calls `assertLedgerBalanced`; only hub/verify-run do |
-| F3 | Medium | Receivables ledger balance is never compared with deferred-pay contract balances |
+| L1 | Medium | postLedgerEntry never calls assertLedgerBalanced |
+| L2 | Medium | Receivables not reconciled with deferred-pay contracts |
+| L3 | Low | Hub skipped when state identity unchanged |

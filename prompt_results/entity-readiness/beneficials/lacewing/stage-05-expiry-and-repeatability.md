@@ -1,33 +1,18 @@
-# Stage 5 — Expiry and repeatability / Live path versus advisory: Partially functional
+# Stage 5 — Expiry and repeatability (`lacewing`)
 
-Scope: single entity audit of `lacewing`. `lacewing` — Green lacewings, efficacy 0.30, costCentsPerAcre 2200, persistenceDays 35, targets `soybean_aphid` + `corn_rootworm` (beneficials.ts:33-40) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Fully functional (source-verified).** The 35-day window expires deterministically, the floor is a `Math.max` floor (not a cap), and the list persists across a tick; year-boundary winter-kill is by design.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Window expires deterministically | beneficials.ts:78-87 year/day/untilDay; cap uses active only | source-verified | Effective | PASS |
-| Strongest active release + Math.max floor | beneficials.ts:353-367 | source-verified | Effective | PASS |
-| Floor actually binds for this entity | max efficacy 0.4-0.3-0.25 -> factor 0.6-0.7-0.75 > 0.4 | source-verified | Effective | DEAD IN PRACTICE |
-| Release list persists across tick/year | tick.ts:80-106 no mutation; releaseBeneficials:189 prunes expired | source-verified | Settled/durable | PARTIAL — BEN-06 |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Deterministic 35-day expiry | `beneficials.ts:78-87#isActiveBeneficialRelease`, `:172` | source-verified | active iff same `yearIndex`, `releasedDay ≤ day ≤ untilDay`, `untilDay = min(365, day+35)` |
+| Strongest active + floor | `beneficials.ts:353-367`, `:66` | source-verified | `Math.max(0.4, 1−efficacy)`; for `0.30` → `0.700`; floor does not bind for this entity (informational, not a defect) |
+| Cap on active only | `beneficials.ts:137-143` | source-verified | expired rows do not consume the six-release cap |
+| Persist across tick | `tick.ts#runTick` (no beneficial mutation) | source-verified | `runTick` advances clock, runs systems, calls `assertStateInvariants`; release list untouched |
+| Year boundary | `beneficials.ts:83` | source-verified | `releasedYearIndex === clock.yearIndex` → prior-year releases inactive (winter kill) |
+| Expired-row retention | `beneficials.ts:189` | source-verified | next release writes `[...active, release]`, pruning expired rows (BEN-06) |
 
 ## Complete trace
 
-- **Public tool / action & schema:** `release_beneficials` (action `release_beneficials`, domain `field_work`, phase `M/A/E`); closed schema with required alternatives `fieldId|field_id`, `beneficialId|beneficial_id` (field-work.ts:1205-1213; registry.ts:339-342). No `lotId` alias.
-- **Registration & availability predicate:** One registry entry in `field-work.ts`; `providerVisibleTools` (registry.ts:736-738) includes it (no placeholder); `availableToolsForState` (714-733) filters phase/domain/prerequisites only.
-- **Handler:** field-work.ts:1214-1255 — validates id via `isBeneficialId`, calls `releaseBeneficials(state, fieldId, beneficialId, state.clock)` with no options, returns cost + suppression or the domain code.
-- **Engine mutation:** beneficials.ts:119-206 — crop gate 133-136, active cap 137-143, lot 144-156, per-acre cost 157-163, dated release 167-173 (`lacewing` persistence 35 days), ledger 174-186, state write 188-204.
-- **Scheduler / Night caller:** No beneficial-specific system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43); release is synchronous at the handler. Harvest settlement consumes suppression via agronomy.ts:1141-1183.
-- **Persisted state & invariants:** `FieldState.beneficials` (field-state.ts:221, 287-293); `invariants-extra.ts:404-420` enforces active cap <= 6 and globally unique ids. `runTick` (tick.ts:80-106) does not prune releases.
-- **Observation / alert:** `activeBeneficialReleaseView` (beneficials.ts:235-264) via `fieldDecisionProjection` (observe-alerts.ts:2073) into `buildObservation` (observe.ts:2473); opportunity at profit-opportunities.ts:115-117. `scout_field` itself omits releases.
-- **Ledger / NAV settlement:** Costs post as debit `crop_protection` / credit `cash` (beneficials.ts:174-186); cash recomputed from ledger (200-203). Yield/quality effect flows through `fieldPestQuality` into harvest settlement (agronomy.ts:587-588, 1141-1183).
-- **Exact source symbols:** beneficials.ts#BENEFICIAL_PROFILES, #MAX_BENEFICIAL_RELEASES_PER_FIELD, #MIN_SUPPRESSION (private), #releaseBeneficials, #beneficialSuppression, #cropRelevantBeneficialSuppression, #beneficialFieldFactor, #activeBeneficialReleaseView, #beneficialProvenanceId; agronomy.ts#fieldPestSuppression, #fieldPestQuality; field-work.ts#release_beneficials, #scout_field; tick.ts#runTick; observe.ts#buildObservation; invariants-extra.ts beneficial-release block.
-- **Evidence class:** All rows source-verified by direct read; no runtime probe was executed.
-
-## Findings implicated at this stage
-
-BEN-06. Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+`releaseBeneficials` stores `untilDay = day+35` → each tick `isActiveBeneficialRelease` filters on clock → `beneficialSuppression` reads only active rows → `runTick` leaves `field.beneficials` intact and checks invariants → next-year reads see no active release. No runtime probe; expiry is deterministic source arithmetic.

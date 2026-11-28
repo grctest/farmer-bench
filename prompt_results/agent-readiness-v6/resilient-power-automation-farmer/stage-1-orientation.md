@@ -1,45 +1,40 @@
-# Stage 1: Orientation — resilient-power automation farmer
+# Stage 1 — Orientation
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines and next enabling tools.
+`get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`; grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines, enabling tools.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_power_status` (`tools/registry/operations.ts:996`), `get_automation_status`, `get_infrastructure_status`, `get_machinery_status` — all phase `'*'` | source-verified |
-| Provider schema / fallback | Read-only ids registered | source-verified |
-| Dispatcher validation | No mutation on status reads | source-verified |
-| Handler | `powerAvailable`, `generatorUsable`, `installedAutomationLoadKw` (`power-system.ts:117-156`) | source-verified |
-| Engine mutation | None on reads | source-verified |
-| Scheduler / Night caller | Night power pass advances outage/fuel state consumed by status | source-verified |
-| Persisted state / invariants | Optional `extendedSystems.power` and `automationAssets`; `assertInfrastructureState` for condition | source-verified |
-| Observation / alert | Low-reserve alert threshold `GENERATOR_LOW_RESERVE_NIGHTS=2`; `buildObservation` publishes enabling tools | source-verified |
-| Ledger / NAV / scoring | No posting on reads | source-verified |
+| Exposed | four status tools registered once. | source-verified |
+| Reachable | phase `'*'` reads. | source-verified |
+| Executed | read-only projections. | source-verified |
+| Effective | `powerAvailable` + installed load derived; switch condition disclosed. | source-verified |
+| Observable/recoverable | `installedSwitchConditionPct`, low-reserve alert, outage alerts with enabling tools. | source-verified |
+| Settled/durable | no cash effect. | source-verified |
+| Repeatable/economical | stable repeated reads. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status`.
+- **Handler:** `operations.ts#get_power_status:996` (now emits `installedSwitchConditionPct` and purchase-install note).
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** `assertInfrastructureState`.
+- **Observation/alert:** `observe-alerts.ts` outage/power alerts.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/tools/registry/operations.ts#get_power_status:996; src/farmbench/engine/power-system.ts#powerAvailable:155 / #installedAutomationLoadKw:144; src/farmbench/engine/observe-alerts.ts:1158,1911.
 
 ## Positive path
-
-The agent sees grid state, fuel, transfer switch, installed asset condition and the low-reserve alert before relying on backup.
+Read power/automation status before an outage; see fuel, load and switch condition.
 
 ## Negative / guard path
+Read with no generator asset; assert status names the missing transfer switch (now disclosed).
 
-With no power seam, `powerAvailable` returns true (legacy default) and the status read reports no generator — no hidden outage is inferred.
+## Findings raised in this stage
+M-39-1 observability half fixed; helper gate remains (Stage 2).
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/operations.ts#get_power_status`
-- `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`, `#installedAutomationLoadKw`
-- `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

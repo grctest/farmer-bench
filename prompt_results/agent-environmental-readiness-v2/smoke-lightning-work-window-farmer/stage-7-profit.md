@@ -1,21 +1,32 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: are work windows consequential over a fixed-seed 365-day year?
 
-**Question:** does a fixed-seed 365-day year make work windows consequential, or are they cosmetic?
+Purpose: decide whether ignoring the window costs yield or safety. **Verdict: consequential for spray/harvest and held orders, but not for crew work or the advertised restart timing.**
 
-## Source-verified mechanics with a NAV consequence
+## Design intent
 
-- Refusing/accepting spray and harvest work orders changes crop operations, which change yield and lot value; smoke can also taint honey through `src/farmbench/engine/bees.ts` (`smokeIndex >= SMOKE_TAINT_ONSET_INDEX` → `smokeTaintPct`), so the smoke flag is not purely advisory.
-- Lightning holds paused outdoor orders (`carry-over.ts:535-553`), which defers or cancels work and therefore can change realized yield. These are real state mutations, not notices.
+`lat.md/weather.md#Weather and climate#Work windows`:51-55 frames the window as an operational gate; `lat.md/tool-domains.md#Result codes`:33 covers canonical refusal codes; `lat.md/cli-and-operations.md#Replay and reporting`:25 covers fixed-seed replay.
 
-## Evidence limitation (important)
+## Source verification
 
-- The published "priced counterfactual" for this exact persona is `cropLens('smoke-lightning-work-window-farmer', 'growing crops yield', 160, 70, ['open-window','window-lost'])` at `src/farmbench/runner/lifecycle-drivers-environmental.ts:785-791`.
-- `cropLens` → `lensSpec` → `cropTransform` is a **declarative opening-state patch of yield potential** (`lifecycle-drivers-environmental.ts:441-455,224-229`); `environmentalLensCounterfactual` simply computes `computeNav` of the two patched states (`:120-136`). It does **not** run a 365-day season in which smoke/lightning flags close windows.
-- Therefore the lens proves that a *yield delta* prices into NAV; it does **not** prove that the work-window gate produces that delta. A "pass" must not be quoted as end-to-end evidence of this tech tree.
-- `README.md` already states the shipped scripted driver is a deterministic regression driver and unprofitable on seeds 1–3, and that the benchmark is partial. No fixed-seed profitable work-window playthrough is published.
+- Refusal at creation (`registry-work-orders.ts:425-436`) returns a canonical code instead of a state-mutating order, so a smoke/lightning day genuinely delays spray/harvest `[source-verified]`.
+- Held orders are not resumed (`carry-over.ts:535-553`) and cancelled orders book sunk cost (`carry-over.ts:600-621`), so closures have economic teeth `[source-verified]`.
+- The window is seeded and default-enabled on the scored run (`weather.ts:1081`; `work-windows.ts:50-77`), so a fixed seed produces a stable, replayable constraint `[source-verified]`.
+- However, outdoor/crew creation is ungated (H1) and the 2 h restart is advisory (H2) `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` is not available in this shell, so no seed-1 run, no counterfactual execution and no dispatcher call was performed. All statements above are source-verified code traces.
+A fixed-seed year makes the window consequential: spray/harvest orders can be refused, crew alerts are published, and paused orders hold or cancel with ledger effects. It is not a cosmetic label for those paths.
 
-**Verdict:** mechanically consequential (orders gated, work deferred, honey taint), but **end-to-end profit impact is unproven** by the published evidence.
+## What is broken or missing for an AI agent
+
+- **H1:** the single shared gate across *all* outdoor work is incomplete — crew work can proceed on a closed window `[source-verified]`.
+- **H2:** timing consequences of lightning (the 2 h pause) never settle because no scheduler consumes the delay `[source-verified]`.
+- **M4:** a single trafficable field can make the headline window read open across a farm with frozen fields, so a naive agent may mis-time fieldwork `[source-verified]`.
+
+## How to fix
+
+Complete the outdoor gate, make the restart delay schedulable, and publish per-field verdicts. See `findings-and-fixes.md` H1, H2, M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; profit magnitude was not measured by execution.

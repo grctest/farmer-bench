@@ -6,20 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| 0..1 threshold and autoVerify | set_autonomy_policy | labor-performance.ts action | `setAutonomyPolicy` (worker-performance.ts:191) | Night `advanceDelegationNight` | worker seam reviewThreshold/autoVerify | status readout | n/a | setAutonomyPolicy, setAutonomyPolicy caller | source-verified |
-| Review score math | n/a (engine helper) | `taskReviewScore` published in worker-performance.ts | `min(delegationQuality excluding current task, performanceScore)` | Called by `advanceDelegationNight` | no mutation | n/a | n/a | worker-performance.ts:85, delegation.ts:379 | source-verified |
-| Critical-only, owner-excluded auto-verify | Night pass | `advanceDelegationNight` in labor-system.ts | AutoVerify requires non-owner manager, autoVerify seam and score >= floor | Night domain pass | task status verified/reviewState auto | n/a | n/a | delegation.ts:379-421, labor-system.ts | source-verified |
+| `set_autonomy_policy` binds 0..1 threshold and autoVerify | `set_autonomy_policy` | registered in delegation registry | policy persisted on foreman | Night auto-verify | policy seam | n/a | n/a | worker-performance.ts#setAutonomyPolicy | source-verified |
+| Review score combines performance and prior quality | `taskReviewScore` | live | used by Night auto-verify | `advanceDelegationNight` | worker seam | n/a | n/a | worker-performance.ts#taskReviewScore | source-verified |
+| Auto-verification is critical-only and one-time | Night pass | `advanceDelegationNight` live | one-time scoring before payroll | Night | task seam | notices | withheld pay on failure | delegation.ts#advanceDelegationNight | source-verified |
+| Rankability does not consume delegated review score | n/a | telemetry producer is verify checks | n/a | n/a | verification seam | n/a | no rank effect | rankability.ts | source-verified |
 
 ## Complete source trace
 
-Source confirms the exact policy math: `taskReviewScore` returns 1 for non-critical tasks and otherwise the lower of prior delegation quality and the assigned worker's rolling performance (worker-performance.ts:85-96). `advanceDelegationNight` auto-verifies only when `TASK_KIND_SPECS[kind].critical`, `task.reviewState === undefined`, `managerId !== ORG_OWNER_ID`, the manager seam has `autoVerify === true`, and score >= `reviewThreshold`; otherwise the critical task fails closed. One-time scoring is guarded by terminal-status checks.
+`setAutonomyPolicy` persists a bounded review threshold and autoVerify flag on an employed foreman; `taskReviewScore` combines worker performance, prior delegation quality, criticality and owner supervision, and `advanceDelegationNight` applies one-time auto-verification before payroll. The scoring consequence is conduct-only, not rankability (D-01); a clean autonomy policy earns no ranking benefit.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- D-01: delegated review score not consumed by rankability.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,21 +1,24 @@
 # 6. Queue path — holds place without seed spend
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified; stale premise resolved).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Carry-over and resume` — paused/queued orders carry forward with bounded auto-cancel and explicit resume rules.
 
 ## Evidence
 
-- `registry-work-orders.ts:2167-2181` — capacity failures call `queueWorkOrder(order, "phase_capacity")`.
-- `planting.ts:88-97, 1268-1274` — QUEUED is not a bound order, so no seed/cash is deducted (CB-04).
+- **source-verified** — `src/farmbench/tools/registry-work-order-planting.ts#isBoundWorkOrder:93-97` requires `code==='OK'` and status `active`/`reserved`; inventory consumption and cash posting run only when bound (1259,1273,1552).
+- **source-verified** — `queueWorkOrder` records `queuedReason:'phase_capacity'` so the scheduler can bind a freed slot later.
 
 ## What works
 
-- A queued order retains its seed until the scheduler binds a slot.
+A `QUEUED` order holds its place without spending seed; charge waits for scheduler promotion that binds a machine/operator.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Result code is `OK` with a queued detail rather than `QUEUED` (CB-03).
+The prompt's suspected "QUEUED order spends seed before a slot exists" seam is stale (CB-04 resolved). No defect.
 
 ## Fix
 
-- Apply CB-03.
-
+Correct the audit premise; keep the bound-status gate covered by a regression test.

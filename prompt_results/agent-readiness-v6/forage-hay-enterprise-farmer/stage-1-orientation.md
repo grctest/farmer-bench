@@ -1,29 +1,23 @@
 # Stage 1 — Orientation
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | `FORAGE_CROPS`, `FORAGE_STORAGE`, `forageCoverDays`, `forageCutWindow`, `dailyWeather` supply engine truth. | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `manage_forage action=status`, `get_field_status`, `get_weather_forecast`, `get_profit_levers` resolve once. | src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries | source-verified | Pass |
+| Reachable | Status is a phase-`*` read; schedule actions require a field and eligible crop. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | `invokeTool` routes `manage_forage` to its handler; status derives from `FORAGE_CROPS` and `FORAGE_STORAGE`. | src/farmbench/engine/forage.ts#FORAGE_CROPS / #FORAGE_STORAGE | source-verified | Pass |
+| Effective | Eligible crops, storage bands, windrows/lots, cure advice and alerts are published from state. | src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries | source-verified | Pass |
+| Observable / recoverable | Alerts and enabling `manage_forage` tool are emitted on blocked work. | src/farmbench/engine/observe-alerts.ts#domainObservationAlerts | source-verified | Pass |
+| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Repeatable reads; economics not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `manage_forage action=status`, `get_field_status`, `get_weather_forecast`, `get_profit_levers`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `status` projects windrows with moisture bands and cure advice, lots, cut window, pending tests, cover days, budget, alerts, `bands.crops`, `bands.storage` and lab turnaround. | Read-only, but weather forecast is seeded from the run seed. | `extendedSystems.forage` fields/lots/tests/budget; `state.fields`; `state.inventory`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`; `src/farmbench/engine/forage.ts#FORAGE_CROPS`; `src/farmbench/engine/forage.ts#FORAGE_STORAGE`; `src/farmbench/engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS` | source-verified | Fully functional |
+Fully functional. Prior status-observability gap is remediated.
 
-## Gate assessment
+## Findings touching this stage
 
-Source-verified: eligible crop set, storage bands and cure advice are discoverable before work is scheduled. No runtime probe of a seeded forecast was run.
-
-No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
-
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+None in current source.

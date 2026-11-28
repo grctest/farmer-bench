@@ -1,30 +1,48 @@
-# Stage 3 — Nutrition: good and bad (alfalfa)
+# Stage 3 — Nutrition: good and bad
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify P/K uptake, harvest debit and no automatic N credit.
 
-Null N reference/credit, P/K uptake, lime and wet-ground losses.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `apply_fertilizer` / `get_field_status` |
+| Registration + availability predicate | field-work registry |
+| Handler | crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336 |
+| Engine mutation | Stand and soil N/P/K mutate |
+| Scheduler / Night caller | Fertilizer work order binds spreader |
+| Persisted state + invariants | Field soil pool; nutrient demand rows |
+| Observation / alert | get_field_status publishes stress |
+| Ledger / NAV settlement | Fertilizer cost posts |
+| Exact source symbols | crop-nutrients.ts:187,336; nutrient-demand.ts#cumulativeBetaUptake:617; alfalfa.json:44,84 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| N settlement with null N | source-verified | crop-nutrients.ts#settleCropNutrientsAtHarvest:336 | crop-completion.ts:1349/1667 | P/K debited, no invented N bill |
-| Alfalfa N credit to successor | source-verified | nutrient-recommendations.ts#legumeNitrogenCreditLbAc:253-262 | corn MRTN recommendation | 60 lb/ac default |
-| Denitrification and mass balance | source-verified | soil.ts#dailyDenitrificationLossKgHa / #nutrientMassBalance | nutrient pass | wet-ground loss charged |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Null N fields preserved at load | alfalfa.json:44,84 | source-verified | PASS |
+| 2 | P/K uptake and harvest debit live | crop-nutrients.ts:187,336; crop-completion.ts:1349 | source-verified | PASS |
+| 3 | No automatic N credit minted for alfalfa | nitrogen_credit_lb_ac null | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-The catalog's null N fields are preserved; the credit lives in the recommendation engine, not the crop row.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 3 verdict: nutrition is coherent with the no-N entity contract.

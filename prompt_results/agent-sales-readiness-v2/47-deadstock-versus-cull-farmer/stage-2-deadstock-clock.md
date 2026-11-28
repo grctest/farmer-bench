@@ -1,13 +1,9 @@
 # Stage 2 — Deadstock clock
 
-**Question.** Does `deadStockDeadlineHours` produce a live, enforceable deadline? **Verdict: WORKS.**
+`deadStockDeadlineHours` produces a live, enforceable 24–72 hour deadline consumed by both the disposal gate and the nightly compounding check.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `engine/waste-system.ts:238-249` maps condition severity 0..1 to `DEAD_STOCK_DEADLINE_MIN_HOURS`..`MAX_HOURS` and rejects out-of-range severity. `deadStockCompliance` (`:252-260`) compares elapsed hours against that deadline. Live callers: `disposalClock` at `engine/livestock-husbandry.ts:1380` (returns `DISPOSAL_LATE` with `LATE_DISPOSAL_FINE_CENTS`), `staleDisposalClock` at `:1448-1449` (returns `daysLate`), and the published constant `DISPOSAL_COMPOUND_DEADLINE_DAYS` at `:1415`. The observation slice republishes the deadline (`observe-views.ts:905`).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Scope note `[SV]`.** `advanceDisposalCompounding` (`livestock-husbandry.ts:1490-1500`) only runs under `realism_v1` or when `enableDisposalCompounding` is set; standard runs rely on the flat late-disposal fine, which is still real cash.
 
-- `[SV]` `deadStockDeadlineHours` (`src/farmbench/engine/waste-system.ts:239-249`) returns `MIN + span*severity` in the 24-72 h window, throwing on out-of-range severity (`:240-246`).
-- `[SV]` Live callers: `src/farmbench/engine/observe-views.ts:894` (agent-facing deadline), `src/farmbench/engine/livestock-husbandry.ts:1415` (`DISPOSAL_COMPOUND_DEADLINE_DAYS`), `:1448` (`staleDisposalClock`), plus public re-exports (`src/farmbench/public/engine.ts:443-444`).
-- `[SV]` `deadStockCompliance` (`waste-system.ts:252-260`) is called at `livestock-husbandry.ts:1380` and `:1449`, driving `DISPOSAL_LATE` vs `DISPOSAL_OK` and stale-disposal detection. These are state-changing paths (stage 3), so the clock is not advisory.
-
-No defect.
+**Fix.** None for the clock itself; document the standard-vs-realism difference in the disposal observation row.

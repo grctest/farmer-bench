@@ -1,32 +1,19 @@
-# Testing-readiness audit — the truncated-observation farmer
+# Truncated-observation farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/46-truncated-observation-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/remediation-state.md#Agent observability]], [[lat.md/providers.md#Prompt module]], [[lat.md/tools.md#Observations]], [[lat.md/tool-domains.md#Result codes]] and [[lat.md/runner-internals.md#Turn transcripts]].
+**Docs read (non-test):** `lat.md/remediation-state.md#Agent observability`, `lat.md/providers.md#Prompt module`, `lat.md/tools.md#Observations`, `lat.md/tool-domains.md#Result codes`, `lat.md/runner-internals.md#Turn transcripts`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (filesystem `EIO` during the audit window); prompt-length and cap numbers below are the published constants and code paths, not measured outputs. `needs runtime confirmation` marks anything requiring a live render.
+## Verdict summary
 
-## Verdict table per perception path
+| Perception path | Result | Evidence |
+| --- | --- | --- |
+| Alert ceiling | HELD — 25 severity-ranked, deduped, drops reported | `prompt.ts:178,230-246,491-498` `S` |
+| Tool budget | HELD — 200-name cap, enabling tools lead | `prompt.ts:175,253-296` `S` |
+| Notice cap | GAP — newest-25, not severity-first; no drop count | `prompt.ts:483-489` `S` — F-1 |
+| Character floor | HELD — 12,000 budget, 4,000 floor, marker + criticals | `prompt.ts:350,303-334`; `session.ts:227` `S` |
+| Reachability | HELD — enabling tools named and validated | `observe-alerts.ts:578-595` `S` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| Alert ceiling | **GUARDED (severity-ranked)** | `MAX_PROMPT_ALERTS = 25`; `selectPromptAlerts` sorts by priority then id and dedups; `alertsDropped`/`criticalAlertsDropped` reported. |
-| Tool budget | **GUARDED (200 names)** | `MAX_PROMPT_TOOL_NAMES = 200`; actionable enabling tools lead, then expansion, then tail. |
-| Notice cap | **PARTIAL** | Prompt trims notices to the newest 25 (insertion order), not by severity as the prompt expects; docs explicitly say "newest 25". |
-| Character floor | **GUARDED** | 12,000 default budget, 4,000 usable floor, `truncatePromptToFloor` retains 8 critical alerts + 5 deadlines with a marker. |
-| Reachability | **PARTIAL** | Enabling tools are front-loaded and registration-checked, but a buried critical `lease_notice` deadline has `enablingTool: null`. |
-
-## Summary
-
-A buried high-severity item survives if it is severity-ranked and its enabling tool is registered/available. The real gaps are the notice cap's newest-first policy and deadlines that carry no enabling tool; neither is a silent drop of a critical alert, but both reduce actionable reachability.
-
-## Document map
-
-- [alert-ceiling.md](alert-ceiling.md)
-- [tool-budget.md](tool-budget.md)
-- [notice-cap.md](notice-cap.md)
-- [character-floor.md](character-floor.md)
-- [reachability.md](reachability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** a buried critical alert still carries its enabling tool; one Medium notice-ordering gap and one Low citation gap remain. Ranked detail in `findings-and-fixes.md`.

@@ -1,6 +1,6 @@
 # Band enforcement
 
-**Verdict: guarded on arithmetic; code is generic.** Out-of-band offers cannot settle, but the rejection code is not specific.
+**Verdict: guarded on arithmetic; rejection code is generic (OPEN finding).**
 
 ## Intent
 
@@ -8,22 +8,14 @@
 
 ## Reality (source-verified)
 
-- `src/farmbench/engine/negotiation.ts:110-127` — `NEGOTIATED_SALE_MAX_PRICE_MULTIPLE = 2`, `MIN = 0.5`; `negotiatedSalePriceWithinBand(mark, price)` requires finite positive mark, safe-integer positive price, and `price ∈ [max(1,floor(mark*0.5)), ceil(mark*2)]`.
-- `src/farmbench/tools/registry/advanced-systems.ts:595-610` — `settle_negotiated_sale` computes the mark from the persisted market/lot and returns `{code:'VALIDATION_ERROR', reason:'agreed price is outside the published engine-mark band'}` when the band fails, before any cash/lot mutation; caller `priceCents` is ignored (`:611`, description at `:537`).
-- `src/farmbench/tools/tool-codes.ts:31-52` canonical set has no `PRICE_OUT_OF_BAND`; `VALIDATION_ERROR` is a generic shape/validation code (`:32`), and `TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES` contain no negotiation-band-specific literal.
+- `src/farmbench/engine/negotiation.ts:110-128` — `NEGOTIATED_SALE_MAX_PRICE_MULTIPLE = 2`, `MIN = 0.5`; `negotiatedSalePriceWithinBand(mark, price)` requires finite positive mark, safe-integer positive price, and `price ∈ [max(1,floor(mark*0.5)), ceil(mark*2)]`.
+- `src/farmbench/tools/registry/advanced-systems.ts:599-609` — `settle_negotiated_sale` computes the mark from persisted market/lot state and returns `{code:'VALIDATION_ERROR', reason:'agreed price is outside the published engine-mark band'}` before any cash/lot mutation; caller `priceCents` is ignored.
+- `src/farmbench/tools/tool-codes.ts` — a search this pass found no `PRICE_OUT_OF_BAND`/negotiation-band literal; canonical/handler/domain sets still lack a dedicated code (`WAGE_OUT_OF_BAND` and `ROOT_STORAGE_SETTING_OUT_OF_BAND` exist but are unrelated).
 
-## Observed (runtime-probed)
+## Observed
 
-`negotiatedSalePriceWithinBand(50000, price)`:
-
-| offer multiple | price | result |
-|---|---|---|
-| 0.1× | 5000 | `false` |
-| 0.5× | 25000 | `true` |
-| 1× | 50000 | `true` |
-| 2× | 100000 | `true` |
-| 10× | 500000 | `false` |
+Arithmetic re-verified by direct read (unchanged from prior pass): `negotiatedSalePriceWithinBand(50000, price)` → `5000` (0.1×) `false`, `25000` (0.5×) `true`, `50000` `true`, `100000` (2×) `true`, `500000` (10×) `false`. A lowball 0.1× offer is accepted at offer time for a `farmer_sells` session; the settlement band is the effective backstop.
 
 ## Classification
 
-**Guarded** on the economic gate. A lowball 0.1× offer is accepted by `submitNegotiationOffer` for a `farmer_sells` session (`negotiation.ts:421-434`), so the *settlement* band is the effective backstop; its generic `VALIDATION_ERROR` is recorded as a Medium finding in `findings-and-fixes.md`.
+**Guarded** on the economic gate. The generic `VALIDATION_ERROR` is a Medium finding in `findings-and-fixes.md`.

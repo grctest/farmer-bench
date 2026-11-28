@@ -1,9 +1,27 @@
-# Stage 6 — Untagged probe
+# Stage 06: Untagged probe — injecting an untagged price constant
 
-Inject an untagged price constant; is it blocked from reaching the run or published run?
+Audit lens: unsourced or untagged constants cannot reach a published run. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified result [S]: not blocked.** There is no runtime path that inspects a constant's tag when the engine reads a price. The price authority for sales is `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` (see `lat.md/catalog-domains.md:36`); it consumes catalog/engine numbers without consulting `SOURCE_REGISTER` or `PROVISIONAL_REGISTER`. `buildCatalogBundle` (`loader.ts:286-334`) validates shapes and cross-references but calls neither assertion helper. `assertSourceRegister` is test-only (stage 3). `assertProvisionalCoverage` runs only in `calibration:report` (stage 4), which is not in `check` or release.
+## What works
 
-**Runtime probe [R] (bounded to what could be exercised without editing source):** `aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` returned 89/100% coverage, and `assertSourceRegister(SOURCE_REGISTER)` did not throw. A synthetic untagged id is detectable by `aggregateCoverage` in principle, but no production caller invokes it on a run or publication path. No source constant was edited; an actual value-level injection probe was therefore **not run** — this finding rests on the caller chain above, not a claimed runtime injection.
+Source-register missing ids now fail at load (`loader.ts:308-312`) and provisional coverage fails in the calibration release report (`calibration-report.ts:1069-1074`) ([S]). No source tag was edited in this audit, per the persona constraint ([S]).
 
-**Fix.** Add a load-time check: when `buildCatalogBundle` assembles tables, compute `aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` and `untaggedProvisional(...)`, and throw a `FarmBenchValidationError` on any gap so an untagged constant cannot enter a run.
+## What is broken or missing for an AI agent
+
+A price constant that appears only as an engine literal is not covered by either register: `buildCatalogBundle` validates shape and required ids but does not scan engine literals, and `market-sale-paths.ts#gradeDiscountFromPriceCents` reads pricing values without a register lookup ([S]). Therefore an untagged constant can still reach a run; the 'injection probe' was **not** run as a real value edit, so this is a caller-chain finding, not a runtime-probed one ([S]).
+
+## How to fix it
+
+Generate the required-id list from engine constant reads and fail bundle load on any untagged read; add a scratch-copy probe that removes one tag and checks the load throws ([S]).
+
+## Evidence
+
+Caller-chain/source-verified only; no tag was edited and no fabricated provenance was created ([S]).
+
+## Design references
+
+- `lat.md/catalog-domains.md#Registers and realism data` (15-19) — source + provisional registers and coverage.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scripts-and-tooling.md#Catalog and methodology` (23-29), `#Calibration and release` (31-37).
+- `lat.md/catalog-domains.md` (7) — bundle hash binds catalog tables.
+- `README.md`.

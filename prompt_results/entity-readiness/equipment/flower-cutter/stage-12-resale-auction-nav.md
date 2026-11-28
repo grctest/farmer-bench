@@ -1,18 +1,37 @@
-# Stage 12 — Resale, auction and NAV (`flower_cutter`)
+# Stage 12: Resale, auction and NAV — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Private sale, auction and relist consume the same persisted condition truth and post cash once.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `sell_machine` (`registry/machinery.ts:1495-1624`), auction list/settle/relist (`registry/machinery-auction.ts`), lien tools. |
-| Schema | Closed keys with `machineId`; price/transport overrides ignored. |
-| Engine | `resaleValueAtCondition` from stable basis (`machinery.ts:400-412`); `realisticResaleValueCents` with hours/age/haircut (`:477-492`); `auctionRealisedGrossCents` seeded `machinery.auction` (`:1560-1616`); `auctionSettlement` 3% + 15,000¢ (`:1427-1435`); relist fee already charged on failed reserve (per `lat.md/tool-catalog.md`). |
-| Scheduler/Night | Synchronous tool settlement. |
-| State/invariants | One machine id removed (`equipment-acquisition.ts:83-104`); balanced ledger (`ledger.ts:141-168`). |
-| Observation/alert | Lien refusal names `release_lien`; sale result reports gross/fees/book/gain/loss. |
-| Ledger/NAV | Cash/equipment/gain-loss legs; NAV sums machines separately (`scoring.ts:549-550`), so a kept cutter is an asset and a sold cutter appears as cash/proceeds, never both. |
-| Symbols | `machinery.ts#resaleValueAtCondition/#auctionRealisedGrossCents/#auctionSettlement`; `scoring.ts#computeNav`. |
+| Public tools | `sell_machine`, auction/relist variants; `lienSaleGuard` gate. |
+| Handler | `machinery.ts#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#auctionSettlement`; `lender.ts#lienSaleGuard`. |
+| Engine mutation | Asset removed once; cash posted once; depreciation floor/noise/relist from published constants. |
+| NAV | `scoring.ts#computeNav` counts either the asset or the proceeds, never both. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** condition/hours-based pricing — source-verified; same truth across private/auction/relist — source-verified; one cash/inventory posting — source-verified; no double NAV count — source-verified (`scoring.ts:549-550` and id removal).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Resale from persisted condition/hours | source-verified | machinery.ts#resaleValueAtCondition, #realisticResaleValueCents | present |
+| Auction fees and lien gate | source-verified | machinery.ts#auctionRealisedGrossCents; lender.ts#lienSaleGuard | present |
+| NAV counts one side only | source-verified | engine/scoring.ts#computeNav | present |
+## Stage verdict
 
-**Regressions:** positive — keeping the cutter adds its resale to NAV, selling converts once; negative — a pledged cutter is refused until lien release with no cash movement.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

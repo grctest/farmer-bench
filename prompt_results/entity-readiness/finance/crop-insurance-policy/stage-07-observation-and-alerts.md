@@ -1,17 +1,42 @@
-# Stage 7 — Observation and alerts (`crop insurance policy`)
+# Stage 7: Observation and alerts — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+`get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** CI-01.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `get_insurance_status` (phase `*`, no arguments — `observe.ts:1139`), `get_upcoming_obligations`, `buildObservation` deadlines. |
-| Handler | Publishes adjuster descriptor, `rmaDeadlines`, all policies with `holdActive`/`holdCleared`, premium totals, decoded non-crop policies and claim counts (`observe.ts:1141-1208`). |
-| Engine | `cropClaimReadiness` and denial notices are the claim-side authorities; observation discloses the 7-day hold. |
-| Scheduler/Night | Night notices for premium due and fraud feed observation. |
-| State/invariants | Read-only. |
-| Ledger/NAV | No posting. |
-| Symbols | `tools/registry/observe.ts#observeToolEntries` (`get_insurance_status`); `insurance-engine.ts#cropClaimReadiness`. |
+| Public tool / action + schema | Status tool plus `buildObservation` with next due/deadline, collateral and enabling tool. |
+| Registration and availability predicate | Provider-visible status entry. |
+| Handler | Reads persisted position and terms. |
+| Engine mutation | None for observation. |
+| Scheduler / Night caller | Night notices feed observations. |
+| Persisted state and invariants | n/a. |
+| Observation / alert | Hidden covenant breach / margin call would be agent friction (finding where applicable). |
+| Ledger / NAV settlement | n/a. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** position/terms/deadline/collateral-equivalent (active coverage, hold) and next enabling tool disclosed — source-verified. Unlike `get_credit_status`, this handler accepts no caller override arguments, so there is no observation-forgery gap here.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
+| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
+| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
+| Status and observation disclose terms/deadline/collateral/enabling tool | source-verified | tools/registry/finance.ts#get_credit_status:930-1025; tools/registry/insurance.ts; tools/registry/advanced-systems.ts; engine/observe.ts#buildObservation | present (see finding) |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — status deadlines equal `RMA_INSURANCE_DEADLINES`; negative — a cancelled policy is reported inactive and cannot claim.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

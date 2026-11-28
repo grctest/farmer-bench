@@ -1,27 +1,33 @@
-# Findings and fixes — validation boundary audit
+# Findings and fixes — validation boundary audit (current source)
 
-Severity-ranked, proposals only. No repository file was changed.
+Severity-ranked proposals only. No repository file was changed. Resolved items are listed at the end.
 
-## F1 — MEDIUM — generated tools without required-arg groups use an open validation schema
+## V1 — HIGH — closed generated-tool schema has an incomplete key catalog
 
-**Evidence (source-verified):** `src/farmbench/tools/registry.ts:234-253` `validationSchemaFor(domain, closed = false)` sets `additionalProperties: false` **only** when `closed` is true; `registry.ts:600-624` passes `true` only when `REQUIRED_TOOL_ARGS` or `CONDITIONAL_REQUIRED_TOOL_ARGS` has an entry for the tool (`registry.ts:272-290,393-422`). Tools without such an entry therefore accept unknown keys through Ajv. `lat.md/code-quality-improvements.md:31-35` explicitly records this as a deliberate partial gate and warns that a `NOT_FOUND` from a generated tool can be a schema gap rather than a missing capability.
+**Evidence (source-verified + runtime-probed):** `src/farmbench/tools/registry.ts:608-630` now passes `validationSchemaFor(wrapped.domain, true)` for every generated tool, adding `additionalProperties: false`; `:824-829` documents "Every non-placeholder tool now has a closed schema". But `ALL_TOOL_ARG_KEYS` (consumed at `:418-420`) is missing `enforcePayback`, which `src/farmbench/tools/registry/wildlife.ts:122` reads and `:109` advertises. `bun test tests/unit/tools/schema-handler-parity.test.ts` fails at `:247` with `+ "enforcePayback"` in the missing-key set (8 pass, 1 fail). The full test run recorded many `Expected: "OK" / Received: "VALIDATION_ERROR"` mismatches in dispatcher, processing-fixes and manure-fixes suites.
 
-**Exact fix:** build the complete per-tool key catalog from `VALIDATION_ARG_KEYS` + `fallbackArgKeysFor(name)` (`registry.ts:246,260-268`) and pass `closed: true` for every generated tool once the catalog is proven complete against `tests/unit/tools/tool-arg-keys.test.ts` and `tests/unit/tools/schema-handler-parity.test.ts`. Do **not** flip `closed` before that proof — it would reject currently valid legacy snake_case keys and change agent-visible behavior.
+**Exact fix:** add `enforcePayback` to `ALL_TOOL_ARG_KEYS`, re-run `tests/unit/tools/schema-handler-parity.test.ts` and `tests/unit/tools/tool-arg-keys.test.ts`, then reconcile remaining failing fixtures against the closed schemas (never by loosening `additionalProperties: false` or accepting previously rejected values). Add a fixed-seed assertion that the advertised `enforcePayback` argument is accepted. Also correct `lat.md/code-quality-improvements.md:32,35`, which still says generated dispatch is "closed only where a complete per-tool key catalog exists" — current code closes every generated tool, which is why the incomplete catalog now rejects valid keys.
 
-## F2 — LOW — provider payloads are shape-checked at parse, schema-checked only at dispatch
+## V4 — MEDIUM — aggregate and test gates are red
 
-**Evidence (source-verified + runtime-probed):** `src/farmbench/providers/prompt.ts:684-731` validates JSON syntax, object shape, non-empty `name` and object `args` but applies no Ajv schema; `parseToolCallsFromText('not json')` returned `parseError: 'response is not valid JSON'` and a missing `name` returned `parseError: 'tool call entries need a name'` in the probe. Full schema validation occurs later at `dispatcher.ts:1203-1228`, still before any handler. `lat.md/error-model.md:35-39` describes provider payloads as a boundary validated against a closed schema, which is only accurate after dispatch.
+**Evidence (runtime-probed):** `bun run catalog` EXIT=0, but `bun run check` EXIT=1 at `file-size`, `bun test` timed out at 900 s with 23 failures, and `bun run reference:check`/`bun run golden` are red for separate reasons. Boundary suites `tool-arg-keys` (7 pass) and `core/errors` (4 pass) are green.
 
-**Exact fix:** either add a registry-schema lookup at `prompt.ts:722-729` (after `translatePerturbedCall` in `session.ts:828-830`, before `invokeBatch`) using `validateToolArgs`, or soften `lat.md/error-model.md:35-39` to say provider payloads are shape-checked at parse and schema-checked at dispatch. Prefer the documentation correction: duplicating schema validation would change retry/round-accounting semantics.
+**Exact fix:** resolve the size ratchets and source regressions owned by the other audits, then re-run `bun run catalog`, `bun test`, `bun run check`, and `lat check`. Do not change physics, calibrated values or golden fixtures to reach green.
 
-## F3 — LOW — persisted state uses a load-bearing shape check, not a closed schema
+## V2 — MEDIUM — provider payloads are shape-checked at parse, schema-checked only at dispatch
 
-**Evidence (source-verified):** `src/farmbench/persistence/persisted-json.ts:82-138` checks clock/finance/ledger/arrays and ends with `return value as FarmState`; it does not enumerate every `FarmState` field. This is deliberate (`persistence-formats.md:35-37`), and tamper detection comes from the stored `state_hash` re-derived on read (`snapshot-storage.ts#parseSnapshotRow`). The probe `decodeJsonArtifact('{','state')` produced `PersistedDataError INVALID_PERSISTED_DATA` as designed.
+**Evidence (source-verified):** `src/farmbench/providers/prompt.ts:693-733` validates JSON syntax, object shape, non-empty `name` and object `args` but applies no Ajv schema; `src/farmbench/runner/dispatcher.ts:1203-1228` applies the registry schema before any handler. `lat.md/error-model.md:35-39` describes provider payloads as validated against a closed schema at the boundary.
 
-**Exact fix:** none required. Do not replace the load-bearing check with a full engine schema copy — it would drift from `FarmState`. If stronger guarantees are desired, add invariants to `assertStateInvariants` (`state/invariants.ts#assertStateInvariants`), which already runs on snapshot reads, rather than duplicating shape logic here.
+**Exact fix:** prefer a documentation correction — say provider payloads are shape-checked at parse and schema-checked at dispatch. Adding a second schema check at parse would duplicate validation and could change retry/round-accounting semantics; do not do it without operator sign-off.
 
-## F4 — LOW — rolled-back batch returns `ok: true` envelopes for calls whose state was reverted
+## V3 — LOW — persisted reads use a load-bearing shape check, not a closed schema
 
-**Evidence (source-verified):** `src/farmbench/runner/dispatcher.ts:1644-1654` accumulates results; on the first failure `restoreSessionMutable(session, snapshot)` reverts all state (`:1655`), but the earlier `ok: true` envelopes remain in `results` and are returned at `:1678-1696` with updated round metadata. No idempotency entries are cached for a failed batch (`:1692`), so the state is clean, but the caller sees a success record for a reverted operation. `session-snapshot.ts:102-160` confirms the rollback is complete.
+**Evidence (source-verified):** `src/farmbench/persistence/persisted-json.ts:82-137` checks clock/finance/ledger/arrays and ends with `return value as FarmState`; it does not enumerate every `FarmState` field. Tamper detection comes from the stored `state_hash` re-derived on read. `bun run catalog` and the persisted-data probes are green.
 
-**Exact fix:** in `dispatcher.ts`, after `restoreSessionMutable` at `:1655`, map already-collected successful results to a rejection envelope with a stable code (e.g. `BATCH_ROLLED_BACK`, which must be registered in `BOUNDARY_RESULT_CODES` and `ERROR_CODES` first) so the returned batch consistently reflects the rolled-back outcome. Do not change commit order, retry semantics or the 31 passing boundary tests' expectations without explicit operator sign-off.
+**Exact fix:** none required; do not copy the full engine schema here (it would drift from `FarmState`). If stronger guarantees are desired, add rules to `assertStateInvariants`, which already runs on snapshot reads.
+
+## Resolved since the previous audit
+
+- **MEDIUM — generated tools without required-arg groups use an open validation schema:** **resolved in source** (`registry.ts:614,622` now pass `closed=true`), but it introduced V1 (incomplete key catalog). Do not revert to the open schema.
+- **LOW — rolled-back batch returns `ok: true` envelopes for reverted calls:** **resolved in source** (`dispatcher.ts:1727-1739` flips them to `ok:false`/`rejected` with a rollback marker; `:1715-1718` caches no idempotency entries on failed batches).
+- **LOW — provider payload parse checks and persisted shape check:** confirmed deliberate; no code change. Only the documentation wording (V2) remains.

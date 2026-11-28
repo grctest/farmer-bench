@@ -1,35 +1,34 @@
-# Stage 4 — Scheduling, capacity and standing duties
+# Stage 4 — Scheduling Scheduling Capacity And Standing Duties
 
-**Stage verdict: Partially functional.** `setStandingDuty` writes persisted daily duties with skill gates; `nightWorkExposure` adds fatigue at Night rather than granting recovery.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | roster exposed |
-| Reachable | PASS | skill gate |
-| Executed | PASS | duty persisted |
-| Effective | PARTIAL | night exposure debit |
-| Observable and recoverable | PASS | overdue alerts |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | cadence |
+| Exposed | PASS | setStandingDuty once |
+| Reachable | PASS | duties reachable |
+| Executed | PASS | hours budgeted |
+| Effective | PARTIAL | night-work not pre-bind visible |
+| Observable/recoverable | PASS | duties observable |
+| Settled/durable | PASS | persist across ticks |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| Bedding older than 7 days penalised (`BEDDING_DRY_DAYS`) | `src/farmbench/engine/care.ts:331-345` | source-verified |
-| `night_check`/`lambing_watch` carry night premium 1.25 and minSkill 0.3/0.6 | `src/farmbench/engine/task-assignments.ts:55-75` | source-verified |
-| `nightWorkExposure` on `WorkerState` drives +5/night and burns recovery | `src/farmbench/engine/labor.ts:63-71; labor-system.ts:1015-1038` | source-verified |
+| Standing duties via `setStandingDuty`; `CARE_TASKS` closed vocabulary | `src/farmbench/engine/workforce.ts:296; src/farmbench/engine/care.ts:19-38` | source-verified |
+| Bedding staleness/neglect welfare via `daysSinceBedding`, `careStatus`, `herdIsNeglected`, `beddingStalenessPenaltyPerDay` | `src/farmbench/engine/care.ts:219,274,326,337` | source-verified |
+| `night_work` exposure adds +5/night chore; recovery −12 conditional | `src/farmbench/engine/labor-system.ts:109-110,1015-1035` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `manage_workforce` action `roster` / `spray_duty`. _[source-verified]_
-- **Handler.** `setStandingDuty` checks every assignee; `MAX_STANDING_DUTIES=16`. _[source-verified]_
-- **Engine mutation.** `StandingDutyRecord` persisted in `extendedSystems.standingDuties`. _[source-verified]_
-- **Scheduler / Night.** `dutyHoursForWorkerOnDay` counts completed rounds; `nightWorkExposure` debits fatigue. _[source-verified]_
-- **Observation.** `standingDutyAlerts` reports overdue duties. _[source-verified]_
+- **Public tool + schema.** `setStandingDuty` (src/farmbench/engine/workforce.ts:296), `CARE_TASKS` (src/farmbench/engine/care.ts:19). _[source-verified]_
+- **Engine mutation.** Duty hours feed `updateWorkerDay` (src/farmbench/engine/labor.ts:112); night exposure debits (src/farmbench/engine/labor-system.ts:1015+). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Mustard-day tasks are real work exposure, not a notice; recovery caveat recorded in LW-03.
+Standing duties persist and budget hours; night-work exposure is a Night debit rather than a pre-bind rejection (LW-03).

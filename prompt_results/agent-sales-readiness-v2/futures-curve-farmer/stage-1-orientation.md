@@ -1,25 +1,17 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — futures-curve farmer
 
-WORKS: expiries can be requested through buy_futures; no curve quote tool exists..
+**Status: WORKS — the term structure is observable before trade.**
 
 ## What works
+- `get_futures_curve` (`tools/registry/quotes.ts:147-210`) is registered and read-only; given a crop it returns `spotCents` plus quotes for delivery days `[30,60,90,120,180,270]` (or a caller-supplied `deliveryDays` array), each computed with `futuresQuoteCents` from the live market close. It rejects flower crops via `bushelOnlyCropBlock` and returns `enablingTool:'buy_futures'`. (**source-verified**)
+- `get_observation` publishes open futures marks with expiry (`engine/observe-views.ts:693-731`). (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Contracts and futures`, `lat.md/validity.md` (probe for expiry-dependent price). (**source-verified**)
 
-- `buy_futures` accepts `deliveryDay` and stores `expiryDay`/`expiryYearIndex` on the position (`tools/registry/markets.ts:853-877,922-935`).
-- `get_observation` publishes market prices and there are quote tools in `tools/registry/quotes.ts` for futures curves (documented in `lat.md/environmental-sales-remediation.md:11`), so expiries are nameable.
+## Broken / missing
+- No functional gap in observation. `buy_futures` still defaults `deliveryDay` to the current day, so an agent that omits it gets a spot-ish near contract; the curve tool makes the choice explicit. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- No tool returns a near-vs-deferred term structure before entry; the agent must infer it from `futuresQuoteCents` behaviour or trade and observe the entry price.
-
-## How to fix
-
-- Add a read-only `get_futures_curve` tool returning `futuresQuoteCents` across a published expiry ladder.
+## Fix
+- Optionally require or publish a default deferred `deliveryDay` in `buy_futures` so an unparameterized entry does not silently collapse to spot.
 
 ## Evidence
-
-- Source-verified: `tools/registry/markets.ts:853-877,922-935`; `lat.md/environmental-sales-remediation.md:11`.
-- Runtime-probed: from the same seed-1 close (462c), day-30 quote 463c vs day-200 quote 441c — a real curve.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `tools/registry/quotes.ts#getFuturesCurve` → `engine/markets.ts#futuresQuoteCents`, `#marketPrice`; `tools/registry.ts` registration.

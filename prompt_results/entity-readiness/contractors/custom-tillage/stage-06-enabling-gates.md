@@ -1,50 +1,41 @@
-# Stage 6: Quality of service / enabling gates — Custom tillage
+# Stage 6: Quality of service and enabling-tool gates — Custom tillage
 
-Verdict: **Partially functional** (source-only). Scope: the single hireable `till` custom-hire service.
+Verdict: Partially functional (source-only). Re-audited against current source on 2026-11-28.
 
-Hire-path gates before any charge: no-till/strip-till refusal for `till` (`machinery.ts:2110-2121` via `tillage-policy.ts:75-102`), trafficability (`:2122-2136`), field existence/energy/enterprise (`:2089-2109`), integer acres (`:2153-2173`), offer floor (`:2346-2362`). Night re-checks till policy/trafficability (`coop-system.ts:788-799`).
-
-
+Field gates are live at hire: missing field `UNKNOWN_FIELD`, no-till `TILLAGE_SYSTEM_CONFLICT` with `set_tillage_system`, untrafficable `FIELD_NOT_TRAFFICABLE` with `set_drainage_outlet`/`rest_until_fit` (`machinery.ts:2101-2148`). Night rechecks no-till/trafficability before charging (`coop-system.ts:995-1057`).
 
 ## Evidence matrix
 
 | Claim | Source symbol / line | Evidence class |
 |---|---|---|
-| Service IDs include `till`/`plant`/`drill` exactly once | `src/farmbench/engine/contractor-capacity.ts#ContractorService, #CONTRACTOR_SERVICE_IDS (20-42)` | source-verified |
-| Display names; engine label `Custom tillage`/`Custom planting`/`Custom drilling` | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS (44-57)` | source-verified |
-| Base rates 2500/3200/2800 cents per acre | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS (60-70)` | source-verified |
-| Peak weeks 5 (till), 6 (plant), 6 (drill) | `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK (73-83)` | source-verified |
-| Season spread 3 weeks | `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS (86)` | source-verified |
-| Base pools 30 / 30 / 20 crew-days | `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS (89-99)` | source-verified |
-| Weekly pool = base × (0.85 + 0.3 × seeded draw) | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays (121-142)` | source-verified |
-| Booked share = gaussian around peak × (0.55 + 0.45 × noise) | `src/farmbench/engine/contractor-capacity.ts#contractorBookedShare (150-175)` | source-verified |
-| Rate curve base × (1 + 1.5 × booked²), cap 2.5× | `src/farmbench/engine/commercial-helpers.ts#contractorRate, #CONTRACTOR_RATE_CEILING_MULTIPLE (13,16-29)` | source-verified |
-| Quote path delegates to `contractorRate` | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents (192-197)` | source-verified |
-| Reputation factor 0.8 + score/250 capped at physically free crew-days | `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct (483-498); #bookContractor (372-379)` | source-verified |
-| 25% cancellation penalty from locked rate × crew-days | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT (102); #cancellationPenaltyCents (440-451)` | source-verified |
-| Single `hire_contractor` registry entry, generated closed schema | `src/farmbench/tools/registry/machinery.ts:2003-2012,3116-3119; src/farmbench/tools/registry.ts#TOOL_REGISTRY (578-632), #REQUIRED_TOOL_ARGS:292-295` | source-verified |
-| `hire_contractor` hidden when external labour disallowed | `src/farmbench/tools/registry.ts#availableToolsForState (714-733)` | source-verified |
-| Night booking settlement +2 / forfeiture -3 | `src/farmbench/engine/coop-system.ts#settleBookingForfeiture (501-559); settlement (1158-1198)` | source-verified |
-| Ledger debit once, cash re-derived from ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry (141-196); machinery.ts:2942-2954; coop-system.ts:1158-1178` | source-verified |
-| Tick invariants called after every tick | `src/farmbench/engine/tick.ts#runTick (70-104); src/farmbench/engine/state/invariants.ts#assertStateInvariants (104-161)` | source-verified |
+| Service id/label/rate/peak/pool constants | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS,#PEAK_WEEK,#SEASON_SPREAD_WEEKS,#BASE_POOL_CREW_DAYS (60-99)` | source-verified |
+| Seeded pool and Gaussian booked share | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays,#contractorBookedShare (121-175)` | source-verified |
+| Rate curve and 2.5x ceiling | `src/farmbench/engine/commercial-helpers.ts#contractorRate,#CONTRACTOR_RATE_CEILING_MULTIPLE` | source-verified |
+| Quote floor, 9-week scan, 0% refusal | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents,#bookContractor,#nextWeekWithCapacityFor (238-415)` | source-verified |
+| 25% penalty and 0.8-1.2 reputation factor | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT,#cancellationPenaltyCents,#reputationAdjustedContractorCapacityPct (102,440-494)` | source-verified |
+| Single provider-visible hire/market tool entries | `src/farmbench/tools/registry/machinery.ts#hireContractorToolEntry,#getContractorMarketToolEntry (2015-2024,3156-3164); registry.ts#exportToolSchemas (802-822)` | source-verified |
+| Night effect, cash gate and ledger post | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect,#settleDueContractorBookings (731-801,895-1195)` | source-verified |
+| Tick/observation/invariants | `src/farmbench/engine/tick.ts#runTick; observe-views.ts#contractorView (3371-3399); state/invariants.ts#assertStateInvariants` | source-verified |
+| Stage-specific: Quality of service and enabling-tool gates | Field gates are live at hire: missing field `UNKNOWN_FIELD`, no-till `TILLAGE_SYSTEM_CONFLICT` with `set_tillage_system`, untrafficable `FIELD_NOT_TRAFFICABLE` with `set_drainage_outlet`/`rest_until_fit` | source-verified |
 
 ## Complete trace
 
 | Layer | Current-source trace |
 |---|---|
-| Public tool / schema | `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`) at `src/farmbench/tools/registry/machinery.ts:2003-2012`; closed generated schema from `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632`, required alternatives `service|operation` and `fieldId|field_id` at `:292-295`. |
-| Registration / availability | Single entry; name uniqueness asserted at `src/farmbench/tools/registry.ts:634-644`; `availableToolsForState` hides `hire_contractor` when `externalLaborAllowed(state)` is false (`:726-728`); provider view at `:735-738`, schema export `:801-860`. |
-| Handler / engine mutation | `hire_contractor.invoke` at `machinery.ts:2012-3050`: service/field/acres validation, `bookContractor` capacity check, state-derived quote, optional `contractor_booking` scheduled item, immediate effect or Night path. |
-| Scheduler / Night caller | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect:731-801` and Night settlement `:1158-1198`; `src/farmbench/engine/tick.ts#runTick:70-104` runs the canonical system order. |
-| Persisted state / invariants | `state.scheduled` booking item (`machinery.ts:2404-2437`), `state.ledger` + `state.finance.cashCents`, `state.workOrders`, `state.reputation` via `COUNTERPARTY.contractor`; `assertStateInvariants` at `src/farmbench/engine/state/invariants.ts:104-161`. |
-| Observation / alert | `src/farmbench/engine/observe-views.ts:3284-3354` publishes contractor bookings/quotes/score; `src/farmbench/engine/observe-alerts.ts:2210-2213` maps `CONTRACTOR_UNAVAILABLE`/`CONTRACTOR_BOOKING_SETTLED` to `get_contractor_market`. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry:141-196` posts balanced debit `contractor_expense` + credit `cash`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968-998` derives NAV from ledger cash. |
+| Public tool / action and schema | `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`) at `machinery.ts:2015-2024`; read surfaces `get_machinery_status` (`:727-732`), `get_contractor_market` (`:1992-1999`) and `get_shared_market` (`foundation.ts:679-771`). Closed generated schema via `registry.ts#TOOL_REGISTRY` and `REQUIRED_TOOL_ARGS`. |
+| Registration / availability | Single entries via `machineryToolEntries`; named exports `hireContractorToolEntry`/`getContractorMarketToolEntry` at `:3156-3164`; `providerVisibleTools`/`exportToolSchemas` at `registry.ts:736-738,802-822`. **H-01:** no `available: externalLaborAllowed` predicate. |
+| Handler / engine mutation | `hireContractorToolEntry.invoke` (`machinery.ts:2024-2517` scheduled window, `:2518-3050` immediate) validates service/field/acres/cash/rate, calls `bookContractor` and either applies a real effect or persists a `contractor_booking` item. |
+| Scheduler / Night caller | `coop-system.ts#settleDueContractorBookings` (`:895-1195`) rechecks gates, applies `contractorBookingFieldEffect` and posts settlement; `tick.ts#runTick` runs the canonical system order. |
+| Persisted state / invariants | `state.scheduled` booking item; `state.fields` residue/soil via `applyFieldOperationCompletion`; `state.ledger`/`finance.cashCents`; `state.reputation` via `COUNTERPARTY.contractor`; `assertStateInvariants` after tick. |
+| Observation / alert | `observe-views.ts#contractorView` (`:3371-3399`); `machinery.ts#withContractorRefusalNotice` (`:448-471`); `observe-alerts.ts` maps contractor codes to next tools. |
+| Ledger / NAV settlement | `ledger.ts#postLedgerEntry` posts balanced `contractor_expense` (or `structures`) debit + `cash` credit once; `scoring.ts#scoreFarmRun` derives NAV from ledger cash. |
 
 ## Findings touching this stage
 
-- **TILL-06** — see findings-and-fixes.md.
+- **C-03** — next-available-week hint reuses one week's capacity context for every candidate week (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- **H-01** — `hire_contractor` has no `externalLaborAllowed` availability gate (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Regression expectation (source-derived, not probed)
 
-- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
-- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.
+- Positive: a correctly-formed call with a real field, capacity, cash and an allowed enabling path routes to the handler and mutation in the trace above.
+- Negative: named guard paths reject with specific codes (e.g. `CONTRACTOR_UNAVAILABLE`, `ENABLING_TOOL_REQUIRED`, `TILLAGE_SYSTEM_CONFLICT`, `FIELD_NOT_TRAFFICABLE`, `INSUFFICIENT_FUNDS`) before money or field state moves. Neither outcome was executed in this audit.

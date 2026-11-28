@@ -1,12 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-**Question.** Does a fixed-seed year show auction value landing in cash/NAV? **Verdict: SOURCE-VERIFIED; NO PROBE.**
+Runtime probes cover the full failure and success branches; the committed lens delta is a proxy.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Runtime `[RP]` (seed 1).**
+- List with reserve 99,999,999c → settle → `sold:false`, `reason:'reserve_not_met'`, cash −7,500c.
+- Relist → `OK`, `relistFee:0`, cash unchanged.
+- List without reserve → settle → `sold:true`, gross 980,900c, proceeds 936,473c, cash +936,473c, loss 601,989c.
+- Fresh session repeat → identical gross/noise (deterministic).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Committed artifact `[CA]`.** `docs/reference/scripted-year-baseline.json` → `lensCounterfactuals` has `49-machinery-auction-farmer`, seed `3`, `nav`, `deltaCents:349952`, `pass:true`. Transform: `machineLens(... 'machine resale value', SOUND, WORN, ['auctioned','idle'])` at `runner/lifecycle-drivers-environmental.ts:1353-1359` — a proxy over machine resale rather than the auction tools.
 
-- `[SV]` Chain `machinery.ts:1560-1616` -> `machinery-auction.ts:202-218` (reserve) -> `:275-345` (cash, gain/loss, removal) -> `src/farmbench/engine/scoring.ts:549-552,661` (NAV). All in one returned state.
-- `[SV]` `src/farmbench/runner/scripted.ts:1232-1238` scripts `list_machine_auction` and `settle_machine_auction`; `docs/reference/scripted-year-baseline.json` carries the reference outcomes. Committed artifacts, not a probe run here.
-
-`[RP]` Not run: no `--seed 1` auction year. **Fix:** script list->settle under `--seed 1` twice and assert identical hammer and cash; script a high reserve to assert not_sold + 7,500c fee + free relist.
+**Bottom line.** Auction value flow is fully live and observable through dispatcher probes. Only discovery and ignored-arg reporting remain.

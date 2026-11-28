@@ -1,29 +1,49 @@
-# Stage 13 — Profit, invariants and repeatability (cover_mix)
+# Stage 13 — Profit, invariants and repeatability
 
-**Stage verdict:** Not verifiable (runtime)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify service credit posts once, survives NAV, and second-season carry-over is attributable.
 
-Season reconciliation and rotation durability.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` / ledger reads |
+| Registration + availability predicate | info/finance registry |
+| Handler | tick.ts#runTick; scoring.ts#soilServiceCreditCents:875; ledger.ts#postLedgerEntry; invariants.ts |
+| Engine mutation | Credit persists in ledger/NAV |
+| Scheduler / Night caller | Night settlement/year rollover |
+| Persisted state + invariants | Ledger, soil, field history |
+| Observation / alert | Period reports |
+| Ledger / NAV settlement | One posting per field-year |
+| Exact source symbols | scoring.ts:875-884,998; crop-operations.ts:1137-1185; crop-quality.ts:606-611,1406 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| History durability | source-verified | field-history.ts#withFieldHistory:17-29 bounded 4 seasons | planting/termination completion | survives year boundary in source |
-| No sale revenue | source-verified | catalog null base price + harvestToInventory guard | ledger | only service/N/weed effects |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Service credit included in scoring | scoring.ts:998 | source-verified | PASS |
+| 2 | N/quality/weed carry-over live | crop-operations.ts:1109; crop-quality.ts:606-611,1406 | source-verified | PASS |
+| 3 | Replay across years could double-post | crop-operations.ts:1140 | source-verified | GAP — CM-03 |
+| 4 | Fixed-seed 365-day NAV reconciliation | not executed | runtime-probed | NOT VERIFIED |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | CM-03 |
+| Repeatable and economical | GAP | NOT VERIFIED |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Not verifiable: no fixed-seed run; CM-01 prevents a source-verified service-credit posting.
+- **CM-03 (Low, open)** — Service-credit watermark is field-year, not a general once-per-crop guard
+
+## Stage verdict
+
+Stage 13 verdict: economic loop live; replay guard and runtime confirmation remain open.

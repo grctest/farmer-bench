@@ -1,19 +1,7 @@
 # Stage 2 — Yield and protein setup
 
-Check: Trace `yieldPotential` and nitrogen supply into the season's quality outlook.
+Design intent: `lat.md/nutrient-herd-detail.md` describes nitrogen uptake feeding a season quality outlook alongside yield.
 
-## What works
+Current source: `yieldPotential` is defined at `engine/yield.ts:17` and called by `crop-completion.ts:947,1009` and `crop-zones.ts:473`; it inputs fertility/weather and returns yield only. The quality fold is a separate `yieldWithDailyQuality` (`yield.ts:27-32`) multiplier applied to biological yield. Nitrogen/protein setup is carried by `field.proteinInputs` (`crop-completion.ts:1803`) into `barleyProteinPctFromNitrogen` (`:1806`).
 
-`yieldPotential` (`src/farmbench/engine/yield.ts:17-25`) multiplies seed quality and yield factors; `yieldWithDailyQuality` (`:27-32`) applies accumulated daily quality. `crop-completion.ts:947` calls `yieldPotential` for the stand, and `:1009-1032` persists `yieldPotentialPerAcre` on the harvest report. [[lat.md/nutrient-herd-detail#Uptake shapes]]
-
-## What is broken or missing for an AI agent
-
-The cited helper is not quality-calibrated in one step: quality is a separate multiplier, so an agent reading only `yieldPotential` sees no band effect. No "--seed 1" season was run to compare a nitrogen program's protein outcome.
-
-## How to fix
-
-Document the two-step yield/quality chain explicitly and publish a `projectedProteinPct` field from `field.proteinInputs` at planning time.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works with a naming caveat (F16-02, Medium).** Fix: document the two-step chain (`yieldPotential` → `yieldWithDailyQuality`) in `lat.md/nutrient-herd-detail.md#Uptake shapes` rather than claiming `yieldPotential` is quality-calibrated. [source-verified]

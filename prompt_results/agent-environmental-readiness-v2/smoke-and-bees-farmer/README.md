@@ -1,31 +1,31 @@
-# Smoke-and-bees farmer — agentic-readiness audit
+# Smoke-and-bees farmer — agentic-readiness audit (re-run vs current source)
 
-**Verdict: Ready on mechanics; profitability unproven.** The suspected dead link is **closed** in current source: smoke curtails bee flight (`forageIndex`), taints honey (`smokeHoneyTaintRisk` → `honeyGrade`), debits colony health, and is driven both by the work-window seam (auto-enabled by the climate system at `weather.ts:1081`) and the `wildfire_smoke` event. Runtime probe, seed 1: smoke index 83 on day 100 and 56 on day 200; `smokeHoneyTaintRisk(80,3)=6.7 %`, enough to move grade A→C after a few smoky days. Remaining gaps are perception (`get_apiary_quality`/food-safety view omit smoke taint) and a missing season-level payoff.
+**Verdict: Mostly ready, with observability/proof gaps.** Smoke is not inert: work-window restrictions, forage curtailment, honey taint, colony-health debits and wildfire-driven smoke-index events are all live. Remaining gaps: no published fixed-seed smoke-avoidance counterfactual, `get_apiary_quality` omits smoke taint, the food-safety observation reads stale field names, and `smoke_damaged` is an inventory grade distinct from honey taint.
 
-**Lens/persona.** Watch smoke days/work windows, curtail forage-dependent work and harvest, keep honey untainted. Honey-only apiary, seed 1, public tools, no live provider.
+**Lens/persona.** Smoke days and wildfire should restrict forage and taint honey. Honey-only apiary, `--seed 1`, public tools, no live provider. Smoke in scope only as it affects bees/honey/pollination.
 
-## What works (source-verified)
+## Evidence legend
+- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/`.
+- **[R] runtime-probed** — Node v26 type-stripping on current pure functions.
+- **[C] committed-artifact** — baseline JSON as committed.
 
-- `work-windows.ts#workWindowForDay:50`, `#assessWorkWindow:122`, `#workWindowGate:183` and `#workWindowAlerts:221` compute smoke flags; `SMOKE_RESTRICT_INDEX=55` (`:14`), marginal from 35. `createClimateSystem` enables the seam (`weather.ts:1081`). `observe.ts:1905-1939` publishes `smokeIndex` and work-window statuses.
-- `apiary-quality.ts#smokeForageFactor:57` (onset 35) multiplies `forageIndex:358`; `bees.ts:919-923` reads the seam smoke index (or `wildfire_smoke` event → 80) and passes it to forage (`:1090-1098`) and settlement (`:1510-1518`).
-- `smokeHoneyTaintRisk:73` (onset 55) → `bees-winter-storage.ts:90-106` accumulates `smokeTaintPct` and debits health; `honeyGrade:123` downgrades tainted honey (A→B >0 %, A→C >8 %, processing ≥25 %). `manage_bees action:clean_storage` mitigates 25 % (`bees.ts:94`, `registry-livestock-bees-actions.ts:1415-1445`).
-- `events.ts#WILDFIRE_SMOKE_INDEX:273` raises the cached smoke index when `wildfire_smoke` fires (`:473-488`); catalog probability 0.12 (`events.json:320-327`).
+## What works ([S] unless noted)
+- `work-windows.ts#SMOKE_RESTRICT_INDEX:14`, `#workWindowForDay:50`, `#assessWorkWindow:122` compute smoke restrictions; work windows are auto-enabled by the climate system (`weather.ts:1081`), so no extra agent setup is needed.
+- Forage curtailment live: `apiary-quality.ts#forageIndex:358` reads `smokeIndex` (`:394`) and `bees.ts:919-921,1096,1516` passes the work-window smoke index to both tick and settlement. [R] `smokeForageFactor` reduces flight on restricted days.
+- Honey taint live: `bees-winter-storage.ts:90-105` accumulates `smokeTaintPct` and debits colony health on smoke days; `honeyGrade` (`apiary-quality.ts:123`) downgrades tainted honey (`≥25 % → processing`, A>8 % → C). Taint alerts at `bees.ts:776-783`.
+- Wildfire events live: `events.ts:485-514` raises `workWindow.today.smokeIndex` on `wildfire_smoke`.
 
 ## What is broken or missing
-
-1. **High** — No published fixed-seed season rewarding smoke avoidance (`scripted-year-baseline.json:16-20`; no smoke lens in `lifecycle-drivers-environmental.ts:13-19`).
-2. **Medium** — `get_apiary_quality` (`foundation.ts#apiaryQuality:563`) omits `smokeTaintPct` (present in `ApiaryObservation:948`); the agent cannot see accumulated taint from that tool.
-3. **Medium** — `observe.ts:533-546` reads `smokeTaintPct` off a non-existent apiary field alongside stale moisture/purity names, so the food-safety honey view shows 0 taint. Fix: read `honey*` and `smokeTaintPct` from `ApiaryState`.
-4. **Low** — `recordBinEntry` grades `smoke_damaged` on any inventory lot (`bin-entry.ts:270-338`), not grain-only, but honey has no such label — it uses `smokeTaintPct → processing`, which is the stronger mechanic. No fix required; the older "grain-only, no honey equivalent" framing is stale.
+1. **High** — No profitable fixed-seed smoke-avoidance season: [C] seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES:13-19` has no smoke lens.
+2. **Medium** — `get_apiary_quality` omits smoke taint: [S] `foundation.ts:609-663` has no `smokeTaintPct`, while `ApiaryObservation:948+` and `honeyGrade` use it.
+3. **Medium** — Stale smoke/quality fields in food-safety observation: [S] `observe.ts:543-557` reads `view.smokeTaintPct`/`moisturePct`/`floralPurityPct`; state stores `smokeTaintPct` (`bees.ts:214`), `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`).
+4. **Low** — `smoke_damaged` is inventory-generic: [S] `bin-entry.ts:338` applies the grade to any inventory lot; honey smoke harm is `smokeTaintPct → processing` (`apiary-quality.ts:123,155`) with `smoke_damaged:0.35` in `grade-discounts.ts:43`. Documentation clarification only.
 
 ## Stage documents
-
 [1 Orientation](stage-1-orientation.md) · [2 Work-window assessment](stage-2-work-window-assessment.md) · [3 Forage restriction](stage-3-forage-restriction.md) · [4 Honey taint](stage-4-honey-taint.md) · [5 Wildfire events](stage-5-wildfire-events.md) · [6 Grain-only smoke damage](stage-6-grain-only-smoke-damage.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
 
 ## Key docs / symbols
-
-`lat.md/weather.md#Work windows/#Seed and rate authority`, `lat.md/events-markets.md#Events`, `lat.md/livestock.md#Apiary#Winter ration and honey storage`; `work-windows.ts#workWindowForDay/#assessWorkWindow`, `apiary-quality.ts#smokeForageFactor/#smokeHoneyTaintRisk/#honeyGrade`, `bees-winter-storage.ts#settleApiaryWinterAndStorage`, `events.ts#createEventSystem`, `bin-entry.ts#recordBinEntry`.
+`lat.md/weather.md#Work windows`, `lat.md/events-markets.md#Events`, `lat.md/livestock.md#Apiary`; `work-windows.ts#workWindowForDay`, `#assessWorkWindow`, `#SMOKE_RESTRICT_INDEX`, `events.ts#createEventSystem`, `apiary-quality.ts#honeyGrade`, `#forageIndex`, `bin-entry.ts#recordBinEntry`, `observe.ts#buildObservation`.
 
 ## Method / constraints
-
-Source-first; pure-function probes via Node v26 type-stripping; no season run (Bun unavailable), no live provider, no files outside output folder modified.
+Design docs read first; every gap re-verified against current source. No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.

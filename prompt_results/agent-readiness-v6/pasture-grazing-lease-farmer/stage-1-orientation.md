@@ -1,18 +1,37 @@
 # Stage 1: Orientation — pasture and grazing-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Fully functional** — herd, field, lease and paddock status expose demand, acres/AUM, forage, rest, residual, water, fence and density.
+Technical support: **Fully functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Herd/field/pasture/lease reads | `get_herd_status`, `get_field_status`, `manage_pasture action=status`, `check_rotation`, `get_lease_status` | source-verified | pass |
-| Rest/residual gates published | `PADDOCK_REST_DAYS_REQUIRED=21` `grazing.ts:80`, `RESIDUAL_MIN_CM=8` `:82`; `checkRotation` `:361-398` | source-verified | pass |
-| Stocking density visible | `stockingDensityAuHa` `housing-grazing.ts:98`, `grazingDaysAvailable` `:76` → reserve report `livestock-reserves.ts:361,407` | source-verified | pass |
-| Observation enabling tools | `observe.ts:224` names `check_rotation`; housing registry descriptions name fence/heat tools | source-verified | pass |
+| Forage demand / leased acres / density | `engine/housing-grazing.ts#stockingDensityAuHa` | source-verified | pass |
+| Rest / residual / water / fence | `engine/grazing.ts#checkRotation` | source-verified | pass |
 
 ## Complete trace
-- **Tools**: `housingToolEntries` `tools/registry/housing.ts:734` (single spread `registry.ts:156`), `leasesToolEntries` `registry/leases.ts:222`.
-- **State**: `field.pastureAcres`/`forageKgHa`, `state.paddocks`, `state.leases.agreements`.
+- **Public tool/schema**: Read tools across livestock/field/housing/leases registries.
+- **Registration/availability**: Phase `M/A/E` / `*`; field prerequisites.
+- **Handler**: Read projections.
+- **Engine mutation**: None.
+- **Scheduler/Night caller**: None.
+- **Persisted state/invariants**: Reads persisted field/paddock/lease state.
+- **Observation/alert**: `buildObservation` aggregates grazing state.
+- **Ledger/NAV settlement**: No posting.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Exposed/Reachable/Observable pass.
+
+## Findings
+No open findings. `get_herd_status`, `get_field_status`, `manage_pasture action=status`, `check_rotation`, `get_lease_status` disclose demand, acres/AUM, forage, rest, residual, water, fence, density. Source-verified.

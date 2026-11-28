@@ -1,14 +1,15 @@
-# Stage 2 — Placement
+# Stage 2 — Placement (bloom calendar)
 
-**Question:** does placing hives beside anthesis crops raise the nectar baseline?
+## Intent
 
-**Source-verified chain:**
-- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:58` — `manageBeesPlace`; `:141-151` resolves a bloom field from briefing/move plan/existing seam, checks `BLOOM_CROPS` (`apiary-quality.ts:728-735`), derives landscape geography; `:159-167` writes `placementFactor = apiaryPlacementFactor(site, catalog.near_bloom_placement_factor) × geographyForageFactor(...)`, with caller geography args echoed as ignored.
-- Catalog value: `src/farmbench/catalog/data/apiary/apiary.json` publishes `near_bloom_placement_factor = 1.15`.
-- `src/farmbench/engine/apiary-quality.ts:512-538` — `geographyForageFactor` rewards short bloom distance (floor 0.6), water proximity, shade and windbreak.
-- `src/farmbench/engine/bees.ts:1052-1113` — `placementFactor` multiplies `nectarFlow` every night during the nectar season, so placement is a persistent baseline.
-- `BLOOM_CROPS` = canola, sunflower, pumpkin, potato, alfalfa, cover_mix — all are valid `CROP_IDS` (`catalog/schemas.ts:43-66`).
+`lat.md/catalog-domains.md` intends `manage_bees place`, `bloomBonusForField` and `near_bloom_placement_factor` to raise the nectar baseline when hives sit beside anthesis crops.
 
-**Assessment:** Exposed, reachable and consequential; no dead constant. `assessHiveSiting` (`apiary-quality.ts:675`) separately grades hazardous sites and feeds `hazardFactor` to the same gain.
+## Verified implementation
 
-**Fix:** none.
+- `bloomBonusForField` (`apiary-quality.ts:754-793`) returns `nectarMultiplier: 1.25` for a standing `BLOOM_CROPS` crop at `flowering`/`grain_fill`, subject to the cut-window override (`:764-775`). `source-verified`.
+- `bees.ts:1059-1082` applies the bonus to `bloomMultiplier`, multiplying daily nectar flow at `:1107-1111`. `source-verified`.
+- Placement persists a `placementFactor` consumed at `:1052,1108`. `source-verified`.
+
+## Verdict
+
+**Works.** Near-bloom placement is a real multiplier reaching honey gain.

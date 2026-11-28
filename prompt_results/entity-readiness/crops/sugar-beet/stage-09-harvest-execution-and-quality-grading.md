@@ -1,30 +1,49 @@
-# Stage 9 — Harvest execution and quality grading (sugar_beet)
+# Stage 9 — Harvest execution and quality grading
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify scope rejection rolls back, nutrient export reconciles and lots carry persisted truth.
 
-Scoped lifter, integer-tonne lot, grade and rollback.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `start_work_order` → `harvest` operation |
+| Registration + availability predicate | harvest operation with scoped-lifter capability gate |
+| Handler | crop-completion.ts#applyCropWorkOrderCompletion; harvest.ts#harvestToInventory:547 |
+| Engine mutation | Lot minted with integer quantity, grade, valueCentsPerUnit and storageQuality |
+| Scheduler / Night caller | Scheduler activation binds lifter/operator else queues |
+| Persisted state + invariants | Inventory lot; soil debit via settleCropNutrientsAtHarvest |
+| Observation / alert | Rejection code + enabling tool; lot id L-<order> |
+| Ledger / NAV settlement | Inventory posted; no cash until sale |
+| Exact source symbols | harvest.ts:547-619; crop-quality.ts#sugarBeetQuality:307 / #sugarBeetValueFactorForMeasuredQuality:284 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Bunch/tonne lot mint | source-verified | engine/harvest.ts#harvestToInventory:547-575 | crop-completion.ts flower/root branch | integer quantity validation |
-| Quality grade persisted | source-verified | engine/crop-quality.ts#sugarBeetQuality:307-339; SUGAR_BEET_QUALITY_BANDS | harvestQualityOverlay | US No.1/No.2/sample from measured sugar and tare |
-| Rejection rollback | source-verified | runner/dispatcher.ts#invokeTool returns unchanged state on failure | work-order completion throw at crop-completion.ts:1279 | no lot minted |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Lot quantity is a safe integer | harvest.ts:582-588 | source-verified | PASS |
+| 2 | Grade/value factor persisted on lot | crop-quality.ts:843-855; harvest.ts:611-619 | source-verified | PASS |
+| 3 | Unscoped harvester rejected at binding | machine-capability.ts:729-786 | source-verified | PASS |
+| 4 | Value factor > 1 cannot raise payable cash | market-sale-paths.ts:274 | source-verified | GAP — SB-01 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | SB-01 |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Yield unit 't' is catalog-declared; conversion to integer lot quantity is handled by harvestToInventory. No runtime confirmation.
+- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
+
+## Stage verdict
+
+Stage 9 verdict: harvest execution is live; the economic consequence of high quality is capped (SB-01).

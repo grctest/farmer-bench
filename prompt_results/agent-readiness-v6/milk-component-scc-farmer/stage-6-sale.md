@@ -1,29 +1,25 @@
-# Stage 6 — Sale (partially functional)
+# Stage 6 — Sale (Partially functional)
 
-Collection and sale share lot truth, withdrawal and SCC checks and reject caller prices; the temperature gate is not actually symmetric.
+Collect enforces the unified milk gate; sale clamps temperature so its temperature block cannot fire.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=collect` (`tools/livestock/livestock.ts#livestockToolEntries`); `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts`) |
-| Reachable | Pass | source-verified | livestock domain; `LIVESTOCK_ONLY_TOOLS` includes `sell_product` (`registry.ts`) |
-| Executed | Pass | source-verified | `checkLivestockSaleAllowed` (`livestock-health.ts`), `matchingWithdrawalActive` (`food-safety.ts`), `livestockSaleGate` (`livestock-sale-gate.ts`) |
-| Effective | Fail | source-verified | sale clamps `tankTempC` at 4 °C before `milkAndBlock`, so `blockReason:'TEMPERATURE'` is unreachable; dump share is applied later from the unclamped value |
-| Observable | Pass | source-verified | `COOLER_FAILURE` and `ANTIBIOTIC_SCREEN_POSITIVE` codes with enabling tools |
-| Settled | Pass | source-verified | balanced cash/receivables; lot lineage freezes SCC/components at collection (`:759-773`) |
-| Repeatable | Pass | source-verified | seeded residue test |
+| Exposed | Pass | source-verified | `manage_livestock action=collect product=milk unit=kg`, `sell_product product=milk` registered |
+| Executed | Pass | source-verified | collect calls `milkAndBlock` with persisted `herd.tankTempC` (`registry-livestock.ts:1285-1295`); sale calls it with `Math.min(milkTankTempC,TANK_TEMP_SAFE_MAX_C)` (`registry-livestock-sales.ts:763-773`) |
+| Effective | Fail | source-verified | sale's `!tankCoolingOk` temperature block is unreachable because the input is clamped to the safe max (MC-01) |
+| Settled | Pass | source-verified | `tankDumpShare` applied once on collect; cash/ledger post once; lot lineage |
 
 ## Trace
 
-The sale handler computes `milkTankTempC` as a head-weighted average over dairy herds (`:732-743`), then calls `milkAndBlock` with `tankTempC: Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)` (`:773`) — always <=4 °C, so `tankCoolingOk(...)` is always true and the advertised `TEMPERATURE` block cannot fire. Later, `tankDumpShare(milkTankTempC)` grades a partial/full dump and `dumpShare >= 1` returns `COOLER_FAILURE`. `gateScc` uses settled lot SCC at collection (`:759-760`), so a later herd spike cannot regrade a collected lot. Withdrawal uses `checkLivestockSaleAllowed` over all herds.
+`milkAndBlock` blocks on `TEMPERATURE`, withdrawal, antibiotic screen and SCC. At sale, `registry-livestock-sales.ts:773` clamps the head-weighted temperature to `TANK_TEMP_SAFE_MAX_C`, so the temperature predicate is always false. `unit=kg` conversion and caller `tankTempC` handling are otherwise accepted; no double pricing found.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Unified withdrawal/SCC gate | source-verified | `livestock-sale-gate.ts`, `registry-livestock-sales.ts:728-773` |
-| Caller tank temperature ignored | source-verified | `registry-livestock-sales.ts:730` comment, `registry-livestock.ts:1644` |
-| Temperature block unreachable at sale | source-verified | `registry-livestock-sales.ts:773`; `dairy-operations.ts#milkAndBlock` :461 |
+| Collect enforces temperature | source-verified | `registry-livestock.ts:1280-1295` |
+| Sale clamps temperature | source-verified | `registry-livestock-sales.ts:773` |
 
-Finding: MC-01. No runtime probe.
+Finding MC-01 (high). No runtime probe.

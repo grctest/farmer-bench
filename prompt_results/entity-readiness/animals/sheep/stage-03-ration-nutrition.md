@@ -1,34 +1,32 @@
 # Stage 3 — Ration and nutrition (the copper trap)
 
-**Verdict: Mostly functional.** Copper math and toxicity settlement are fully live; the "warn before feeding" claim is narrower than advertised. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings SH-01 (Medium); SH-02 **fixed**.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `SPECIES_RATIONS.sheep`: required `['hay']`, substitutes `silage`/`sheep-mineral`, forbidden `mineral-mix` | `src/farmbench/engine/livestock-ration.ts:78-83` | source-verified |
-| `evaluateRation` flags forbidden component, `outputMultiplier 0.5`, code `FORBIDDEN_COMPONENT` | `livestock-ration.ts:194-283` (forbidden branch `:221-238`) | source-verified |
-| Copper 160 mg/kg, toxic 50 mg/head, 20% mortality, 28-day withdrawal, vet 5000+750/head | `src/farmbench/engine/livestock-nutrition.ts:63-79` | source-verified |
-| Dose math computed from persisted quantity/head | `livestock-nutrition.ts:503-574` | source-verified |
-| Toxicity applied at tick and tool paths (health, head loss, treatment/withdrawal) | `livestock-nutrition.ts:681-759`; `src/farmbench/engine/livestock-tick.ts:1086`, `:1097`; `tools/livestock/registry-livestock-followups.ts:672-679` | source-verified |
-| `rationSwitchPenalty` 7-day acidosis window, 0.6 health/day | `livestock-ration.ts:374-392` | source-verified |
-| `assessCopperRisk` warning + recommended `sheep-mineral` | `livestock-nutrition.ts:615-636` | source-verified |
+| `SPECIES_RATIONS.sheep`: required `['hay']`, substitutes `['silage','sheep-mineral']`, forbidden `['mineral-mix']` | `engine/livestock-ration.ts:78-83` | source-verified |
+| Cattle mineral-mix rejected: `FORBIDDEN_COMPONENT`, multiplier 0.5 | `livestock-ration.ts:221-237` | source-verified |
+| Copper constants 160 mg/kg, 50 mg toxic, 20% mortality, 28-day withdrawal, 5000+750/head vet | `engine/livestock-nutrition.ts:63-79` | source-verified |
+| Copper toxicity assessed at feed (`assessFeedHazard` → `COPPER_TOXICITY`, health −12) | `livestock-ration.ts:313-344` | source-verified |
+| Tick applies persisted mineral choice; wrong mineral costs health | `engine/livestock-tick.ts:1086`, `:1097` | source-verified |
+| **Pre-feed copper alert now in observation** | `engine/observe-alerts.ts:1875-1895` via `observe.ts:2377` | source-verified |
+| 5 L water/head/day consumed | `catalog/data/animals/animals.json:77-94`, `engine/livestock-tick.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Mineral dosing via `manage_livestock`/mineral tools; read-only `assess_copper_risk` (`src/farmbench/tools/registry/w3-read-tools.ts:572`) and follow-up apply path (`registry-livestock-followups.ts:672`).
-- **Registration / availability.** Live on livestock+/nutrition tool domains; no caller-controlled economics in the assessment.
-- **Handler / engine mutation.** `assessCopperPoisoning` computes `doseMgPerHead = quantityKg*160/head`, `severity = min(1, dose/50)`, `deaths = floor(head*severity*0.2)`, `withdrawalTicks = 28*4`, `vetCost = 5000 + 750*head`; `applyCopperPoisoning` writes health, head loss, value write-down and a 28-day treatment (herd mode) or stamped per-head exposure/withdrawal (detail mode).
-- **Scheduler/Night caller.** `advanceHerdForTick` calls the assessment at tick (`livestock-tick.ts:1086`) and applies `feedHazardHealthFactor` at `:1097`; the tool path calls both at `:672-679`.
-- **Persisted state + invariants.** Treatments carry `withdrawalTicks`; sale gate reads `withdrawalTicksRemaining` (`src/farmbench/engine/livestock-health.ts:66-74`); invariants bound health/reserves.
-- **Observation / alert.** `assessCopperRisk` publishes a band and `recommendedProductId: 'sheep-mineral'`; `buildObservation` surfaces ration status but does not unconditionally pre-warn before a wrong mineral is fed → SH-02.
-- **Ledger / NAV settlement.** Vet fee is a real cost on the copper follow-up path; head loss writes down `herd.valueCents`.
-- **Exact source symbols.** `SPECIES_RATIONS` `livestock-ration.ts:57`; `evaluateRation` `:194`; `assessCopperPoisoning` `livestock-nutrition.ts:503`; `applyCopperPoisoning` `:681`; `rationSwitchPenalty` `livestock-ration.ts:380`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_livestock action=minerals` (`mineral` product id `sheep-mineral` vs `mineral-mix`); `assess_copper_risk` read/consult tool.
+- **Registration/availability:** livestock-domain tools; mineral bin must exist; disclosure tool reachable before dosing.
+- **Handler:** `assessFeedHazard` (`livestock-ration.ts:313`) returns `COPPER_TOXICITY` for a forbidden SKU; `evaluateRation` (`:194`) marks forbidden lots incomplete; copper dose path `applyMineralTick` (`livestock-nutrition.ts`) stamps toxicity, withdrawal and vet fee.
+- **Engine mutation:** toxicity state, `withdrawalTicksRemaining`, health/mortality at tick (`livestock-tick.ts:1086/:1097`); vet cost via ledger.
+- **Scheduler/Night:** nightly mineral/dose processing in `advanceHerdForTick` through `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** mineral selection, dose stamps (`MAX_COPPER_DOSE_STAMPS=16`), withdrawal ticks, health; bounded by `state/invariants.ts:104`.
+- **Observation/alert:** NEW `domainAlert` for a sheep herd + `mineral-mix` lot names safe product and enabling tool (`observe-alerts.ts:1875-1895`); this resolves SH-02. `assessCopperRisk` (`livestock-nutrition.ts:615`) reachable via `registry-livestock-followups.ts:1159`.
+- **Ledger/NAV:** vet 5000 + 750/head posts once; health loss lowers herd value (`scoring.ts`).
+- **Exact symbols:** `COPPER_MG_PER_KG_CATTLE_MINERAL` `:63`; `COPPER_TOXIC_MG_PER_HEAD` `:65`; `COPPER_TOXICITY_WITHDRAWAL_DAYS` `:75`; `COPPER_POISONING_VET_BASE_CENTS` `:77`; `COPPER_POISONING_VET_PER_HEAD_CENTS` `:79`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **Adequacy:** hay alone is `complete:true`; hay+sheep-mineral is complete but sheep-mineral is catalogued as a *substitute*, not a required line. SH-01 (Medium) — correct docs or make sheep-mineral required.
-- **Forbidden mineral:** `mineral-mix` is forbidden on both the ration card and `assessFeedHazard` (`livestock-ration.ts:337-344`), so the defining trap is enforced twice. Pass.
-- **Withdrawal blocks sales:** 28 days × 4 ticks via `recordTreatment`/`withdrawalTicksRemaining`; gated by `checkLivestockSaleAllowed` (`livestock-health.ts:92-136`). Pass (source-verified).
-- **Water restriction:** `sizeWater` (`livestock-ration.ts:410-431`) and heat intake water lever (`:842`) are live.
+Hay adequate, cattle mineral-mix forbidden (pass). Copper math at tick, ledger vet fee and 28-day sale block live (pass). `buildObservation` now warns before feeding (SH-02 resolved). Sheep-mineral "required" claim over-stated (SH-01). Ration-switch penalty live (`livestock-ration.ts:380`, `livestock-husbandry.ts:372`).

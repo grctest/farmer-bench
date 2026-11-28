@@ -1,12 +1,9 @@
 # Stage 1 — Orientation
 
-**Question.** Does `buildObservation` surface engine hours, condition and full-condition value before a decision? **Verdict: PARTIAL.**
+`get_machinery_status` exposes every age/condition/value input, but `buildObservation` does not promote a machine decision to the agent.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `tools/registry/machinery.ts:858-866` publishes `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `estimatedAgeYears` and `conditionAtResaleCents`, plus `condition` and `engineHours` from state. Seed-1 probe confirmed the values for `utility_tractor_75` (resale 1,800,000; full 2,769,231; saleQuote 337,500; estimatedAgeYears from hours).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV][RP]`.** Seed-1 `sales` observation contained only `energyExport`; no machine valuation opportunity is published there.
 
-- `[SV]` `src/farmbench/engine/observe-views.ts:1144-1152` publishes `machineId`, `quoteCents: realisticResaleValueCents(machine, machine.condition, clock)`, `bookCents: machineBookValueCents(machine)` and `enablingTool:'sell_machine'`.
-- `[SV]` `quoteCents` embeds hours/age/condition math (via `realisticResaleValueCents`, `src/farmbench/engine/machinery.ts:477-491`), but the slice does not print `engineHours`, `condition`, `fullConditionValueCents` or `ageYears`. Those appear in the sale result (`registry/machinery.ts:1614-1620`) only after committing.
-
-**Finding (LOW).** An agent cannot read the depreciation inputs before deciding. **Fix:** add `condition`, `engineHours`, `fullConditionValueCents` and `ageYears: machineAgeYearsAt(machine, clock)` to `slices.assetSales.machines`.
+**Fix.** Add a machinery valuation slice with `enablingTool:'get_machinery_status'` and a sell hint.

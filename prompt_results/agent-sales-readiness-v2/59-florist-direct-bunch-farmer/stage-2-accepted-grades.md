@@ -1,16 +1,20 @@
-# Stage 2: Accepted grades
+# Stage 2: Accepted grades — The florist-direct-bunch farmer
 
-Status: **State-derived grade gates the sale; caller grade ignored.**
+**Stage verdict: works.** Grade is derived from persisted lot state and off-grade bunches are blocked at the dispatcher; a caller grade label cannot upgrade a cull.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/crops.md#Crops and soil#Yield and harvest` defines a cut lot before bunching; `lat.md/compliance-trade.md#Compliance and trade integrity#Certifications` may gate a direct buyer.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** a `cut_flowers` lot graded `cull` sent to `florist_direct` is rejected `UNACCEPTED_GRADE` with `grade:"cull"`, `accepted:["florist_a","florist_b","florist_c"]`, `cullOutlet:false`, cash delta 0.
+- **runtime-probed:** adding caller `grade:"cull"` / `gradeId:"cull"` to a valid sale is rejected `VALIDATION_ERROR` at schema validation (closed input shape), so a grade alias cannot mint a premium.
+- **source-verified:** `src/farmbench/tools/registry/market-channels.ts:104-132` `directSaleEffectiveGrade` reads the lot grade; `:536-589` applies `channelAcceptsGrade` and the cull rule from `src/farmbench/engine/direct-channels.ts#channelAcceptsGrade`.
 
-## What the source shows
-- `channelAcceptsGrade` (`src/farmbench/engine/direct-channels.ts:63-74`) and `isCullChannel` (`:76-81`) are called at `src/farmbench/tools/registry/market-channels.ts:542,549`.
-- `directSaleEffectiveGrade` (`market-channels.ts:109-133`) reads persisted lot grade; caller `grade`/`gradeId` are in `ignoredArgs` (`:691-699`); off-grade -> `UNACCEPTED_GRADE` (`:553-589`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0 for cull sale and forged grade; no mint
+- Source symbols inspected: `src/farmbench/tools/registry/market-channels.ts#directSaleEffectiveGrade`, `#sell_direct:536-589`, `src/farmbench/engine/direct-channels.ts#channelAcceptsGrade`, `#CULL_GRADE`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

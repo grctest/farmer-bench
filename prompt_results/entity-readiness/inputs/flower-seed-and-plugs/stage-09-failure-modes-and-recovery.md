@@ -1,33 +1,32 @@
-# Stage 9 — Failure modes and recovery — `flower_seed_and_plugs`
+# Stage — Failure modes and recovery (flower_seed_and_plugs)
 
-All prompt-enumerated guards resolve to specific codes; no path mints inventory or double-posts expense on failure.
+Guards for unknown SKU, insufficient cash, stock cap/supplier constraint, deposit-without-delivery, cancellation, wrong-crop lot, no seed at plant order and license refusal are specific and non-destructive; no double-post or inventory mint on rejection found.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Unknown SKU / cash / stock cap | source-verified | PASS | inputs.ts:150-160; input-market.ts:553,628 |
-| Cancelled order no mint | source-verified | PASS | input-market.ts:334 |
-| Wrong-crop lot / no seed | source-verified | PASS | registry-work-order-planting.ts:905-916; input-market.ts:1316-1332 |
-| Duplicate consumption ALREADY_CONSUMED | source-verified | PASS | input-market.ts:1363-1372 |
+| Insufficient inventory/cash | input-market.ts#requireSeedInventoryForPlantOrder; INSUFFICIENT_FUNDS | source-verified | present |
+| Identity/license | SEED_LICENSE_REQUIRED, LICENSE_REQUIRED | source-verified | present |
+| Rollback | #cancelInputOrder posts nothing | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
-- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
-- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `order_input`, `plant_field`.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Guard returns code without mutation.
+- **Engine mutation:** None on reject.
+- **Scheduler/Night:** n/a
+- **Persisted state/invariants:** No mint on reject.
+- **Observation:** Enabling tool disclosed.
+- **Ledger/NAV:** Nothing posted on reject.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Evidence class note
 
-**Fully functional** — rejection paths are specific and non-destructive.
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

@@ -1,34 +1,39 @@
-# Fail-fast invariant farmer — readiness audit index
+# Fail-fast invariant farmer — audit deliverables
 
-Audited the narrow systems lens: **does every mutation boundary funnel through the fail-fast invariant hub?** Persona: a fixed-seed (`--seed 1`) agent issuing work orders/sales through tools, driving Night, and reloading persisted state — no internals, no hand-edited state files, no live model provider.
+**Lens:** every mutation boundary funnels through the fail-fast invariant hub.
 
-## Method and evidence labels
+**Overall verdict:** **IMPROVED, NOT COMPLETE** — the tool-commit hub gap is fixed and runtime-probed; the documented canonical-envelope boundary remains callerless and `endPhase` validation is still conditional.
 
-- **Source-verified** = live-caller chain traced in current `src/`.
-- **Runtime-probed** = probes I actually ran:
-  - `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-hub bun /tmp/opencode/fb-probes/probe-hub-committed.ts` → `/tmp/opencode/fb-probes/out-hub.json` (invalid cash state through session/tool/Night).
-  - `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-integ2 bun /tmp/opencode/fb-probes/probe-integ.ts` → `out-integ.json` (direct hub throws for duplicate ids, negative cash, cash/ledger mismatch, fractional inventory).
+This folder is a current-source re-audit. Every claim below was re-verified against `src/` and `lat.md`; gaps resolved by recent source changes are listed as **now-fixed** rather than reported as open findings.
 
-## Stage documents
+## Stage index
 
-1. [Orientation](01-orientation.md)
-2. [Tool commit boundary](02-tool-commit-boundary.md)
-3. [Night tick boundary](03-night-tick-boundary.md)
-4. [Canonical envelope construction](04-canonical-envelope.md)
-5. [Persisted read boundary](05-persisted-read-boundary.md)
-6. [Delegated validators](06-delegated-validators.md)
-7. [Fail-fast enforcement](07-fail-fast-enforcement.md)
-8. [Evidence and settlement](08-evidence-and-settlement.md)
+| Stage | Document |
+|---|---|
+| 1 | [Orientation](01-orientation.md) |
+| 2 | [Tool commit boundary](02-tool-commit-boundary.md) |
+| 3 | [Night tick boundary](03-night-tick-boundary.md) |
+| 4 | [Canonical envelope](04-canonical-envelope.md) |
+| 5 | [Persisted read boundary](05-persisted-read-boundary.md) |
+| 6 | [Delegated validators](06-delegated-validators.md) |
+| 7 | [Fail-fast enforcement](07-fail-fast-enforcement.md) |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) |
+| — | [README.md](README.md) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Verdict
+## Findings at a glance
 
-**BROKEN at one boundary.** The hub is comprehensive on Night ticks, effect application, scheduler completion, run creation and persisted reads — but **not on tool commits**. Canonical-envelope helpers named in the docs have no live callers. See [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Sev | One-line |
+|---|---|---|
+| F1 | High | `state/canonical.ts` envelope helpers have no live callers |
+| F2 | Medium | `endPhase` validation conditional on phase/flags |
+| F3 | Low | Hub check skipped when state identity is unchanged |
 
-Top three findings:
-1. **High** — `invokeToolCore` commits `result.state` without calling the hub; probe shows an invalid cash/ledger state survives a mutating tool and throws only at Night.
-2. **High** — `state/canonical.ts#toCanonical`/`#parseCanonicalEnvelope` and the model-canonical wrappers have no callers; boundaries use `core/canonical.ts#canonicalStringify`.
-3. **Medium** — `endPhase` validation is conditional (`facade.ts:301-307`); hub coverage depends on phase/flags rather than being unconditional at every commit.
+## Now-fixed (were open in the prior audit)
 
-## Documentation grounding
+- **Stale F1 (tool commits bypass hub) — fixed:** `dispatcher.ts:1511-1527` now calls `assertStateInvariants(nextState)` before commit and returns typed `INVARIANT_VIOLATION`. Runtime-probed: corrupted cash = ledger+1 → `soil_test` rejected with `VALIDATION_ERROR / INVARIANT_VIOLATION`.
+- **Stale orientation concern — pass:** `buildObservation` (`engine/observe.ts:2280`) and input-schema fallbacks (`tools/input-schema-fallbacks.ts`) remain live.
 
-All non-test `lat.md/*.md` plus root `README.md` read. Anchors: `lat.md/invariants.md#Invariant hub:9-16`, `lat.md/state-model.md#Canonical envelopes:15-22`, `lat.md/error-model.md`, `lat.md/engine-support.md`.
+## Evidence convention
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.

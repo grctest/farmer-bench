@@ -1,13 +1,7 @@
 # Stage 4 — Disposal path
 
-**Question.** Can the agent dispose of deadstock and does it settle cash? **Verdict: WORKS as a cost, never revenue.**
+The agent can dispose of deadstock and the action posts a real cost; no cash is ever credited.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `husbandry_task` (`tools/registry/animal-care.ts:301`) handles `task:'dispose'` at `:584-677`: validates `method` against `renderer`/`compost`, checks a fresh bedding pile for compost (`COMPOST_COLD` otherwise), charges 5,000c renderer or 1,500c compost through `payCost`, and records the dispose care task so `pairedDisposalClear` stops the deadline clock. Seed-1 probe: `husbandry_task {herdId:'H-001', task:'dispose', method:'renderer'}` returned `OK` with `disposal.methodCents:5000`, `code:'DISPOSAL_ROUTINE'`, `fineCents:0` — a debit, never phantom revenue.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `husbandry_task` (`animal-care.ts:301`) accepts `task:'dispose'` with `method` `renderer` or `compost` (`:584-595`); renderer charges 5,000c via `payCost` (`:650-656`), compost 1,500c but only with a bedding task in the last 30 days, else `COMPOST_COLD` (`:620-641`).
-- `[SV]` `payCost` debits the farm and credits the cost account, so this is a cash outflow with no `livestock_sales` credit — no phantom revenue.
-- `[SV]` Observation advertises `enablingTool: 'manage_livestock'` on the disposal slice (`observe-views.ts:900`); the concrete registered tool is `husbandry_task` (`animal-care.ts:301`, registered via `animalCareToolEntries` in `src/farmbench/tools/registry.ts:192`).
-
-**Finding (LOW).** The observation's enablingTool string `'manage_livestock'` does not name the registered `husbandry_task` tool with `task:'dispose'`. **Fix:** set it to `'husbandry_task task:dispose'`.
+**Fix.** None for settlement; only the observation hint from stage 1 needs correcting.

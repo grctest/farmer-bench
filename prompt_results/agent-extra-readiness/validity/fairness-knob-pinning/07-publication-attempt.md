@@ -1,13 +1,19 @@
 # Stage 7 — Publication attempt
 
-**Verdict: PARTIAL.** Incomplete evidence would be rejected by the gate, but the only attempt surface is the CLI dry run; no tool exists for an agent.
+Publishing incomplete fairness evidence through the public tool surface must be withheld.
 
-**Doc intent.** Prompt: "try to publish the incomplete evidence through the public tool surface; is it withheld?"
+## What works
 
-**Source-verified.** `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:26-65`) reads an `--evidence` JSON file, builds evidence, constructs production verifiers, calls `validityReleaseReport` and sets `allowed = report.publishable && verifiersSatisfied` (`:47-49`). The CLI (`cli.ts:213-241`) refuses publish with exit code 2 when `!allowed`; on success it emits no artifact (`emitted:false`). The tool registry has no `publish` entry; `input-schema-fallbacks.json` has no `publish` key.
+`farmbench publish` (`cli.ts:212-235`) returns exit 2 and prints `publish refused: gates failed: V1,…`. No artifact is emitted. `[runtime-probed]` both nested and flat incomplete evidence were refused.
 
-**Runtime-probed.** Gate-level denial was probed (F-02-06); no CLI invocation (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The withholding policy is correct; the agent cannot exercise or observe it through tools.
+No positive-path probe could be run without hand-authoring a season-seed commitment and archive inputs; the `allowed:true` branch remains unexercised in this audit.
 
-**Fix.** Add `get_publication_status` / guarded `publish` tool (F-02-04).
+## How to fix it
+
+Add an integration test with a real `commitSeasonSeed` result and a verified archive directory to cover the allowed branch and the exact refusal reason for a missing V1 section.
+
+## Evidence
+
+[runtime-probed] CLI publish probes. [source-verified] `cli.ts:212-235`; `publish-gate.ts:28-73`.

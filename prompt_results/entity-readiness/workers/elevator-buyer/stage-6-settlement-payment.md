@@ -1,28 +1,28 @@
-# Stage 6 — Receipt, payment and settlement
+# Stage 6 — Payroll analogue: receipt, payment and settlement
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Ticket lines sum to net | `src/farmbench/engine/elevator.ts:871-935` | source-verified |
-| Fail-closed reconciliation | `src/farmbench/tools/registry/logistics.ts:1844-1863` | source-verified |
-| Persisted settlement + replay guard | `src/farmbench/tools/registry/logistics.ts:1319-1351,1864-1881` | source-verified |
-| Duplicate ticket invariant | `src/farmbench/engine/state/invariants.ts:541-572` | source-verified |
+| `buildSettlementTicket` line items | `src/farmbench/engine/elevator.ts:871-935` | source-verified |
+| 3¢/bu handling applied | `src/farmbench/engine/elevator.ts:53`, queue/settlement callers | source-verified |
+| Ledger post once and cash refresh | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `advanced-systems.ts:625-641` | source-verified |
+| NAV includes settled revenue | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
+| Replay guard in one tool | `src/farmbench/tools/registry/logistics.ts:1325-1351`; `invariants.ts:553-584` | source-verified |
 
 ## Complete trace
 
-- Gross + premium minus shrink/drying/grade/dockage/queue sums exactly to net; reconciliation compares net to cash actually posted.
-- A second call with the same lot or echoed id returns `ALREADY_SETTLED` before any ledger write.
-- The 3c/bu fee is posted on haul completion, not double-counted in settlement.
+- Ticket sums shrink, drying, grade, cracked-grain/bin-mixing/mycotoxin/inspection dockage and queue cost into an exact net; handling cents applied at the sale path.
+- `sellSpotLot` posts a balanced cash/crop-sales entry; `recordBuyerSale` updates standing.
+- Ticket has no id (EL-04); replay protection depends on `settle_elevator`'s ticket-id guard and the duplicate-ticket invariant.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The elevator receipt is authoritative; a variance fails closed with unchanged state.
-- Cash posts once and enters `scoreFarmRun` through ledger balances.
-- Co-op ticket preview has no persisted id (EL-04, localized).
+- Receipt/payment authoritative — yes. Handling applied — yes. Replay blocked in `settle_elevator` — yes; elsewhere preview only (EL-04).
 
 ## Findings raised here
 
-- EL-04 (Low)
+- EL-04 (Low).

@@ -1,44 +1,40 @@
-# Stage 2: Filing — records-logbook farmer
+# Stage 2 — Filing
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-`file_log_entry` with actor/action/target/note; validation, daily identity, bounded retention, duplicate handling and agent-filed evidence status.
+`file_log_entry` with actor/action/target/note; validation, daily id, bounded retention, duplicate handling, agent-filed evidence.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `file_log_entry` (`tools/registry/records.ts:40`) | source-verified |
-| Provider schema / fallback | `action`, `actor`, `targetId`, `note` registered in fallback table | source-verified |
-| Dispatcher validation | `action.trim()` length 1-64 → `VALIDATION_ERROR` otherwise (`operations-log.ts:180-183`) | source-verified |
-| Handler | `fileOperationsLog` (176-209) → `appendOperationsLogEntry` (74-84) | source-verified |
-| Engine mutation | Appends an entry with `filedByAgent:true`, `yearIndex`, `day`, `phase` | source-verified |
-| Scheduler / Night caller | None required; synchronous | source-verified |
-| Persisted state / invariants | Id `LOG-<year>-<day>-<suffix>` with a taken-id loop (186-192); retention `slice(-120)`; `assertOperationsLogState` | source-verified |
-| Observation / alert | Filed entries removed from `recordsDue` once the action/target match exists | source-verified |
-| Ledger / NAV / scoring | No cash posting; evidence affects verification outcomes | source-verified |
+| Exposed | `file_log_entry` registered once; aliases admitted. | source-verified |
+| Reachable | requires a non-empty action ≤64 chars. | source-verified |
+| Executed | `fileOperationsLog:176` appends entry with `filedByAgent:true`. | source-verified |
+| Effective | entry counts as evidence in coverage/due. | source-verified — M-38-1/M-38-2 |
+| Observable/recoverable | duplicate ids skipped via id loop; `VALIDATION_ERROR` specific. | source-verified |
+| Settled/durable | 120-entry retention cap. | source-verified |
+| Repeatable/economical | repeated filing stable; truncation silent. | source-verified — L-38-4 |
+
+## Complete trace
+- **Tool/action and schema:** `file_log_entry`.
+- **Handler:** `fileOperationsLog:176`.
+- **Engine mutation:** `appendOperationsLogEntry:74` slices to 120.
+- **Scheduler/Night caller:** none for manual filing.
+- **Persisted state/invariants:** `MAX_OPERATIONS_LOG_ENTRIES=120`.
+- **Observation/alert:** coverage recomputed on read.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/engine/operations-log.ts#fileOperationsLog:176 / #appendOperationsLogEntry:74 / #MAX_OPERATIONS_LOG_ENTRIES:14.
 
 ## Positive path
-
-A valid entry is retained with a unique daily id and clears the matching due record.
+File one entry per completed order; assert coverage rises.
 
 ## Negative / guard path
+File a 300-char note; assert truncation is disclosed (currently fails: L-38-4).
 
-Empty or >64-char action fails non-destructively; `note` is silently truncated to 200 chars (line 201), which is bounded but loses detail.
+## Findings raised in this stage
+L-38-4 (Low). M-38-2 (retention cap) affects this stage.
 
-## Exact source citations
-
-- `src/farmbench/engine/operations-log.ts#fileOperationsLog`, `#appendOperationsLogEntry`
-- `src/farmbench/tools/registry/records.ts#recordsToolEntries`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **L-38-4 (Low):** note truncation at 200 characters is silent; an agent cannot tell that evidence detail was dropped from the response.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

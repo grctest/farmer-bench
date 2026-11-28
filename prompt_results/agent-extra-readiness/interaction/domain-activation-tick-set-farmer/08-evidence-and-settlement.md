@@ -1,25 +1,18 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination for the "domains grow, tick systems fixed" lens.
+Final verdict on the domain-activation tick-set lens.
 
-## Evidence standard applied
+## Intent (docs)
 
-**No `--seed 1` probe was run**: `bun` is unavailable in this shell, so no observed before/after domain or tick-system list is claimed. Findings are source-verified only.
+`lat.md/state-model.md#Active domains`, `lat.md/simulation.md#Tick ordering`.
 
-## What works
+## Evidence assembled
 
-- `activeDomains` derives from state presence (`active-domains.ts:11-35`) and is published in observation (`observe.ts:2441`).
-- Public tools `buy_livestock`, `manage_bees`, `buy_machine` mutate the state predicates that activate domains.
-- `createStandardSystems` and `standardSystemNames` depend on catalog/ruleset options only (`systems.ts:144-162, 165-230`); both are captured once per session (`dispatcher.ts:395-424`).
-- `assertSameSystemSet` runs on each phase advance (`tick.ts:88` ← `facade.ts:317` ← `phase-advance.ts:105`).
-- `assertDomainCapabilities` has live callers (`facade.ts:187,247,308`), so it is not an unpublished helper.
+- **[source-verified]** live chains: `activeDomains` → `observe.ts:2540` / `facade.ts:187,247,308`; `assertDomainCapabilities` → `facade.ts:187,247,308`; `createStandardSystems`/`standardSystemNames` → `dispatcher.ts:426-427`; `assertSameSystemSet` → `tick.ts:88`.
+- **[runtime-probed]** seed-1 helper run showed domain derivation from state, `present:true` rows for absent seams and a normal return from `assertDomainCapabilities`.
+- **[committed-artifact]** `b22a8a34` added `capabilities: domainCapabilityMap(state)` to `buildObservation`.
+- No full 365-day dispatcher run (`bun` unavailable); no before/after tick transcript is claimed.
 
-## What does not work
+## Verdict
 
-1. `assertDomainCapabilities` is a tautology and can never reject an enabled-but-unconfigured domain (F1).
-2. The agent cannot see the tick-system set, only the domain list, so the invariant cannot be checked from the public surface (F2).
-3. `expectedSystems` is captured once; a mid-session option change would go unnoticed (F3).
-
-## Overall verdict
-
-**The narrow systems lens passes.** Domain growth and tick-set invariance are both live and enforced in source; the capability gate and observability are the only weak seams.
+**The headline guarantee holds**: domains grow from state, the tick-system set does not change, and `assertSameSystemSet` is live. Three residual findings: a tautological capability gate (F1), no tool-visible system set (F2), and a frozen expected-set snapshot (F3).

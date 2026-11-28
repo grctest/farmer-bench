@@ -6,22 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| REI closure after completed spray | spray_field -> scheduler -> applySprayWorkOrder | Effect data carries REI stamp; `reiUntilTickFromHours` used in planning | `applySprayWorkOrder` in crop-operations.ts, caller in crop-completion.ts | scheduler commits completion | `field.rei.untilTick` | REI status in field read | n/a | application-constraints.ts:1212, crop-operations.ts:965 | source-verified |
-| Supervisor override illness/WPS | activation override | `REI_OVERRIDE_MODES` allows `blocked\|supervisor_override` | `reiOverrideConsequence` called by crop-interventions and activation | n/a | illness/WPS consequence persisted | override warning | n/a | foundation-seams.ts:101, application-constraints.ts:1244 | source-verified |
-| Drift complaints and standing | spray_field | `driftComplaintRisk` -> `recordNeighbourComplaint` | `applySprayDriftComplaints` called from crop-operations and spray-ticket-terms | `applyCommunityComplaintEvents` called by lifecycle-night | `community.complaints`, standing | alerts + standing band | priced standing multiplier | community.ts:571,516, crop-interventions.ts:242 | source-verified |
-| Efficacy/resistance | spray_field | `sprayCoverageEfficacy`, `resistanceFactorAfterSpray` | Live callers in crop-operations and agronomy | Daily agronomy tick | field chemical state invariants | resistance advice via scout_field | yield/quality effect | crop-interventions.ts:214, application-constraints.ts:1527 | source-verified |
-| PHI harvest handling | spray_field + harvest | `harvestDay` from pending harvest order in legal context | PHI reason produced by checker | n/a | n/a | block/warning | n/a | work-order-planning.ts:413-426 | source-verified |
+| Completed spray closes REI on the field | `activate_work_order`, completion | `applySprayWorkOrder` stamps `field.rei.untilTick` | REI stamp written from label hours | scheduler completion | `field.rei` validated by foundation invariant | remaining REI ticks in observation | n/a | crop-operations.ts:778, invariants-foundation.ts:77-85 | source-verified |
+| Supervisor-override consequence has a live path | `activate_work_order` override | `reiEntryBlocked` + `reiOverrideConsequence` called at activation | Illness/WPS consequence persisted | activation | `field.rei.override` seam | notice code `REI_OVERRIDE_ILLNESS` | consequence cost | registry-work-order-activation.ts:746-769, application-constraints.ts:1200-1251 | source-verified |
+| `reiEntryOutcome` has no live caller | n/a (engine helper) | Defined once; full-tree scan shows no external caller | n/a | n/a | n/a | n/a | n/a | crop-interventions.ts:359 | source-verified |
+| Drift complaints and resistance persist | `spray_field` | `applySprayDriftComplaints`, `resistanceFactorAfterSpray` live | neighbour complaint + resistance factor | Night inspection / standing | complaint + standing state | alerts | priced spray standing multiplier | community.ts, weather.ts | source-verified |
 
 ## Complete source trace
 
-Completed-spray consequences are real: `applySprayWorkOrder` (crop-operations.ts:965) has a live caller in `crop-completion.ts`, drift complaints flow through `applySprayDriftComplaints` into `applyCommunityComplaintEvents` (called by `finance/lifecycle-night.ts`), and resistance is priced through `resistanceFactorAfterSpray` (agronomy.ts). The supervisor override path is live through `reiOverrideConsequence` (two callers) and `REI_OVERRIDE_MODES` is published by the read tool. The gap is `reiEntryOutcome`, which has no caller (L-03): the entry-outcome consequence is not executed even though the override-consequence branch is.
+Completion stamps `field.rei.untilTick` from the product's REI hours; the activation path independently blocks entry while `reiEntryBlocked` is true and applies a persisted `reiOverrideConsequence` (illness/WPS notice) when a supervisor override is acknowledged. `REI_OVERRIDE_MODES` is published read-only. `reiEntryOutcome` exists only as a definition (L-03) and must not be credited as a second consequence path. Drift complaints flow through `applySprayDriftComplaints`/`recordNeighbourComplaint` and `driftDepositionFactor`; resistance accumulation is consumed at the next booking.
 
 ## Stage findings
 
-- L-03: `reiEntryOutcome` has no live caller; do not credit the entry consequence loop.
+- L-03: `reiEntryOutcome` dead helper; use the live activation-side override consequence.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

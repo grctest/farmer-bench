@@ -1,19 +1,17 @@
 # Step 2 — Classification
 
-Distinguishes a documented capability from a concrete link to analysis scaffolding.
+Separate a *documented capability* from a *concrete reference to an analysis artifact*. Evidence: **[SRC]**.
 
-## Legitimate concepts to keep
+## Legitimate documented concepts (keep)
+- **Agent readiness as a design goal** — the `lat.md/agent-readiness.md` concept that a public tool surface must be usable by an agent. Keep the concept; drop the folder path.
+- **Provider-free fixed-seed audits as a test class** — `lat.md/testing-readiness.md` describes a testing discipline. Keep the discipline; drop the output-folder path.
+- **Counterfactual lens ids** — `FLOWER_SALES_LENSES` ids (`59-florist-direct-bunch-farmer`, …) are value-bearing published identifiers. Keep every id and its numeric prefix; change only the provenance wording.
+- **`scenario`** — opening scenarios and scenario-library modes are simulation vocabulary, not audit scaffolding.
 
-- `lat.md/agent-readiness.md` and `lat.md/testing-readiness.md` describe *why* readiness analysis exists and how a scenario audit is structured. The concept "agent readiness" is part of the project's design intent and stays.
-- `src/farmbench/core/rng.ts#RNG_STREAMS` `'scenario'`, `src/farmbench/engine/scenario.ts`, and `src/farmbench/engine/state/opening-scenarios.ts` are gameplay features.
-- `lat.md/design-decisions.md# Evidence over claims` and `lat.md/validity/**` describe verification philosophy, not audit folders.
+## Concrete artifact references (remove/reword)
+- The literal `sales-prompts/59-65` string in `lifecycle-drivers-environmental.ts:1462`: binds a runtime constant to a prompt folder. [SRC]
+- `agent-readiness.md:121` naming `agent-readiness/crops-only-farmer/findings-and-fixes.md` as the home of a durable finding list: a design doc should own the claim. [SRC]
+- Remaining literal folder names in `check-file-length.ts:25,28,31`: legacy enumerations; harmless now that `prompt_results/` is excluded at `:24`, but still brittle coupling. [SRC]
 
-## Concrete coupling to remove or reword
-
-1. **Runtime comment** — `src/farmbench/runner/lifecycle-drivers-environmental.ts:1458-1462`: `FLOWER_SALES_LENSES` says ids "must match the numeric prefixes in sales-prompts/59-65". The numeric ids `59-florist-direct-bunch-farmer` etc. are published counterfactual lens ids in runtime code; the *source of the naming convention* is an audit folder. Reword to describe the counterfactual-lens contract without naming the prompt folder.
-2. **Tooling constant** — `scripts/check-file-length.ts# AUDIT_OUTPUT_PREFIXES`: seven literal output folder prefixes are compiled into a shippable gate. Worse, the list omits the `prompt_results/` root, so the gate scans audit artifacts under `prompt_results/agent-extra-readiness/...` as source (see step 5 evidence).
-3. **Docs paths** — `lat.md/agent-readiness.md`, `lat.md/testing-readiness.md`, `lat.md/flowers.md` embed literal prompt/output folder paths. Keep the concept; replace folder paths with "the agent-readiness scenario set" / "the published counterfactual lens ids".
-
-## Severity shape
-
-The runtime comment (1) is low — it is documentation in source, not behavior. The gate constant (2) is medium because it both couples tooling to audit layout and fails to exclude the actual output root. Doc paths (3) are low but numerous.
+## Boundary rule applied
+A reference is removable when deleting/reworded it changes no value, no code path, no hash, and no tool response. A reference is kept when it names product vocabulary or a design capability.

@@ -1,29 +1,23 @@
 # Stage 2 — Rights
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | `acquireWaterRight`, `waterSourceReliableFlowLpm`, `waterSourceDailyCapacityLpm`, `droughtSeverityForState`. | `src/farmbench/engine/water-rights.ts#acquireWaterRight` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `buy_water_right` (`M/A/E`) and `test_well` resolve once; no `acquireWaterRight` public tool is advertised. | src/farmbench/tools/registry/water.ts#waterToolEntries | source-verified | Pass |
+| Reachable | Requires field id, catalog source id, acres/years and well capacity acknowledgment. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | Handler computes price from catalog source limits/flow and acres, enforces annual cap and `allowCapacityRegression` (V27-01 fixed). | src/farmbench/engine/water-rights.ts#acquireWaterRight | source-verified | Pass |
+| Effective | Reliable-flow/drought math, right/well ids and cash/land posting are engine-derived. | src/farmbench/engine/water-rights.ts#acquireWaterRight | source-verified | Pass |
+| Observable / recoverable | Regressive-well rejection is specific with the acknowledgment argument. | src/farmbench/tools/registry/water.ts#waterToolEntries | source-verified | Pass |
+| Settled / durable | Right/well state persisted; scoring includes water-right NAV. | src/farmbench/engine/scoring.ts#scoreFarmRun | source-verified | Pass |
+| Repeatable / economical | Second right purchasable within annual limits; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `buy_water_right` (M/A/E), `test_well`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Handler computes price from catalog `annual_limit_ml`, `max_flow_lpm` and acres; validates years cap and capacity regression acknowledgement; caller energy tariff ignored. | No Night caller needed for acquisition; rights persist for subsequent irrigation. | `state.water.rights/wells` with right/well ids, annual limits and tariff. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/water-rights.ts#acquireWaterRight`; `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | source-verified | Fully functional |
+Fully functional.
 
-## Gate assessment
+## Findings touching this stage
 
-Source-verified: handler-computed price, annual cap, drought/reliable-flow math and unique ids are present. V27-01 is remediated; callers cannot forge the tariff.
-
-No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
-
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+None in current source.

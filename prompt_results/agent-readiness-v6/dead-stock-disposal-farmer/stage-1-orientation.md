@@ -1,29 +1,25 @@
-# Stage 1 — Orientation (partially functional)
+# Stage 1 — Orientation (Fully functional)
 
-Death movements, disposal care-task records, waste status and predation status are reachable through public reads, but the deadline clock itself is not projected as an actionable countdown.
+`get_herd_status`, `get_observation`, `get_waste_status` and `manage_predation action=status` disclose deaths, disposal deadlines and enabling tools.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `get_waste_status` `src/farmbench/tools/registry/operations.ts:71`; `manage_predation` `src/farmbench/tools/registry/predation.ts:27`; `get_herd_status` `src/farmbench/tools/registry/foundation.ts:112`; `get_observation` `src/farmbench/tools/registry/observe.ts:301` |
-| Reachable | Pass | source-verified | `manage_predation` is livestock-domain gated; `get_waste_status` is a read |
-| Executed | Pass | source-verified | `disposalClock` `src/farmbench/engine/livestock-husbandry.ts:1334` derives from `herd.movements` kind `death` and `herd.care.recentTasks` task `dispose` |
-| Effective | Partial | source-verified | `disposalClock` returns `code`, `fineCents`, `daysSinceDeath`; no deadline countdown in `buildObservation` was found |
-| Observable | Partial | source-verified | notices exist (`NOTICE-DISPOSAL-<herd>-<year>-<day>` written in `advanceDisposalCompounding`) but no due-soon alert confirmed |
-| Settled/durable | Pass | source-verified | death/dispose ordinals persisted on herd seams |
-| Repeatable | Pass | source-verified | ordinal arithmetic over absolute year/day |
+| Exposed | Pass | source-verified | `get_herd_status`, `get_observation`, `get_waste_status` registered once; `manage_predation` registered |
+| Reachable | Pass | source-verified | livestock/animal-care domains; `availableToolsForState` `registry.ts:714` |
+| Observable | Pass | source-verified | `observe.ts:1524-1532` disposal slice; `observe-views.ts:885-916` builder |
+| Recoverable | Pass | source-verified | disposal slice carries `enablingTool:'manage_livestock'` |
 
 ## Trace
 
-Public reads: `get_herd_status`, `get_observation`, `get_waste_status`, `manage_predation action=status` (predation registry action table). Engine read: `disposalClock` pairs death ordinals with `dispose` care-task ordinals via `pairedDisposalClear`, returning `DISPOSAL_ROUTINE` (no deaths), `DISPOSAL_OK` (cleared or still inside window) or `DISPOSAL_LATE` (15,000-cent fine). `deadStockDeadlineHours(conditionSeverity)` interpolates 24–72 h (`waste-system.ts:239`).
+A herd's `movements` with `kind:'death'` are paired to later `dispose` care tasks. `deadStockConditionSeverity` derives severity from health/disease, and `deadStockDeadlineHours(severity)` yields the 24–72 h clock. The slice reports `daysSinceDeath` and whether a disposal is on file. The enabling tool is generic (`manage_livestock`) rather than the specific dispose action, but a next step is disclosed.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Deaths enter movement history | source-verified | `livestock-husbandry.ts:~1355` filters `movement.kind === 'death'`; `lat.md/livestock-systems.md#Predation and barn hygiene` |
-| Disposal completion is a care-ledger task | source-verified | `animal-care.ts#husbandry_task` :584-605 |
-| Deadline clock is engine-only | source-verified | `disposalClock` callers are the care handler and compounding; no observation projection found |
+| Deadlines observable | source-verified | `observe.ts:1524-1532`, `observe-views.ts:885-916` |
+| Severity-scaled hours | source-verified | `engine/waste-system.ts#deadStockDeadlineHours` |
 
-Finding: DS-02. No runtime probe.
+Finding DS-02 resolved. No runtime probe.

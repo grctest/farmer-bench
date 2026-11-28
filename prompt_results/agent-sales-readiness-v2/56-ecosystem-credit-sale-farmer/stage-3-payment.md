@@ -1,16 +1,20 @@
-# Stage 3: Payment
+# Stage 3: Payment — The ecosystem-credit-sale farmer
 
-Status: **Manual settlement posts quote to cash/other_income.**
+**Stage verdict: works.** Manual settlement posts the engine-derived quote to cash/other_income and rejects caller price overrides.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md#Ecosystem markets` and `lat.md/scoring.md#Optional NAV buckets and settlement posting` define the payment as real value flow.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `settle_ecosystem_credits {recordId:"ECO-0-1-1", priceCents:1, credits:999999}` with forged args is rejected `VALIDATION_ERROR` (closed schema); the clean call posts `paymentCents:630`, cash +630, other_income +630.
+- **source-verified:** `src/farmbench/tools/registry/advanced-systems.ts:1627-1651` computes `ecosystemCreditPaymentCents(program, record.creditsIssued)` and posts `cash debit / other_income credit`, marking the record `note:"credits settled"`.
+- **runtime-probed:** a second clean call is deduplicated by the note string (`ALREADY_SETTLED` in the no-forged-args run), so the manual path alone does not double-pay.
 
-## What the source shows
-- `src/farmbench/tools/registry/advanced-systems.ts:1596-1665` pays `ecosystemCreditPaymentCents` (`:1627-1630`) via cash/other_income (`:1634-1650`), stamps note (`:1613,1651`).
-- Auto at `src/farmbench/engine/ecosystem-markets.ts:477-540` pays recorded quote (`:501-515`); parallel sweep `src/farmbench/engine/financial-lifecycle.ts:253-293`. Verdict: **works**, two price authorities (F-02).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe56c.ts`
+- Seed: `1`
+- Observed ledger delta: cash +630; other_income +630; forged price rejected
+- Source symbols inspected: `src/farmbench/tools/registry/advanced-systems.ts#settle_ecosystem_credits`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

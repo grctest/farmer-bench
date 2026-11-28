@@ -1,43 +1,43 @@
-# Stage 2: Plan and fees
+# Stage 2 — Plan and fees
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Filing handler and fee collection exist and are simulation-only; the status seam advertises unconfigured cadence while the Night sweep enforces it elsewhere. Caller-controlled fallback penalties are accepted.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/compliance.ts#complianceToolEntries; schema: mmp, mmp_initial, mmp_annual_update aliases present (tools/registry/compliance.ts:470-476); generic fallback reads daysLate/dailyPenaltyCents/capCents via numberArg (:537-541) | source-verified |
+| Reachable | Partially functional | manure/compliance domain; M/A/E | source-verified |
+| Executed | Partially functional | filingPenaltyCents generic fallback (:537); MMP-specific path uses published constants; Night caller: None (synchronous filing) | source-verified |
+| Effective | Partially functional | Writes compliance.manureManagementPlan seam; filing fee quote MMP_INITIAL_FILING_FEE_CENTS=25000, annual $0.15/AU min 1500 cap 50000 (manure-management.ts:14-20) | source-verified |
+| Observable and recoverable | Partially functional | Notices carry enablingTool file_report; source symbols: tools/registry/compliance.ts#complianceToolEntries | source-verified |
+| Settled and durable | Partially functional | postLedgerEntry on generic fallback; MMP filing fee quoted, not posted in simulation; state/invariants: Plan seam persisted in state; feeCollection=implemented_provisional_simulation_only (:202) | source-verified |
+| Repeatable and economical | Partially functional | Fee collection is explicitly simulation-only and externalSubmission=not_performed (:204); the generic fallback accepts caller-authored dailyPenaltyCents/capCents (MF-03), and synthetic-NMP reporting is a separate syntheticNThresholdEnforcement=disabled path (:213) distinct from the mandatory MMP filing. source-verified. | source-verified |
 
-- **Public tool / action:** file_report report_type=mmp|mmp_initial|mmp_annual_update; record_construction_review; get_nmp_status (read, distinct path)
-- **Exact schema / aliases:** file_report domain compliance, action file_report, phase M/A/E, report_type/reportType aliases; mmp aliases mmp/manure_management_plan; annual update only via mmp_annual_update.
-- **Registration & availability predicate:** complianceToolEntries order 34 (tools/registry/compliance.ts:446); finance filings handler for construction review (tools/registry/finance-filings.ts:53).
-- **Handler:** fileManureManagementPlan (tools/registry/compliance.ts:59) selected at :470-477; generic fallback penalty path at :537-541.
-- **Engine mutation:** Persists plan initialFiledAt/anniversaryDayOfCropYear/filings (compliance.ts:190-231); initial fee = MMP_INITIAL_FILING_FEE_CENTS 25,000 plus construction permit quote (:128).
-- **Scheduler / Night caller:** sweepMmpDeadlines (compliance.ts:557) via settlementSweepsNight (finance/lending-night.ts:124).
-- **Persisted state & invariants:** extendedSystems.compliance.manureManagementPlan; programsState.applications for review keys.
-- **Observation / alert:** get_mmp_status quotes initialFilingFeeQuoteCents/annualFeeDueCents; explicit strings externalSubmission not_performed, feeCollection implemented_provisional_simulation_only.
-- **Ledger / NAV settlement:** postLedgerEntry (ledger.ts:141) for fees/penalties; cash reset from ledger.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Aliases present; split naming (mmp_annual_update not aliased from mmp+mode) (source-verified). |
-| Reachable | Compliance domain always available; cash gate on fees (source-verified). |
-| Executed | Handler routes to fileManureManagementPlan; no live probe (source-verified). |
-| Effective | Fees posted to ledger; cadence enforcement actually in Night sweep, not status (source-verified). |
-| Observable | annualUpdateEnforcement/constructionPermitEnforcement report unconfigured while sweep is live (source-verified). |
-| Settled | Fees/penalties post once via ledger with marker keys (source-verified). |
-| Repeatable | Annual due years repeat; no full-season probe (source-derived). |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Initial filing fee $250; annual $15/AU clamped $15-$500 | source-verified | manure-management.ts:14-20, :219-232 |
-| Construction review fee $250 at >=1000 AU; AA threshold 1000 | source-verified | manure-management.ts:65-78; compliance.ts:503 |
-| 4-year P-Index/soil-test cadence, 1 sample/10 acres, 5-year retention | source-verified | manure-management.ts:73-76, :23 |
-| Cadence helpers have no production caller | source-verified | src scan: only declarations in manure-management.ts |
-| Generic filing penalty accepts caller daysLate/dailyPenaltyCents/capCents | source-verified | tools/registry/compliance.ts:537-541 |
+| Public tool / action | file_report report_type=mmp/mmp_initial/mmp_annual_update (M/A/E), record_construction_review (M/A/E), get_nmp_status (*) | source-verified |
+| Exact schema (aliases / required / alternatives) | mmp, mmp_initial, mmp_annual_update aliases present (tools/registry/compliance.ts:470-476); generic fallback reads daysLate/dailyPenaltyCents/capCents via numberArg (:537-541) | source-verified |
+| Registration entry (exactly one) | tools/registry/compliance.ts#complianceToolEntries | source-verified |
+| Availability predicate | manure/compliance domain; M/A/E | source-verified |
+| Handler | filingPenaltyCents generic fallback (:537); MMP-specific path uses published constants | source-verified |
+| Engine mutation | Writes compliance.manureManagementPlan seam; filing fee quote MMP_INITIAL_FILING_FEE_CENTS=25000, annual $0.15/AU min 1500 cap 50000 (manure-management.ts:14-20) | source-verified |
+| Scheduler / Night caller | None (synchronous filing) | source-verified |
+| Persisted state and invariants | Plan seam persisted in state; feeCollection=implemented_provisional_simulation_only (:202) | source-verified |
+| Observation / alert | Notices carry enablingTool file_report | source-verified |
+| Ledger / NAV settlement | postLedgerEntry on generic fallback; MMP filing fee quoted, not posted in simulation | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-MMP path is explicitly simulation_recorded_unverified / not_performed externally; get_nmp_status is a separate voluntary synthetic-N plan with enforcement disabled.
+Fee collection is explicitly simulation-only and externalSubmission=not_performed (:204); the generic fallback accepts caller-authored dailyPenaltyCents/capCents (MF-03), and synthetic-NMP reporting is a separate syntheticNThresholdEnforcement=disabled path (:213) distinct from the mandatory MMP filing. source-verified.
+
+## Findings touching this stage
+
+- **MF-01 [Medium, OPEN]** — MMP status advertises unconfigured cadence while a live Night sweep enforces it
+- **MF-03 [Medium, OPEN]** — Generic filing fallback accepts caller-authored penalty rate and cap
+- **MF-05 [Low, OPEN]** — MMP threshold strict-greater-than while construction review is greater-or-equal
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

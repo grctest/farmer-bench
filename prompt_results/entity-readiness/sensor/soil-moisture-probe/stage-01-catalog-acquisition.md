@@ -1,27 +1,14 @@
-# Stage 1 — Catalog identity and acquisition (`soil_moisture_probe`)
+# Stage 1 — Catalog identity and acquisition
 
-Verdict: **fully functional**. Evidence class: **source-verified**.
+Verifies the catalog row, price authority and provider-visible tools.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Catalog row | id, name, kind `soil_probe`, 24,000¢, 1.5 h, 60 acres, 1,460 days, noise 0.62 | `engine/info-sensors.ts#SENSOR_CATALOG:48–58` |
-| Discovery | `get_sensors` returns `catalogue: SENSOR_CATALOG` plus installs | `tools/registry/info-economy.ts:381–402` |
-| Purchase | `buy_sensor` resolves id via `sensorDefinition` and returns catalog list on `UNKNOWN_ID` | `info-economy.ts:267–280` |
-| Caller proof | price, lifetime and noise come from the catalog; no price argument is read | `info-economy.ts:320–373` |
-| Quantity bound | 1–10 with `VALIDATION_ERROR` outside | `info-economy.ts:281–288` |
-| Cash/hours | `INSUFFICIENT_FUNDS`, `ownerHoursError`, `LIMIT_REACHED` guards precede posting | `info-economy.ts:312–335` |
+| Row exists | `engine/info-sensors.ts# SENSOR_CATALOG:47-58` (`soil_moisture_probe`, `soil_probe`, 24,000¢, 60 acres, 1,460d, 0.62) | source-verified |
+| Exposed by `get_sensors` | `tools/registry/info-economy.ts#get_sensors:378-403` returns `catalogue: SENSOR_CATALOG` | source-verified |
+| Buy tool complete schema | `#buy_sensor:255-377` aliases `sensorId`/`sensor`/`sensor_id`, quantity 1–10, `MAX_SENSORS`, cash check | source-verified |
+| No caller-forged id/price | `sensorDefinition` lookup; `costCents = sensor.costCents × quantity` (`:320`) | source-verified |
+| Catalog authority is TS constant | no JSON/provenance seam — SM-03 | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: `buy_sensor { sensorId|sensor|sensor_id, fieldId|field|field_id, quantity? }`; `get_sensors {}` read-only.
-- **Registration/availability**: `infoEconomyToolEntries` orders 79/79.5, domain `observe`, phase `*`.
-- **Handler → engine**: catalog lookup, field validation, `payCash`, `createInstalledSensor`, `toSensorState`.
-- **Scheduler/Night**: none at purchase; expiry evaluated by `activeSensors` against current date.
-- **Persisted state/invariants**: info sensors and public `state.sensors`, bounded by `MAX_SENSORS`.
-- **Observation/alert**: OK returns cost, owner hours, noise multiplier and installed ids.
-- **Ledger/NAV settlement**: cash posted once; residual value counted at or below cost (`sensorResidualCents`).
-- **Evidence limitation**: no dispatcher probe; catalog values are a direct read, not runtime observation.
-
-All gates pass.
+**Trace:** `SENSOR_CATALOG` → `buy_sensor` → `createInstalledSensor` → `payCash('equipment')` → `info.sensors[]` + `state.sensors[]` → `get_sensors`.
+**Verdict:** PASS with SM-03.

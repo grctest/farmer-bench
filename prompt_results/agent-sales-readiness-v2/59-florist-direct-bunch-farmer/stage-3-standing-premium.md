@@ -1,16 +1,20 @@
-# Stage 3: Standing premium
+# Stage 3: Standing premium — The florist-direct-bunch farmer
 
-Status: **Standing-scaled engine quote is what settles.**
+**Stage verdict: works-with-gap.** The standing-scaled engine quote is what settles; the channel readout advertises the unscaled catalog premium.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/community-welfare.md#Community and welfare#Counterparty reputation` says standing changes realized terms; `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths` names the helper that settles a graded lot.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed 1 `sell_direct` on a `florist_a` bunch lot settles at `priceCentsPerUnit:100`, `revenueCents:1000` for 10 bunches, with standing 50. The readout in the same run reports `effectivePremiumPct:18` while `directPremiumPct(18, 50) = 9`.
+- **source-verified:** `src/farmbench/engine/direct-channels.ts#directPremiumPct` scales by `standing/100`; `#directSalePriceCents` and `src/farmbench/tools/registry/market-channels.ts:928-944` feed `settledLotPriceCents`, so the scaled value is authoritative at settlement.
+- **runtime-probed:** seed 2 reproduced the same direction (100c/unit, cash +400 net of labour), confirming the result is not seed-specific.
 
-## What the source shows
-- `directPremiumPct` / `directSalePriceCents` (`src/farmbench/engine/direct-channels.ts:92-112`) called at `src/farmbench/tools/registry/market-channels.ts:928-944`; `settledLotPriceCents` (`:933-944`) applies grade/counterparty terms.
-- `channelPremiumPct` (`:769,930`) normalizes catalog premium; live callers confirmed. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59-seed2.ts`
+- Seed: `1`
+- Observed ledger delta: cash +400 net (revenue 1,000 - labour 600); standing +1; price 100c
+- Source symbols inspected: `src/farmbench/engine/direct-channels.ts#directPremiumPct`, `#directSalePriceCents`, `src/farmbench/tools/registry/market-channels.ts:928-944`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

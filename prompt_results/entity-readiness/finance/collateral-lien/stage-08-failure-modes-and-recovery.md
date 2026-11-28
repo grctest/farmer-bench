@@ -1,24 +1,27 @@
 # Stage 08 — Failure modes and recovery
 
-**Verdict: Functional.**
+Verify insufficient cash, ineligible collateral, covenant breach, duplicate settlement and blocked sale are safe. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Guard | Code / path | Behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Insufficient cash | `finance-credit.ts` credit tools, `finance.ts#borrow_operating_line` (`274-287`) | `INSUFFICIENT_FUNDS` / `LOAN_LIMIT_EXCEEDED` with `get_lender_status` hint | S |
-| Ineligible collateral | `finance-credit.ts:694-705` | `UNKNOWN_COLLATERAL` with reason, no marker written | S |
-| Missed notice / covenant breach | `lender.ts#checkLenderCovenants:800`, `#covenantRemedy` | Breach marker + spread step-up, appeal/remedy path | S/CA |
-| Caller-forged price/value | `finance-credit.ts:682-689` | `collateralValueCents` echoed as ignored; `resolveCollateralValueCents` from state | S |
-| Duplicate pledge | `finance-credit.ts:707,736-739` | `alreadyPledged:true`, idempotent marker, no second borrowing-base credit | S |
-| Blocked sale | `lender.ts#pledgedSaleAllowed:679-691` at 16 sites | `SALE_REQUIRES_LIEN_RELEASE`, `release_lien` hint, no cash moved | S |
+| Ineligible collateral | `VALIDATION_ERROR` / no value resolved | source-verified | safe |
+| Covenant breach | day-306 default; cure path | source-verified | recoverable |
+| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | source-verified | safe |
+| Payoff/release | `pay_off_lien` -> payoff artifact -> `release_lien` | source-verified | recoverable |
+| No mint | rejected pledge/release posts no cash | source-verified | safe |
 
-## Complete trace
+## End-to-end trace
 
-- **Registry / availability**: codes registered in `tools/tool-codes.ts`; domain rejections mapped to `rejected`.
-- **Handler / rollback**: all guards return original state before mutation; `release_lien` additionally requires `NOT_PLEDGED` check (`finance-credit.ts:771-777`) and payoff marker (`778`).
-- **Engine mutation on success only**: applications/funds updated once; notice ids derived from clock + count.
-- **Night caller**: covenants and default promotion.
-- **Persistence / invariants**: marker prefixes validated by invariants; no cash mint on rejection.
-- **Recovery**: agent can correct collateral id, record payoff, call `release_lien`, then retry the sale.
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: rejection codes
+- **Reachable**: guards reachable
+- **Executed**: synchronous
+- **Effective**: no mutation on reject
+- **Observable**: enabling tools named
+- **Settled / durable**: no mint
+- **Repeatable**: cure/release succeeds
+
+## Verdict
+
+Fully functional. Finding: none.

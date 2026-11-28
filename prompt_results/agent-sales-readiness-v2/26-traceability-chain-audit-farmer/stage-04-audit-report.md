@@ -1,24 +1,27 @@
-# Stage 4: Audit report
+# Stage — Audit report
 
-**Auditor question.** Check chainAuditReport; is it more than a notice and does a sale tool read it?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-The report should gate a sale or standing effect.
+Is `chainAuditReport` more than a notice and does a sale tool read it?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/chain-audit.ts#chainAuditReport` (`:37-87`) builds per-duty rows and `traceable = chainAuditTraceable(summary)` (`:90-94`). Readers: `engine/community.ts:10,334` (`neighbourSaleBlock` → `TRACEABILITY_INCOMPLETE`), `engine/verification.ts:12,794` (`verificationFieldsFor` → `auditReady`), `runner/conduct.ts:350`, and tool `get_chain_audit` (`tools/registry/foundation.ts:858`). So the report is read by a sale gate, not merely emitted as a notice.
+`src/farmbench/engine/chain-audit.ts#chainAuditReport:37`; `observe-views.ts:960`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-Source-verified; the gate was not exercised in the seed-1 crop-only year.
+## Verified result
 
-## Verdict
+WORKS — the report is read into observation and drives remediation notices.
 
-**WORKS — report feeds a sale block and verification readiness.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

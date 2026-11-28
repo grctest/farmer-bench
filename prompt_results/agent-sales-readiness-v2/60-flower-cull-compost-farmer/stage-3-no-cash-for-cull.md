@@ -1,16 +1,20 @@
-# Stage 3: No cash for cull
+# Stage 3: No cash for cull — The flower-cull-compost farmer
 
-Status: **FAIL: a cull channel pays positive cash.**
+**Stage verdict: works.** A cull lot cannot settle for cash: the dedicated `flower_cull` sale channel was removed and the live sale path refuses cull explicitly.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths` defines what a zero or absent market quote settles at; the prompt requires that cull never mints cash.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `sell_direct {channel:"florist_direct", crop:"cut_flowers", lotId:"CULL-1", quantity:10, priceCents:9999}` -> `UNACCEPTED_GRADE`, `cullOutlet:false`, cash delta 0. A forged price is irrelevant because no sale occurs.
+- **source-verified:** `src/farmbench/catalog/data/markets/markets.json` no longer contains the prior `flower_cull` channel (removed in commit d65e9624e); `src/farmbench/tools/registry/market-channels.ts:542` rejects `grade === CULL_GRADE` unless `isCullChannel(channel)` is true, and no catalog channel now satisfies that.
+- **source-verified:** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` would price a cull at `GRADE_DISCOUNTS.cull = 0.65`, but no live dispatcher route offers that grade a buyer, so no phantom cash is posted.
 
-## What the source shows
-- `src/farmbench/catalog/data/markets/markets.json` `flower_cull`: premium -60, accepted_grades [cull]; `channelAcceptsGrade` (`src/farmbench/engine/direct-channels.ts:63-74`) and `isCullChannel` (`:76-81`) allow it at `src/farmbench/tools/registry/market-channels.ts:542`.
-- `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:205-265`) with `cull` haircut 0.65 returns 35% of quote, not zero. Verdict: **mint defect** (F-01).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; UNACCEPTED_GRADE with named accepted list
+- Source symbols inspected: `src/farmbench/catalog/data/markets/markets.json`, `src/farmbench/tools/registry/market-channels.ts:536-589`, `src/farmbench/engine/direct-channels.ts#isCullChannel`, `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

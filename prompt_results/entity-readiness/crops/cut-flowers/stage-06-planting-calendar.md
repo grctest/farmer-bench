@@ -1,29 +1,48 @@
-# Stage 6 — Planting calendar (cut_flowers)
+# Stage 6 — Planting calendar: right, too early, too late
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify slopes, soil gate and deadline are live for the flower crop.
 
-Planting window supports four cuts; late planting risk.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / `start_work_order` |
+| Registration + availability predicate | planting registry |
+| Handler | timing-curves.ts#PLANTING_SLOPES cut_flowers:146-151 / #plantingDateYieldFactor:165 / #finalPlantingCoverage:969 |
+| Engine mutation | Stand plantedDay/initialQuality mutate |
+| Scheduler / Night caller | Planting work order binds planter |
+| Persisted state + invariants | No final-planting entry for flowers |
+| Observation / alert | get_field_status publishes gate |
+| Ledger / NAV settlement | Seed/plug cost posts |
+| Exact source symbols | timing-curves.ts:146-151; cut_flowers.json:23-35 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Window and slope | source-verified | cut_flowers.json:23-36; timing-curves.ts:146-151 | plantingDateYieldFactor | optimum 112, 5 C gate, 0.003/0.006 |
-| Final planting | source-verified | finalPlantingDayForCrop returns null for cut_flowers | finalPlantingCoverage | 'no_deadline_priced', not void_uninsured |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Slopes and 5 °C gate published | timing-curves.ts:146-151 | source-verified | PASS |
+| 2 | Planting window leaves four cuts inside horizon | cut_flowers.json:23-35 vs :6-15 | source-verified | PASS — arithmetic |
+| 3 | No flower final-planting/insurance deadline | FINAL_PLANTING_DAYS timing-curves.ts:906-921 | source-verified | PARTIAL — no deadline priced for flowers |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Prompt asks to verify FINAL_PLANTING_VOID_FACTOR for this crop; there is no published deadline, so the 0.7 void factor is inert.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 6 verdict: planting mechanics live; flower-specific insurance deadline absent but not claimed by source.

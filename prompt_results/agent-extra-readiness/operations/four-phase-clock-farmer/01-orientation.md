@@ -1,22 +1,24 @@
 # 1. Orientation — tick, phase and crop-year progress visible
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/core-primitives.md#Calendar` — a crop year is 365 days of four phases; `lat.md/tools.md#Observations` — the observation projects clock state to the agent.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:1704-1708` — `Observation` exposes `yearIndex`, `day`, `phase`, `tick`.
-- `observe.ts:2280-2286` — `buildObservation` reads `state.clock` directly.
-- `src/farmbench/engine/clock.ts:68-97` — `clockAtTick` reconstructs a clock from a tick for tick-addressed evidence.
+- **source-verified** — `src/farmbench/engine/observe.ts#buildObservation` projects `tick`, `day`, `phase`, `yearIndex` into the `Observation`; `src/farmbench/engine/clock.ts#clockAtTick` reconstructs a clock from any tick.
+- **runtime-probed** — `seed=1` baseline `get_observation` exposed `tick`, `day`, `phase`, `yearIndex`; `end_phase` traces read `day/phase/ticks` directly from `session.run.state.clock`.
 
 ## What works
 
-- An agent can read the tick before advancing time; tick-addressed replay frames exist (`runner/replay-cursor.ts`).
+The agent can observe the current tick, phase and year before and after advancing time; all four phase boundaries are visible.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No orientation defect. The observation does not publish `TICKS_PER_CROP_YEAR` as an explicit progress field, but all inputs to compute it are present.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

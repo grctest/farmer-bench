@@ -1,72 +1,57 @@
-# Verification
+# Verification — nitrogen-MRTN steward farmer
 
-Documents and symbols consulted for the nitrogen-MRTN persona.
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
+- `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/precision-agronomy.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`, `lat.md/scheduler.md`
+- Root `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries` / `#get_corn_mrtn_n_rate_band:654-826` / `get_soybean_nitrogen_guidance:1478` / `get_soil_report`
+- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` / `get_soil_status` / `get_nutrient_status` / `get_nitrogen_balance`
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` / `soil_test` / `fertilise_field` / `apply_lime`
+- `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` / `order_input`
+- `src/farmbench/tools/registry/manure.ts#manureToolEntries` / `apply_manure:734`
+- `src/farmbench/tools/registry-work-orders.ts:1104-1113` (fertilizer recommendation builder)
+- `src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand:140` / `#soybeanNitrogenGuidance:127` / `#cornNitrogenRecommendation:549` / `#authoritativeCreditedNRecommendation:454-472` / `#rotationNitrogenCredits:475` / `#SOYBEAN_NITROGEN_CREDIT_BAND:177` / `#ALFALFA_NITROGEN_CREDIT_BANDS:214`
+- `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed:19` / `#wetSpringRetention:32` / `#wetSpringRetentionFromHistory:88` / `#nitrateCreditDecay:126` / `#splitNitrogenEfficacy:206`
+- `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes` / `#cumulativeBetaUptake` / `#betaUptakePeak`
+- `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` / `#isFertilizerProductId`
+- `src/farmbench/engine/soil.ts#applyNutrients` / `#applyLime` / `#nutrientSufficiency` / `#dailyNitrogenMineralizationKgHa` / `#dailyDenitrificationLossKgHa` / `#nutrientMassBalance:902`
+- `src/farmbench/engine/soil-test.ts#createSoilTestRecord` / `#soilTestResultAvailable` / `#soilTestNitrateCredit`
+- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake:187` / `#settleCropNutrientsAtHarvest:336`
+- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
+- `src/farmbench/engine/manure-application.ts#calculateManureNutrients:456` / `#manureIncorporationTiming` / `#manureVolatilizationLossFraction`
+- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#computeNav/#scoreFarmRun`
+
+## Method
+
+Traced `TOOL_REGISTRY` → provider-visible/schema/availability → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants by direct reads. Whole-tree symbol searches confirmed `nitrateCreditDecay` and the credit-band constants have no production callers. The read-tool credit disclosure was re-read after recent commits.
 
 ## Evidence classes used
 
-- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI command or live provider was run.
 
-- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+## Re-status of prior audit findings
 
-- **historical** — earlier audit folders, consulted only as leads after source analysis.
+- **V29-01 — STILL OPEN (Medium):** nitrate-credit decay still uncalled.
+- **V29-02 — SUBSTANTIALLY FIXED (Medium→Low):** read tool now applies nitrate credit and discloses unmodelled credits; final builder rate still not emitted.
+- **V29-03 — STILL OPEN (Low):** credit-band constants still dead.
 
-- **runtime-probed** — none; no probe was authorized or performed.
+## Unresolved checks / blockers
 
-## Design documents read
+- No fixed-seed 365-day dispatcher run; terminal nutrient mass balance, ledger, NAV and persona profitability are not runtime-probed.
+- Manure overlap reachability depends on the recorded opening; not probed.
 
-- `lat.md/crops.md`
-- `lat.md/crop-operations.md`
-- `lat.md/nutrient-herd-detail.md`
-- `lat.md/precision-agronomy.md`
-- `lat.md/environmental-systems.md`
-- `lat.md/weather.md`
-- `lat.md/scheduler.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- root `README.md`, root `CHANGELOG.md`
+## Caveat
 
-## Source files read / symbol-traced
-
-- `tools/registry/observe.ts`
-- `tools/registry/observability.ts`
-- `tools/registry/field-work.ts`
-- `tools/registry/inputs.ts`
-- `tools/registry/manure.ts`
-- `tools/registry-work-orders.ts`
-- `tools/input-schema-fallbacks.ts`
-- `tools/registry.ts`
-- `runner/tool-validation.ts`
-- `runner/dispatcher.ts`
-- `engine/nutrient-recommendations.ts`
-- `engine/nutrient-timing.ts`
-- `engine/nutrient-demand.ts`
-- `engine/fertilizer.ts`
-- `engine/soil.ts`
-- `engine/soil-test.ts`
-- `engine/crop-nutrients.ts`
-- `engine/crop-completion.ts`
-- `engine/crop-operations.ts`
-- `engine/manure-application.ts`
-- `engine/observe.ts`
-- `engine/state/invariants.ts`
-- `engine/scoring.ts`
-
-## Checks performed
-
-- All 47 prompt §4 symbol/file pairs exist.
-- Caller search: authoritativeCreditedNRecommendation→registry-work-orders.ts:1113; fallAnhydrousAllowed/wetSpringRetention→nutrient-recommendations.ts:349/356; splitNitrogenEfficacy→crop-operations.ts:248; cropUptakeShapes→crop-nutrients.ts:196; cumulativeBetaUptake/betaUptakePeak→nutrient-demand.ts:678/748; fertilizerNutrientApplication→crop-operations.ts:259; soilTestNitrateCredit→field-work.ts:781/observe.ts:728; settleCropNutrientsAtHarvest→crop-completion.ts:1349/1667; manure helpers→registry/manure.ts:400/575.
-- Confirmed `nitrateCreditDecay` (nutrient-timing.ts:126), `SOYBEAN_NITROGEN_CREDIT_BAND` (:177) and `ALFALFA_NITROGEN_CREDIT_BANDS` (:214) have no production callers.
-- Compared `get_corn_mrtn_n_rate_band` read (observe.ts:676, raw band) with the order builder at registry-work-orders.ts:1113 (credited rate).
-
-## Limits and unresolved checks
-
-- No runtime probe of inventory reservation, timing revalidation on activation, or terminal nutrient mass balance.
-- No persona-specific 365-day profitable path demonstrated.
+Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.

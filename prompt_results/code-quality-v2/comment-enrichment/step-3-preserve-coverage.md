@@ -1,23 +1,7 @@
 # Step 3 — Preserve coverage
 
-`CONTRIBUTING.md:36` is explicit: "No comment is ever deleted to 'clean up' — coverage stays at ~100%." This audit proposes only in-place rewrites; it does not propose removing a single comment block.
+Coverage was measured, not assumed: 11,251 JSDoc blocks remain across 618 source files, and the aggregate comment block count has grown since the prior audit (consistent with the 1,085 name-restatement ceiling). [runtime-probed]
 
-## Measured baseline (source-verified)
+No comment is proposed for deletion. All five concrete rewrites in [step-2-enrich-in-place.md](step-2-enrich-in-place.md) are in-place expansions of the existing block; the `// @lat:` lines on `ERROR_CODES` (`errors.ts:14-17`), `CANONICAL_TOOL_ERROR_CODES` (`tool-codes.ts:25-30`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:18-25`), `Money` (`money.ts:8-13`), `createFinanceSystem` (`finance-system.ts:81-88`) and `buildObservation` (`observe.ts:2369-2376`) are preserved verbatim. [source-verified]
 
-| Metric | Count |
-|---|---|
-| `// @lat:` comments in `src/farmbench/` | 740 |
-| Files under `src/farmbench/` with at least one comment | 616 of 616 `.ts` files |
-| Restatement candidates flagged in step 1 | 440 (all are rewrite targets, not deletion targets) |
-| Comments explicitly left unchanged (already carry intent) | e.g. `core/money.ts:8-13`, `core/errors.ts:1-19`, `engine/clock.ts:3`, `engine/tick.ts:20-25`, `catalog/water.ts:41` |
-
-## Rules for the later implementation pass
-
-1. Replace only the comment text; keep the declaration, value, signature and export unchanged.
-2. Keep a `// @lat:` line adjacent to its symbol (see [step-5-backlinks-intact.md](step-5-backlinks-intact.md)).
-3. Do not collapse two comments into one, even when the helpers are adjacent (e.g. `crop-quality.ts:38` and `:43` stay separate).
-4. Do not convert a comment into a type or a test; the type gate and spec gate are separate contracts (`lat.md/testing.md#Type-level contracts`, `#Test specifications`).
-
-## Validation implication
-
-Because only comment text changes, `tsc --noEmit`, `lat check` and the size gates should be unaffected in fact — but the aggregate `bun run check` could not be executed here (no `bun`). The observed baseline (`tsc` exit 0, `lat check` exit 0, Biome exit 0 with warnings) is the evidence available; see [verification.md](verification.md).
+`CONTRIBUTING.md:36` ("enrich, never delete") is the governing rule; the comment-only refactor does not change any compiled output. [committed-artifact]

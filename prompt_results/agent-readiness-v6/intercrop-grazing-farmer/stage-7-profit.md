@@ -2,41 +2,38 @@
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run).
 
 ## Scope
 
-Reconciling companion seed, grazing labour, feed value, manure/N return, competition, termination timing, yield and NAV across repeated cycles and a year boundary, with technical support reported separately from economic viability.
+Reconcile companion seed, grazing labour, feed value, manure/N return, competition, termination timing, yield and NAV; repeat cycles across a year boundary; separate technical support from economic viability.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Seed cost | Debited on `plantIntercrop` from `seedCostCentsPerAcre` × acres | source-verified |
-| Grazing cost | Debited on `grazeCoverCrop` from consumed forage | source-verified |
-| Benefit variables | Feed reserve, manure N, residue and quality factor are persisted and consumed by Night/settlement | source-verified |
-| Competition window | `intercropFactor` affects crop quality only for age ≤ 60 days | source-verified |
-| Termination benefit | N credit/residue are written by `terminateIntercrop`, but unreachable on companion-only fields (**C-60-1**) | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are the single posting and valuation authorities | source-verified |
-| Durability | Invariants and year-aware timestamps are structural; no repeated-cycle run was executed | source-verified |
-| Persona counterfactual | No companion-grazing lens in the published lens harness; generic reference baseline is dated evidence | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
+| Exposed | Cost/credit fields exist in profiles and tool data | source-verified |
+| Reachable | Cash path for seed and labour is present | source-verified |
+| Executed | Seed cost, labour debit, N/residue mutations are wired | source-verified |
+| Effective | Yield/quality and NAV consume persisted soil/reserve state | source-verified |
+| Observable | Status/observation expose credits and quality | source-verified |
+| Settled | `postLedgerEntry`/`computeNav`/invariants are live | source-verified |
+| Repeatable | Year-aware timestamps; no measured second cycle | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-A fixed-seed repeated plant–graze–terminate cycle would post all costs once and raise NAV through feed, N and yield.
+A paired plant-graze-terminate arm shows a positive NAV delta over a bare-field control on a profitable fixed seed.
 
 ## Negative / guard path
 
-Rejections are non-destructive in source. No evidence establishes that the cycle completes: the unreachable termination gate alone prevents a full loop. Neither seed 1 nor the generic reference year proves this persona's margin.
+**C-60-1** prevents the termination payoff in the public path, so the persona's N-credit revenue cannot be realized; **L-60-3** omits manure handling cost. No seed-1 or generic reference profitability is claimed for this persona; the reference baseline is **committed-artifact** only.
 
 ## Exact source citations
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav
 - src/farmbench/engine/state/invariants.ts#assertStateInvariants
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual; docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** for wiring; **committed-artifact** for the reference baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.

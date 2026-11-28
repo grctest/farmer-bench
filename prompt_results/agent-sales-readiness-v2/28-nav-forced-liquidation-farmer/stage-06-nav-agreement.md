@@ -1,24 +1,27 @@
-# Stage 6: NAV agreement
+# Stage — NAV agreement
 
-**Auditor question.** Confirm computeNav and forcedLiquidationNav use consistent buckets and haircuts.
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-One bucket fold and one table must prevent basis drift.
+Do `computeNav` and `forcedLiquidationNav` use consistent buckets?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`navCore` (`:745-753`) is the single fold: `assembleNav(collectRawSums(state, pricers, openingState), haircuts)`. `computeNav` passes `RAW_HAIRCUTS`; `forcedLiquidationBreakdown` passes `FORCED_LIQUIDATION_HAIRCUTS`. `scoreFarmRun` (`:968-1005`) computes both bases at opening and terminal, forces the forced basis on bankruptcy even when the caller says `completed`, and returns `openingBases`/`terminalBases` so snapshots cannot silently choose a basis.
+`scoring.ts#navCore`, `computeNav:757`, `forcedLiquidationNav:949`, `assembleNav`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-Seed-1 probe confirms both bases present with consistent buckets; profit −20,105,289c and hash match `docs/reference/scripted-year-baseline.json` seed 1 exactly.
+## Verified result
 
-## Verdict
+WORKS — one `navCore` fold and one haircut application per bucket; reconciliation drift stays under a cent.
 
-**WORKS — verified by source and by byte-identical fixed-seed probe.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

@@ -1,46 +1,39 @@
-# Stage 1: Identity, hiring and discovery
+# Stage 1 — Identity, hiring and discovery
 
 ## Claim under audit
 
-Verify a flower-cutting specialty exists, hiring produces a real WorkerState, and the hiring tools are exposed exactly once with exact schemas.
+Does a flower-cutting specialty exist, do hiring tools create a real `WorkerState` with persisted wage/hours/fatigue/certifications/PPE, and are the hiring tools exposed once with exact schemas — with no caller-forged skill or wage?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `TOOL_REGISTRY` uniqueness/schema plumbing | source-verified | `TOOL_REGISTRY` asserts name uniqueness at module load (`tools/registry.ts:578-644`); `providerVisibleTools()` hides placeholders (`:736-738`); `exportToolSchemas()` emits closed schemas (`:802-834`); `availableToolsForState()` filters phase/availability/domain (`:714-733`). |
-| `WORKER_SPECIALTIES` | source-verified | Only `milker`, `stockperson`, `machine_operator`, `spray_hand` (`workforce.ts:29-34`); no flower-cutting specialty. |
-| `hireMarketCandidate`/`hireWorker` | source-verified | Both live in `labour-management.ts` and are exposed by `tools/registry/labor.ts:311` (`hire_worker`); no `labor-management.ts` file exists — the prompt's misspelled citation is documentation drift (Low). |
-| `WorkerState` fields | source-verified | `labor.ts` carries `skill`, `hourlyWageCents`, `shiftHours`, `fatigue`, `payAccruedCents`, `employed`, `certifications`; `assertWithholdingReconciled` at `:221`. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization); all runtime-success claims are not re-probed. |
+| `workforce.ts#WORKER_SPECIALTIES:29-34` | source-verified | only `milker`, `stockperson`, `machine_operator`, `spray_hand` — no flower cutter (F-02) |
+| `workforce.ts#workerSkillFactor:1114` | source-verified | value multiplier, not a cut-rate authority (F-06) |
+| `labour-management.ts#hireMarketCandidate`, `#hireWorker` | source-verified | live hiring authority (British spelling) |
+| `labor.ts#WorkerState` fields | source-verified | `hourlyWageCents`, `hoursWorked`, `fatigue`, `certifications`, `ppe` persisted |
+| `tools/registry/labor.ts:311` `hire_worker` | source-verified | one provider-visible hiring entry; schema admits args via aliases |
+| `tools/registry.ts#providerVisibleTools/#exportToolSchemas` | source-verified | `:736-737,802` — exposure and schema export |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Exposed | `hire_worker` / `manage_workforce action=hire` | single registry entries; `registry.ts` uniqueness assertion | `hireMarketCandidate`→`hireWorker` builds persisted worker | none | `state.labour.workers`; `assertReputation` not involved | `crewHint` → `hire_worker` from `buildObservation` | hiring cost ledger posting | `labour-management.ts#hireMarketCandidate`, `tools/registry/labor.ts:311` | source-verified |
-| Specialty | `manage_workforce action=specialty` | registry single entry | `setWorkerSpecialty` only accepts the closed set | none | worker seam specialty | published skill floors | none | `workforce.ts#WORKER_SPECIALTIES` | source-verified (absent cut specialty) |
+| Exposed | `hire_worker` | one entry, labor domain | arg normalization | n/a | n/a | n/a | n/a | `tools/registry/labor.ts:311` | source-verified |
+| Reachable | market candidates, cash for hiring fee | `availableToolsForState` | `hireMarketCandidate` creates worker | n/a | `state.labour.workers` | roster view | no wage until work booked | `labour-management.ts#hireWorker` | source-verified |
+| Executed | hire | dispatcher | persists `WorkerState` | labor Night pass | skill/wage/fatigue fields | observation roster | n/a | `labor.ts#WorkerState`, `labor-system.ts` | source-verified |
+
+A caller cannot forge skill: `attemptCertification` (`workforce.ts:942`) checks `WORKER_SPECIALTIES[...].minSkill`, and wage is catalog-derived. **F-02 (High)** is raised.
 
 ## Verdict
 
-**Not functional (identity).** Hiring and worker persistence are live, but no flower-cutting specialty exists source-verified — the core worker identity for this entity is absent. No runtime probe.
-
-## Findings raised by this stage
-
-### F-02 — High — No flower-cutting specialty or operation mapping
-
-`WORKER_SPECIALTIES` contains only `milker`, `stockperson`, `machine_operator`, `spray_hand` (`workforce.ts:29-34`); `SPECIALTY_FOR_OPERATION` maps no flower-cut operation (`scheduler/index.ts:234-254`) and `WORK_ORDER_OPERATIONS` has no flower-cut value (`scheduler/work-orders.ts:16-45`). `operatorQualifiedForOperation` therefore grades a cut as an unmapped field operation, so an unspecialized hand can bind it while a genuine cutter cannot be distinguished.
-
-**Fix:** Add `flower_cutter` to `WORKER_SPECIALTIES` with a published `minSkill`; add `flower_cut` to `WORK_ORDER_OPERATIONS` and map it to `flower_cutter` in `SPECIALTY_FOR_OPERATION`.
-
-**Positive regression:** A worker with `flower_cutter` binds a cut; a random hand is refused `UNQUALIFIED_OPERATOR`.
-
-**Negative regression:** Any worker binds a cut without a specialty; the test must fail after the fix.
+**Partially functional (source)** for hiring; **not functional** for a flower-cut identity. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: hire a worker and assign `flower_cutter`. Negative: assign an unlisted specialty and expect `VALIDATION_ERROR`; today `flower_cutter` is unlisted, which is the finding.
+Positive: hired worker has persisted wage/hours/fatigue. Negative: a flower cut binds a `milker`; test must fail after F-02 fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed; see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

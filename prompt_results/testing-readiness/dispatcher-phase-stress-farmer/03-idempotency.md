@@ -1,18 +1,15 @@
-# 03 — Idempotency under high call volume
+# 03 — Idempotency under reused `callId`
 
-**Result: HELD. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/tools.md#Idempotency`. **Source:** `runner/dispatcher.ts:775-906`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-Prompt expectation: reused `callId` + changed args cannot replay a stale result; duplicates do not double-post.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Reuse `callId` with changed args | content-addressed key changes → handler runs; no stale replay | guarded |
+| Duplicate identical call | cached envelope returned (`:875-879`); no double-post | guarded |
+| Reuse across phases/days | digest includes phase, day, yearIndex (`:821-825`) | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/runner/dispatcher.ts:808-826` — `idempotencyKey` hashes `{name, args (undefined-stripped), phase, day, yearIndex}` and appends `callId`; changed args produce a different key.
-- `src/farmbench/runner/dispatcher.ts:872-876` — `invokeToolInternal` returns a cached envelope when the key is present.
-- `src/farmbench/runner/dispatcher.ts:832-853` — `invokeTool` checks `wasCached` before applying budget-closure wrapping, so an identical retry returns the original cached result.
-- `src/farmbench/runner/dispatcher.ts:1638-1643` — batch pre-computes cache keys for all calls to decide charging.
-
-## Assessment
-
-Content-addressed keys prevent stale replay and duplicate posting. Same latent bare-`callId` cache entries noted in the adversarial audit (`dispatcher.ts:935` etc.) apply here; they are rejection-only and are not consulted by `invokeToolInternal`.
+**HELD.** Same mechanism as the adversarial audit (`adversarial-exploit-farmer/idempotency.md`); no additional gap for the stress profile.

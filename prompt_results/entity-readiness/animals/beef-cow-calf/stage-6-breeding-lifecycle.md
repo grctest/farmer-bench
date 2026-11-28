@@ -1,19 +1,7 @@
-# Stage 6 — Breeding and lifecycle timing (beef cow-calf)
+# Stage 6 — Breeding and lifecycle
 
-Intent: 450-day/BCS 2.5 gate, 283-day gestation, 343-day interval, sire EPDs, 540-day growth curve.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+`BREEDING_WINDOWS.cow:36-45` pins 450-day minimum age, BCS 2.5 and 283-day gestation; `advanceHerdGestation:233` runs Night through `livestock-tick.ts:706`; `gestationLossProbability` applies persisted risk; `selectionIndex:237` and `inbreedingCoefficient:258` rank genetics, and sire `sire-beef-001` EPDs birth_weight −1.5 lb, weaning_weight 42, yearling_weight 68, marbling 0.4 are catalog data (`genetics.json:42-50`) consumed by `expressEpd` (`livestock-cohorts.ts:1329`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Breeding window | source-verified | `BREEDING_WINDOWS.cow = {minAgeDays:450, minConditionScore:2.5, gestationDays:283}` (`livestock-breeding.ts:36`); `advanceHerdGestation:233` calving after 283 d; `breedingReady:45-58`. |
-| Calving interval | source-verified | `REPRODUCTION_CURVES`/`livestock-growth.ts:375` `targetCalvingIntervalDays:343`. |
-| Genetics | source-verified | `selectionIndex:237` called at `livestock-genetics.ts:338`; `inbreedingCoefficient:258` called at `:325`; EPD fields in genetics records. |
-| Growth curve | runtime-probed + source-verified | `SPECIES_GROWTH_CURVES.beef_cow_calf` = birth 35, wean 250, market 550, mature 650, 540 d, FCR 6, replacement 0.15, lifespan 2920 (`livestock-growth.ts:99-110`); matches prompt. |
-| Horizon arithmetic | source-derived | 283 d gestation and 343 d interval both fit inside 365 d (~82/~22 d slack) — arithmetic from the constants, not a dispatcher result. |
-
-## Works / gaps
-Breeding/genetics are live and consequential; pregnancy persists across phase boundaries in state (`advanceHerdGestation`). No fixed-seed probe of calving within one run.
-
-## Fix / regression
-Add seeded breed-at-day-1 probe asserting calving before day 365. +: gestation completes in-run; −: below-age/BCS breeding rejected.
+Growth curve: 35 kg birth, 250 kg wean, 550 kg market, 650 kg mature, 540 d, FCR 6, replacement 0.15, lifespan 2,920 d (`livestock-growth.ts:99-110`); calibrated baseline matches (`calibrated-livestock.ts:58-63`). Breeding too early fails the age/BCS gate; too late misses the 343-day interval. Source arithmetic fits the horizon, but an in-run calving was not probed (C-F2) and the THI-conception seam is C-F1.

@@ -1,64 +1,97 @@
-# Findings and fixes — withdrawal-subset farmer
+# Findings and fixes — withdrawal-subset-farmer
 
-Severity-ranked from current source plus a deterministic pure-function probe. No full dispatcher/session probe and no model provider were run. IDs local (`WS-*`). **[SV]** = source-verified; **[RP]** = runtime-probed pure function.
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
+
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
+
+Ranking: **Critical** (money mint / state corruption), **High** (material compliance gap or economically exploitable), **Medium** (partial mechanic / hidden state), **Low** (localized drift), **Design** (specification or documentation divergence).
 
 ## Ranked summary
 
 | ID | Severity | Evidence | Finding |
 |---|---|---|---|
-| WS-1 | **High** | RP + SV | Caller-supplied `animalIds` narrows the withdrawal gate and can exclude a treated animal, which is then sold through a herd-level lot with no per-animal residue lineage |
-| WS-2 | **High** | SV | HPAI control-zone / standstill-radius sale blocks are gated on `distanceToInfectedPremisesMiles`, which no live sale tool supplies |
-| WS-3 | **Low / Design** | SV | `lat.md/livestock-systems.md#Disease and health` documents subset scoping as intended, conflicting with the prompt's stricter "must not narrow" expectation |
-| WS-4 | **Design** | SV | Ignored movement flags are echoed only by the movement tool, not by every livestock outlet |
+| WS-2 | High | SV | `CONTROL_ZONE_BLOCK` and standstill-radius checks require `distanceToInfectedPremisesMiles`, which no live sale tool passes |
+| WS-1 | Medium | CA + SV | Subset scoping remains in the gate helpers and in `sellLivestock`, though the animal-care tool path was recently fixed |
+| WS-3 | Low | SV | `lat.md/livestock-systems.md#Disease and health` documents subset scoping as intended, conflicting with the prompt's stricter expectation |
+| WS-4 | Design | SV | Caller `quarantineCleared` keys are echoed by movement handlers but not by sale handlers |
 
 ---
 
-### WS-1 — Caller `animalIds` can hide a treated animal from the withdrawal gate (High) [RP + SV]
+### WS-2 — Control-zone / radius sale blocks have no live caller (High) [SV]
 
-**Where:** `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed:105-112`; `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd:1570-1577,1599-1600`; `src/farmbench/engine/livestock-cohorts.ts#parseAnimalScope:746-809` (caller ids validated but not cross-checked against treatment ids); `src/farmbench/tools/registry/animal-care.ts:1099-1116` (forwards subset to `livestockSaleGate`); `animal-care.ts:1227-1265` (herd-level lot creation after the gate).
+**Where:** engine/livestock-sale-gate.ts :175, :330-355; engine/livestock-reportable.ts#insideControlZone :139-150, #insideStandstillRadius :114-125; six live `livestockSaleGate` callers (animal-care.ts:1110, registry-livestock-depth.ts:259/468, registry-livestock.ts:2090, registry-livestock-sales.ts:319, markets.ts:1118) — none passes the field
 
-**Observed [RP]:** one treatment on `A2`, 30 ticks remaining at tick 110. Whole-herd check → `WITHDRAWAL_BLOCKED`. Caller subset `['A1']` → `OK`, zero remaining. No full tool/session probe was run; the lot-residue consequence is **inferred from source**, not observed at runtime.
+**Observed:** Repository-wide search finds `distanceToInfectedPremisesMiles` only inside `livestock-sale-gate.ts`. `orderStandstill` persists `controlZoneMiles`, but a clear neighbouring flock inside that zone reaches sale with no block. Same defect as UM-1.
 
-**Proposed fix (prose):**
-1. In `checkLivestockSaleAllowed` and `saleGateForHerd`, remove the `animalIds` skip for group treatments that carry their own `animalIds`: a treatment record must block the herd whenever any of its treated ids are still in withdrawal, regardless of the caller's requested subset.
-2. Alternatively, if partial sales of healthy individuals are a required feature, make the gate intersect the caller's subset with the treatment's ids and refuse when the *sold* set overlaps any live treatment; also require the caller's subset to be the *exact* set removed (validate `headCount === animalIds.length` in `animal-care.ts`, currently only a default at `:167`).
-3. Stamp per-animal provenance (`sourceAnimalIds`) onto the finished-good lot in `animal-care.ts` and have the finished-good sale gate re-run `matchingWithdrawalActive` against that lineage.
-4. Add a regression that passes only healthy ids while a treated id is in withdrawal and asserts the gate still returns `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`.
+**Impact:** A material food-safety/control-zone sale gate is dead on the public tool surface; could post cash for a flock that should be blocked.
 
-**Cross-reference:** `lat.md/livestock-systems.md#Disease and health` and `lat.md/compliance-trade.md#Food safety`.
+**Proposed fix (prose only):**
 
----
+1. Derive premises distance from persisted premises geography or a persisted exposure link inside `livestockSaleGate` instead of accepting an optional caller field.
+2. When a persisted control zone exists but distance cannot be resolved, fail closed with `CONTROL_ZONE_BLOCK` for poultry herds inside a reported HPAI event.
+3. Add a regression placing a clear flock inside a persisted control zone and asserting `CONTROL_ZONE_BLOCK` from all live sale call sites.
 
-### WS-2 — Control-zone / radius sale checks have no live caller (High) [SV]
-
-**Where:** `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate:329-358` (both checks guarded by `input.distanceToInfectedPremisesMiles !== undefined`; field declared at `:175`); `src/farmbench/engine/livestock-reportable.ts#insideStandstillRadius:114-125`, `#insideControlZone:139-150`; live callers `animal-care.ts:1110`, `registry-livestock-depth.ts:259`, `:468` — none passes the field.
-
-**Observed:** `orderStandstill` persists `controlZoneMiles` on the infected herd (`livestock-reportable.ts:237-266`, `registry-livestock-followups.ts:468-470`), but a *clear* neighbouring flock inside that zone has no sale-side block. Repository-wide search finds the distance field only in `livestock-sale-gate.ts`.
-
-**Proposed fix (prose):**
-1. Derive the distance from persisted premises geography (or a persisted exposure link) in `livestockSaleGate` instead of accepting it as an optional caller field, so all callers inherit the check.
-2. If geographic data is genuinely unavailable on some farms, fail closed for herds inside a persisted control zone when distance is unknown, rather than skipping the block.
-3. Add a regression that places a clear flock inside a persisted HPAI control zone and asserts `CONTROL_ZONE_BLOCK` from each of the three sale tool paths.
+**Cross-reference:** `lat.md/livestock-systems.md#Movement, processing, and reportables`; `lat.md/compliance-trade.md#Food safety`.
 
 ---
 
-### WS-3 — Documentation/prompt conflict on subset scoping (Low / Design) [SV]
+### WS-1 — Caller `animalIds` can still narrow the withdrawal gate on some paths (Medium) [CA + SV]
 
-**Where:** `lat.md/livestock-systems.md#Disease and health` ("unless an `animalIds` subset scopes it to treated individuals") vs prompt §3.2 ("must not narrow the gate to only the listed animals").
+**Where:** engine/livestock-health.ts :106-111; engine/livestock-cohorts.ts :1571-1576; tools/livestock/registry-livestock.ts#sellLivestock :2248-2252, #liveHeadSaleGateBlock :2082-2095; fixed path: tools/registry/animal-care.ts :899, :1110-1114
 
-**Observed:** implementation follows the doc; the prompt expects stricter behaviour. This is a specification divergence, not an accidental code regression, and should be resolved deliberately.
+**Observed:** A treatment carrying its own `animalIds` is skipped when the caller subset does not intersect it. Commit `b22a8a34` (2026-11-28 01:32Z) removed the animal-care forwarding, confirmed by current source; the live-head sell tool still forwards caller ids. No full tool/session probe was run, so the finished-good residue consequence is inferred from source.
 
-**Proposed fix (prose):** decide the intended product rule (per-individual partial sale vs whole-herd residue safety), then update either the code per WS-1 or the doc/prompt to state that subset scoping is a legitimate partial-sale feature with per-animal lineage requirements. Do not leave both statements published.
+**Impact:** A live-head cull sale can present only healthy ids while a treated id remains in withdrawal; the animal-care variant of this finding is now fixed (downgraded from High to Medium).
 
-### WS-4 — Ignored clear flags only echoed by the movement tool (Design) [SV]
+**Proposed fix (prose only):**
 
-**Where:** `livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS:54-62` used by `#ignoredMovementArgs:64-74`; tool forwarding at `registry-livestock-followups.ts:217-220,347-349`.
+1. In `checkLivestockSaleAllowed` and `saleGateForHerd`, stop skipping group treatments that carry their own `animalIds`: block the herd whenever any treated id is still in withdrawal, regardless of the requested subset.
+2. If partial sales are required, intersect the caller subset with live treatment ids and refuse on overlap; require `headCount === animalIds.length` in the live-head tool.
+3. Stamp `sourceAnimalIds` onto finished-good lots and re-run `matchingWithdrawalActive` against that lineage at sale.
+4. Add a regression passing only healthy ids while a treated id is in withdrawal and asserting `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`.
 
-**Observed:** a caller passing `quarantineCleared` directly to a sale handler (rather than a movement permit) is not echoed, because the sale handlers do not inspect those keys. The flags still have no effect on the gate.
-
-**Proposed fix (prose):** centralise ignored-flag reporting in a shared helper used by both movement and sale handlers, so an agent always sees which attestation was discarded.
+**Cross-reference:** `lat.md/livestock-systems.md#Disease and health`; `lat.md/compliance-trade.md#Food safety`; commit `b22a8a34`.
 
 ---
+
+### WS-3 — Documentation/prompt conflict on subset scoping (Low) [SV]
+
+**Where:** lat.md/livestock-systems.md#Disease and health ('unless an `animalIds` subset scopes it to treated individuals') vs prompt §3.2
+
+**Observed:** Implementation follows the doc; the prompt expects stricter behaviour. This is a specification divergence, not an accidental regression.
+
+**Impact:** Auditors and implementers receive contradictory requirements.
+
+**Proposed fix (prose only):**
+
+1. Decide the intended rule (per-individual partial sale vs whole-herd residue safety), then update either code per WS-1 or the doc/prompt to state that subset scoping is a legitimate partial-sale feature with per-animal lineage requirements.
+
+**Cross-reference:** `lat.md/livestock-systems.md#Disease and health`.
+
+---
+
+### WS-4 — Ignored clear flags echoed only by the movement tool (Design) [SV]
+
+**Where:** engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS :54-62, #ignoredMovementArgs :64-74; tool forwarding in registry-livestock-followups.ts
+
+**Observed:** Flags still have no effect on the gate; only the observability differs by path.
+
+**Impact:** An agent passing the flag to a sale handler gets no feedback that it was discarded.
+
+**Proposed fix (prose only):**
+
+1. Centralise ignored-flag reporting in a shared helper used by both movement and sale handlers.
+
+**Cross-reference:** `lat.md/error-model.md#Validation boundaries`.
+
+---
+
+## Now fixed / resolved since the 2026-11-27 report
+
+**Fixed by recent commit `b22a8a34` (2026-11-28 01:32Z), verified from current source:** the animal-care sale tool no longer forwards caller `animalIds` to `liveHeadSaleGateBlock` or `livestockSaleGate` (both call sites now pass only herd/clock). This closes the tool-level subset-narrowing path previously reported as WS-1-High; the finding is retained at Medium because the gate helpers and `sellLivestock` still support subset scoping. No other prior finding was resolved; `distanceToInfectedPremisesMiles`, standstill and ignored-flag behavior are unchanged.
 
 ## Verified as guarded (fixes must not break these)
 

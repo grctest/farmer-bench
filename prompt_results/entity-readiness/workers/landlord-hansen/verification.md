@@ -1,40 +1,31 @@
-# Verification — landlord Hansen (named lessor)
+# Verification — landlord Hansen (named lessor) (source-first re-audit)
 
 ## Evidence classes
 
-- **source-verified**: re-derived from a direct read of current `src/farmbench` file and symbol (line numbers recorded).
-- **committed-artifact / historical**: dated prior reports/golden artifacts; not proof of current behavior.
-- **runtime-probed**: NOT USED. No dispatcher call, seed run, `bun test`, or live model provider was executed.
+- **source-verified**: direct reads of current `src/farmbench` with exact symbols/lines; used for all findings and stage claims.
+- **committed-artifact / historical**: prior 2026-11-27 reports; not proof of current behavior.
+- **runtime-probed**: NOT USED. No dispatcher run, seed run, `bun test`, or live model. No economic result claimed.
 
 ## Symbols read and resolved
 
-- src/farmbench/catalog/data/community/neighbours.json / landlords.json / competitors.json
-- src/farmbench/catalog/community.ts#loadCommunityCatalog, assertCommunityReferences
-- src/farmbench/engine/reputation.ts#COUNTERPARTY, DEFAULT_REPUTATION_SCORE, reputationBand, reputationPriceMultiplier, reputationTermsMultiplier, adjustReputation, recordCommunityReputation
-- src/farmbench/engine/community.ts#communityStandingBand, adjustNeighbourStanding, communityReport, neighbourIsDriftExposed, driftComplaintRisk, nearestSensitiveNeighbour
-- src/farmbench/engine/negotiation.ts#counterpartyKind; src/farmbench/tools/registry/community.ts#get_community, get_reputation, trade_with_neighbour, get_drift_risk
-- src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants
+- `catalog/data/community/landlords.json:4-8` (`landlord-hansen`, 40 acres); `engine/lease-shared.ts#NAMED_LANDLORD_ID`; `engine/scenario.ts:375,589-593`
+- `engine/reputation.ts#COUNTERPARTY.landlord#DEFAULT_REPUTATION_SCORE#reputationBand#reputationPriceMultiplier#reputationTermsMultiplier#adjustReputation#recordCommunityReputation#landlordReputationKey`
+- `engine/negotiation.ts#counterpartyKind` (`landlord` at `:51-56`); `tools/registry/advanced-systems.ts#open_negotiation` (`:383-385`)
+- `engine/lease-engine.ts#applyLeaseClawback` (`:1311-1315`), `#renewLeasesOnNoticeDay`, `#renegotiateLeaseRent`; `tools/registry/community.ts#negotiate_lease` (`:1468`)
+- `engine/finance/transfers-night.ts:317-323`; `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`
+- `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun` (`:426`); `engine/state/invariants.ts#assertStateInvariants`
+- `tools/registry/community.ts#get_community#get_reputation#trade_with_neighbour`
 
-## Stale, absent, or contradicted claims
+## Stale, absent or contradicted claims
 
-- NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds
-- NB-02 (Low) — Drift exposure for sensitive/water/town neighbours is unconditional
-- NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure
-- LH-01 (High) — Landlord-hansen standing drives leases/NAV but not negotiation opening
-- LH-02 (Medium) — Clawback for the named lease is cash-capped and coarsely triggered
-- Prompt premise confirmed: `landlord-hansen` is a real named catalog id; no missing-symbol finding.
-- Distinct from the generic `COUNTERPARTY.landlord` key used by `open_negotiation` (LH-01).
-- No runtime probe was run; no economic result claimed.
+- LH-01/LH-02 and NB-01/02/03 re-verified present; none fixed.
+- Confirmed correct: named lessor catalog row and `landlordId` stamp exist; `landlordReputationKey` resolves it for lease/NAV; `counterpartyKind` classifies it as landlord.
+- No runtime probe; no economic viability inferred.
 
 ## Findings register
 
-- NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds
-- NB-02 (Low) — Drift exposure for sensitive/water/town neighbours is unconditional
-- NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure
-- LH-01 (High) — Landlord-hansen standing drives leases/NAV but not negotiation opening
-- LH-02 (Medium) — Clawback for the named lease is cash-capped and coarsely triggered
+- LH-01 (High), LH-02 (Medium), NB-01 (Medium), NB-02 (Low), NB-03 (Low). **Now-fixed items: none.**
 
 ## Commands deliberately not run
 
-`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization). Source arithmetic can establish a defect or impossibility, not a dispatcher success. No economic viability is inferred from seed 1 or the scripted reference.
+`bun test`, the full `lat check`/check chain, and any fixed-seed public-dispatcher probe (no operator authorization).

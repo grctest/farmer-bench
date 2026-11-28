@@ -1,7 +1,13 @@
 # Stage 6 — Honey impact (hive-siting hazards)
 
-**Intent.** Do lethal siting hazards reduce colony strength, honey gain and saleable honey?
+**Intent.** Lethal siting hazards should reduce colony strength, honey gain and saleable honey (`lat.md/livestock.md#Apiary`).
 
-**Source-verified chain.** `bees.ts:1103-1123` scales `nectarFlow` and `forageWeather` by `(1 - sitingHazard)` inside `updateColony`; `:1150-1165` debits `siting.colonyHealthPerDay/4` and accumulates `herdHealthPerDay/4` to stung livestock; `:1338-1344` discounts `valueCents` by `(1 - sitingHazard)`; `:785-793` emits a siting notice. `sitingHazard` comes from `assessHiveSiting` (stock 0.25, water 0.2, sprayer 0.15×proximity). Harvest (`registry-apiary-harvest.ts:120-124`) sums only honey still in supers, so reduced nectar directly reduces harvested pounds and cash.
+**Source-verified [S].** `siting.hazardFactor` and `siting.colonyHealthPerDay` are applied in `bees.ts:1052-1115`: siting hazard reduces health and the placed-hive honey multiplier; spray drift adds health loss (`:1021-1051`). `updateColony:325` scales honey gain with health/population; graded lots settle via `buyerChannelGate`.
 
-**Verdict:** siting hazards reach colony health, honey production, hive NAV and notices — not cosmetic. No finding at this stage beyond the stale-seam issue in stage 4.
+**Runtime probe [R].** stock site hazard 0.25 / 1.5 health-per-day vs safe site 0 / 0 — a real divergence in colony strength and thus honey output.
+
+**Findings.**
+- **Medium (F41-03) [S]** — stock/water hazard is not proximity-graded, so a hazardous site far from neighbours is penalized the same as one right beside them. **Fix:** apply proximity.
+- **Low (F41-04) [S]** — current hazard factor absent from `get_apiary_quality`. **Fix:** add it.
+
+**Resolved:** siting hazards reduce colony strength and honey gain — confirmed live.

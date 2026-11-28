@@ -1,46 +1,40 @@
-# Stage 6: Trajectory — IPM scout farmer
+# Stage 6 — Trajectory
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`; same-mode streaks, under-dose/tank-mix increments, thresholds and multi-season persistence.
+Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`; same-mode streak resets, under-dose/tank-mix increments, gate thresholds, multi-season persistence, projection caller.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_field_status` / resistance read tools; `sprayThresholdBlock` refusal on extreme resistance | source-verified |
-| Provider schema / fallback | `modeOfAction`/`moa` keys registered | source-verified |
-| Dispatcher validation | `sprayThresholdBlock` reads persisted mode history | source-verified |
-| Handler | `engine/application-constraints.ts#resistanceFactorAfterSpray` (1527) with `RESISTANCE_SAME_MODE_TRIP=2` (1516) and under-dose increment 0.15 | source-verified |
-| Engine mutation | `fieldMoaResistance` persisted per field; `agronomy.ts:333` calls `projectResistanceTrajectory` for the live readout | source-verified |
-| Scheduler / Night caller | `agronomy.ts` night/settlement pass updates resistance from completed sprays | source-verified |
-| Persisted state / invariants | `fieldMoaResistance` checked by `state/invariants.ts` | source-verified |
-| Observation / alert | `observe-alerts.ts` publishes resistance warnings | source-verified |
-| Ledger / NAV / scoring | Resistance lowers efficacy and quality at completion; no separate posting | source-verified |
+| Exposed | projection tool registered once. | source-verified |
+| Reachable | projection advisory; live resistance from work orders. | source-verified |
+| Executed | `fieldMoaResistance` reads completed orders. | source-verified |
+| Effective | resistance gate derived from persisted orders. | source-verified |
+| Observable/recoverable | projection visible in status. | source-verified |
+| Settled/durable | resistance persists across seasons. | source-verified |
+| Repeatable/economical | rotation resets streaks. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** projection/status tools.
+- **Handler:** `tools/registry/field-work-resistance.ts` entries.
+- **Engine mutation:** none for projection.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** completed orders carry `modeOfAction`.
+- **Observation/alert:** projection surfaced.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/engine/agronomy.ts#fieldMoaResistance; src/farmbench/engine/pests.ts#projectResistanceTrajectory:815; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray; src/farmbench/tools/registry/field-work-resistance.ts#sprayResistanceDecision.
 
 ## Positive path
-
-Rotating modes resets the streak and keeps the resistance factor low; a projection matches the live completed-order value.
+Rotate modes and assert streak reset in live resistance and projection.
 
 ## Negative / guard path
+Repeat same mode; assert gate blocks at threshold.
 
-A same-mode streak ≥2 or an under-dosed pass increments the factor and `sprayThresholdBlock` refuses an extreme same-mode booking.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `#RESISTANCE_SAME_MODE_TRIP`
-- `src/farmbench/engine/pests.ts#projectResistanceTrajectory`
-- `src/farmbench/engine/agronomy.ts:333`
-- `src/farmbench/engine/agronomy.ts#fieldMoaResistance`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; the projection has a live caller in `agronomy.ts:333`.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,11 +1,13 @@
 # Stage 1 — Orientation
 
-**Verdict: EXPOSED, REACHABLE, FUNCTIONAL (with one misleading readout).** `get_climate`, `get_field_status` and forecast reads all return live, state-derived data.
+The agent must see the expected rainfall regime and water baseline before committing fieldwork.
 
-- `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts:1794-1820`) returns `state.climate.regime`, bounded history and catalog definition. The regime is real from year zero: `createClimateSystem` (`src/farmbench/engine/weather.ts:1065-1101`) calls `advanceClimateState` (`:1011-1055`), which draws a catalog-backed regime through `climateRegimeForYear` (`:837-861`). **Source-verified.**
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:435-`) surfaces the field view built in `src/farmbench/engine/observe-views.ts:1630-1900`, including `soilTexture`, `fieldCapacityMm`, `wiltingPointMm` (`:1846-1848`), `seasonPrecipMm` and a cumulative `amesAnchorGapMm` (`:1836-1844`).
-- Weather baseline comes from `weatherForRunDay` (`:1586-1623`) → `dailyWeather` (`:319-404`), with `AMES_ANCHOR.solarMjPerM2PerDay` applied at `:314`.
-- **Defect (source-verified):** `get_climate`'s description still says it "Returns an empty regime when the run is still in neutral year zero" (`advanced-systems.ts:1800`), contradicting the live behavior at `weather.ts:1011-1029`. An agent may discount a live regime signal.
-- **Defect (source-verified):** the weather view's `amesAnchorGapMm` (`observe-views.ts:1472-1475`) is computed from `todayWeather.precipMm`, not a season accumulator. See [stage 3](stage-3-realized-rain-versus-anchor.md).
+**Design intent:** `lat.md/weather.md#Daily weather` and `#Climate regimes` say seeded daily weather, the Ames anchor and a catalog-backed multi-year regime are single-source truth; `lat.md/tool-domains.md` and `lat.md/tool-catalog.md#Observation and memory` define the read surface; `lat.md/design-decisions.md#Determinism first` requires replayable seed/day draws.
 
-Design intent: `lat.md/weather.md#Climate regimes` and `lat.md/weather.md#Daily weather`.
+**What works (source-verified):** `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts:1794-1820`) returns the active regime, bounded history and catalog definition; `buildObservation` (`observe.ts`) publishes field water state via `observe-views.ts`; `weatherForRunDay` (`weather.ts:1586-1610`) is the shared day resolution used by agronomy. `seasonPrecipMm` is now published on field observations (`observe-views.ts:1880-1881`).
+
+**What is broken (source-verified, Low):** the `get_climate` description at `advanced-systems.ts:1800` still says it "Returns an empty regime when the run is still in neutral year zero," while `weather.ts:1583-1585` states year zero reports a real regime. The tool output is correct; only the published description misleads an agent.
+
+**Fix:** rewrite the description to match the live behavior (regime installed by `advanceClimateState`, neutral only when genuinely absent). See F-5 in `findings-and-fixes.md`.
+
+**Verdict:** orientation is functional; one stale description.

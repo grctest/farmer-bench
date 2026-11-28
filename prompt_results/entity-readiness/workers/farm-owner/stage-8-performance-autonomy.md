@@ -2,44 +2,39 @@
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
-
-**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-owner`, owner-only then hired crew, 365 days. **Stage verdict: Functional.** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Performance tools | workerPerformanceTier (worker-performance.ts:41); coachWorker (:132); warnWorker (:163); setAutonomyPolicy (:191) | source-verified | all require an employed hired WorkerState |
-| Foreman-only policy | setAutonomyPolicy role check (worker-performance.ts:199-207) | source-verified | FOREMAN_NOT_AUTHORISED otherwise; owner cannot be given a policy |
-| Owner capacity channel | slipForOperator / ownerCapacityMultiplier | source-verified | owner performance influences capacity only through fatigue/injury |
+| Performance tools target hired hands | `coachWorker`/`warnWorker` (`worker-performance.ts:132,163`), `setAutonomyPolicy` (`:191-229`) | source-verified | `hasEmployedWorker` gate rejects owner id |
+| Owner is root reviewer | `verifyTask` (`delegation.ts:221-324`), `orgChart` root (`:103-109`) | source-verified | owner always authorized; cannot be coached/warned into another role |
+| Delegated review does not reassign owner | `setAutonomyPolicy` only grants foreman seam `reviewThreshold`/`autoVerify` (`:191-229`) | source-verified | owner remains root |
+| Performance affects owner only via fatigue/injury | `slipForOperator` (`scheduler/index.ts:195-224`), `ownerCapacityMultiplier` | source-verified | no owner performance seam |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` registered once in `laborPerformanceToolEntries`. |
+| Reachable | Tools require an employed worker id; owner-only farm has none. |
+| Executed | Handlers call `worker-performance.ts` functions and persist to `workerSeams`. |
+| Effective | Hired performance changes `taskReviewScore`/review authority; no owner seam is created. |
+| Observable/recoverable | `get_worker_performance` publishes tier/score; failed review recoverable via `verify_task`. |
+| Settled/durable | Worker seams persist through Night (`advanceWorkerPerformanceNight`, `worker-performance.ts:232`). |
+| Repeatable/economical | Deterministic scoring; no run executed. |
 
 ## Stage-specific trace
 
-Delegating review authority to a foreman does not make the owner assignable: `canSupervise` and `managerFor` keep the owner as root.
+`setAutonomyPolicy` enforces that only an employed `foreman` may receive review authority (`worker-performance.ts:196-210`) and validates `reviewThreshold ∈ [0,1]` (`:212-218`). The owner cannot be given a performance seam or removed from the root; `verifyTask`'s owner branch (`:268-313`) bypasses foreman policy checks entirely.
 
 ## Stage findings and fixes
 
-
+No stage-specific finding. See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: `set_autonomy_policy` on an employed foreman sets a 0.7 threshold and autoVerify.
+- Negative: `coach_worker` with `workerId: 'W-owner'` returns `UNKNOWN_WORKER` and creates no seam.
+- Probe status: **not run**.

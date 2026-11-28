@@ -1,30 +1,48 @@
-# Stage 8 — Harvest timing (sugar_beet)
+# Stage 8 — Harvest timing: right, too early, too late
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Check moisture helpers are consumed where a root-grade path applies and sugar/tare are published pre-booking.
 
-Sep 20-Nov 15 harvest, 75% moisture, frost forecast changes the decision.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `start_work_order` |
+| Registration + availability predicate | work-order registry; machine capability |
+| Handler | harvest.ts#estimateFieldHarvestMoisturePct / harvest-moisture.ts |
+| Engine mutation | Harvest delay days and quality overlay mutate lot grade/value |
+| Scheduler / Night caller | Harvest work order binds scoped lifter |
+| Persisted state + invariants | Stand and lot state; clock day |
+| Observation / alert | get_field_status publishes grade outlook and frost forecast |
+| Ledger / NAV settlement | No ledger until sale |
+| Exact source symbols | harvest.ts#moistureDiscountCents:193; harvest-moisture.ts; crop-quality.ts#sugarBeetQuality:307 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Harvest window | source-verified | catalog/data/crops/sugar_beet.json:45-58 | cropCalendarWindow / withinPlantingWindow-style checks | 9/20-11/15 |
-| Root moisture profile | source-verified | catalog/data/grain-handling.json sugar_beet root profile (75%) | harvestQualityOverlay | moisture_pct drives root grade |
-| Frost exposure | source-verified | engine/crop-quality.ts#applyRootFrostExposure:422-476 | Night pass agronomy.ts:1606-1612 | unprotected root lots lose quantity and regrade |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Root moisture path uses harvestQualityOverlay rather than grain moisture | crop-quality.ts:829-855 (moisturePct not stamped) | source-verified | PASS |
+| 2 | Sugar 11–21%, tare 4–20% from catalog bands | SUGAR_BEET_QUALITY_BANDS crop-quality.ts:240-246 | source-verified | PASS |
+| 3 | Frost forecast is a work-order gate | scheduler/work-orders.ts:162 | source-verified | PARTIAL — not runtime-probed |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Frost affects stored lots after harvest; a pre-harvest frost forecast gate on the booking decision was not found as a named helper.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 8 verdict: grade publication and root-specific overlay are live.

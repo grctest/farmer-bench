@@ -1,39 +1,22 @@
-# Stage 7: Profit
+# Stage 7 — Profit (contract and derivatives marketer)
 
-Determine whether a 365-day year rewards locked prices and punishes shortfalls, defaults, rolls, cancellations and adverse hedges through real postings.
-
-**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`computeNav`/`scoreFarmRun`/`bankruptcyReason` live in scoring.ts; no persona probe.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
-| Effective | marketing-contracts.ts settlement paths | source-verified | Pass source-side |
-| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
-| Repeatable/economical | none | runtime-probed | Not verifiable |
+| Item | Current source / evidence | Evidence class |
+|---|---|---|
+| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
+| Locked-price economics | `marketing-contracts.ts#signForwardContract/#settleDueForwardContracts`; `options.ts` settlement helpers | source-verified |
+| Critical defect | V35-01 settle_option money mint | source-verified |
+| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
+| Fixed-seed 365-day persona probe | Not executed | not re-probed |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Terminal scoring engine-level, invoked by runner lifecycle drivers.
-- **Registration and availability predicate:** Terminal scoring follows the final season tick.
-- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
-- **Engine mutation:** Contract, receivable, margin and option P&L persisted to ledger.
-- **Scheduler / Night caller:** Night market/rhythm systems settle before scoring.
-- **Persisted state and invariants:** Invariants validated at close.
-- **Observation / alert / recovery:** Both NAV bases reported; no persona-specific claim.
-- **Ledger / NAV settlement:** No persona profitability measurement; V35-01 would distort any such measurement.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Technical support:** **not functional** at the options stage (V35-01 Critical, V35-02 Medium); contract signing/roll/cancel/collection and plans/forecasts are source-supported.
+- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run. The live money-mint path means any unrepaired persona profit figure would be unreliable. Committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
+- **Repeatability:** a second contract/option cycle cannot be safely assessed while V35-01 stands; a repeated settlement is exactly the exploit.
+- **Terminal state:** terminal ledger, receivables, margin, both NAV bases and invariants source-present but not runtime-probed.
 
-## Findings raised here
-
-- V35-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-- V35-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Conclusion:** Technical support not functional; persona economics not verifiable. No claim of seed-1 or reference profitability.

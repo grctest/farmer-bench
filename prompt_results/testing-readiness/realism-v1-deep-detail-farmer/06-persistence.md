@@ -1,18 +1,16 @@
-# 06 — Grid snapshots and deltas
+# 06 — Grid snapshots and delta replay
 
-**Result: REACHABLE. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/persistence.md#Extended state and grid snapshots`, `lat.md/spatial-realism.md#Snapshots`. **Source:** `persistence/grid-snapshots.ts` (snapshot/delta/restore seams, `getGridStatus` at `:156`), `engine/spatial/grid.ts#DirtyChunks`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/spatial-realism.md#Grid snapshots`, `lat.md/persistence.md`: grid snapshots/deltas replay exactly; NAV comparable within the ruleset only.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Grid snapshot writes | present in `grid-snapshots.ts` | guarded |
+| Deltas replay exactly | dirty-chunk snapshot/restore (`session-snapshot.ts:38-52`) | guarded |
+| NAV / scoring within ruleset | single `scoreFarmRun` authority | guarded |
+| Cross-ruleset comparison | never mixed: config enforces ruleset-scoped detail | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/persistence/grid-snapshots.ts:35` — `persistGridSnapshots`; `:81` `readLatestGridSnapshots`; `:128` `gridSnapshotStatus`; `:163` `restoreGridSnapshotsForReplay`.
-- `:18` — `GridDeltaSnapshotRecord extends GridSnapshotRecord`, so deltas are first-class.
-- `:155-156` — `getGridStatus` re-exports `gridSnapshotStatus` as the public seam.
-- `src/farmbench/engine/spatial/parallel/` and `spatial-internals.md` cover sharding/LOD/delta encoding; no missing module was found among the prompt's cited spatial files except `engine/zone-fanout.ts` (F-1).
-
-## Assessment
-
-Snapshot write/read/status/replay seams are present. No runtime replay of a grid delta was executed, so exact replay is source-verified only.
+**REACHABLE.** Snapshot/delta seams present and consistent with committed docs (`A`). An actual replay-vs-hash comparison was not executed (no `bun`).

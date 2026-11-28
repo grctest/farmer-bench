@@ -1,29 +1,40 @@
-# Verification — Alfalfa (alfalfa)
+# Verification — Alfalfa (perennial forage) (`alfalfa`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: A per-cut perennial stand with stand-age decay, four harvest months, null N fields, forage grading and hay moisture handling all have live callers; published magnitudes (decay rate, base price) disagree with the prompt.. Economics: The 6 t/ac × 20,000¢/t figure in the prompt is stale; source publishes 15,000¢/t. Stand-age, rain and bale-moisture effects reach grade/value, but no fixed-seed season was run, so profitability is not established..
 
-## Symbols verified present and wired
+## Method
 
-- `catalog/schemas.ts:56-60` CROP_IDS includes `alfalfa`; `catalog/crops.ts:207-217` SPECIALTY_CROP_IDS includes alfalfa.
-- `catalog/data/crops/alfalfa.json:2-84` name, 5/30 C per_cut 1000 C-days, 8/10-9/10 window, 17.5 lb/ac, 0.5 stand fraction, 25 L/ha, harvest months [5,6,8,9], 6 t/ac, null N reference and credit, 15,000c/t.
-- `catalog/seed-populations.ts:69,106-110,219-260` alfalfa 200,000 seeds/lb and 1.5-6M acceptance band.
-- `engine/timing-curves.ts:126-133` alfalfa planting slope optimum 237, 5 C gate; `:915` day 250 deadline.
-- `engine/crop-quality.ts:513-531` alfalfaEstablishmentFactor uses population, seedbed moisture and late planting; `:534-537` stand-age factor; `:540-560` forage quality US No.1 >=0.85, US No.2 >=0.7, else sample.
-- `engine/crop-quality.ts:600-616` preceding soybean/alfalfa/cover_mix yields x1.02 successor quality; `:1386-1407` rotationWeedPressure subtracts 0.05 after a legume.
-- `engine/forage.ts` FORAGE_CROPS/FORAGE_STORAGE, `lat.md/crops.md:99-101` documents 18% target, 15-18% safe, 20-30% cut, wet-bale combustion and barn/field/bag/bunker capacity; `engine/crop-quality.ts:1092-1125` forage-class Night decay with 22% moisture multiplier and sample regrade.
-- `engine/agronomy.ts:1597-1603` Night advanceStoredCropQuality caller.
-- `engine/crop-completion.ts:961` alfalfaEstablishmentFactor at planting; `:1349,1667` settleCropNutrientsAtHarvest at completion.
-- `engine/nutrient-recommendations.ts:253-262` legumeNitrogenCreditLbAc for alfalfa successors.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- `alfalfaStandAgeFactor` uses 0.12/year, not the prompt's 0.08 (AF-01).
-- `alfalfa.json#base_price` is 15,000c/t, not 20,000c/t (AF-02).
-- Alfalfa has no RMA profile; day 250 is a non-RMA advisory deadline (AF-03).
-- No absent symbols: alfalfa is catalogued in all 17 CROP_IDS.
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent establishes one pH-correct alfalfa stand and cuts it across months 5, 6, 8, 9` / `365-day season; multi-year stand-age checks assumed over 3 seasons (not run)`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- Stand-age rate and base price differences are source-verified magnitudes, not runtime observations.
+- Wet-baling finding is based on the completion/overlay paths read; a reject code may exist in another handler not covered here.
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

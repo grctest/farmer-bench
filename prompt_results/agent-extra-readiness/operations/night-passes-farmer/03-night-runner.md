@@ -4,18 +4,15 @@
 Does `runNightAutomations` fire every rule in the documented order?
 
 ## Documented intent
-Docs: ordered execution — drainage/waste/maintenance/labour then rules then assets then power.
+`lat.md/scheduler.md#Standing night automations` / `#Capital automation`: ordered Night effects with real seams.
 
 ## Source-verified trace
-`automation.ts#runNightAutomations`:374-640 has a fixed sequence: infra+succession (382-385), drainage (386), waste (387), annual maintenance (388), labour (389), rules loop (393-580), assets loop (586-624), protected (625-635), power (638). Each enabled rule is visited in `state.automation.rules` order; worn assets are de-duplicated via `wornAssets` set (562-569).
-
-## Runtime probe
-Not probed (no Night tick run for this lens).
+`src/farmbench/engine/automation.ts#runNightAutomations:376-641` runs a fixed sequence: infra+succession (`:384-387`), drainage (`:388`), waste (`:389`), annual maintenance (`:390`), labour (`:391`), enabled-rule loop in `state.automation.rules` array order (`:395-582`), bound-asset loop (`:588-626`), protected-structure night (`:627-637`), power night (`:640`). `wornAssets` de-duplicates execution once per asset per Night (`:564-575`, `:590-619`). Its only live caller is `src/farmbench/engine/scheduler/index.ts:1858`.
 
 ## Verdict
-**WORKS** — execution order is deterministic and the function has a single live caller (see 04).
+**WORKS (source-verified).** Execution is deterministic and ordered; no dead published helper was found in this chain.
 
-## Finding and fix
-No defect.
+## Fix
+None.
 
-**Fix:**
+**Evidence:** source-verified (`automation.ts#runNightAutomations:376-641`, live caller `scheduler/index.ts:1856-1863`).

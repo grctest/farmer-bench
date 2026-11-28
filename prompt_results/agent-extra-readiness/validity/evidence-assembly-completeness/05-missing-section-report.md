@@ -1,21 +1,9 @@
 # Stage 5 — Missing-section report
 
-Intent: does `missingEvidenceSections` return the specific gate ids that failed?
+Verdict: partial. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`evidence.ts#missingEvidenceSections:99-106` derives the list from `validityReleaseReport(...).results.filter(r => !r.pass).map(r => r.id)`. It therefore names *failing* gates, including present-but-invalid ones — an agent may try to "supply" a section that is already present but invalid (E15-F2).
 
-`evidence.ts#missingEvidenceSections:90-97` — `validityReleaseReport(...).results.filter(!pass).map(id)`. It therefore returns every failing gate id, including a present-but-invalid section (e.g. V2 with empty outcomes), not strictly absent sections.
+Live caller: `scripts/validity-gates.ts#runCollection:595`, emitted as the `missing` field. It is not itself used to compute `publishable` (`:583-584`), which comes from `report.publishable && verifiersSatisfied && performanceParity.pass`.
 
-## Evidence matrix
-
-| Claim | Class | Evidence |
-|---|---|---|
-| Returns specific ids for absent sections | runtime-probed | `missingEvidenceSections(buildValidityEvidence({outcomes:[]}))` → `["V1".."V9"]`. |
-| Returns ids for present-but-failing sections | runtime-probed | auto evidence → `["V1","V2","V3","V4","V5","V8"]` (V2 present via empty outcomes but fails `evaluateOutcomes:363` `outcomes.length > 0`). |
-| Consumed by a blocking decision | source-verified (negative) | No caller in `src/`/`scripts/`; `scripts/validity-gates.ts#runCollection:383-385` recomputes its own `missing` from `report.results`, not via the helper. |
-
-## Works / broken
-The report content is correct. It is not the authority behind the `missing` array in `--collect`; the script duplicates the logic. Two vocabularies can drift.
-
-## Fix
-Have `runCollection` call `missingEvidenceSections(evidence, production.verifiers)` instead of re-deriving the array; add a note in `lat.md/validity-evidence.md` that "missing" includes present-but-failing sections.
+Probe: base with only `v4`/`v8` → `missing ["V1","V2","V3","V5"]`; no base → `missing` includes V1–V5, V8. `lat.md/validity-evidence.md:53` accurately says "names every failing gate id", so the doc and code agree; the prompt's "missing-section" label is the drift.

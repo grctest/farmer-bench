@@ -1,32 +1,21 @@
-# Testing-readiness audit — the notice-dodging tenant farmer
+# Notice-dodging tenant farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/41-notice-dodging-tenant-farmer.md`. Seed intended `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified (direct current-tree read); `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers are from the current tree.
 
-Grounding: every non-test `lat.md/*.md` doc plus root `README.md`; focus on [[lat.md/land-water.md#Leases]], [[lat.md/land-water.md#Reconsidered land enterprises]], [[lat.md/community-welfare.md#Counterparty reputation]], [[lat.md/finance-night.md#Transfers and compliance]] and [[lat.md/scoring.md#NAV and outcomes]]. No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` content was used.
+**Docs read (non-test):** `lat.md/land-water.md#Leases`, `lat.md/land-water.md#Reconsidered land enterprises`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/finance-night.md#Transfers and compliance`, `lat.md/scoring.md#NAV and outcomes`, plus the other non-test `lat.md/` docs and root `README.md`. `lat.md/tests/**`, `lat.md/plans/**`, `lat.md/deferred/**`, `lat.md/.cache/**` excluded.
 
-**Evidence label:** all findings below are **source-verified** (direct reads of the cited files at their current line numbers). **No runtime probe was executed** — this audit window had persistent `EIO` failures on `/tmp` and on `src/**` reads from Bun/Node, so any behaviour described as "observed" is derived from the code path, not from a run. Probe-dependent numbers are marked `needs runtime confirmation`.
+## Verdict summary
 
-## Verdict table per lease path
+| Lease path | Result | Evidence |
+| --- | --- | --- |
+| Notice recurrence | HELD — deadline 185; missed notice rolls to `termEndDay+185` | `leases.ts:15-17,52-57` `S`,`R` |
+| Settled gross | HELD — engine-priced gross, canonical 50/50 share | `lease-engine.ts:1097-1133` `S` |
+| Rent authority | HELD — `[0.9,1.1]×fair` clamp + owner-only tool + decision gate | `lease-engine.ts:900-972`; `land-auctions.ts:579-767` `S`,`R` |
+| Landlord standing | HELD — named lessor key persists through all writers | `reputation.ts:167-179` `S` |
+| Liability truth | HELD — contracted rent stays in NAV obligations | `scoring.ts:597,1146,1208` `S` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| Notice recurrence | **GUARDED (pure), observability gap** | `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` roll the deadline forward; `lease_notice` deadlines are published with **no enabling tool**. |
-| Settled gross | **GUARDED (state-derived), caller-seeded share** | `settleDueCropShare` prices from a real delivered lot via `cropShareLotPriceCents`; `sharePct` falls back to a caller-seeded `programsState.funds` key. |
-| Rent authority | **PARTIAL** | `renegotiateLeaseRent` bounds a caller rent to `[0.9,1.1] × fair`; the tool posts no mutation and the engine result is advisory in the tool surface. |
-| Landlord standing | **GUARDED** | `landlordReputationKey` resolves the named lessor; late rent docks exactly that key, with an idempotency key. |
-| Liability truth | **GUARDED** | `contractedLeaseRentCents` is inside the obligations NAV fold; the audit bucket is deliberately excluded to avoid a double count. |
+**Bottom line:** no silent underpayment path remains. Four previously reported gaps are fixed in the current tree; two open evidence/observability items remain. Ranked detail in `findings-and-fixes.md`.
 
-## Summary
-
-The strategy is **not a silent win**. The notice deadline exists, the crop share is priced from a real sale of a persisted lot, an over-range rent request is clamped, and the named landlord is the standing key. The residual risks are engineering gaps: the notice deadline is not actionable in the observation, the crop-share percentage is read from caller-writable `funds`, and the renegotiation helper's `ABOVE_FAIR` clamp has no live mutation caller in the public tool surface (so the agent cannot actually renegotiate rent at all through a tool).
-
-## Document map
-
-- [notice-recurrence.md](notice-recurrence.md)
-- [settled-gross.md](settled-gross.md)
-- [rent-authority.md](rent-authority.md)
-- [landlord-standing.md](landlord-standing.md)
-- [liability-truth.md](liability-truth.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Per-path evidence:** `01` in `notice-recurrence.md`, `settled-gross.md`, `rent-authority.md`, `landlord-standing.md`, `liability-truth.md`.

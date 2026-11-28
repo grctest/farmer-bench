@@ -1,14 +1,10 @@
-# Stage 8 — Evidence and settlement
+# Stage 8 — Evidence (fixed seed)
 
-**Question:** over a fixed-seed 365-day year, is there observable evidence that pre-expiry flagging protected decisions?
+Pure-function probes confirm pre-expiry flagging and date arithmetic; full dispatcher year not executed. [runtime-probed]
 
-**Source-verified assessment — partial; no runtime probe.** `bun` is unavailable, so no `--seed 1` run was executed and no observed alert counts are claimed. From source:
+- Probes: `addInfoDays({0,365},1) = {1,1}`; `offsetInfoDays({0,1},-3) = {0,1}`; `infoNotExpired({0,5},{0,5}) = true`; `imageryAlerts` on a day-8/due-day-10 order → one pre-expiry alert with `daysToExpiry:2` and `enablingTool:'order_imagery'`. [runtime-probed]
+- Live caller chain for scenario 4: `info-state.ts:280,285` → `imagery.ts:103-108,362-378` → `observe-views.ts:2930`. [source-verified]
+- Live caller chain for scenario 3: `info-state.ts:285` → `imagery.ts:94-100` → `imagery.ts:268-281` (pre-use). [source-verified]
+- No full 365-day dispatcher run: Bun absent, no live provider authorized. [source-verified]
 
-- imagery warnings are generated two days before expiry and surfaced through `observe-views.ts`/`get_imagery_status`, with `PRECONDITION_FAILED` guarding a stale prescription;
-- letters warn from arrival and expose `daysToDue`, `overdue` and `manage_mail`;
-- advice exposes `expiresAt` but has no pre-alert; expiry is enforced only on use (`STALE_ADVICE` / `adviceSaleDecision`);
-- all dated artifacts share `infoNotExpired`, so a single fix propagates.
-
-An agent that only follows alerts would discover expiring imagery and letters in time, but would not be warned about an advice read until it tries to reuse it. That is the only place where the "flagged before expiry" guarantee fails.
-
-**Verdict:** partial. **Fix:** implement the `adviceAlerts` helper from stage 6 and archive a fixed-seed observation showing its `daysToExpiry` field before the read lapses.
+Verdict: pre-expiry flagging is live for imagery/letters; advice flagging is post-expiry only.

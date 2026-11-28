@@ -1,21 +1,27 @@
 # Stage 05 — Cooler, grading, packaging and cull costs
 
-**Verdict: Partial — holding/quality decay and cull channel live; no flower cost posting.**
+Verify cooler nights, grading/packing batches, packaging consumables and cull share are posted from persisted state. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Cooler nights / grading / packaging / cull posted from state | `tools/registry/storage.ts#hold_flowers` at `1028-1126`; `engine/flower-quality.ts#advanceFlowerQuality` (CA `flowers.md#Quality`); `engine/value-added-processing.ts#processValueAddedBatch`; `engine/infrastructure-assets.ts#advanceInfrastructureNight` | `hold_flowers` accepts only positive-quantity ornamental bunch lots and stamps quality; night decay downgrades lots; value-added lines exist generically. No dedicated cooler-night or packaging cost charge appears on a flower lot. | S/CA |
-| Warm-held/downgraded lot reduces realised value | `market-sale-paths.ts#settledLotPriceCents` uses lot grade/quality → lower payable cash | Grade downgrade reduces cash | S |
-| Cull cannot be booked as florist_a | `flower-contract.ts#FLOWER_GRADES`, `market-channels.ts` grade gate (`463-532`), `flower_cull` cull-only channel | Cull cannot enter florist_a channel by alias | S |
+| Cooling | storage.ts `hold_flowers` | source-verified | live |
+| Quality/cull | flower-quality.ts `advanceFlowerQuality` | source-verified | live |
+| Packing | value-added-processing.ts `processValueAddedBatch` | source-verified | live |
+| Cooler asset | no flower cooler kind in `INFRASTRUCTURE_ASSET_KINDS` (infrastructure-assets.ts:134-145) | source-verified | absent |
+| Cost line | no cut-keyed cooler/packaging/cull cost | source-verified | FBE-04/FBE-05 |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / schema**: `hold_flowers` (storage domain), `start_work_order`/packing lines, `sell_direct` with `flower_cull`.
-- **Handler / engine mutation**: storage seam stamp, quality decay, graded sale posting.
-- **Scheduler / Night caller**: `flower-quality.ts#advanceFlowerQuality` night decay; infrastructure Night handles buildings, not a flower cooler cost.
-- **Persisted state / invariants**: lot `flowerQuality`, `storageQuality.handlingClass='ornamental'`.
-- **Observation / alert**: `get_inventory`, `get_structure_status`.
-- **Ledger / NAV**: no cooler-night/packaging/cull cost line for flowers (FBE-04).
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: holding/processing tools
+- **Reachable**: graded lot can be held/processed
+- **Executed**: quality decay and batch processing mutate state
+- **Effective**: cull/downgrade reduces value in lot pricing, but not a cut budget
+- **Observable**: lot grade/cooler days visible
+- **Settled / durable**: generic ledger posts
+- **Repeatable**: no caller waiver of cost
+
+## Verdict
+
+Partially functional. Finding: FBE-04 (Medium), FBE-05 (Medium).

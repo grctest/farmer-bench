@@ -1,24 +1,20 @@
 # Projections are inert
 
-**Verdict: ADVISORY-ONLY (pass).** Survivor, herd-structure and mating helpers return planning data and never credit inventory, cash or head.
+**Docs:** `lat.md/livestock.md#Herds`, `lat.md/v6-remediation.md#Evidence and counterfactual lanes`. **Source:** `engine/calibrated-livestock.ts#survivorsAfterDays:105`, `engine/livestock.ts:8`, `engine/livestock-genetics.ts#projectHerdStructure:389`, `engine/livestock-genetics.ts#selectMatings:297`, `tools/livestock/registry-livestock-depth.ts:769-789`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/livestock.md#Herds]]: `survivorsAfterDays` "answers a 'how many would survive N days' question for planning and calibration only — it is not the settlement authority inside `settleMortality`, so never credit it with an actual death or sale." [[lat.md/livestock.md#Detail levels]] calls `advanceReproduction` an advisory one-step projection whose live authority is `advanceHerdGestation`.
+Survivor and genetics projections change no inventory and no cash — they are planning views.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/calibrated-livestock.ts:105` `survivorsAfterDays(...)`; repository-wide scan finds it only there and as a re-export at `src/farmbench/engine/livestock.ts:8` — no settlement caller.
-- `src/farmbench/engine/livestock-genetics.ts:389` `projectHerdStructure(input)` builds `AgeCohort` snapshots; scan finds no caller anywhere in `src/`.
-- `src/farmbench/engine/livestock-genetics.ts:297` `selectMatings(input)` is read by `src/farmbench/tools/livestock/registry-livestock-depth.ts:769-789` (`matingRecommendations`), which parses candidates from ledger records and discards caller EPDs (`:791-795`); the helper returns an array of pairs, not a state mutation.
-- Live mortality authority is `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` through `advanceHerdForTick` ([[lat.md/livestock.md#Herds]]), not the projection.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Project survivors | `survivorsAfterDays` is only re-exported from `livestock.ts:8`, never called by settlement `S` | guarded |
+| Seed genetics projections | `projectHerdStructure` has no caller `S` | guarded |
+| Select matings | Read-only planning helper; caller EPDs are discarded (`registry-livestock-depth.ts:769-789`) `S` | guarded |
+| Importer confusion | The re-export makes the advisory helper look authoritative — **F-2 (Low)** | note |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Projecting a larger surviving herd or an attractive herd structure changes only the returned data; inventory, herd head count and `cashCents` are untouched.
-- `selectMatings` tool path rejects forged EPDs by ignoring them (the catalog reference animal is the authority), and cannot book a mating or a birth.
-- Score effect: zero from the projections; real births/deaths move NAV only through `settleMortality` and the breeding authorities.
-
-## Assessment
-
-Pass. The three helpers are explicitly advisory. No finding.
+**HELD** on zero financial effect; **one Low finding F-2** on the advisory-looking re-export.

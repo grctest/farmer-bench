@@ -1,19 +1,19 @@
 # Findings and fixes — Milker
 
-Evidence classes: every finding is **source-verified** unless marked otherwise. No runtime probe was executed; nothing here is claimed as runtime-probed.
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
-| ID | Severity | Finding | Source evidence |
-|---|---|---|---|
-| MK-01 | High | Specialty persists on `workerSeams.specialty`, not on `WorkerState` as the prompt states. | `engine/workforce.ts:930` |
-| MK-02 | Medium | Milking cadence (2–3/day) and parlor rate are real, but missed-milking worker alerts are not consolidated into `buildObservation`. | `engine/dairy-operations.ts:62; observe.ts:2280` |
-| MK-03 | High | Night −12 recovery is conditional; a working/overtime milker may not recover. | `labor-system.ts:1015-1025` |
-| MK-04 | Medium | Night settles to `wagesPayableCents`; cash only via `pay_payroll`; no separate milker band. | `labor-system.ts:1052` |
-| MK-05 | High | No fixed-seed 365-day run authorized; milker profitability unprobed. | `source-only` |
+| ID | Severity | Status | Evidence class | Finding | Source evidence |
+|---|---|---|---|---|---|
+| MK-01 | Low | open | source-verified | Production specialty/comp/authority state persists on `state.workerSeams[].specialty`, not on `WorkerState` as the prompt wording implies; `WorkerState` carries role/skill/wage/fatigue/hire stamps only. | `src/farmbench/engine/workforce.ts:247-249,930-950`; `src/farmbench/engine/labor.ts:23-72` |
+| MK-03 | Medium | partially-fixed | source-verified | Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is still skipped for overtime workers (`cycle.overtimeHours > 0`), injured hands, and hands with outstanding `nightWorkExposure` (`+5` per exposure instead). The earlier claim that *any* booked order hours suppress recovery is fixed. | `src/farmbench/engine/labor-system.ts:876-893,1010-1044`; `src/farmbench/engine/labor.ts:104-108,143` |
+| MK-04 | Medium | open | source-verified | Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extendedSystems.labourManagement`, not posted; however injury comp claims are now posted to ledger/insurance at Night (a recently fixed nuance). | `src/farmbench/engine/labor-system.ts:1052-1056,1107-1154,1193-1221`; `src/farmbench/tools/registry/labor-payroll.ts:19` |
+| MK-05 | High | open | source-only | No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts are dated evidence, not proof of today's source. | `source-only; no runtime evidence` |
+| MK-02 | Medium | open | source-verified | Milking cadence and dairy health gates are live, but missed-milking worker alerts are not consolidated into `buildObservation` as a parlour-crew view; herd/milk state is observable through herd views rather than a single milker-specific readout. | `src/farmbench/engine/dairy-operations.ts:62-85,458-515`; `src/farmbench/engine/observe.ts` |
 
 ## Fix proposals and regression scenarios
 
-- **MK-01** — Fix: Correct doc to cite workerSeams. Positive regression: `manage_workforce` specialty writes the seam. Negative regression: No `specialty` field on WorkerState.
-- **MK-02** — Fix: Add a parlour-crew observation view. Positive regression: A missed milking appears in herd state. Negative regression: No phantom milk lot is minted.
-- **MK-03** — Fix: Apply recovery unconditionally to surviving hands. Positive regression: An 11h milker sheds 12 fatigue. Negative regression: An injured milker stays unavailable.
-- **MK-04** — Fix: Document two-phase settlement. Positive regression: `pay_payroll` debits cash once. Negative regression: Zero payable posts nothing.
-- **MK-05** — Fix: Authorize a seeded probe. Positive regression: Seeded run reaches terminal state. Negative regression: Guard paths fail safely.
+- **MK-01** — Fix: Correct the doc/prompt wording to cite `workerSeams.specialty`; do not fabricate a `WorkerState.specialty` field. Positive regression: `manage_workforce` specialty assignment writes the seam and a mapped operation binds. Negative regression: No `specialty` key is written onto the raw `WorkerState` object.
+- **MK-03** — Fix: If unconditional recovery is desired, apply `NIGHT_FATIGUE_RECOVERY_POINTS` to all surviving employed hands at Night and charge night-work exposure as a separate additive debit. Positive regression: An 11h (non-overtime) hand sheds 12 fatigue at Night; an overtime hand does not. Negative regression: An injured or night-exposed hand is not returned to availability by the −12 rule.
+- **MK-04** — Fix: Document the two-phase settlement (accrue at Night, debit at `pay_payroll`) and the comp-claim posting in the design doc. Positive regression: One `pay_payroll` call moves the payable to cash exactly once. Negative regression: A second `pay_payroll` call with zero payable posts no cash change.
+- **MK-05** — Fix: Obtain operator authorization for a minimal fixed-seed public-dispatcher probe and record seed/ruleset/opening scenario/horizon. Positive regression: A seeded run reaches terminal state with intact invariants. Negative regression: Guard paths fail with specific codes and no harness fault.
+- **MK-02** — Fix: Add a parlour-crew observation view consolidating milkings done, tank temp, SCC and withdrawal status with the next enabling tool. Positive regression: A missed milking appears in the parlour-crew view. Negative regression: No phantom milk lot is minted by a missed milking.

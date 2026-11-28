@@ -1,31 +1,33 @@
-# Stage 7 — Safety, complaints and health of the relationship
+# Stage 7 — Safety Complaints And Health Of The Relationship
 
-**Stage verdict: Fully functional.** `driftComplaintRisk` and `recordNeighbourComplaint` turn drift into a persisted complaint with standing loss; `file_complaint`/`respond_to_complaint` provide recovery.
+**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | complaint tools |
-| Reachable | PASS | neighbour targets |
-| Executed | PASS | persisted complaint |
-| Effective | PASS | standing drop |
-| Observable and recoverable | PASS | notices |
-| Settled and durable | PASS | bounded persist |
-| Repeatable and economical | PASS | recovery |
+| Exposed | PASS | complaint tools once |
+| Reachable | PASS | drift reachable |
+| Executed | PASS | complaint persists |
+| Effective | PASS | escalation live |
+| Observable/recoverable | PASS | standing consequence visible |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `adjustNeighbourStanding` bounded/clamped; `recordNeighbourComplaint` -12 default | `engine/community.ts:461,516` | source-verified |
-| `driftComplaintRisk` uses wind/distance/sensitivity | `engine/community.ts:571` | source-verified |
-| `file_complaint`/`respond_to_complaint` | `tools/registry/community.ts:1373,1516` | source-verified |
+| `adjustNeighbourStanding` bounded/persisted, `recordNeighbourComplaint`, `driftComplaintRisk` | `src/farmbench/engine/community.ts:461,516,571` | source-verified |
+| `file_complaint`/`respond_to_complaint`/`donate`/lend-borrow tools expose specific codes | `src/farmbench/tools/registry/community.ts:1378,1521,214,1106,1315` | source-verified |
 
 ## Full trace
 
-- **Handler.** `respond_to_complaint` funds mitigation and restores bounded standing. _[source-verified]_
+- **Engine mutation.** `driftComplaintRisk`/`recordNeighbourComplaint`/`adjustNeighbourStanding` (src/farmbench/engine/community.ts:461,516,571). _[source-verified]_
+- **Recovery.** `respond_to_complaint` restores bounded standing (src/farmbench/tools/registry/community.ts:1521+). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Repeated complaints escalate via complaint count; not log-only.
+Complaints are persisted with economic consequences and a repair path via public tools.

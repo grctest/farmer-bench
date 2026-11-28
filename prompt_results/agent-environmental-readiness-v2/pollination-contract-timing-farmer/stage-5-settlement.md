@@ -1,7 +1,12 @@
 # Stage 5 — Settlement (pollination-contract timing)
 
-**Intent.** Does aligned flowering pay the full fee?
+**Intent.** Aligned flowering should pay the full fee (`lat.md/livestock.md#Apiary`).
 
-**Source-verified chain.** `bees.ts:1453-1582` settles at `contract.endDay` on a night tick. `deliveredColonyIds` (`:1462-1486`) requires: a seam to a field, a stand not `failed`, `pollinationSensitivity(cropId) > 0`, flowering by `stage === 'flowering'` or `stageForGdd` (`:1468-1479`), `bloomOverlapDays > 0`, and a live healthy colony. `fulfilledColonies` drives `coverage = min(1, fulfilled/requiredHives)` (`:1520-1523`); `feeFactor = (1-beekeeperDock)*forageScale*coverage` (`:1524`); `settlementCents = round(feeCentsPerHive * fulfilledColonies * feeFactor)` (`:1526-1530`). Result is `status:'settled'`, `settlementKind:'delivery'`, `deliveryBasis` text and cash posted to `contractor_expense/cash` (`:1591-1609`). `withDerivedApiaryStanding` updates buyer standing (`:1586-1590`).
+**Source-verified [S].** `bees.ts:1455-1538` settles on night of `endDay`: `deliveredColonyIds` requires a seam field, a sensitive crop stand, flowering stage/GDD, `bloomOverlapDays > 0`, and live colony population/health. `feeFactor = (1-fallout.feeDockShare) × clamp(forageIndex, 0.4, 1) × coverage`; `settlementCents = feeCentsPerHive × fulfilledColonies × feeFactor` with safe-integer guard. Result records `settlementKind: 'delivery'`, `deliveryBasis` text and `settlementCents`.
 
-**Verdict:** real settlement with strict bloom gating. A contract cannot pay a full delivery fee unless the crop actually flowered inside the window — the older "full fee without flowering" gap is resolved in current source.
+**Runtime probe [R].** With all colonies delivered, clean forage and no fallout, `feeFactor = 1` → full per-hive fee; drought severity 0.8 cuts `forageScale` to 0.44.
+
+**Findings.**
+- **Low (F38-04) [S]** — the `deliveryBasis` string is in the contract result but not in `get_apiary_quality`. **Fix:** add to quality row.
+
+**Resolved:** settlement fires and pays out on real bloom overlap — confirmed live.

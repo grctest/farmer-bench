@@ -1,17 +1,30 @@
-# Stage 5 — Wind-chill danger
+# Stage 5 — Wind-chill danger: do dangerous thresholds surface before losses?
 
-**Question:** do `coldStressIndex` / `stressIsDangerous` surface dangerous thresholds before losses?
+Purpose: verify `coldStressIndex`/`stressIsDangerous` reach the agent and the tick. **Verdict: thresholds real; relief factors duplicated.**
 
-## Source-verified mechanics
+## Design intent
 
-- `coldStressIndex(tempC, windMps)` (`src/farmbench/engine/livestock-depth.ts:289-296`) uses the NWS wind-chill formula with wind converted to km/h; below `CALM_WIND_MPS` the index is the rounded air temperature.
-- `stressIsDangerous(index, 'cold')` returns `index <= COLD_DANGER_WINDCHILL_C` (`livestock-depth.ts:299-305`; documented threshold −12 °C at `lat.md/nutrient-herd-detail#Body condition and hazards`).
-- The tick computes `windChillC = coldStressIndex(tMinC, runWx.windMs)` and adds a wind-dependent penalty and mortality, reduced by shelter kind (barn 0.1, shelter 0.35, windbreak 0.6, open 1) (`src/farmbench/engine/livestock-tick.ts:205-221`).
-- Alerts/observations: `COLD_STRESS_DANGER` Night notice (`:268-280`), `get_herd_status.thermal.coldDanger/coldThreshold` (`foundation.ts:399-415`), and `get_observation.herds[].coldDanger/windChillC` (`observe-views.ts:2109-2124`).
+`lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/weather.md#Daily weather`:7.
 
-## Gaps / broken
+## Source verification
 
-- `get_herd_status` computes the index from raw `dailyWeather`, so a wind-chill warning under a cool regime can disagree with the tick's regime-aware value.
-- The danger threshold is a single constant; there is no duration/acclimatisation band, so a one-night −13 °C wind chill and a week-long one look identical in the readout.
+- `livestock-tick.ts:205-216` computes `coldStressIndex(tMinC, windMs)`, checks `stressIsDangerous(windChillC, 'cold')`, and adds a health/mortality penalty with inline wind-cut literals 0.1/0.35/0.6 (M5) `[source-verified]`.
+- `shelterThermalRelief` publishes matching cold factors (`livestock-ration.ts:963-1004`) `[source-verified]`.
+- `get_herd_status` weather is regime-blind (H2) `[source-verified]`.
 
-**Verdict:** works — real threshold, real penalty, real notice; regime read divergence persists. **Runtime-probed: none.**
+## What works
+
+Dangerous wind-chill is detected and produces real health/mortality effects in the tick, with shelter reducing the added penalty.
+
+## What is broken or missing for an AI agent
+
+- **M5:** two authorities for shelter wind-cut factors can drift `[source-verified]`.
+- **H2:** the agent's warning can be computed from neutral weather, understating danger in a cool regime `[source-verified]`.
+
+## How to fix
+
+Use `shelterThermalRelief(...).coldFactor` and share regime-aware weather. See `findings-and-fixes.md` M5, H2.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

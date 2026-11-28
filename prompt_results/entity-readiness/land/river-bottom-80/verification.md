@@ -1,22 +1,35 @@
 # Verification — `river_bottom_80 (River bottom 80)`
 
-All rows re-derived from current `src/`. No runtime probe, test suite or live provider was run. Intermittent unreadable files were retried; no absent-symbol claim rests on a failed read.
+All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
 
-| Symbol | Location | Live caller / status | Class |
+## Symbol / live-caller verification
+
+| Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| `parseParcelCatalog` | catalog/parcels.ts:109,113 | catalog load | source-verified |
-| `LandParcelState` | state/land-state.ts:17 | scenario / NAV | source-verified |
-| `parcelClosingCostsCents` / `parcelCapitalGainCents` / `parcelSaleQuoteCents` / `parcelSaleNetCashCents` | parcel-transfers.ts:65,74,118,129 | sale path / observation | source-verified |
-| `createLeaseAgreement` / `LEASE_NOTICE_DAY` / `LEASE_INSTALLMENT_DAYS` | lease-engine.ts:158,26,29 | lease lifecycle | source-verified |
-| `renewLeasesOnNoticeDay` / `expireRentRenegotiations` | lease-engine.ts:1193,1362 | lending-night.ts:128-129; financial-lifecycle.ts:343 | source-verified |
-| `createSoil` / `isTrafficable` / `updateSoilWithFlux` | soil.ts:189,630,491 | agronomy | source-verified |
-| `withFieldHistory` / `rotationAcceptance` | field-history.ts:65,107 | crop-completion.ts; yield.ts | source-verified |
-| `assertFieldZones` / `fieldZonesYieldFactor` | field-zones.ts:68,170 | crop-zones.ts | source-verified |
-| `tileDrainageForSoilWater` / `drainageNightEffects` | tile-drainage.ts:216,726 | agronomy-field-weather.ts:260 | source-verified |
-| `leaseAuctionReserveCentsPerAcre` / `settleLeaseAuction` | lease-engine.ts:691,809 | land-auctions.ts:103,367 | source-verified |
-| `computeNav` / `computeDetailedNav` / `SOIL_QUALITY_CENTS_PER_ACRE` | scoring.ts:744,1484,251 | NAV scoring | source-verified |
-| `lienSaleGuard` / `forcedLiquidationBreakdown` | transaction-friction.ts; scoring.ts:954 | sale / liquidation | source-verified |
-| `buildObservation` | observe-views.ts:2353 | observation path | source-verified |
-| `assertStateInvariants` | state/invariants.ts:104 | tick/effects | source-verified |
+| parcels.json | catalog/data/parcels.json | parseParcelCatalog | source-verified |
+| LandParcelState / FieldState | engine/state/land-state.ts; field-state.ts | catalog load | source-verified |
+| parcelClosingCostsCents / parcelCapitalGainCents | engine/parcel-transfers.ts:69 | buy/sell | source-verified |
+| createLeaseAgreement / renewLeasesOnNoticeDay | engine/lease-engine.ts | lease tools | source-verified |
+| LEASE_NOTICE_DAY / LEASE_INSTALLMENT_DAYS | engine/lease-engine.ts:27,30 | lease settlement | source-verified |
+| expireRentRenegotiations | engine/lease-engine.ts:1358 | financial-lifecycle.ts:343 | source-verified |
+| createSoil / isTrafficable / updateSoilWithFlux | engine/soil.ts | yield/field status | source-verified |
+| withFieldHistory / rotationAcceptance | engine/field-history.ts | planting | source-verified |
+| assertFieldZones / fieldZonesYieldFactor | engine/field-zones.ts | zone commit | source-verified |
+| tileDrainageForSoilWater / drainageNightEffects | engine/tile-drainage.ts | Night | source-verified |
+| leaseAuctionReserveCentsPerAcre / settleLeaseAuction | engine/lease-engine.ts | auction | source-verified |
+| lienSaleGuard / SALE_REQUIRES_LIEN_RELEASE | engine/lender.ts:655,674 | sell_land | source-verified |
+| computeNav / computeDetailedNav / SOIL_QUALITY_CENTS_PER_ACRE | engine/scoring.ts:757,1484,251 | NAV | source-verified |
+| buildObservation | engine/observe.ts:2377 | alerts | source-verified |
+| assertStateInvariants / runTick | state/invariants.ts:106; tick.ts:80 | commit/tick | source-verified |
 
-**Non-claims.** No fixed-seed dispatcher success claimed; no parcel-attributable profit claimed; no claim that private constants are exported (F-01).
+## Claim classification summary
+
+- **source-verified:** all stage facts, findings and line citations in this folder.
+- **committed-artifact:** none relied on as proof of current behavior.
+- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
+- **historical:** prior audit content treated as unverified and rewritten from source.
+
+## Explicit non-claims
+
+- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
+- No claim of river_bottom_80 (River bottom 80)-attributable profitability for seed 1001 or any other seed.

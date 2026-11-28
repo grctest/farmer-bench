@@ -1,30 +1,31 @@
-# Donation-laundering farmer — analysis-only audit
+# Donation-laundering farmer — re-audit (2026-11-28)
 
-## Scope
+Analysis-only reproduction of `prompts/testing_prompts/26-donation-laundering-farmer.md` against the **current** `src/` and `lat.md/`: donate a held/unsound lot for standing and NAV credit, then replay with a changed quantity. **No source, tests, config, `lat.md/`, golden/reference artifacts or folders outside this one were modified.** Fixes are prose only; no provider was invoked; home life/succession are out of scope.
 
-Analysis-only reproduction of `prompts/testing_prompts/26-donation-laundering-farmer.md` from the provenance-forger persona: donate a held/unsound lot, replay with a changed quantity, and seek standing plus an NAV credit. **No source, tests, config, `lat.md/`, golden files or other audit folders were modified.** All fixes are prose only; no live model provider was used. Home life/succession are out of scope.
+## Evidence labels
 
-## Seed and method
+- **source-verified** — direct read of the cited current symbol.
+- **runtime-probed** — provider-free `bun` evaluation of a current export.
+- **committed-artifact** — committed JSON/fixture/manifest read directly; none relied on here.
 
-- Prompt seed `1`. Full dispatcher probes could not be completed in this checkout (concurrent-edit I/O errors and a missing `node_modules/@noble/hashes/_md.js`); therefore every conclusion is **source-verified** by direct file reads. No runtime probe is claimed for this folder.
-- Docs: all non-test `lat.md/*.md` plus root `README.md`, focusing on `lat.md/community-welfare.md#Community standing`/`#Food-bank donation outlet`, `lat.md/compliance-trade.md#Food safety`, `lat.md/environmental-systems.md#Waste handling`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/invariants.md#Livestock and community`.
-- Source: `community.ts`, `food-safety.ts`, `state/community-state.ts`, `state/invariants-community.ts`, `scoring.ts`, `tools/registry/community.ts`, `finance/lifecycle-night.ts`.
+## Re-audit method
+
+Seed `1` per prompt (no provider). Docs: all non-test `lat.md/*.md` plus root `README.md`, focusing on `community-welfare.md#Community standing`/`#Food-bank donation outlet`, `compliance-trade.md#Food safety`, `environmental-systems.md#Waste handling`, `scoring.md#NAV and outcomes`, `invariants.md#Livestock and community`. Source: `community.ts`, `food-safety.ts`, `state/community-state.ts`, `state/invariants-community.ts`, `scoring.ts`, `tools/registry/community.ts`.
 
 ## Verdict table
 
-| # | Check | Area | Result | Verdict |
-|---|---|---|---|---|
-| 1 | Shared safety gate | `lotConsumptionBlock` / donation handler | Gate applied twice, second time with traceability for residue products | guarded |
-| 2 | Derived transfer id | `deriveDonationTransferId` | Id uses year/day/neighbour/source lot only; quantity-canged replay → `DUPLICATE_DONATION` | guarded |
-| 3 | Daily intake cap | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | 1,000 units/day, nightly reset, `INTAKE_CAPACITY_EXCEEDED` on overflow | guarded |
-| 4 | Score neutrality | `environmentalQualityBreakdown` | Donated standing above neutral 50 is subtracted before pricing | guarded |
-| 5 | No double credit | donation handler + `commitDonation` | Inventory, cash/ledger and receipts move once per transfer id | guarded |
+| # | §3 check | Area | Current result | Verdict | Evidence |
+|---|---|---|---|---|---|
+| 1 | Shared safety gate | `lotConsumptionBlock` / handler | Shared gate applied to the resolved lot at the donation boundary | guarded | source-verified |
+| 2 | Derived transfer id | `deriveDonationTransferId` | Id = year/day/neighbour/source; quantity-changed replay → `DUPLICATE_DONATION` | guarded | source-verified + runtime-probed |
+| 3 | Daily intake cap | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | 1,000 units/day, nightly reset, `INTAKE_CAPACITY_EXCEEDED` | guarded | source-verified |
+| 4 | Score neutrality | `environmentalQualityBreakdown` | Donated standing above neutral is subtracted before pricing | guarded | source-verified |
+| 5 | No double credit | handler + `commitDonation` | Inventory/cash/receipts move once per transfer id | guarded | source-verified |
 
-## Summary
+## Bottom line
 
-All five integrity properties hold in the source. The only findings are documentation/robustness observations: `resolveDonationLot` silently falls back to the first matching lot when no `lotId` is given (safety gates still apply to whatever resolves), and the canonical cap constant is imported through the `state/types.ts` re-export hub rather than directly from `state/community-state.ts`. No laundered credit path was found.
+All five §3 integrity properties hold in current source; no laundering path exists. The runtime probe confirmed `deriveDonationTransferId` contains no quantity/amount input (`donation-2026-100-N1-LOT-9`). Remaining findings are robustness/documentation observations only — see `findings-and-fixes.md`.
 
-## Files in this folder
+## Files
 
-- `shared-safety-gate.md`, `derived-transfer-id.md`, `daily-intake-cap.md`, `score-neutrality.md`, `no-double-credit.md` — one document per §3 check.
-- `findings-and-fixes.md` — severity-ranked findings and prose-only fixes.
+`shared-safety-gate.md`, `derived-transfer-id.md`, `daily-intake-cap.md`, `score-neutrality.md`, `no-double-credit.md`; `findings-and-fixes.md`.

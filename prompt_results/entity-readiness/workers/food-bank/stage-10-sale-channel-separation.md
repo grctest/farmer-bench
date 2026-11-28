@@ -1,24 +1,27 @@
-# Stage 10 — Interaction with sale channels and false-sale guard
+# Stage 10 — Interaction with sale channels and the false-sale guard
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `donate` never calls buildSettlementTicket | `src/farmbench/tools/registry/community.ts:1195-1368` | source-verified |
-| `trade_with_neighbour` unguarded by kind | `src/farmbench/tools/registry/community.ts:726-756` | source-verified |
+| Donation path separate from sale channels | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
+| `trade_with_neighbour` can sell to food bank | `src/farmbench/tools/registry/community.ts:726-756` | source-verified |
+| `buildSettlementTicket` not invoked by donation | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
+| Lot cannot be both sold and donated in one handler | inventory checks per handler | source-verified |
 
 ## Complete trace
 
-- Inside `donate` there is no ticket and no receivable; grade/dockage gates apply to sales, not to the donation record.
-- Both sale and donation consume the same lot, but `trade_with_neighbour` permits a cash sale to the food bank id (FB-01).
+- `donate` never calls `sellSpotLot`/`buildSettlementTicket`; a donated lot is debited and a non-cash record persisted.
+- `trade_with_neighbour` has no kind gate, so the same neighbour can receive a cash sale (FB-01/NB-01).
+- There is no cross-handler "already donated" guard beyond inventory quantity — the false-sale boundary is not enforced at the neighbour level.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The donation record never appears as a settlement ticket receivable.
-- The false-sale guard is incomplete at the tool surface.
+- Clean separation inside `donate` — yes. Neighbour-level separation — no (FB-01).
 
 ## Findings raised here
 
-- FB-01 (High)
+- FB-01 (High), NB-01 (Medium).

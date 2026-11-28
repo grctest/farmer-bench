@@ -1,23 +1,9 @@
 # Stage 8 — Evidence and settlement
 
-Intent: does a specific drift or replacement-policy violation surface as a blocked publication, or are these advisory?
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Observable artifacts: `release.json` carries `ruleChangeRerun` when a rerun decision was made (`scripts/release.ts:241`); `SeasonReport` carries leaderboards, failure tallies and NAV audits but no policy checks; `validity-gates --collect` carries no drift/retention fields. The inline probes above are module-level observations, not agent-facing tools.
 
-| Violation | Surface today | Class | Blocking? |
-|---|---|---|---|
-| `rulesHash`/`scoringHash` change | `detectAdapterDrift(...).requiresNewEntry` returned to caller only | runtime-probed + source-verified | No |
-| Rule change forces rerun | `requiresRerunForRuleChange(...)` boolean, no caller | runtime-probed + source-verified | No |
-| Non-harness replacement | `assertReplacementOnlyForHarnessError` throws when called; `replaceHarnessFailedAttempt` rejects at library API | runtime-probed + source-verified | Library-only; no tool/release path |
-| Archive checksum | `checkSeasonAttemptArchives` rows → `collectSeasonEvidence.pass` | source-verified | Advisory unless fed to a gate |
+Settlement: `replaceHarnessFailedAttempt` mutates only attempt records (status/replacement links); indemnity and depopulation settlement live in `livestock-reportable.ts`, unrelated to these policies. Drift and rerun helpers are pure — they never mutate state, cash or archives.
 
-## Settlement
-`dist/release.json` (`scripts/release.ts:117-148`) records only per-step exit codes. `season/reports.ts#writeSeasonReport` writes a report whose schema (`:47-63`) has no drift/errata/retention section. No ledger/NAV mutation occurs for any policy violation; the only "settlement" is ranking inclusion, which is driven by stored `excludedFromRanking`/`failureClass` flags rather than the policy helpers.
-
-## Verdict
-All three policies are **advisory**. The agent cannot observe a policy violation through a tool or a blocked publish; it can only read helper return values by direct library calls.
-
-## Fix
-Emit a `policyViolations` array (with rule id, run id and reason) in both `dist/release.json` and the season report, and make any nonempty array fail the release step.
-
-**Regression scenarios.** Positive: clean hashes and no replacements → empty array, publish allowed. Negative: one stale `scoringHash` manifest → `policyViolations` names it, publication blocked.
+An agent therefore cannot observe a specific drift or replacement-policy violation through a blocking publication artifact, even though the underlying arithmetic and rejection codes are correct.

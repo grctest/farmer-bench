@@ -1,23 +1,42 @@
-# Verification record — Herd-work-day farmer
+# Verification — Herd-work-day farmer
 
-## What was verified
+## Evidence labels
 
-- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at cited paths (11 transient I/O misses confirmed on retry).
-- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
-- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
+- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
+- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
+- **historical**: a prior report's claim, re-checked; status never inherited from it.
+- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
 
-## Symbol status
+## Source files read (source-verified)
 
-All cited symbols resolved. The prompt warns the efficacy owner is livestock-husbandry.ts not application-constraints.ts — confirmed: drenchEfficacy is declared at livestock-husbandry.ts:865 and re-exported/consumed from there.
+- `src/farmbench/engine/herd-work.ts`
+- `src/farmbench/engine/livestock-breeding.ts`
+- `src/farmbench/engine/livestock-husbandry.ts`
+- `src/farmbench/engine/livestock-health.ts`
+- `src/farmbench/engine/livestock-sale-gate.ts`
+- `src/farmbench/engine/vaccine-efficacy.ts`
+- `src/farmbench/engine/livestock-depth.ts`
+- `src/farmbench/engine/livestock-reserves.ts`
+- `src/farmbench/engine/livestock-tick.ts`
+- `src/farmbench/engine/labor-system.ts`
+- `src/farmbench/tools/registry/herd-work.ts`
 
-## Not probed (explicit)
+## Committed artifacts consulted (dated evidence, not proof of today's behavior)
 
-No runtime probe, no `bun test`, no check chain, no CLI dispatch, no live provider. All conclusions are source-derived.
+- `CHANGELOG.md` (Unreleased remediation entries)
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- Focused domain docs named by the prompt; `README.md`
 
-## Stale, moved or absent symbols
+## What was explicitly NOT re-probed
 
-No stale or absent cited symbol. Prior reports did not establish second-cycle or profitability behavior; none is claimed here.
+No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
 
-## Non-modification
+## Source-derived limits and arithmetic
 
-No files outside herd-work-day-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.
+Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+
+## Files rewritten in this audit
+
+- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/herd-work-day-farmer/`.
+
+No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.

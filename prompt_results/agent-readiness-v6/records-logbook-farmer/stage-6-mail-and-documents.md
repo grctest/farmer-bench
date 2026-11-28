@@ -1,46 +1,40 @@
-# Stage 6: Mail and documents — records-logbook farmer
+# Stage 6 — Mail and documents
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`manage_mail action=receive|list|open|flag|route`, `close_program_documents`, program status tools; arrival/expiry, required-action matching, engine effects, closure and rejection recovery.
+`manage_mail action=receive|list|open|flag|route`, `close_program_documents`, program status tools; arrival/expiry, required-action matching, dispatched engine effects, document closure, rejection recovery.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `tools/registry/letters.ts#lettersToolEntries`; `tools/registry/programs.ts#programsToolEntries` | source-verified |
-| Provider schema / fallback | Mail actions/ids registered in fallback table | source-verified |
-| Dispatcher validation | Letter id and route target must exist | source-verified |
-| Handler | `engine/letters.ts#routeLetter` (routing reaches engine effects); program closure tool | source-verified |
-| Engine mutation | Routing writes program/finance effects; closure marks documents | source-verified |
-| Scheduler / Night caller | Night letter arrival/expiry pass creates and ages letters | source-verified |
-| Persisted state / invariants | Letter ids unique; bounded notices | source-verified |
-| Observation / alert | `buildObservation` publishes letter deadlines and enabling tools | source-verified |
-| Ledger / NAV / scoring | Routed effect posts once; closure does not double-count | source-verified |
+| Exposed | mail/programs tools registered once. | source-verified |
+| Reachable | requires received letters/program state. | source-verified |
+| Executed | `routeLetter` applies engine effects. | source-verified |
+| Effective | routing changes program/document state. | source-verified |
+| Observable/recoverable | required actions/deadlines in observation. | source-verified |
+| Settled/durable | documents persist and close. | source-verified |
+| Repeatable/economical | duplicate routing guarded. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `manage_mail` actions, `close_program_documents`, program status tools.
+- **Handler:** `tools/registry/letters.ts#lettersToolEntries`; `tools/registry/programs.ts#programsToolEntries`.
+- **Engine mutation:** `engine/letters.ts#routeLetter`.
+- **Scheduler/Night caller:** letter arrival/dispatch Night passes.
+- **Persisted state/invariants:** `assertStateInvariants` bounds letters.
+- **Observation/alert:** `buildObservation` exposes required actions.
+- **Ledger/NAV:** no direct cash for routing.
+- Exact symbols: src/farmbench/tools/registry/letters.ts#lettersToolEntries; src/farmbench/engine/letters.ts#routeLetter; src/farmbench/tools/registry/programs.ts#programsToolEntries; src/farmbench/engine/observe.ts#buildObservation.
 
 ## Positive path
-
-A received letter with a required action is routed to the engine effect, and the matching program document closes once.
+Receive and route a letter to its program; assert required action cleared.
 
 ## Negative / guard path
+Route an unknown letter id; assert rejection with no state change.
 
-Unknown letter/target returns a specific rejection with pristine state; duplicate routing is a no-op.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/letters.ts#lettersToolEntries`
-- `src/farmbench/engine/letters.ts#routeLetter`
-- `src/farmbench/tools/registry/programs.ts#programsToolEntries`
-- `src/farmbench/engine/observe.ts#buildObservation`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,19 +1,23 @@
 # Stage 5 — Reachability
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Enrollment and verification are exposed with deadlines/enabling tools, and a second season re-enrolls without carrying payment forward.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `programsToolEntries` (`tools/registry/programs.ts:248`) exposes `enroll_ecosystem_market_season`; `advancedSystemsToolEntries` exposes verify/settle (source-verified) |
-| Reachable | Pass | `enroll_ecosystem_market_season` checks `ecosystemFieldPracticeEligible` and the catalog program before writing a record (`programs.ts:800-890`) (source-verified) |
-| Executed | Pass | Enrollment, verification and settlement handlers all mutate `state.ecosystemMarkets.records` synchronously (source-verified) |
-| Effective | Pass | One-year contract via `ecosystemEnrollmentRecordForSeason` (`ecosystem-markets.ts:288`) makes in-season verification feasible (source-verified) |
-| Observable/recoverable | Pass | `get_ecosystem_markets` and clawback disclosure (source-verified) |
-| Settled/durable | Pass | `lastUpdateYearIndex`/`lastUpdateDay` stamped on every record write; payment gated by `note` (source-verified) |
-| Repeatable/economical | Pass | `verifyEcosystemCreditsForYear` keys on `lastVerificationYearIndex`, so a second season re-verifies and re-settles without carrying the first payment forward (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Enrollment tools | `src/farmbench/tools/registry/advanced-systems.ts:1385`; `src/farmbench/tools/registry/programs.ts#programsToolEntries:776` | source-verified | pass |
+| Verification tool | `advanced-systems.ts:1514` | source-verified | pass |
+| Deadlines / enabling tools | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool:2318`; named deadlines in observation | source-verified | pass |
+| Season re-enrollment | `ecosystem-markets.ts#ecosystemEnrollmentRecordForSeason:286` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`enroll_ecosystem_market_season` (`tools/registry/programs.ts:776`) uses `ecosystemShortTermProgram(catalogProgram)` and `ecosystemEnrollmentRecordForSeason` so a 1-year contract fits inside 365 days, while `verify_ecosystem_credits` (`advanced-systems.ts:1557`) and `settle_ecosystem_credits` (`:1596`) complete the loop. Enabling tools and deadlines are published through `get_upcoming_obligations` / observation. No duplicate or shadow registration exists: one `enroll_ecosystem_market_season` in `programs.ts`, one `enroll_ecosystem_market`/`verify_ecosystem_credits`/`settle_ecosystem_credits` in `advanced-systems.ts`. No runtime probe was run.
+- **Exposed:** one entry per public name; annual and season enrollment paths are distinct, no shadowing found.
+- **Reachable:** requires eligible field/crop/acres and registry fee; deadlines disclosed via observation.
+- **Executed:** handlers call enrolled-record builders and the state-backed verifier.
+- **Effective:** state-derived eligibility/payment; a new season requires new evidence and does not inherit a prior payment.
+- **Observable/recoverable:** `get_ecosystem_markets` and alerts disclose status/deadlines; rejections are specific.
+- **Settled/durable:** fees post once; unique record ids; snapshots survive ticks/year.
+- **Repeatable/economical:** second-season path works; evidence-authority defects are F101-01/02/03.
+- No new finding in this stage.

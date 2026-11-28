@@ -1,41 +1,37 @@
-# Stage 2: Prevention
+# Stage 2 — Prevention
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Vaccination and predation helpers are live; a paid husbandry task is not itself proof of immunity, and predation Night runs owner-only.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries; schema: vaccinate and diagnostic take herdId; predation actions take site/method ids | source-verified |
+| Reachable | Partially functional | livestock/predation domains; M/A/E | source-verified |
+| Executed | Partially functional | vaccinateHerd (engine/livestock-disease.ts), installPredatorControl/checkBarnHygiene/chooseDisposalMethod (engine/predation.ts); Night caller: advancePredationNight via createLaborSystem (engine/labor-system.ts) | source-verified |
+| Effective | Partially functional | Vaccine efficacy, hygiene, disposal method and predation introduction multipliers feed disease risk | source-verified |
+| Observable and recoverable | Partially functional | Alerts derive from disease state; source symbols: tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries | source-verified |
+| Settled and durable | Partially functional | No direct cash; prophylaxis cost via task settlement; state/invariants: Disease state persisted on herd | source-verified |
+| Repeatable and economical | Partially functional | All named helpers exist; predation Night caller is live for owner-only farms via createLaborSystem. A paid task is not itself proof of immunity (efficacy is state-derived). source-verified. | source-verified |
 
-- **Public tool / action:** husbandry_task task=vaccinate, schedule_health_programme/run_herd_diagnostic, manage_predation register|install|hygiene|dispose
-- **Exact schema / aliases:** Action aliases via livestock/registry entries; predationToolEntries in tools/registry/predation.ts.
-- **Registration & availability predicate:** herdHealthToolEntries (registry/herd-health.ts), predationToolEntries (registry/predation.ts).
-- **Handler:** Vaccination consumers in tools/registry/animal-care.ts:515, :727; herd-health-programme.ts:312.
-- **Engine mutation:** vaccinateHerd (livestock-disease.ts), vaccineEfficacy (vaccine-efficacy.ts:6), recordTreatment.
-- **Scheduler / Night caller:** advancePredationNight (predation.ts:595) via createLaborSystem (labor-system.ts:696).
-- **Persisted state & invariants:** herd disease/treatments, extendedSystems predation, vaccine cold chain.
-- **Observation / alert:** herdDecisionProjection; notices for hygiene/predation.
-- **Ledger / NAV settlement:** Task cost via labor ledger; efficacy influences disease outcome.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Multiple entries, no duplicate named tool (source-verified). |
-| Reachable | Certification/qualified worker gates on some tasks (source-verified). |
-| Executed | Handlers call engine; no probe. |
-| Effective | Efficacy feeds disease outcome (source-verified). |
-| Observable | Vaccine data in status (source-verified). |
-| Settled | Labour cost posted (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| vaccinateHerd wired into disease tick | source-verified | livestock-disease.ts#vaccinateHerd |
-| vaccineEfficacy derived from fridge excursions | source-verified | vaccine-efficacy.ts:6-8 |
-| Predation Night has owner-only caller | source-verified | labor-system.ts:696 |
+| Public tool / action | husbandry_task task=vaccinate, schedule_health_programme, run_herd_diagnostic, manage_predation register/install/hygiene/dispose (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | vaccinate and diagnostic take herdId; predation actions take site/method ids | source-verified |
+| Registration entry (exactly one) | tools/registry/herd-health.ts#herdHealthToolEntries, tools/registry/predation.ts#predationToolEntries | source-verified |
+| Availability predicate | livestock/predation domains; M/A/E | source-verified |
+| Handler | vaccinateHerd (engine/livestock-disease.ts), installPredatorControl/checkBarnHygiene/chooseDisposalMethod (engine/predation.ts) | source-verified |
+| Engine mutation | Vaccine efficacy, hygiene, disposal method and predation introduction multipliers feed disease risk | source-verified |
+| Scheduler / Night caller | advancePredationNight via createLaborSystem (engine/labor-system.ts) | source-verified |
+| Persisted state and invariants | Disease state persisted on herd | source-verified |
+| Observation / alert | Alerts derive from disease state | source-verified |
+| Ledger / NAV settlement | No direct cash; prophylaxis cost via task settlement | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+All named helpers exist; predation Night caller is live for owner-only farms via createLaborSystem. A paid task is not itself proof of immunity (efficacy is state-derived). source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

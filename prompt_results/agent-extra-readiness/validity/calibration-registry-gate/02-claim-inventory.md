@@ -1,13 +1,19 @@
 # Stage 2 — Claim inventory
 
-**Verdict: PASS.** Claims are collected from live sources on each report build.
+Registry calibration claims must actually be collected.
 
-**Doc intent.** Prompt: "from a `--seed 1` run, are registry calibration claims actually collected?"
+## What works
 
-**Source-verified.** `buildCalibrationRelease` (`scripts/calibration-report.ts:1076-1079`) builds `claims = [...collectCalibrationClaims(root), ...collectSourceRegisterClaims()]` and passes them to `buildCalibrationReport`. `summarizeCalibrationClaims` (`src/farmbench/engine/calibration-registry.ts:157-171`) counts total/low/medium/high/incomplete. `CalibrationClaim` (`:16-37`) requires `id`, `source`, `confidence` with optional metadata (`edition`, `url`, `applicableRange`, `testId`, `band`, `measuredDeviationPct`, `reviewer`).
+`collectCalibrationClaims` (`scripts/calibration-report.ts:167-…`) walks the catalog data directory, and `collectSourceRegisterClaims()` adds source-register rows; `buildCalibrationRelease` concatenates both (`:1076-1079`). `summarizeCalibrationClaims` (`calibration-registry.ts:158-172`) counts low/medium/high/incomplete claims.
 
-**Runtime-probed.** A claim with `source:'estimate'`, `confidence:'low'` was correctly summarized as blocked (`estimate-source`, `low-confidence`, `out-of-band`). No seed-1 season was run (bun absent), so the inventory is source-verified, not observed at runtime.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Collection is live; the defect is in verification and override, not inventory.
+[runtime-probed] the canonical report produced 560 blockers including many `animals/animals.json:$.animals[n]` claim ids, so claims are genuinely collected and evaluated. `calibrationClaimComplete` (`:103-110`) rejects empty/estimate/low-confidence claims.
 
-**Fix.** Join claims to band results (F-05-02).
+## How to fix it
+
+No claim-collection defect. Consider deduplicating repeated blocker ids so the report is readable for an agent.
+
+## Evidence
+
+[runtime-probed] calibration report probe. [source-verified] `calibration-report.ts:167-251,1076-1079`; `calibration-registry.ts:103-172`.

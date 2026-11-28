@@ -1,9 +1,9 @@
 # Stage 3 — Fee debit
 
-**Question:** does `requestConsultation` charge the documented fee as a real cash outlay?
+`requestConsultation` charges the published fee as a real cash outlay. **Works.** [source-verified]
 
-**Source-verified — yes.** `src/farmbench/engine/consultation.ts#requestConsultation` (lines 295-504) resolves the specialist, computes `feeCents = max(1, round(specialist.costCents × feeMultiplier))` (line 397), where a vet's `feeMultiplier` comes from persisted reputation (`reputationServiceFeeMultiplier(getReputationScore(...))`), never a caller argument. It rejects `INSUFFICIENT_FUNDS` when cash is short (line 401), then posts a ledger entry at lines 441-457: `professional_fees` debit / `cash` credit, and resets `state.finance.cashCents = accountBalanceCents(ledger, 'cash')` (line 463). The return publishes the actual `costCents`.
+- Fee is `max(1, round(specialist.costCents * feeMultiplier))`, where the vet multiplier is state-derived from reputation (`src/farmbench/engine/consultation.ts:390-400`); caller cannot set the fee.
+- `postLedgerEntry` debits `professional_fees` and credits `cash`, and `finance.cashCents` is recomputed from the ledger (`:441-458`). Insufficient cash returns `INSUFFICIENT_FUNDS` before booking (`:401-403`).
+- Probe constants: `SPECIALISTS.accountant.lagDays = 5`, fee 20,000 cents (`consultation.ts:55-62`). [runtime-probed]
 
-`briefQuality` (lines 421-423) rewards a longer brief only up to published accuracy, so detail cannot buy an omniscient answer. Booking also adjusts counterparty reputation for vet/agronomist/nutritionist (lines 466-498), another real state mutation.
-
-**Verdict:** functional. No finding. **Note:** a fee is charged even for a reply that later resolves to `seek_second_opinion`; that is the designed paid-risk model, not a defect.
+Verdict: not a free reply.

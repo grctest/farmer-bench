@@ -1,9 +1,27 @@
-# Stage 4 — Failed-attempt handling
+# Stage 04: Failed-attempt handling — same-seed replacement
 
-Trace replacing a harness-failed attempt and determine whether it becomes rankable or stays excluded.
+Audit lens: only rankable outcomes enter leaderboards and small samples cannot be published as strong results. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `src/farmbench/runner/rankability.ts#requiresSameSeedReplacement:70-74` returns true only for `harness_error`. `src/farmbench/validity/gates.ts#evaluateOutcomes:354-360` requires either `replacementSeedSame === true` or a `replacementOfRunId` for such an outcome. `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt:236` is the published replacement helper, and `src/farmbench/season/attempt.ts#recordHarnessFailure` seals a non-rankable `harness_error` manifest; `lat.md/season-workflows#Cost and closure reporting:53-55` and `#Attempt execution module:59-62` describe both.
+## What works
 
-**What is broken [S].** `replaceHarnessFailedAttempt` has **no production caller**: caller grep found `src/farmbench/public/ops-season.ts:47` (barrel export) and `tests/unit/season/manager.test.ts:102-138` only. The season orchestrator therefore never performs a same-seed swap through this helper; `evaluateOutcomes` can only *assert* that an operator supplied the fields. Nothing in the shipped CLI path produces a replacement manifest that could become rankable. A harness-failed attempt stays excluded unless an external operator hand-builds a manifest.
+`requiresSameSeedReplacement` (`rankability.ts:70-74`) returns true only for `harness_error`; `evaluateOutcomes` (`gates.ts:342-382`) requires `replacementSeedSame` or `replacementOfRunId` in that case, and `season/manager.ts#replaceHarnessFailedAttempt:236` creates the replacement only for an archived harness failure on the same seed ([S]).
 
-**Fix.** Wire `replaceHarnessFailedAttempt` into `src/farmbench/season/orchestration.ts` at the point a `harness_error` manifest is recorded, and have `attempt.ts#recordHarnessFailure` emit the `replacementOfRunId`/`replacementSeedSame` evidence that V2 consumes.
+## What is broken or missing for an AI agent
+
+`replaceHarnessFailedAttempt` has no runtime caller in `src/` or `scripts/`: only the `public/ops-season.ts:47` barrel export and unit tests reference it ([S]: caller grep). `collectAutomatedValidityEvidence` does not populate V2 outcome evidence, so the gate requirement is not exercised by self-check/collect ([R]: `collect.json` has no `v2`).
+
+## How to fix it
+
+Invoke the replacement from `season/orchestration.ts` when a `harness_error` manifest is produced and stamp `replacementOfRunId`/`replacementSeedSame` into V2 outcome evidence consumed by `evaluateValidityGates` ([S]).
+
+## Evidence
+
+Caller grep shows barrel + tests only ([S]); `collect.json` evidence keys omit `v2` ([R]).
+
+## Design references
+
+- `lat.md/scoring.md#Rankability and validity gates` (43-49) — `isRankable`, `MIN_RANKED_ATTEMPTS=5`, conditional V10.
+- `lat.md/validity.md#Publication gates` (7-11) — V10 emitted only when ranking evidence supplied.
+- `lat.md/season-workflows.md#Reports` (41-47) — ranked board filters excluded attempts.
+- `lat.md/design-decisions.md#Evidence over claims` (55-57) — optional sections fail closed.
+- `README.md`.

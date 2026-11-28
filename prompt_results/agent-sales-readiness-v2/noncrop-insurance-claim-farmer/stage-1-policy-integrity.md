@@ -1,15 +1,11 @@
 # Stage 1 — Policy integrity
 
-Intent: the policy must round-trip through encode/decode and status must expose sum insured, coverage share and notice day (`lat.md/enterprise-economics#Upkeep, insurance, and lending`, `lat.md/information-programs#Insurance`).
+**Stage verdict: works.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable — injected `EIO` aborted each attempt before dispatch. Source-verified below.
+Intent: `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`.
 
-**Source symbols inspected:** `encodeNonCropPolicy` (`engine/non-crop-insurance.ts:354-392`), `decodeNonCropPolicy` (`:395-435`), `findNonCropPolicy` (`:438-447`), `nonCropPolicyStatus` (`:785-823`), tool callers (`tools/registry/insurance.ts:894`; `observe-alerts.ts:622`; `programs.ts:848`; `finance/obligations-night.ts:160`; `tools/registry/observe.ts:1155`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` encoding then decoding a policy; fixed seed 1.
+- Observed ledger delta: none obtained (Bun absent); no committed non-crop lens exists (F-04).
+- Source symbols inspected: `engine/non-crop-insurance.ts#encodeNonCropPolicy` (`:354-393`), `#decodeNonCropPolicy` (`:395-435`), `#COINSURANCE_REQUIRED_PCT` (`:60`); `tools/registry/insurance.ts:971` (`claim_non_crop_loss`).
 
-- Encoding is a colon-delimited string with a fixed prefix, URL-encoded policy id and seven validated numeric fields (`:382-391`); decoding rejects a wrong prefix, wrong field count, non-finite numbers and non-safe-integer cents/days (`:398-425`), so a forged application string cannot mint a policy.
-- `nonCropPolicyStatus` exposes `sumInsuredCents`, `replacementValueCents`, `coinsurancePct`, `penaltyFactor`, `renewalDay`, `active` and premium (`:809-822`); the 30-day notice constant is a published engine value rather than a stored field, and is reported in the claim response (`insurance.ts:1123`).
-- The status read tool in `tools/registry/observe.ts:1152-1207` decodes persisted applications and reports non-crop policies and claim counts, so an agent can inspect terms before claiming.
-
-**Verdict:** `works` — round-trip and disclosure are live.
-
-**Findings:** none functional; runtime proof blocked (F-04).
+Sum insured, coverage share and notice day are established by an encoded policy, not caller attestation; the round-trip validates persisted records.

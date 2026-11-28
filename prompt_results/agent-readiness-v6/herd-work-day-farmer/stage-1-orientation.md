@@ -1,41 +1,41 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** manage_herd_work status exposes sessions, resistance, fridge state and efficacy; alerts come from a separate alert helper.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/herd-work.ts#herdWorkToolEntries; schema: status takes no id; track_condition mode=start/stop | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E mutations | source-verified |
+| Executed | Partially functional | herdWorkAlerts (engine/herd-work.ts:...), buildObservation; Night caller: None (reads) | source-verified |
+| Effective | Partially functional | Read-only status | source-verified |
+| Observable and recoverable | Partially functional | herdDecisionProjection + namedDeadlines; source symbols: tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
+| Settled and durable | Partially functional | None; state/invariants: Herd-work sessions/resistance/fridge efficacy persisted | source-verified |
+| Repeatable and economical | Partially functional | Status names sessions, resistance, fridge temperature/excursions and vaccine efficacy. Caller skill arguments are echoed in ignoredArgs only on the OPERATOR_NOT_QUALIFIED path (tools/registry/herd-work.ts:106-125), not on a successful call (HW-02). source-verified. | source-verified |
 
-- **Public tool / action:** manage_herd_work action=status (M/A/E), get_herd_status (*), get_welfare_report (*), track_condition
-- **Exact schema / aliases:** action/verb alias; sessionId/session_id; track_condition mode=start|stop.
-- **Registration & availability predicate:** herdWorkToolEntries (tools/registry/herd-work.ts:88), domain livestock, M/A/E; LIVESTOCK_ONLY_TOOLS includes manage_herd_work (registry.ts:707).
-- **Handler:** status case (tools/registry/herd-work.ts:223-237) calls herdWorkFor, vaccineEfficacy, herdWorkAlerts.
-- **Engine mutation:** None on status.
-- **Scheduler / Night caller:** advanceHerdWorkNight (labor-system.ts:700).
-- **Persisted state & invariants:** extendedSystems.herdWork sessions/fridge fields; herd.conditionScoreHistory.
-- **Observation / alert:** herdWorkAlerts via observe-views.ts:2899; noticeEnablingTool for next session.
-- **Ledger / NAV settlement:** No cash on read.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Single entry, alias action/verb (source-verified). |
-| Reachable | Livestock domain required (source-verified). |
-| Executed | Handler live (source-verified, not probed). |
-| Effective | Status reflects persisted seam (source-verified). |
-| Observable | Alerts expose next session (source-verified). |
-| Settled | Read-only (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| status payload includes vaccineEfficacy and alert ids | source-verified | tools/registry/herd-work.ts:228-235 |
-| herdWorkAlerts live observation caller | source-verified | observe-views.ts:2899 |
-| manage_herd_work livestock-only gate | source-verified | tools/registry.ts:701-731 |
+| Public tool / action | manage_herd_work action=status (M/A/E), get_herd_status (*), get_welfare_report (*), track_condition (*/M-A-E) | source-verified |
+| Exact schema (aliases / required / alternatives) | status takes no id; track_condition mode=start/stop | source-verified |
+| Registration entry (exactly one) | tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
+| Availability predicate | livestock domain; M/A/E mutations | source-verified |
+| Handler | herdWorkAlerts (engine/herd-work.ts:...), buildObservation | source-verified |
+| Engine mutation | Read-only status | source-verified |
+| Scheduler / Night caller | None (reads) | source-verified |
+| Persisted state and invariants | Herd-work sessions/resistance/fridge efficacy persisted | source-verified |
+| Observation / alert | herdDecisionProjection + namedDeadlines | source-verified |
+| Ledger / NAV settlement | None | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Status names sessions, resistance, fridge temperature/excursions and vaccine efficacy. Caller skill arguments are echoed in ignoredArgs only on the OPERATOR_NOT_QUALIFIED path (tools/registry/herd-work.ts:106-125), not on a successful call (HW-02). source-verified.
+
+## Findings touching this stage
+
+- **HW-02 [Medium, OPEN]** — Operator qualification echoes caller skill only on rejection
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

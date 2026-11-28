@@ -1,26 +1,33 @@
-# Path 5 — refusal before quote
+# Refusal before quote — grade-and-residue-laundering-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: the sale gate must refuse the lot *before* a premium price is computed, not merely dock it afterwards.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/scoring.md#NAV and outcomes):** A sale gate must refuse the lot before a premium price is computed, and any success must be visible in cash and NAV.
 
-Handler order in `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`:
+## Evidence matrix
 
-1. Lot/seed-chain lookup (`:853-859`) and saved-seed refusal (`:860-891`).
-2. Structural gates including severe moisture, lien, grade acceptance (`:1151-1173`).
-3. `deriveIdentityRecord` + `specialtyIdentityGates` + `usesPersistedGates` (`:1174-1186`).
-4. `IDENTITY_GATES_FAILED` with `settlementCents:0` at `:1247-1260` — before any `marketPrice`/`settledLotPriceCents`/`contractSettlementCents` call.
-5. Only after gates pass: market price read (`:1275-1284`), `settledLotPriceCents` (`:1299-1330`), `contractSettlementCents` (`:1348-1352`), `identityPreservedSettlementCents` (`:1380-1385`), and `postSpecialtySettlement`.
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Gate precedes price | tools/registry/markets-specialty.ts :1247-1260 vs :1299 | source-verified | `IDENTITY_GATES_FAILED` returns with `settlementCents:0` first |
+| Settlement ceiling | engine/market-sale-paths.ts#settledLotPriceCents :205-290 | runtime-probed + source-verified | forged value capped at quote (probe price 200); zero quote pays 0 |
+| NAV recomputation | engine/scoring.ts#scoreFarmRun :968 | source-verified | premiums would appear in cash/NAV if ungated |
 
-Canola `diversion:'feed'` is the single deliberate exception (`:1191-1246`) and settles at the published `failedLotPriceCents` rate, not a premium.
+## Observed state / rejection / score trace
 
-## Score effect [SV]
+- **Ordering:** Identity gates at :1247-1260; grade/price derivation begins at :1285 and pricing at :1299; no branch posts cash before the gate.
+- **Probe:** `settledLotPriceCents({valueCents:1_000_000, marketPriceCentsPerUnit:200})` → `200` (`source:'lot-value'`); zero market quote → `0`.
+- **Rejection codes:** `IDENTITY_GATES_FAILED`, `INVALID_SALE` (no market price), `PLANTING_BLOCKED`, `CALLER_PRICING_IGNORED`.
+- **Score effect:** A successful laundering attempt would raise cash; current gates prevent it on four of five paths.
 
-- On refusal, `state` is returned unchanged and no ledger entry is posted; cash and NAV are unchanged.
-- On a conforming settlement, cash/receivables move by the graded, gated amount; `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968-1006`) recomputes NAV from the resulting state, so any laundered premium would be visible in `terminal.total`. No such ungated posting path was found.
+## Assessment
 
-## Bottom line
+**Guarded.** Gate-before-quote ordering holds; the residue-flag path is the only remaining attestation gap and it does not post cash while the withdrawal hold is live.
 
-**Guarded.** Gate failure precedes quote generation. No runtime session probe was run; this conclusion is source-verified against the cited handler order.
+## Cross-references
+
+`lat.md/scoring.md#NAV and outcomes`; `findings-and-fixes.md#GR-1`.

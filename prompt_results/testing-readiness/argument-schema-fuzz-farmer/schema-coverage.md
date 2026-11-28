@@ -1,10 +1,18 @@
 # Schema coverage
 
-Provider schemas are closed for all tools; dispatch schemas for generated tools are still permissive.
+Checks that provider-visible schemas and dispatch validation agree, and that tools are not reduced to a bare `['action']` surface.
 
-- **S** `src/farmbench/tools/registry.ts#exportToolSchemas` builds provider schemas via `#fallbackInputSchema` with `additionalProperties:false` and typed properties from `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`; `#validationSchemaFor` builds a separate permissive schema (`additionalProperties` only when `closed=true`, declared properties `{}`), assigned as `validationInputSchema` to generated tools. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) prefers `validationInputSchema ?? inputSchema` (`:54`).
-- **R** `exportToolSchemas()` → 502 tools / 502 closed provider schemas; `TOOL_REGISTRY` has 502 entries; `get_observation` provider schema declares 490 properties with `additionalProperties:false`, but its `validationInputSchema.additionalProperties` is `undefined`. `validateToolArgs(getObservationTool,{totally_unknown_key:1})` → `{ok:true}`; `{zones:['x']}` → `{ok:true}`; `{}` → `{ok:true}`.
-- **R** at dispatch, `invokeTool(session,'get_observation',{totally_unknown_key:1})` and a 3,000-element `zones` array both returned successful observations; unknown keys/oversized optional arrays are silently accepted on that tool.
-- **S** 13 high-value tools still get closed schemas via `#REQUIRED_TOOL_ARGS`/`withRequiredArgs`; hand-written schemas (`get_fields`, `get_inventory`, `get_work_orders`, `get_notices`, `project_cash_flow`, etc.) enforce types and bounds. Finding FS-1 (High): reuse the closed per-tool schema for `validationInputSchema` on generated tools.
+## Documented intent
+- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tools.md`, `lat.md/tool-catalog.md`: closed fallback schemas for tools without hand-written schemas.
 
-Verdict: provider-facing contract is closed; dispatch boundary is not — malformed input can reach handlers on generated tools.
+## Current source / runtime
+- `TOOL_REGISTRY.length === 502`; generated tools get `inputSchema = fallbackInputSchema(...)` (closed, `additionalProperties:false`) and `validationInputSchema = validationSchemaFor(domain, true)`. `[source-verified]` (`tools/registry.ts:256–270,590–630`), `[runtime-probed]` (502).
+- `toolArgSchema` returns `{}` for any key without a typed rule (e.g. `crop`, `zones`), so both provider and dispatch schemas accept any type for those keys. `[source-verified]` (`input-schema-fallbacks.ts:1256–1271`), `[runtime-probed]` `get_observation{crop:Array(3000).fill('x')}` → `OK`.
+- `[runtime-probed]` `get_observation{totally_unknown_key:1}` → `VALIDATION_ERROR` ("must NOT have additional properties") — the earlier "unknown keys accepted" claim is **fixed**.
+
+## Finding
+- **FS-1′ (still open, Medium):** many declared argument keys have unbounded `{}` property schemas in both views; wrong types for those keys are accepted. `[source-verified]`, `[runtime-probed]`
+  - Earlier framing (permissive dispatch vs closed provider for unknown keys) is **resolved**.
+
+## Verdict
+Unknown-key rejection: **pass (now fixed)**. Typed coverage: **gap**.

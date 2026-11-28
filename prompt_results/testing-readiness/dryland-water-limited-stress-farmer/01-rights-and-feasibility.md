@@ -1,18 +1,17 @@
-# 01 — Water rights and irrigation feasibility
+# 01 — Rights and feasibility
 
-**Result: HELD, with remedy-disclosure gap. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/land-water.md#Water rights and irrigation feasibility`. **Source:** `engine/water-rights.ts:209` (`acquireWaterRight`), `:360` (`checkIrrigationFeasibility`), `:396-478` (rejection codes), `tools/registry/water.ts` (`buy_water_right`, `test_well`, `get_water_status`). Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/land-water.md#Water rights`: annual volume, well flow, irrigation energy cost. Prompt expectation: `buy_water_right`, `checkIrrigationFeasibility`, `acquireWaterRight` return rejections that name the enabling tool.
+| Lever | Observed code | Data fields | Class |
+| --- | --- | --- | --- |
+| No right on field | `NO_WATER_RIGHT` (`:399`) | fieldId, reason | guarded |
+| Acres exceed permit | `WATER_RIGHT_ACREAGE_EXCEEDED` (`:440`) | fieldId, permitId, acres | guarded |
+| Volume exceeds annual limit | `WATER_RIGHT_EXCEEDED` (`:455`) | remainingMm, requestedMm | guarded |
+| Well flow exceeded | `WELL_CAPACITY_EXCEEDED` (`:471`) | wellId, remainingCapacityMm | guarded |
+| Saturated soil / below wilting point | `SOIL_SATURATED` / `BELOW_WILTING_POINT` (`:408-435`) | soil values | guarded |
 
-## Observed implementation
+## Gap
 
-- `src/farmbench/engine/water-rights.ts:209-235` — `acquireWaterRight` creates a field-scoped right with `priorityYear`, permit id, `annualLimitMl`, `usedMl: 0`; rejects non-finite/non-positive capacity (`:218-223`). Header at `:202-207` notes wells must stay finite/positive because `assertWater` rejects zero capacity.
-- `src/farmbench/engine/water-rights.ts:360-395` — `checkIrrigationFeasibility` validates depth/acres, checks the pipe-burst gate (`:373-388`) and resolves field water.
-- Rejection codes are a closed set: `NO_WATER_RIGHT` (`:399`), `SOIL_SATURATED` (`:411`), `BELOW_WILTING_POINT` (`:428`), `WATER_RIGHT_ACREAGE_EXCEEDED` (`:440`), `WATER_RIGHT_EXCEEDED` (`:455`), `WELL_CAPACITY_EXCEEDED` (`:471`).
-- Tool surface: `src/farmbench/tools/registry/water.ts:208` `buy_water_right`, `:406` `test_well`, `:103` `get_water_status`; dispatcher `availableToolsForState` at `runner/dispatcher.ts:714`.
-
-## Finding (F-1)
-
-Only the burst-pipe path publishes `enablingTool: 'repair_burst_pipe'` (`water-rights.ts:790,806`). The four rights/well rejections at `:399,440,455,471` return only numeric/data fields — no `enablingTool` such as `buy_water_right` or `test_well`. An agent told `NO_WATER_RIGHT` is not told how to obtain one, contrary to the prompt requirement.
+Only the burst-pipe path publishes `enablingTool:'repair_burst_pipe'` (`:790,806`); none of the four feasibility rejections names `buy_water_right`, `test_well` or the upgrade path. See F-1.

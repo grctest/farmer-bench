@@ -1,11 +1,13 @@
 # Stage 3 — Nectar desiccation (drought-heat at bloom)
 
-**Intent.** A dry regime should cut honey gain toward zero by desiccating nectar (`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`).
+**Intent.** A dry regime should cut honey gain toward zero by desiccating nectar/forage (`lat.md/livestock.md#Apiary`, `lat.md/weather.md#Climate regimes`).
 
-**Source-verified chain.** `bees.ts#createApiarySystem:908-918` derives `droughtSeverity`: active `drought` event → 0.8, `climate.regime.kind === 'drought'` → 0.6, else a ≥14-day zero-precip streak → `min(0.7, dryStreakDays/30)`. That value enters `forageIndex` (`apiary-quality.ts#forageIndex:358`) at `bees.ts:1090-1098` and multiplies `nectarFlow` through `forageWeather` in `updateColony` (`bees.ts:1100-1124, 325-353`). The same `forageIndex` is recomputed at contract settlement (`bees.ts:1510-1519`) so drought also docks pollination fees. `droughtDesiccationFactor` (`:102-105`) is `max(0.3, 1 - 0.7*severity)`.
+**Source-verified chain [S].** `bees.ts#createApiarySystem:908-918` derives `droughtSeverity` (event 0.8 / drought regime 0.6 / ≥14-day dry streak ≤0.7) and passes it to `apiary-quality.ts#forageIndex:358` at both tick (`bees.ts:1090-1098`) and settlement (`bees.ts:1510-1518`). `forageIndex` multiplies by `droughtDesiccationFactor` (`:395`).
 
-**Runtime probe (pure functions).** `droughtDesiccationFactor(0.8)=0.44`, `(0.6)=0.58`; `forageIndex` clean=1.0, drought-0.8=0.44. Drought is live in both honey and fee paths.
+**Runtime probe [R].** Clean forage 1.0 → severity 0.8 gives 0.44, 0.6 gives 0.58, 1.0 gives 0.30 (`apiary-quality.ts:102-105` floor 0.3). Forage scale at settlement is floored at 0.4 (`bees.ts:1518`).
 
-**Finding (Medium).** The 0.3 floor means modeled drought removes at most ~56–66% of forage; honey falls to ~44–58% of clean, not "near zero" as the lens expects. With seed 1's catalog regime being `neutral` (stage 2), the drought severity there comes only from a rolled event or dry streak, not the regime. **Fix:** lower the floor (or raise severity) and assert the intended minimum in a calibrated test; align fallback regime mapping first.
+**Findings.**
+- **Medium (F34-04) [S]/[R]** — desiccation floors at ~0.44 of clean nectar for the strongest event severity, not near zero. **Fix:** lower the floor / raise effective severity and assert the intended minimum in a test.
+- **Medium (F34-05) [S]** — advisory `manage_bees action:forage` (`registry-livestock-bees-actions.ts:1513`) calls `forageIndex` without `droughtSeverity`, so the agent's pre-harvest reading disagrees with settlement. **Fix:** share one `forageIndexForState` helper across advisory, tick and settlement.
 
-**Verdict:** functional and consequential, but desiccation depth is calibrated shallow.
+**Resolved (verified):** drought reaches apiary honey gain and pollination settlement, not just crop yield — confirmed live at `bees.ts:1090`/`:1510`.

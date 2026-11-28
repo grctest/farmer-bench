@@ -2,38 +2,37 @@
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run).
 
 ## Scope
 
-Comparing timely, mistimed, repeated and omitted releases through yield, crop sale gates, cash, inventory and NAV over the fixed-seed 365-day horizon, reported separately from technical support.
+Compare timely, mistimed, repeated and omitted releases through yield, crop sale gates, cash, inventory and NAV over the fixed-seed horizon.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Spend | `releaseBeneficials` posts per-acre cost once and may consume one lot | source-verified |
-| Benefit channel | Reduced pest damage flows through `fieldPestQuality` to yield and crop value | source-verified |
-| Sale gates | Crop sale outlets consume persisted quality/lots | source-verified |
-| Durability | Active-only caps and unique ids support repeat cycles structurally | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are the posting/valuation authorities | source-verified |
-| Persona counterfactual | No beneficial-release lens is published; the reference-year baseline is dated evidence | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
+| Exposed | Release cost and quality factors published | source-verified |
+| Reachable | Purchase and quality paths live | source-verified |
+| Executed | Cash debit and suppression effects wired | source-verified |
+| Effective | Quality/yield/sale gates consume persisted release state | source-verified |
+| Observable | Status and observation disclose factors | source-verified |
+| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
+| Repeatable | Bounded records; no measured season run | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-A timely, crop-compatible release on a pressured field would raise yield more than its cost; a mistimed release would not.
+A timely release arm shows a positive NAV delta over an omitted-release control on a profitable fixed seed.
 
 ## Negative / guard path
 
-An omitted release stays neutral. No run measured any arm; seed 1 or generic reference profitability does not establish this persona's margin.
+**M-61-1** can overstate suppression measurement; **L-61-2** can overstate under-cover persistence. No persona profitability is claimed; the reference baseline is **committed-artifact** only.
 
 ## Exact source citations
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual; docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.

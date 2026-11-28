@@ -1,34 +1,25 @@
-# Step 6 — Validation (evidence attachment)
+# Step 6 — Validation
 
-All commands below were actually run (runtime-probed); no repository file was changed to make a gate pass.
+Replay and RNG isolation are green; the two whole-run comparability gates are red.
 
-```
-$ bun run golden             EXIT=0   (whole no-op run hash fixtures)
-$ bun run reference:check    EXIT=0   (scripted-year baseline)
-$ bun run catalog            EXIT=0
-$ bun run types              EXIT=0
-$ bun run lint               EXIT=0   (478 warnings, 3 infos)
-$ bun run arch               EXIT=0   (307 engine files)
-$ bun run orphans            EXIT=0   (491 layer files)
-$ bun run floating-promises  EXIT=0
-$ bun run cycles             EXIT=1   (71-module engine SCC)
-$ bun run check              EXIT=1   (file-size baseline drift, before cycles)
-$ ./node_modules/.bin/lat check
-                             EXIT=0   All checks passed in 33.0s
-$ bun test tests/unit/core/errors.test.ts tests/unit/rng-isolation.test.ts tests/unit/parallel-determinism.test.ts
-    10 pass, 0 fail (1.52s)
-```
+## Commands and results
 
-Repeated-seed probes (`bun -e`, seed `1`, two fresh processes each):
-```
-weather + 3 named streams:   diff empty; HASH ae2e9bd...df4af8b4 in both
-weather + market close + events: diff empty; HASH a237c8f0...3da0ed6c3e1cfc3 in both
-event-roll series at pYear=1: diff -q identical
-Full files: /tmp/opencode/det-run-{1,2}.txt, det-occ-{1,2}.txt, det-events{,-2}-{1,2}.txt
-```
+| Command | Result | Evidence |
+|---|---|---|
+| fixed-seed replay probe (seed `1`, 12 phases, twice) | PASS — 13 rows, 0 mismatches | runtime-probed |
+| `bun test tests/unit/rng-isolation.test.ts` | 4 pass, 0 fail | runtime-probed |
+| `bun test tests/unit/parallel-determinism.test.ts` | 2 pass, 0 fail | runtime-probed |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass, 0 fail | runtime-probed |
+| `bun run golden` | FAIL — catalog hash expected `e0adb84b…`, received `408500d4…` | runtime-probed |
+| `bun run reference:check` | FAIL — seed 2 hash/NAV/profit + doc figure drift | runtime-probed |
+| `bun run check` | FAIL at `file-size` | runtime-probed |
 
-## Limits
+## Proposed validation order
 
-- A full 1,460-tick deterministic-vs-parallel parity run was not executed here; the existing `parallel-determinism` unit test was run and passed, but no new whole-season trace was collected.
-- No live provider was contacted; only deterministic in-process engine functions and fixed seed `1` were used.
-- `bun run check` could not be made green without modifying forbidden files.
+1. Replace the `localeCompare` tie-break (D1) and add a code-unit tie assertion.
+2. Decide and apply the CLI default-seed change (D2) with operator sign-off.
+3. Review the catalog-hash change behind the golden drift (D4) and regenerate fixtures with the golden-update trailer and comparability note if the physics change is intended.
+4. Review the seed-2 reference drift (D3) before regenerating the baseline.
+5. Re-run repeated fixed-seed runs, `bun run reference:check`, golden, determinism tests, and `bun run check`.
+
+Do not update `tests/golden/**` or the reference-year baseline without the project's golden-update trailer and comparability note.

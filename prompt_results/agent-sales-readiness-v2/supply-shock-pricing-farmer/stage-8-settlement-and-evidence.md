@@ -1,26 +1,19 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — supply-shock-pricing farmer
 
-REAL CASH EFFECT, but published lens evidence is a proxy..
+**Status: REAL CASH EFFECT, but the published proof is a spot-price proxy.**
 
 ## What works
+- Supply-shock re-quotes and rationing change real cash: `engine/input-market.ts:687-748` raises unit price and reduces fill quantity, and the order posts a ledger entry; `revalidateSupplyShockExposure` refunds reduced deliveries at `supply-shocks.ts:449-460` with a real `cash` debit. (**source-verified**)
+- `get_input_market` exposes `activeShocks` and re-quotes before the sale, so the edge is observable. (**source-verified**)
+- Committed artifact: lens row `supply-shock-pricing-farmer` seed 3, metric cash, `deltaCents: 13948`, `pass:true`. (**committed-artifact**)
 
-- Rationing refunds post to `cash`/`prepaid_expenses` and resync `finance.cashCents` (`supply-shocks.ts:449-499`); input cost shocks change order cost and NAV through the ledger.
-- Committed artifact: seed 3 lens `supply-shock-pricing-farmer` cash delta +13,948c, `pass: true` (`docs/reference/scripted-year-baseline.json` lensCounterfactuals).
+## Broken / missing
+- The lens proof is a corn spot-price counterfactual, not a supply-shock counterfactual: `marketLens('supply-shock-pricing-farmer','market.corn price',560,300,...)` transforms market price and runs `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1061-1064`). It is not wrapped in `proxyLens`, so the artifact publishes `pass:true` without `proxy:true`. A zero-shock engine would pass the same gate. (**source-verified** + **committed-artifact**)
+- No full dispatcher probe was run this sweep (no bun), so the season-level cash effect is established by source caller chains plus pure-function probes, not by a fresh 365-day run. (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- That lens is `marketLens(...)` with `market.corn price` 560 vs 300 and `sell_spot` steps — it never rolls a shock or reads a shock record (`runner/lifecycle-drivers-environmental.ts:630-655,1061-1064`); the artifact row has no `proxy` flag.
-- Seed 1 scripted year is −20,105,289c and unprofitable (`README.md:3-5`; artifact attempts[0]); no shock-led driver exists.
-
-## How to fix
-
-- Add a shock-led counterfactual that calls `advanceSupplyShocks`/`placeInputOrder` in both arms, assert a signed cash delta, and flag spot-price lanes `proxy: true`.
+## Fix
+- Add a shock-led paired lens (careful revalidates an active fuel/fertilizer shock vs control without it) on a profitable seed, mark it with `proxy:true` only if the lane remains a proxy, and regenerate the reference artifact through `bun run reference:year`.
 
 ## Evidence
-
-- Source-verified: `supply-shocks.ts:449-499`; `runner/lifecycle-drivers-environmental.ts:630-655,1061-1064,199-200,224-244`; `README.md:3-5`; committed artifact lens row.
-- Source-verified: Runtime-probe limitation: full dispatcher probe not run (see verification.md).
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- `engine/supply-shocks.ts#revalidateSupplyShockExposure` (refund posting) and `#createSupplyShockSystem` (live caller); `src/farmbench/runner/lifecycle-drivers-environmental.ts#marketLens` + lens row at `:1061`; artifact `docs/reference/scripted-year-baseline.json#lensCounterfactuals`.
+- Design anchor: `lat.md/validity.md`, `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`.

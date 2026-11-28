@@ -1,23 +1,37 @@
-# Stage 5 — Best and worst field conditions (`flower_cutter`)
+# Stage 5: Best and worst field conditions — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Trafficability, bloom stage, weather and cooler state reach the work-order gates; wear and rate use persisted condition.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools/systems | Weather/soil observations (`get_field_status`, `get_observation`) plus machinery/scheduler tick systems. |
-| Engine | `weatherWearMultiplier` mud/frozen/forced factors (`machinery.ts:152-175`); `machineWorkRateFactor` scales progress by persisted condition (`:286-293`); `machineGrounded` < 40 (`:578-580`); `workWindowForDay`/`assessWorkWindow` smoke/lightning/trafficability (`work-windows.ts`); `flowerHarvestReady` requires flowering stage + catalog cut window + remaining cuts (`flower-contract.ts:113-145`). |
-| Scheduler/Night | Grounded machines and trafficability-blocked fields pause orders with `advance_one_day`/`install_tile` enabling tools (`machinery-system.ts:280-293`; `scheduler/index.ts:830-850`). |
-| State/invariants | Soil water/temperature, stand stage, cutter condition persisted. |
-| Observation/alert | `buildObservation` publishes work-window alerts, field forecasts, per-machine condition and cut-window/stage views (`observe.ts`, `observe-views.ts`, `work-windows.ts#workWindowAlerts`). |
-| Ledger/NAV | Weather damage changes condition → resale once; no cash at observation. |
-| Symbols | `machinery.ts#weatherWearMultiplier/#machineWorkRateFactor/#machineGrounded`; `flower-contract.ts#flowerHarvestReady`; `weather.ts#weatherForField`; `work-windows.ts#assessWorkWindow`. |
-
+| Public readouts | `get_field_status`, `get_weather_forecast`, `get_machinery_status`, `buildObservation`. |
+| Handler | `machine-capability.ts` trafficability gate; `machinery.ts#weatherWearMultiplier`, `#machineGrounded`, `#machineWorkRateFactor`. |
+| Engine mutation | Wear multiplier and rate factor persist on the machine; rain/bloom damage flows into cut grade. |
+| Night caller | Daily wear and weather pass. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Persisted condition used by wear/rate/grounding | source-verified | Helpers read machine state, not caller labels. |
-| Bloom stage, rain risk and trafficability reach observation before commitment | source-verified | `flowerHarvestReady` gates completion and observation publishes stage/forecast/work-window views. |
-| Cut outside window consequential | source-verified | Completion re-checks `flowerHarvestReady` (`flower-contract.ts:130-145`); a booked order cannot settle after the window closes. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Weather/grounded gates use persisted state | source-verified | engine/machinery.ts#weatherWearMultiplier, #machineGrounded | present |
+| Condition scales cut rate | source-verified | engine/machinery.ts#machineWorkRateFactor | present |
+| Bloom/cooler facts reach observation | source-verified | engine/observe.ts#buildObservation | present |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — a dry trafficable bloom block inside a cut window settles a cut; negative — mud/frost or closed window pauses/refuses with an enabling tool and no grade mutation.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

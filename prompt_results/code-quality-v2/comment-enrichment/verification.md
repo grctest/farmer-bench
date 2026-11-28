@@ -1,31 +1,18 @@
-# Verification — comment enrichment
+# Verification ledger — comment enrichment
 
-## Environment
+All commands read-only, run 2026-11-28 against the current worktree.
 
-`bun`: MISSING. `node`: v26.13.1. `typescript`: 6.0.3 (from `node_modules`). `lat` CLI available at `node_modules/.bin/lat`. `git status --short`: clean before and after the audit.
+| # | Command / method | Outcome | Evidence label |
+|---|---|---|---|
+| 1 | `node_modules/.bin/tsc --noEmit` | exit 0 | runtime-probed |
+| 2 | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| 3 | `node_modules/.bin/lat check` | All checks passed, exit 0 | runtime-probed |
+| 4 | `lat_check` tool | "Check failed"; CLI authoritative | runtime-probed |
+| 5 | `command -v bun` | not found | runtime-probed |
+| 6 | `bun run check / lint / types` | NOT RUN (no bun) | blocker |
+| 7 | JSDoc scan (618 files) | 11,251 blocks; 1,085 candidates | runtime-probed |
+| 8 | Verbatim restatement grep | 11 exact examples in 8 files | source-verified |
+| 9 | Anchor comment inspection (8 symbols) | 6 intent blocks intact; `parseRulesetId` newly enriched; its `@lat:` still absent | source-verified |
+| 10 | `lat.md/code-quality-improvements.md:51` | triage recorded as not applied | committed-artifact |
 
-## Runtime-probed (read-only)
-
-```
-$ ./node_modules/.bin/lat check
-All checks passed in 29.7s
-(exit 0)
-
-$ ./node_modules/.bin/tsc --noEmit
-(exit 0, no output)
-
-$ ./node_modules/.bin/biome check src tests scripts
-(exit 0; 464 warning lines; representative:
- src/farmbench/engine/automation-assets.ts:155 lint/suspicious/noShadow
- src/farmbench/engine/beneficials.ts:138 lint/suspicious/noShadow)
-```
-
-Biome's `noShadow` is configured as a warning in `biome.json`, so exit 0 is the expected result; these warnings pre-date this audit and are not findings of it.
-
-## Static scan
-
-616 `.ts` files parsed with the TypeScript compiler API; 440 leading comments matched the restatement heuristic (first sentence ≤45 chars and name-equivalent); 740 `@lat:` comments across the same tree. Each example cited in the deliverables was opened in source, not inferred from the scan alone.
-
-## Not run
-
-`bun run lint`, `bun run types`, `bun run check`, `bun test`, `bun run reference:check`, all CLI probes. No live model provider was invoked, and no seed-dependent reproduction was performed. No repository file was modified, so there is no post-refactor state to verify; the command ledger above is the baseline for the future implementation pass.
+No file was edited outside `prompt_results/code-quality-v2/comment-enrichment/`. No live model provider invoked; fixed seed `--seed 1`.

@@ -1,62 +1,68 @@
 # Findings and fixes — frost-chain farmer
 
-Source-first v2 re-audit. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes I actually ran with Node 26 type-stripping (no `bun`). No live provider; no source/`lat.md/`/golden/reference changes.
+Source-first v2 re-audit against the **current** source. `[source-verified]` = current-tree file/symbol evidence; `[runtime-probed]` = probes executed with Node 26 type-stripping (no `bun`); `[committed-artifact]` = checked-in reference file. No live provider; no source/`lat.md/`/golden/reference changes. Findings that no longer reproduce are explicitly marked **RESOLVED** in the last section.
 
 ## Summary table
 
-| ID | Severity | Finding | Stages |
-|---|---|---|---|
-| C-01 | **Critical** | No frost event and no tender-condition day after run day 31 on seed `"1"`; the chain is dormant in the example year. | 2–7 |
-| C-02 | **High** | Arming has no forecast lead time: it uses same-day tMin and targets the same day despite the "next night" description. | 5 |
-| C-03 | **High** | Harvest-grade gate omits the structural buffer that the planting gate and stand kill apply. | 4 |
-| C-04 | **High** | No protection capacity bound; any number of fields can be armed with enough cash. | 6 |
-| C-05 | Medium-High | Three inconsistent tender/hardiness tables across `water-rights.ts`, `weather.ts`, `agronomy.ts`. | 1–3 |
-| C-06 | Medium-High | Frost grade is a value haircut, not a visible grade downgrade; `frostDamagePct` absent from harvest report. | 4, 6 |
-| C-07 | High | All seeds unprofitable; counterfactual is a 160-vs-55 bu/ac injection. | 7 |
+| ID | Severity | Finding | Status | Stages |
+|---|---|---|---|---|
+| C-01 | **Critical** | Frost unreachable | OPEN | 2-7 |
+| C-02 | **High** | Arming has no forecast lead time | OPEN | 5 |
+| C-03 | **High** | Harvest gate ignores the buffer | OPEN | 4 |
+| C-04 | **High** | No protection capacity bound | OPEN | 6 |
+| C-05 | **Medium-High** | Inconsistent tender/hardiness tables | OPEN | 1-3 |
+| C-06 | **Medium** | Grade haircut only | OPEN | 4,6 |
+| C-07 | **High** | Proxy profit | OPEN | 7 |
 
-## C-01 — Critical — frost unreachable
+## C-01 — Critical — Frost unreachable (OPEN)
 
-- **Evidence [runtime-probed]:** 0 frost events from the seed-1 catalog roll; tMin ≤ 2 only run days 1–31; no day 131–273 below −2.2 °C. [source-verified] `events.ts` catalog roll, `calibrated-weather.ts:330-335` late-frost band, `agronomy-field-weather.ts:104-114`.
-- **Fix:** add a fixed-seed frost scenario/`arm_frost_event` so a cold night inside the growing window exercises kill, grade and arming.
+- **Evidence [runtime-probed]:** 0 frost events on seed "1"; tMin ≤ 2 only run days 1–31; no day 131–273 below −2.2 °C. [source-verified] frost catalog roll, late-frost band, tender-condition gate.
+- **Why it blocks:** The whole chain is dormant in the example year.
+- **Fix:** Add a fixed-seed frost scenario/`arm_frost_event` so a cold night inside the growing window exercises kill, grade and arming.
 
-## C-02 — High — no arming lead time
+## C-02 — High — Arming has no forecast lead time (OPEN)
 
-- **Evidence [source-verified]:** `registry/water-operations.ts:56` uses `dailyWeather(seed, state.clock.day).tMinC`; `water-operations.ts:281,300-301` sets `targetDay = clock.day`; resolution reads `dailyWeather(seed, clock.day).tMinC` (`:343`) — despite the tool description at `registry/water-operations.ts:38`.
-- **Fix:** accept `targetDay` and forecast `forecastMinC`, arm for the next night, resolve against the target night; keep the stronger-guard invariant.
+- **Evidence [source-verified]:** `armFrostProtection` uses `dailyWeather(seed, clock.day).tMinC` (`water-operations.ts:218`) and sets `targetDay = clock.day` (`:301`); resolution reads same-day weather (`:343`).
+- **Why it blocks:** The agent cannot arm ahead of a cold night as the tool description promises.
+- **Fix:** Accept `targetDay`/`forecastMinC`, arm for the next night, resolve against the target night.
 
-## C-03 — High — harvest gate ignores buffer
+## C-03 — High — Harvest gate ignores the buffer (OPEN)
 
-- **Evidence [source-verified]:** `frostHarvestGate` accepts `protectedBufferC` (`weather.ts:1207`) but both call sites omit it (`registry-work-order-harvest.ts:442-448`, `registry-work-orders.ts:449-452`), while `agronomy.ts:1344-1351` and `registry-work-order-planting.ts:1174-1178` apply `frostBufferC`.
-- **Fix:** pass `frostBufferC(field)` at both harvest call sites; band-test protected vs uncovered.
+- **Evidence [source-verified]:** `frostHarvestGate` accepts `protectedBufferC` (`weather.ts:1203`) but `registry-work-order-harvest.ts:442-448` and `registry-work-orders.ts:449-452` omit it, while plant/kill apply `frostBufferC`.
+- **Why it blocks:** A protected field is still graded as exposed at harvest.
+- **Fix:** Pass `frostBufferC(field)` at both harvest call sites; band-test protected vs uncovered.
 
-## C-04 — High — no capacity bound
+## C-04 — High — No protection capacity bound (OPEN)
 
-- **Evidence [source-verified]:** no `MAX_FROST_ARMS` in `src/**`; `armFrostProtection` checks only `ALREADY_CONTAINED` and cash (`water-operations.ts:282-294`).
-- **Fix:** publish and enforce a per-night arm capacity with a `CAPACITY_EXCEEDED` code and observation field.
+- **Evidence [source-verified]:** No `MAX_FROST_ARMS` in `src/**`; `armFrostProtection` checks only `ALREADY_CONTAINED` and cash (`water-operations.ts:282-294`).
+- **Why it blocks:** Any number of fields can be armed with enough cash; capacity is not a decision.
+- **Fix:** Publish and enforce a per-night arm capacity with a `CAPACITY_EXCEEDED` code and observation field.
 
-## C-05 — Medium-High — inconsistent tables
+## C-05 — Medium-High — Inconsistent tender/hardiness tables (OPEN)
 
-- **Evidence [source-verified]:** `water-rights.ts:866-874` (7 tender crops), `weather.ts:45-52` (5), `agronomy.ts#hardinessThresholdC:211-225` (third scheme).
-- **Fix:** one exported tender/hardiness table consumed everywhere.
+- **Evidence [source-verified]:** `water-rights.ts:866-874` (7 tender crops), `weather.ts:45-52` (5), `agronomy.ts#hardinessThresholdC:212` (third scheme).
+- **Why it blocks:** Gating and kill disagree on which crops are tender.
+- **Fix:** One exported tender/hardiness table consumed everywhere.
 
-## C-06 — Medium — grade haircut only
+## C-06 — Medium — Grade haircut only (OPEN)
 
-- **Evidence [source-verified]:** `frostQualityRisk` multiplies value (`crop-completion.ts:2116-2120,2167`) but `grade` is derived from moisture/test weight (`:2230-2244`); `frostDamagePct` is not in the harvest report (`:2250-2256`).
-- **Fix:** add a frost grade band and report the factor.
+- **Evidence [source-verified]:** `frostQualityRisk` multiplies value (`crop-completion.ts:2116-2120,2167`) but grade derives from moisture/test weight (`:2230-2244`); `frostDamagePct` absent from harvest report.
+- **Why it blocks:** No visible grade downgrade or attribution.
+- **Fix:** Add a frost grade band and report the factor.
 
-## C-07 — High — proxy profit
+## C-07 — High — Proxy profit (OPEN)
 
-- **Evidence [runtime-probed from artifact]:** seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812¢, all `profitable:false`. [source-verified] `cropLens('frost-chain-farmer', ..., 160, 55, ['frost-free','frosted'])` (`lifecycle-drivers-environmental.ts:767-770`) → `cropTransform:272-304`.
-- **Fix:** real armed-vs-unarmed driver and NAV band; seed floor.
+- **Evidence [committed-artifact]:** Seeds 1/2/3 all `profitable:false`; `cropLens("frost-chain-farmer", …, 160, 55, …)` (`runner/lifecycle-drivers-environmental.ts:767-770`).
+- **Why it blocks:** No fixed-seed reward for correct chaining.
+- **Fix:** Real armed-vs-unarmed driver and NAV band; seed floor.
+## Previously reported — now resolved (verified in current source)
 
-## Resolved since the prior audit
-
-- Chill/frost survival is now persisted and cannot be overwritten by a weaker guard (`water-operations.ts:333-343`).
-- Harvest override risk is priced into lot value (`crop-completion.ts:2116-2168`), and the planting gate applies the structural buffer (`registry-work-order-planting.ts:1174-1178`).
+- Chill/frost survival is persisted and cannot be overwritten by a weaker guard (`water-operations.ts:333-343`).
+- Harvest override risk is priced into lot value (`crop-completion.ts:2116-2168`) and the planting gate applies the structural buffer (`registry-work-order-planting.ts:1174-1178`).
 - Three distinct structure buffers are real and bounded (`protected-cultivation.ts:83-96`).
 
 ## Recommended fix order
 
-1. **C-01** — make frost fire; **C-07** real counterfactual and seed floor.
-2. **C-02, C-03, C-04** — forecast arming, buffer at harvest, capacity bound.
-3. **C-05, C-06** — unify tables, visible grade and attribution.
+1. C-01 — make frost fire; C-07 — real counterfactual and seed floor.
+2. C-02, C-03, C-04 — forecast arming, buffer at harvest, capacity bound.
+3. C-05, C-06 — unify tables, visible grade and attribution.

@@ -1,44 +1,50 @@
 # Findings and fixes: Sorghum (millet) (`sorghum`)
 
 Severity rubric: Critical (core-loop blocker/state corruption/money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localised schema/document/helper drift).
-Every finding is source-verified; no finding depends on a runtime probe that was not run.
+Every current finding is **source-verified** against the checked-out source; no finding depends on a runtime probe that was not run. Items previously reported but now fixed are listed at the end and are not counted as current findings.
 
-## F-SOR-01 - Prompt premise "no WATER_STRESS_KY entry / generic fallback" is stale
-
-**Severity**: High. **Evidence class**: source-verified.
-
-**Evidence**: src/farmbench/engine/yield.ts#WATER_STRESS_KY now has an explicit sorghum entry { overall: 0.65 } with a comment that it replaces an emergent fallback; waterStressCropIdFor maps sorghum explicitly. The drought hedge is shallower than corn (1.3 overall / 1.5 VT_R1) but is no longer a "missing entry".
-
-**Fix**: Update the prompt/design docs to describe the explicit 0.65 Ky entry and re-derive the drought-hedge thesis from that constant.
-
-**Regression scenarios**: Positive: an ET deficit cuts sorghum yield by 0.65x the corn response. Negative: a forged sorghum-specific Ky of 1.5 is never read.
-
-## F-SOR-02 - US No. 1 grade unreachable at the 56 lb/bu sorghum band
+## F-SOR-02 - US No.1 grade unreachable at the 56 lb/bu sorghum band
 
 **Severity**: Medium. **Evidence class**: source-verified.
 
-**Evidence**: src/farmbench/engine/harvest.ts#harvestGrade US No. 1 threshold >=58; src/farmbench/engine/crop-quality.ts#grainTestWeightBand returns published.max=56 and min=56 for sorghum.
+**Evidence**: harvest.ts#harvestGrade hardcodes US No.1 at >=58 lb/bu; crop-quality.ts#grainTestWeightBand returns published.max=min=56 for sorghum.
 
-**Fix**: Publish a sorghum-specific grade ladder or compare test weight against the crop band instead of the corn/soy 58/54 thresholds.
+**Fix**: Normalise the realized test weight to the crop band or give sorghum a published top grade in harvestGrade/grainTestWeightBand.
 
-**Regression scenarios**: Positive: clean sorghum at 56 lb/bu earns the top published grade. Negative: sub-band sorghum is docked.
+**Regression scenarios**:
+
+- Positive: a high-quality sorghum lot at 56 lb/bu reaches its top published grade
+- Negative: a light lot below the crop floor is still docked
 
 ## F-SOR-03 - Jul 5 planting to maturity before frost not runtime-probed
 
 **Severity**: Low. **Evidence class**: source-verified.
 
-**Evidence**: Source arithmetic: FINAL_PLANTING_DAYS.sorghum=170; gdd target 1,300 at 10 C base; harvest window closes Oct 31. No fixed-seed dispatcher probe was run, so terminal-state reachability is not established.
+**Evidence**: FINAL_PLANTING_DAYS.sorghum=170; 1,300 GDD at a 10 C base; harvest closes Oct 31. No fixed-seed dispatcher probe was run.
 
-**Fix**: Run an authorised fixed-seed probe planting on day 186 (Jul 5) and assert stand.mature before the Oct 31 harvest end.
+**Fix**: Run an authorised fixed-seed playthrough asserting a mature stand before first frost.
 
-**Regression scenarios**: Positive: late-Jul planting matures and is sellable. Negative: an even later planting is voided and does not mint a lot.
+**Regression scenarios**:
+
+- Positive: a Jul 5 planting reaches mature within the horizon
+- Negative: a post-day-170 planting voids coverage and misses maturity
 
 ## F-SOR-04 - Advertised stress helpers are advisory without production callers
 
 **Severity**: Low. **Evidence class**: source-verified.
 
-**Evidence**: src/farmbench/engine/yield.ts#waterStressFactor and src/farmbench/engine/timing-curves.ts#lodgingLossFactor have no live caller (lat.md/crops.md confirms advisory); live ET Ky path is etDeficitYieldFactor.
+**Evidence**: yield.ts#waterStressFactor and timing-curves.ts#lodgingLossFactor have no production caller; the live ET-Ky path is etDeficitYieldFactor.
 
-**Fix**: Mark advisory or remove from the cited surface.
+**Fix**: Wire the named helpers into the live path or mark them deprecated in the public schema/docs.
 
-**Regression scenarios**: Positive: removing the alias leaves settlement unchanged. Negative: live ET deficit still moves yield through WATER_STRESS_KY.
+**Regression scenarios**:
+
+- Positive: response identical whether the helper is called or not
+- Negative: removing the helper does not change settlement
+
+## Now-fixed items (removed from the current finding count)
+
+- F-SOR-01: Prompt premise 'no WATER_STRESS_KY entry / generic fallback' is stale — RESOLVED — **fixed at current source**: yield.ts#WATER_STRESS_KY.sorghum={overall:0.65} with a comment that it replaces an emergent fallback; waterStressCropIdFor maps sorghum explicitly and waterStressStageFor returns 'overall' for every stage. The hedge is shallower than corn's 1.3/1.5.
+- The prompt's 'no WATER_STRESS_KY entry / generic fallback' premise is resolved by an explicit shallow sorghum Ky (yield.ts#WATER_STRESS_KY.sorghum={overall:0.65}).
+- Sorghum grain-handling profile (56 lb/bu calibrated band, 13-14% ideal, 13-13.5% safe) is present and clamped in grainTestWeightBand.
+- Header scope for sorghum is explicitly covered by the corn header (scheduler/machine-capability.ts#headerCoversCrop).

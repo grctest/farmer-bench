@@ -1,64 +1,85 @@
-# Findings and fixes — traceability-chain-audit farmer
+# Findings and fixes — 26-traceability-chain-audit-farmer
 
-Severity-ranked, source-verified findings for the lot lineage and custody records should reduce sale risk and rejection lens. Every cited symbol was opened in current source and its live-caller chain traced across `src/`. No live model provider was used. Runtime claims are labelled as executed probes; committed-artifact claims are labelled as such.
+Severity-ranked findings for the lens: Lot lineage and custody records should reduce sale risk and rejection.
+
+Every cited symbol was opened in the current tree during this re-run and its live-caller chain traced, except where the evidence label says otherwise.
+
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
 
 ## Verdict
 
-**MOSTLY WORKS — lineage is a real sale gate and residue coupling is live; the persona's published counterfactual injects a synthetic NAV credit, and the prompt's cited symbol path is stale.**
+**MOSTLY WORKS** — Lineage is a real sale gate and residue coupling is live. The per-lot observation gap is now fixed; what remains are a synthetic NAV-credit counterfactual, a stale prompt citation, and a stale lat.md producer claim.
 
 ## Summary table
 
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F-01 | **Medium** | Published counterfactual injects a synthetic traceability credit | 8 |
-| F-02 | **Medium** | Prompt cites a stale path for residueTestOutcome | 5 |
-| F-03 | **Low** | Per-lot traceability not surfaced in sales observation | 1 |
-| F-04 | **Low** | lat.md claims traceability credit has no producer (stale doc) | 8 |
-| F-05 | **Info (works)** | Lineage gates and report readers verified | 2, 3, 4, 5, 6, 7 |
+| ID | Severity | Status | Finding | Stage | Evidence |
+|---|---|---|---|---|---|
+| F-01 | Medium | OPEN | Published counterfactual injects a synthetic traceability credit | 8 | committed-artifact + source-verified |
+| F-02 | Medium | OPEN (prompt citation) | Prompt cites a stale path for `residueTestOutcome` | 5 | source-verified |
+| F-03 | Low | FIXED SINCE PRIOR AUDIT | Per-lot traceability not surfaced in sales observation | 1 | source-verified |
+| F-04 | Low | OPEN (documentation) | lat.md claims the traceability credit has no producer (stale doc) | 8 | source-verified |
+| F-05 | Info (works) | WORKS | Lineage gates and report readers verified | 2,3,4,5,6,7 | source-verified |
 
 ---
 
-## F-01 — Medium — Published counterfactual injects a synthetic traceability credit
+### F-01 — Medium — Published counterfactual injects a synthetic traceability credit
 
-- **Evidence:** `lifecycle-drivers-environmental.ts#verificationLens:561-576` sets `verification.traceabilityCreditCents` to 60,000/0; committed seed-3 artifact `deltaCents=60000`. No `recordChainAudit`, `traceabilityComplete` or residue draw is involved.
-- **Stage:** 8
+- **Status:** OPEN
+- **Evidence label:** committed-artifact + source-verified
+- **Stages:** 8
+- **Observation:** `lifecycle-drivers-environmental.ts#verificationLens:1202-1209` sets `verification.traceabilityCreditCents` to 60000/0. Committed artifact lens 26: seed 3, metric nav, deltaCents 60000, `pass:true`. No `recordChainAudit`/`traceabilityComplete` draw is involved.
 - **Fix:** Drive the lane from real chain-audit evidence and publish the seed-1 NAV/cash delta.
 
-## F-02 — Medium — Prompt cites a stale path for residueTestOutcome
+### F-02 — Medium — Prompt cites a stale path for `residueTestOutcome`
 
-- **Evidence:** `residueTestOutcome` is in `engine/food-safety.ts:132`; the livestock sale handler calls `residueTestAcrossLots` (`registry-livestock-sales.ts:631`). No `residueTestOutcome` definition exists in `registry-livestock-sales.ts`.
-- **Stage:** 5
-- **Fix:** Update the citation; no code change required.
+- **Status:** OPEN (prompt citation)
+- **Evidence label:** source-verified
+- **Stages:** 5
+- **Observation:** `residueTestOutcome` is defined in `engine/food-safety.ts:132` with live callers at `:254`, `:476` and `tools/registry/food-safety-residue-lab.ts:128`. The prompt's `tools/livestock/registry-livestock-sales.ts#residueTestOutcome` path does not define it; that handler calls `residueTestAcrossLots`.
+- **Fix:** Correct the citation; no source change required.
 
-## F-03 — Low — Per-lot traceability not surfaced in sales observation
+### F-03 — Low — Per-lot traceability not surfaced in sales observation
 
-- **Evidence:** `observe.ts:1414` declares `traceable` on `SaleableLotObservation`, but the builder at `observe-views.ts:619-640` does not populate it.
-- **Stage:** 1
-- **Fix:** Populate `traceable` and `traceabilityLotId` from `food-safety.ts#traceabilityComplete`.
+- **Status:** FIXED SINCE PRIOR AUDIT
+- **Evidence label:** source-verified
+- **Stages:** 1
+- **Observation:** `observe-views.ts:678-679` now sets `traceable: traceabilityComplete(lot)` and `provenanceLotId: traceabilityLotId(lot)` on `saleableLots`; chain records are surfaced at `:960`. Removed from open findings.
+- **Fix:** None; retain regression coverage.
 
-## F-04 — Low — lat.md claims traceability credit has no producer (stale doc)
+### F-04 — Low — lat.md claims the traceability credit has no producer (stale doc)
 
-- **Evidence:** `lat.md/scoring.md` says the verification bucket has no producer; `engine/verification.ts:735` writes `traceabilityCreditCents` from `cleanAuditCreditCents`, and scoring neutralizes it after `creditSettlementYearIndex` (`scoring.ts:466-475`).
-- **Stage:** 8
-- **Fix:** Update the doc to name the real producer and settlement gate.
+- **Status:** OPEN (documentation)
+- **Evidence label:** source-verified
+- **Stages:** 8
+- **Observation:** `lat.md/scoring.md:27` still states the traceability seam has 'no producer yet', while `engine/verification.ts:737-741` writes `traceabilityCreditCents` from `cleanAuditCreditCents` and `scoring.ts:466-470,510` consumes it. This audit did not modify lat.md.
+- **Fix:** Update `lat.md/scoring.md` to name the real producer and settlement gate.
 
-## F-05 — Info (works) — Lineage gates and report readers verified
+### F-05 — Info (works) — Lineage gates and report readers verified
 
-- **Evidence:** `recordChainAudit:115`, `chainAuditReport:37`, `traceabilityComplete:310`, `residueTestAcrossLots:254` with 20% untraceable foreign-matter risk, `neighbourSaleBlock:334`, enabling tools at `registry-livestock-sales.ts:604` and `food-safety.ts:461`.
-- **Stage:** 2, 3, 4, 5, 6, 7
+- **Status:** WORKS
+- **Evidence label:** source-verified
+- **Stages:** 2,3,4,5,6,7
+- **Observation:** `recordChainAudit:115`, `chainAuditReport:37`, `traceabilityComplete:310`, `residueTestAcrossLots:254` (20% untraceable foreign-matter risk) and `neighbourSaleBlock:334` are live with enabling tools; Caller-supplied prices are rejected at the sale handlers (`PRODUCT_PRICE_ARGS` / explicit `INVALID_SALE` branches), so the engine-derived quote is authoritative.
 - **Fix:** No change.
 
+## Now-fixed / resolved since the prior audit
 
-## Verified working (no fix required)
+- **Per-lot traceability observation fixed (former F-03):** `observe-views.ts:678-679` now populates `traceable` and `provenanceLotId` from the food-safety helpers, and chain records are surfaced at `:960`. This finding is removed from the open list.
 
-`recordChainAudit`, `chainAuditReport` and `traceabilityComplete` are live. Chain completeness blocks residue-tested sales and neighbour sales; lineage changes the seeded residue outcome; failed tests post fines and dock buyer standing. Enabling tools are published for remediation. Caller-supplied prices remain rejected by the sale handlers.
+## Probe method and limits (re-run)
 
-## Probe method and limits
+**Runtime probe: not re-executed.** The prior audit ran the CLI from a byte-identical snapshot at `/tmp/opencode/runroot` because the workspace mount returned `EIO`; in this re-run `bun` is not installed (`bun: command not found`) and no snapshot exists. All mechanic-level claims below are therefore **source-verified** against the current tree, and all published lens deltas are **committed-artifact** reads of `docs/reference/scripted-year-baseline.json`. Where the prior probe's numbers agree with the committed artifact (seed-1 `profitCents=-20,105,289`, `navCents=15,075,711`, three unprofitable seeds), they are reported as corroborated artifact values, not as fresh runtime evidence.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases.
+**Committed artifact read this run:** `lensCounterfactuals` holds 120 entries; the eight persona lenses for prompts 21–28 remain on seed 3 with the same synthetic seams and `pass:true` as before. `mechanicScenarios` was inspected for the persona-named scenarios (see findings).
 
-**Artifact-backed only (not runtime-probed here).** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` is committed evidence produced by `src/farmbench/runner/scenario-library.ts#runAllLensCounterfactuals`; it is replayed by `bun run reference:check` but was not re-executed by this audit.
+**Blocker:** no fresh dispatcher observation of animal-product, certification-failure, IP, traceability, reputation-default or NAV-liquidation sales was possible; those mechanics are verified by source call chains only.
 
-## Blockers
+## Verification boundary
 
-No live model was used; runtime evidence came from a byte-identical local snapshot due to mount EIO. The seed-1 year is crop-only, so no traced/untraced cash comparison was observed; the committed lens delta is seed 3 and seam-injected.
+Findings marked WORKS were re-traced to live callers in current `src/` on this run. Open findings were re-confirmed against current source or the committed artifact; none was carried forward purely on the basis of the prior document. Findings removed from the open list are recorded above with the current-source line that resolved them.

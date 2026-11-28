@@ -1,18 +1,20 @@
-# 06 — Recovery and unlock
+# 06 — Recovery and tool unlock
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/community-welfare.md#Owner wellbeing`. **Source:** `engine/labor-system.ts:479-488` (remaining-day decrement), `engine/wellbeing-system.ts:495-520` (`ownerRecoveryGuidance`), `engine/owner-health.ts:34`, `runner/dispatcher.ts:1101-1117`. Evidence `S`,`R`.
 
-## Design intent
+## Attempts
 
-Prompt expectation: `OWNER_IMMOBILE_DAYS` then convalescence, then owner tools unlock deterministically without an infinite block.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| `OWNER_IMMOBILE_DAYS` elapse | owner stays unavailable for the severity window (`{1:4,2:14,3:30}`) | guarded |
+| Convalescence | `labor-system.ts:479-488` decrements `recoveryDaysRemaining` and clears the block at 0 | guarded |
+| Deterministic unlock | `isOwnerUnavailable` false when seam cleared; dispatcher no longer finds the capability blocked | guarded |
+| Infinite block | none found — countdown is bounded by severity constants | guarded |
 
-## Observed implementation
+## Known discrepancy (partial fix)
 
-- `src/farmbench/engine/wellbeing-system.ts:366-377` — immobile nights 4/14/30 and total recovery nights 7/21/45 by severity.
-- `src/farmbench/engine/wellbeing-system.ts:386-399` — `ownerCapacityMultiplier(seam)` returns 0 while `unavailable`, 1 when `recoveryDaysRemaining <= 0`, and otherwise ramps linearly through convalescence (`RECOVERY_DAYS - IMMOBILE_DAYS`, rounded to 2 dp). The block is therefore bounded by the published constant, not infinite.
-- `src/farmbench/engine/wellbeing-system.ts:418-424` — `isOwnerUnavailable` is true only while `seam.unavailable === true` or lifecycle status is `ill`; once the seam clears, owner-only tools pass the dispatcher capability gate (`dispatcher.ts:1086-1092`).
-- `src/farmbench/engine/owner-exposure.ts:79-84` — `consumeOwnerExposure` clears the daily exposure seam after the Night roll, preventing stale hazard carry-over into recovery.
+`dispatcher.ts:1101-1106` derives `recoveryDays` from `OWNER_RECOVERY_DAYS[severity]` **first**, falling back to `injury.recoveryDaysRemaining`; the published `expectedRecoveryDay` (`:1117`) can therefore be later than the observation's live-derived value (`observe.ts:2743` → `wellbeing-system.ts:518-519`, runtime-probed as `day + recoveryDaysRemaining`). See `findings-and-fixes.md` F-2.
 
-## Assessment
+## Verdict
 
-Unlock is deterministic from `recoveryDaysRemaining` and the published tables. No infinite-block path found in source; no seeded multi-day run was executed.
+**HELD** (recovery path), with the disclosure discrepancy noted above.

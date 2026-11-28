@@ -1,37 +1,39 @@
 # Verification — pollination-service apiary farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read directly from the current mirror of `src/farmbench` (copied from `/workspace/farmer-bench/src` during this audit). All stage traces use this label.
-- **committed-artifact** — `lat.md/` docs, root `README.md`, `CHANGELOG.md` read as current design map; dated evidence, not proof of runtime behaviour.
-- **historical** — prior audit folders (not consulted as authority for any verdict).
-- **runtime-probed** — none. No `bun test`, no full check chain, no CLI, no dispatcher probe, no live model provider. No seed/ruleset/opening/horizon was committed for a run.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs used as implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `livestock.md#Apiary`, `#Shared apiary gates`, `#Pollination booking-fee fallback`, `plan-prompts.md#Animal entities`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (all cited section-4 symbols)
+## Evidence classes applied
 
-| Cited symbol | Current owner and line | Status |
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F100-01/02/03, resolved-status re-checks. |
+| committed-artifact | `lat.md/remediation-state.md` wave-1 booking-fee note; CHANGELOG. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
+
+## Recorded persona parameters
+
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+
+## Direct source chain establishing F100-01
+
+1. `registry-apiary-contracts.ts:406-414` — accepted contract reserves colonies drawn from `state.apiary` (the farm's own colonies).
+2. `bees.ts:1555-1580` — settlement kind is computed from delivered colonies; booking-only share is a fee, not a sale.
+3. `bees.ts:1591-1608` — the **only** money posting is `contractor_expense` debit / `cash` credit, regardless of settlement kind.
+4. `ledger.ts#accountBalanceCents` — `cash` is an asset, so a credit reduces it.
+5. No `cash_receivable`/revenue credit or ownership branch found in `settleApiaryTick`. Therefore the rented-out enterprise has no revenue path. This is a source-level accounting defect, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
 |---|---|---|
-| `manageApiaryContracts` | `tools/livestock/registry-apiary-contracts.ts:220` | present |
-| `activePollinationContractColonyIds` | `engine/bees.ts:635` | present, live callers in agronomy/crop-completion/observe |
-| `pollinationFactor` | `engine/bees.ts:574` | present, live caller `engine/agronomy-field-weather.ts#canonicalPollinationFactor` |
-| `pollinationSensitivity` | `engine/bees.ts:539` | present, used by `pollinationFactor` |
-| `calibratedPollinationFeeCentsPerHive` | `engine/calibrated-livestock.ts:341` | present, called by `pollinationOffers` |
-| `assertApiaryContracts` | `engine/state/invariants-livestock.ts:514` | present, called by `engine/state/invariants.ts:140` |
-
-No cited symbol was stale or absent. The public tool is `manage_bees`; `manageApiaryContracts` is its contract-action handler, not a separate registry entry — a documentation naming mismatch, not a missing implementation.
-
-## Registration and schema checks
-
-- `apiaryToolEntries` (`tools/livestock/apiary.ts:33`) is the single `manage_bees` entry (domain `apiary`, phase `M/A/E`, order 82). `TOOL_REGISTRY` construction (`tools/registry.ts:578`) asserts unique names at `tools/registry.ts:640`.
-- `offerId` and `hiveCount` are in `COMMON_TOOL_ARG_KEYS` (`tools/input-schema-fallbacks.ts:722-723`), merged by `fallbackArgKeysFor` (`:881`) into the provider-visible closed `inputSchema` built at `tools/registry.ts:256`. `field_id`/`crop_id`/`contract_id` are mirrored by `normalizeToolArgKeys` (`tools/registry-types.ts:247,260`). Dispatch validation uses `validationSchemaFor(domain)` (permissive). Schema parity for the three routed actions therefore holds.
-- `cancel_contract` is absent from `invokeApiaryTool`'s routing set (`tools/livestock/apiary.ts:20-25`) and from `manageBees` — verified by grep across `tools/livestock/` with no match.
-
-## Source-derived arithmetic and facts
-
-- Booking-fee share is exactly `0.25` (`engine/apiary-booking-fee.ts:2`); settlement recomputation matches the invariant at `invariants-livestock.ts:571-578`.
-- `cash` is an asset account (`engine/ledger.ts#accountBalanceCents`), so a `credit cash` entry reduces cash: the posted pollination settlement is an outflow. This is a source-verified direction defect, not a runtime assertion.
-- `pollinationOffers` rolls `yearIndex` forward when a same-year contract exists and returns `[]` beyond `currentYear+1` (`registry-apiary-contracts.ts:157-161`), bounding one contract per year through the published surface.
+| No-delivery booking fee | **Resolved** | `settlementKind:'booking'`, `settlementNote` at `bees.ts:1555-1580` (source-verified). |
+| Cancel unreachable | **Open as F100-02** | `apiary.ts:20-24` routing set (source-verified). |
+| Description drift | **Open as F100-03** | `apiary.ts:49-50` (source-verified). |
+| Settlement revenue direction | **Open as F100-01** | ledger posting comparison (source-verified). |
 
 ## Limits
 
-Nothing here proves a dispatcher path succeeds or that a 365-day seed earns a profit. Committed artifacts (agent-readiness.md V4 sweep, remediation-state.md, lat.md/livestock.md) were read as design intent and leads only; they do not establish current status.
+No runtime success is asserted. Source reasoning establishes the accounting defect and router gap; it cannot prove an accept/settle path succeeds at runtime, that a fee is collected, or that the strategy is profitable. Economic verdict: **Not verifiable**.

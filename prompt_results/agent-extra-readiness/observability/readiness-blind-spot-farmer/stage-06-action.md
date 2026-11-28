@@ -1,11 +1,21 @@
 # Stage 6 — Action
 
-**Claim under test:** can the named tool actually resolve the due chore and settle it in state?
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: PARTIAL — tools function, readiness does not point to them..
 
-**Source-verified.** Real care actions exist: `src/farmbench/tools/registry/animal-care.ts` exposes care tasks and `src/farmbench/engine/care.ts#careTaskClaimedThisTick` (lines 350–359) prevents a duplicate claim paying twice in one phase; `CARE_TASK_SPECS` and `MAX_CARE_TASK_RECORDS` bound the ledger (`lat.md/community-welfare.md#Animal care` lines 55–57). `careTaskRecord` appends to `herd.care.recentTasks` (care.ts line 422). So state mutation machinery is live.
+## What works
+- `animal-care.ts`/`foundation.ts` expose care chores as real state-mutating tools; `careStatus` is recomputed from the ledger after they settle.
+- The observation names chores whose registered tools exist (e.g. `feed`/`water` chores through the animal-care registry).
 
-The break is at the *handoff*: because `HerdCareObservation.due` only says `feed` / `water` / `feed_reserve_empty` / `water_reserve_empty`, no tool name is advertised, and the dispatcher cannot be driven from readiness alone. `src/farmbench/tools/registry/animal-care.ts#care:` calls `careStatus` (line 740) for its readout but that readout is a tool result, not the `get_observation` readiness slice. The agent must already know which tool to call from elsewhere (prompt cheat-sheet in `src/farmbench/providers/prompt.ts`, or `get_profit_levers`), which is exactly the "advisory-only" failure mode the lens tests.
+## What is broken / missing for an AI agent
+- Readiness itself does not name the tool, so even a functional action has no discovery path from the readiness record.
+- Because `due` uses reason strings rather than chore ids, the agent must guess the tool.
 
-**Runtime-probed.** No dispatcher `invokeTool` action round was executed (bun unavailable; not claimed). Mutation settlement is therefore **source-verified only**.
+## How to fix
+- Publish a validated `enablingTool` per readiness reason (F2/F3 fix); keep the live chore tools unchanged.
 
-**Verdict:** action machinery exists, but readiness does not trigger it — dead-end from the agent's point of view. Finding F1.
+## Evidence
+- source-verified: `tools/registry/animal-care.ts` (careStatus caller at 740) and `tools/registry/foundation.ts` (339).
+- runtime-probed: `get_observation` OK; no readiness tool field observed.
+
+## Stage verdict
+PARTIAL — tools function, readiness does not point to them.

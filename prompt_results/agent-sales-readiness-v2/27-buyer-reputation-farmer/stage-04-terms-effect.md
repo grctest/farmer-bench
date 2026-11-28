@@ -1,24 +1,27 @@
-# Stage 4: Terms effect
+# Stage — Terms effect
 
-**Auditor question.** Trace reputationTermsMultiplier; do better scores buy better contract terms?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-Terms should change a real contract or fee, not just a readout.
+Do better scores buy better contract terms?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/reputation.ts#reputationTermsMultiplier:112-114` is `0.9 + score/500`. Live consumers: `engine/buyer-standing.ts:114-116` (exposed on every priced buyer), `engine/elevator.ts:1193` (prices a buyer term into the quote), `engine/consultation.ts:524-525` (vet service terms), `engine/marketing-contracts.ts` via `getBuyerStanding` at settlement. Forward floors/basis remain clamped by `FORWARD_TERM_BANDS` (`marketing-channels.md`), so a caller cannot pour an arbitrary term into a contract.
+`reputation.ts#reputationTermsMultiplier:112`; `marketing-contracts.ts`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Pure-helper probe confirmed the curve; no contract with differentiated terms was settled in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS at source level — the multiplier feeds contract terms; it is not exposed in observation.
 
-**WORKS — terms multipliers affect priced lines, with clamping preserved.**
+## Findings
 
-## Fix
+Linked findings: [F-03](findings-and-fixes.md#f-03)
 
-None.
+## Fix pointer
 
+Publish the multiplier.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

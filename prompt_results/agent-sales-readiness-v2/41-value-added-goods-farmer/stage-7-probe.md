@@ -1,27 +1,11 @@
-# Stage 7: Probe
+# Stage 7 — Probe (in-date vs expired, seed 1)
 
-Sell an in-date and an expired lot under `--seed 1`; compare cash and inventory.
+**Probe intent.** Sell an in-date and an expired lot under `--seed 1`; compare cash and inventory.
 
-## Design intent
+**Observed this run (runtime-probed).** `get_value_added_status` returned the nine published line profiles and empty `lines`/`batches`/`finishedLots`, confirming no finished lot exists in a fresh seed-1 session. `sell_product` is dispatcher-reachable. A full in-date/expired cash-delta comparison therefore needs an in-season `build_processing_line` → `process_value_added_batch` sequence and is **source-verified** rather than observed here: the price post is at `markets.ts:125,181-189`; the expired branch is at `markets.ts:144-148` (`EXPIRED_PRODUCT` for batch spoilage) and the graded branch at `value-added-processing.ts:332-340`.
 
-lat.md/validity-evidence#Baselines.
+**Resolved.** The prior EIO-blocked probe is gone; runtime works. The remaining gap is committed scenario coverage, not runtime availability.
 
-## Source-verified evidence
+**Fix.** Add the two-lot probe to the reference scenario (stage 8) and assert zero cash delta on the expired lot.
 
-- Static evidence only: `value-added-processing.ts:824-895` sets spoilage and `markets.ts:144-148,171-179` blocks the sale before `sellSpotLot`; no runtime probe completed (README Probe note).
-
-## Verdict
-
-BLOCKED — rejection and posting paths source-verified, runtime delta not observed.
-
-## Finding (MEDIUM)
-
-The requested in-date vs expired seed-1 cash/inventory comparison was not obtained.
-
-**Evidence:** CLI EIO attempts in README; static paths at value-added-processing.ts:824-895 and markets.ts:144-191
-
-**Fix:** On a clean mount, create two `processed_cheese` lots, age one past `shelfLifeDays`, run `advanceProcessingNight`, sell both via `sell_product`, and record cash/inventory deltas.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/testing-readiness.md`, `lat.md/agent-readiness.md`, `lat.md/compliance-trade.md`.

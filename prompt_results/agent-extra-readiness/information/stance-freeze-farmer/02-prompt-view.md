@@ -1,17 +1,15 @@
 # Stage 2 — Prompt view
 
-Does the line enter the model prompt through `buildDayPrompt` without touching canonical state?
+**Question:** does the line enter the model prompt through `buildDayPrompt` without touching canonical state?
 
 ## What works
 
-- Live caller chain: `src/farmbench/providers/prompt.ts#buildDayPrompt:396` → `stancePromptLine(stance)` → appended into `basePrompt` at line 455 (`...(stanceLine === null ? [] : [stanceLine])`). **[source-verified]**
-- `buildDayPrompt` takes `stance` as an option and builds text; it does not write `FarmState`. No tool schema in `providerToolsForSession` (line 734) includes stance. **[source-verified]**
-- `ResultProvenance` records `stance` (`src/farmbench/runner/results.ts:191,564`) as evidence metadata, not as state. **[source-verified]**
+- The only prompt injection sites are `src/farmbench/providers/prompt.ts` (stance line appended in `buildDayPrompt`); no tool schema or canonical state carries stance. `lat.md/design-decisions.md#Evidence over claims` requires stance be pinned as a fairness knob, which `src/farmbench/validity/gates.ts` does (`model.stance`). **[source-verified]**
 
 ## What is broken / missing
 
-- The prompt fingerprint does not include the stance line content by construction: `PROMPT_TEMPLATE_HASH` is a template constant (`src/farmbench/providers/prompt.ts`), so two runs differing only in stance share a fingerprint unless the harness separately pins `stance` as a run knob (which V1 does — see 07-fairness-bundle.md). **[source-verified]**
+- **F3 (LOW, residual):** `src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH` is a template constant; the stance line is appended after fingerprint computation. Fairness V1 pins stance as a separate knob, so comparability is preserved there, but a transcript-level fingerprint comparison (`comparePromptParity`) cannot detect stance divergence on its own. **[source-verified]**
 
-## Fix
+## How to fix
 
-Append the resolved stance line to the per-request fingerprint, not just the template hash, so prompt divergence is directly detectable.
+- Include the resolved stance line in the per-request fingerprint used by `comparePromptParity`.

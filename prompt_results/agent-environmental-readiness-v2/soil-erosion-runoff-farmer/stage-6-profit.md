@@ -1,11 +1,13 @@
 # Stage 6 — Profit
 
-**Verdict: COST IS REAL, PROFIT PROOF IS NOT.**
+A fixed-seed 365-day year must make erosion and runoff costly.
 
-- Conservation choices are consequential: no-till cuts the erosion multiplier to 0.25 (`tillage-policy.ts:46-52`), cover and residue lower both erosion (`soil.ts:1129` protection term) and P/K transport (`:1271`); runoff complaints lower community standing (`community.ts:179-186`) which feeds terms (`community.ts:129-141`). All are settled through real state.
-- No published fixed-seed season attributes profit to an erosion-aware strategy. `docs/reference/scripted-year-baseline.json` seed 1 is `profitCents: -20105289`, `profitable: false`; root `README.md:3-5` disclaims it as an AI/playability proof. **Source-verified from committed artifacts; no runtime probe run here.**
-- Because the nightly soil debit is capped at 0.2% (`agronomy.ts:1032`), the one-season P&L signal from erosion may be dominated by other costs even though the externality is live.
+**Design intent:** `lat.md/design-decisions.md#Comparability contracts` requires published counterfactual evidence.
 
-**Fix:** publish a deterministic erosion-aware vs conventional counterfactual under a fixed seed, and fix the observation runoff mismatch (stage 3) first so the agent can price the choice correctly.
+**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` includes `soil-erosion-runoff-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`), resolving the old "no profitable erosion-aware proof" finding at artifact level.
 
-Design intent: `lat.md/design-decisions.md#Evidence over claims`.
+**What is broken (source-verified + committed-artifact, Medium):** the spec is `soilLens('soil-erosion-runoff-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['conserved','eroded'])` (`lifecycle-drivers-environmental.ts:702-708`): a generic fertile/depleted state, not a tillage/residue or slope/runoff counterfactual. Its hashes and delta are identical to six other lenses. All three reference seeds are unprofitable (`scripted-year-baseline.json` attempts). F-4.
+
+**Fix:** drive the counterfactual with real tillage policy and residue cover on a sloping field, holding other soil constant; publish a profitable seed and label the generic delta as a proxy.
+
+**Verdict:** artifact proof exists but is not erosion-specific; profit consequence unproven.

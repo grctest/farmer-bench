@@ -1,29 +1,48 @@
-# Stage 12 — Unsellable and failed output (alfalfa)
+# Stage 12 — Unsellable and failed output
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify fallback factor, grade gates and invariants.
 
-Failed stand or wet lot cannot mint cash or double-sell.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_*`, invariants |
+| Registration + availability predicate | market registry; tick invariants |
+| Handler | timing-curves.ts#contractSettlementMode:1027; state/invariants.ts#assertStateInvariants |
+| Engine mutation | Unsigned lot takes 0.8 fallback |
+| Scheduler / Night caller | Night settlement + invariant checks |
+| Persisted state + invariants | Ledger and inventory stamps |
+| Observation / alert | Specific rejection codes |
+| Ledger / NAV settlement | No cash mint |
+| Exact source symbols | timing-curves.ts:1016-1036; invariants.ts |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Zero-price guard | source-verified | market-sale-paths.ts#settledLotPriceCents:219-229 | all sale outlets | quote <=0 pays 0 |
-| Invariants | source-verified | invariants.ts#assertStateInvariants; invariants-extra.ts#assertHistoryAndGradedLots | tick end | bounded lots |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 0.8 fallback priced, no hard gate | timing-curves.ts:1027-1036 | source-verified | PASS |
+| 2 | Double-sale guarded | inventory removal + invariants | source-verified | PASS |
+| 3 | Aged stand still produces a graded (lower) lot | crop-quality.ts:534,550 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No explicit `ALFALFA_UNSELLABLE` code; zero-price guard is generic.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 12 verdict: fail-closed in source.

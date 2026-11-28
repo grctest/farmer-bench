@@ -1,26 +1,23 @@
-# Stage 2 — Geometry
+# Geometry
 
-Question: drive `createGridRef` for a 1 m field — do rows, cols and `CHUNK_CELLS` yield the expected raster count?
+**Audit lens:** 04 one metre grid farmer  
+**Stage verdict:** Works  
+**Evidence:** runtime-probed, source-verified
 
-## Source-verified geometry
+## What the design promises
 
-`src/farmbench/engine/spatial/grid.ts#gridGeometryFor:60-82` validates positive finite metres and `cellM ∈ {1,5,10}`, then `cols = ceil(widthM/cellM)`, `rows = ceil(heightM/cellM)`, `cells = rows*cols`, `chunkCols = ceil(cols/CHUNK_CELLS)`, `chunkRows = ceil(rows/CHUNK_CELLS)`, `chunks = chunkRows*chunkCols`. `CHUNK_CELLS = 64` (`:16`), `createGridRef:85-96` returns the geometry in the ref. `lat.md/spatial-internals.md#Cell addressing and hashing` calls this the single geometry authority.
+Prompt 3.2 asks that `createGridRef` yield expected rows/cols/chunks at 1 m.
 
-## Runtime probe [runtime-probed]
+## What I checked against current source
 
-`pure.ts`, 200×809 m:
-
-| cellM | cols × rows | cells | chunks |
-|---|---|---|---|
-| 1 | 200 × 809 | **161,800** | 52 |
-| 10 | 20 × 81 | 1,620 | 2 |
-
-`chunkOfCell(grid1m, 123) = 1`; `cellRngIndex` salts verified at stage 4.
+- `gridGeometryFor`/`createGridRef` derive rows/cols/cells from metres (source-verified).
+- Runtime probe 20×20 m at 1 m → 20 rows, 20 cols, 400 cells, 1 chunk (runtime-probed).
+- `CHUNK_CELLS` = 64 used consistently (`lat.md/spatial-internals.md#Cell addressing and hashing:21`) (source-verified).
 
 ## Verdict
 
-**Works.** Geometry is deterministic and shared by allocation, LOD estimates, coverage masks and persistence (`layers.ts:104`, `parallel/lod.ts`, `work-orders.ts:801`, `io.ts`). No cell-count rounding mismatch remains: `ensureFieldGrid:390-403` now uses `gridGeometryFor(...).cells` for its identity guard, so the earlier "reallocates every tick" defect is stale.
+Works.
 
-## Fix
+## Related findings
 
-No logic change. Add a test asserting `cells === ceil(w/m) * ceil(h/m)` and `chunks === ceil(cols/64) * ceil(rows/64)` for 1/5/10 m.
+Now-fixed: addressing

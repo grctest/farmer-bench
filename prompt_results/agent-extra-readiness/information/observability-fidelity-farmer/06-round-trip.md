@@ -1,17 +1,16 @@
 # Stage 6 — Round trip
 
-Does an identical tool call at low fidelity mutate exactly the same canonical state as at high fidelity?
+**Question:** does an identical tool call at low fidelity mutate exactly the same canonical state as at high fidelity?
 
 ## What works
 
-- The handler is invoked before projection: `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:880`) returns `result`, then `observationWithSessionContext` only rewrites `result.data` (881-887). The state committed by `invokeToolCore` is independent of `session.observability`. **[source-verified]**
-- `applyObservability`/`applyAgentObservability` never accept a `FarmState` argument (function signatures at `observability.ts:185-188,339-345`), so there is no type-level path from fidelity into mutation. **[source-verified]**
+- Fidelity is a prompt/transcript-only option; `invokeTool`/`invokeBatch` receive canonical state and arguments, and mutation results are not passed through `applyAgentObservability` (`src/farmbench/runner/dispatcher-transcript.ts:70`). Canonical hashes and `stateHash` envelopes are therefore level-independent. **[source-verified]**
 
 ## What is broken / missing
 
-- `isReadOnlyTool` (`src/farmbench/tools/registry-types.ts:127-130`) classifies by `readOnly === true` **or** name prefix `get_`. A future paid `get_*` mutation without explicit `readOnly: false` would receive fidelity projection and be admitted in the reflection window. Currently only `get_advice` declares `readOnly: false` (`src/farmbench/tools/registry/info-advice.ts:210`), so this is a latent invariant rather than an observed defect. **[source-verified]**
-- No runtime round-trip was executed (`bun` unavailable). **[environment-verified]**
+- **F3 (LOW, residual):** read-only classification relies on a name prefix: `src/farmbench/tools/registry-types.ts#isReadOnlyTool:127-130` returns false for explicit `readOnly: false`, true for explicit `readOnly: true` or `name.startsWith('get_')`. Only a few entries set the override (e.g. `src/farmbench/tools/registry/info-advice.ts`). A future paid `get_*` tool without the flag would be projected and admitted to the reflection window — a latent round-trip hazard. **[source-verified]**
+- No runtime round trip was executed (bun unavailable). **[source-verified]**
 
-## Fix
+## How to fix
 
-Add a registry-construction assertion that every tool whose `name.startsWith('get_')` and whose handler returns a changed state declares `readOnly: false`; make `isReadOnlyTool` require an explicit flag instead of the name heuristic.
+- Require an explicit `readOnly` boolean on every tool definition (default false) and add a registry-construction assertion; keep the prefix only as a fallback warning.

@@ -1,15 +1,8 @@
 # Stage 4 — Observation shape
 
-**Question:** which fields does `adviceObservation` publish, and which are concealed?
+`AdviceObservation` publishes value + coarse band + published parameters; hidden truth and realized error are concealed. **Works.** [source-verified] [runtime-probed]
 
-**Source-verified.** `src/farmbench/engine/info-network.ts#AdviceObservation` (lines 290-303) declares exactly: `sourceId`, `kind`, `value`, `errorBand`, `accuracy`, `bias`, `conflictOfInterest`. There is no `truth` or `realizedError` member. `#adviceObservation` (lines 315-354) computes:
-
-- `value = round(truth × (1 + bias) + noise × (1 − accuracy) × |truth|, 2)` — the reported, biased read;
-- `errorBand = ceil((|bias| + spread) × max(1, |value|) × 1.5 × fidelity × 4) / 4` — a **coarse 0.25-unit bucket** derived only from published source parameters and the reported magnitude, with fidelity floored at `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` (line 276);
-- `accuracy`, `bias`, `conflictOfInterest` copied from the published catalog.
-
-The source comment (lines 270-288) states the design intent explicitly: publishing an exact `error` would let a reader recover truth as `value ± error`. The realized noise draw is never stored in the observation.
-
-Live callers: `src/farmbench/tools/registry/info-advice.ts:482` (immediate read) and `src/farmbench/engine/market-advice.ts:334` (delivered signal). Both publish only the observation object; `adviceSaleDecision` (`market-advice.ts:399-423`) returns the same shape.
-
-**Verdict:** the withholding contract is real. The residual risk is that `value` itself carries a biased, noise-scaled version of truth (low), and that `topicData` publishes raw weather truth (stage 8, high).
+- Fields: `sourceId, kind, value, errorBand, accuracy, bias, conflictOfInterest` — `src/farmbench/engine/info-network.ts:290-303`.
+- `errorBand` is `ceil(bound*4)/4` from `(|bias| + (1-accuracy)) * max(1,|rounded|) * 1.5 * fidelity`, floored by `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` — `info-network.ts:270-276,328-344`. It explicitly does **not** use `|rounded - truth|` (comment at `:333-334`).
+- Runtime probe `adviceObservation('neighbour_coffee', 123.45, 0.9, 1)` → keys `accuracy,bias,conflictOfInterest,errorBand,kind,sourceId,value`; payload `value 183.32, errorBand 145.75`. No truth/noise field. [runtime-probed]
+- Design intent: `lat.md/information-programs.md#Advice and rumours` states the band is in 0.25-unit buckets from published parameters. [committed-artifact]

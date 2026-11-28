@@ -1,16 +1,29 @@
-# Stage 4 — Brooders
+# Stage 4 — Brooders: does placement actually reduce losses?
 
-**Question:** does `assessBrooder` coverage reduce losses, and does placement actually mutate herd state?
+Purpose: verify `assessBrooder` protects young stock. **Verdict: effective for poultry only.**
 
-## Source-verified mechanics
+## Design intent
 
-- `assessBrooder(brooderTempC, ageDays)` (`src/farmbench/engine/livestock-ration.ts:582-610`) targets `max(24, 33 - floor(age/7)*3) °C`; below target−3 → `BROODER_COLD` (2% mortality, 3 health), above target+4 → `BROODER_HOT` (0.8%, 2 health), else `BROODER_OK`.
-- `herdDiscipline` invokes it only when the herd is `broiler` or `layer` **and** `brooderTempC !== undefined || daysSinceBirth <= 21`, with a drifted default `brooderTempC = weather.tMaxC - BROODER_AMBIENT_DRIFT_C_PER_TICK * min(4, daysSinceBirth)` (`livestock-husbandry.ts:447-464`). Penalties add to health/mortality and `headLost += ceil(head * mortalityRate)` (`:457-463`).
-- `manage_livestock action=microclimate` writes `brooderTempC` to the herd seam (`livestock.ts:90`; `input-schema-fallbacks` lists `brooderTempC`), so placement is a persisted, priced mutation read by the next tick.
+`lat.md/livestock-systems.md#Species-specific husbandry`:85; `lat.md/environmental-systems.md`.
 
-## Gaps / broken
+## Source verification
 
-- The brooder leg is **species-gated to poultry**. Calves/lambs/piglets never get a brooder assessment even if an agent sets `brooderTempC`; the persona's "young stock" beyond chicks is not covered here.
-- The default `brooderTempC` drifts from regional tMax, not from a brooder asset's thermostat; without an explicit tool write, a cold snap can silently move the flock into `BROODER_COLD`.
+- `livestock-husbandry.ts:447-455` assesses brooder only when `speciesId === 'broiler' || 'layer'`, using `brooderTempC` or ambient drift; losses applied at `:456-461` `[source-verified]`.
+- `assessBrooder` lives at `livestock-ration.ts:582` `[source-verified]`.
+- A `daysSinceBirth <= 21` condition was added to the brooder gate, but the species restriction remains (M3) `[source-verified]`.
 
-**Verdict:** works for poultry with real state mutation; species coverage is narrow. **Runtime-probed: none.**
+## What works
+
+For chicks, a warmed brooder genuinely reduces health penalty and mortality in the nightly pass.
+
+## What is broken or missing for an AI agent
+
+- **M3:** calves and lambs with an explicit `brooderTempC` are never assessed, so ruminant young stock get no credit for warming `[source-verified]`.
+
+## How to fix
+
+Extend the gate to ruminant young stock with an explicit warmth seam. See `findings-and-fixes.md` M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

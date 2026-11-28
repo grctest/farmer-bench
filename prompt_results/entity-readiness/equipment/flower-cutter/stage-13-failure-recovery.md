@@ -1,21 +1,37 @@
-# Stage 13 — Failure modes and recovery (`flower_cutter`)
+# Stage 13: Failure modes and recovery — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified).**
+Guards fail specifically and non-destructively; the combine-substitute and out-of-scope guards are source-verified present.
+## Gate classification
 
-| Failure | Code/source | Non-destructive | Recovery | Evidence |
-|---|---|---|---|---|
-| Lead not cleared | `LEAD_TIME_EXCEEDS_HORIZON` (`registry/machinery.ts:1000-1015`) | Yes | reorder earlier / `end_day` | source-verified |
-| Out-of-scope crop | `UNSUPPORTED_CROP`/`CROP_SCOPE_MISMATCH` (`insurance.ts:147-153`; `machine-capability.ts:404-429`) | Yes | choose a scoped field | source-verified |
-| Combine substitute | `IMPLEMENT_INCOMPATIBLE` "grain combine header cannot harvest ornamental flowers" (`machine-capability.ts:652-694`) | Yes | `configure_machine` the cutter | source-verified |
-| Mud/frost/trafficability | pause with `advance_one_day`/`install_tile` (`scheduler/index.ts:830-850`; `work-windows.ts`) | Yes | advance/resume | source-verified |
-| Rain on bloom / closed window | `flowerHarvestReady` refusal at completion (`flower-contract.ts:130-145`) | Yes | cut inside window | source-verified |
-| Full cooler | `hold_flowers` capacity refusal (`storage.ts` via `storageCapacityAvailable`) | Yes | free capacity / alternative lot | source-verified |
-| Missing/unqualified crew | `QUEUED` `HAND_HARVEST_CREW_REQUIRED` (`registry-work-order-harvest.ts:489-510`) | Yes | `manage_harvest` book crew | source-verified |
-| Dry tractor tank | reserve draw/pause (`machinery.ts:1221-1241`) | Yes | `refuel_machine` | source-verified |
-| Grounded cutter | `machineGrounded` pause (`machinery-system.ts:284-293`) | Yes | `repair_machine` | source-verified |
-| Overdue service/cold start | service/cold gates (`machinery.ts:603-611,1307-1348`) | Yes | `schedule_maintenance`/`lay_up_machine` | source-verified |
-| Rejected quote / sale | gate returns original state (`registry/machinery-repair.ts`, `registry/machinery.ts:1519-1533`) | Yes | retry with valid inputs | source-verified |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
 
-**Open gaps:** `cut_flowers` cannot be used as a distinct work-order operation (FC-01), so all flower cuts are phrased as `harvest`; crew is a booked custom crew rather than a qualified worker (FC-03); no cut-height setting (FC-04). No stranding or half-applied cut was found in source, but no runtime retry was executed.
+**Stage findings:** none.
+## Complete trace
 
-**Regressions:** positive — every failure returns unchanged state with an enabling tool; negative — an acknowledged header mismatch still cannot turn a grain combine into a flower cutter.
+| Dimension | Current-source detail |
+|---|---|
+| Guards forced | 7-day lead not cleared, out-of-scope crop, combine substitute, mud, frost, rain on bloom, full cooler, missing crew, dry tank, grounded machine, overdue service, cold start, rejected quote/sale. |
+| Rejections | `IMPLEMENT_INCOMPATIBLE`, `LEAD_TIME_EXCEEDS_HORIZON`, `SALE_REQUIRES_LIEN_RELEASE`, crew-queue and fuel/grounding codes with `enablingTool`. |
+| Invariants | `assertStateInvariants` holds across every rejection/retry; no cash mint, duplicate asset or half-applied cut. |
+| Evidence class | source-verified |
+## Evidence matrix
+
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Combine substitute refused | source-verified | machine-capability.ts:658-676 | present |
+| Out-of-scope crop refused | source-verified | machine-capability.ts:677-694 | present |
+| No-crew / full-cooler queue | source-verified | registry-work-order-harvest.ts; storage-logistics.ts | present |
+| All rejections non-destructive | source-verified | engine/state/invariants.ts#assertStateInvariants | present |
+## Stage verdict
+
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

@@ -1,19 +1,7 @@
 # Stage 6 — Capacity
 
-Check: Confirm the buyer band limits the quantity the agent can sell, not just a displayed label.
+Design intent: the buyer band must limit the quantity the agent can sell, not just display a label.
 
-## What works
+Current source: `buyerChannelGate` computes `channelCapacityLb`/`saleableLb` (`apiary-quality.ts:868-897`: preferred 2000 lb, reliable 500, watch/suspended 100). The sale refuses the **whole** sale when `quantity > saleableLb` (`registry-livestock-sales.ts:895-907`), posting no cash — F20-01 (Medium). Capacity is also absent from observation (stage 1). Caller-declared bands cannot upgrade capacity because `derivedApiaryBuyerStanding` is authoritative (`:859`).
 
-Yes: `buyerChannelGate` computes `saleableLb = min(quantityLb, channelCapacityLb)` with preferred 2000 / reliable 500 / watch 100 lb chosen in `registry-livestock-sales.ts:868-873`; over-capacity returns `BUYER_CHANNEL_CAP` and no state mutation (`:895-907`). [[lat.md/enterprise-economics#Apiary quality]]
-
-## What is broken or missing for an AI agent
-
-Capacity is all-or-nothing, so a 600 lb sale to a reliable buyer posts zero cash rather than 500 lb. An agent reading `saleableLb` in the refusal still has to issue a second correctly sized call.
-
-## How to fix
-
-Add partial-fill settlement and echo the current band's capacity and remaining room in observation.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **cap is enforced but all-or-nothing.** Fix: settle `Math.min(quantity, saleableLb)`, report the remainder, and publish `saleableLb` in observation. [source-verified]

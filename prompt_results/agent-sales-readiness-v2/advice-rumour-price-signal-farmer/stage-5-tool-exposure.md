@@ -1,24 +1,17 @@
-# Stage 5 — Tool exposure
+# Stage 5 — Tool exposure — advice-rumour-price-signal farmer
 
-WORKS: both registries are live in the dispatcher..
+**Status: WORKS — both registry entries are reachable; information-value is advisory by design.**
 
 ## What works
+- `infoAdviceToolEntries` (`tools/registry/info-advice.ts:201`) registers `get_advice`; `infoValueToolEntries` (`tools/registry/info-value.ts:34`) registers `list_sensors`, `get_strip_trials`, `set_marketing_plan`, `get_value_of_information`. Both arrays are spread into the dispatcher at `tools/registry.ts:135-137`. (**source-verified**)
+- `get_advice` persists a per-day source/topic request key so repeated reads dedupe (`DUPLICATE_ADVICE_REQUEST`) and a zero-cost read is not blocked by negative cash. (**source-verified**)
+- Design anchor: `lat.md/information-programs.md#Advice and rumours`, `lat.md/tool-catalog.md`. (**source-verified**)
 
-- `infoAdviceToolEntries` is registered at `tools/registry.ts:135` and `infoValueToolEntries` at `:137`; `get_advice`, `get_value_of_information`, `get_input_market` and `sell_spot` are in the public surface.
-- `advanceAdviceNight` runs in the nightly finance composer (`finance-system.ts:145-146`), so delivered signals are reachable in a normal 365-day run.
+## Broken / missing
+- `get_value_of_information` is a read/advisory surface with no direct settlement effect; the executed bridge lives only in `sell_spot` via an advice `signalRef`. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `infoValueToolEntries` is a read-only value estimator: it scores forecast/advice accuracy but executes no sale (`info-value.ts:34-68,108-119`). Treating it as a decision tool is an agent-facing trap.
-
-## How to fix
-
-- Label `get_value_of_information` explicitly advisory-only in its description and observation hint.
+## Fix
+- No wiring defect. Make the advisory boundary explicit in the tool description so agents do not expect value-of-information output to post cash.
 
 ## Evidence
-
-- Source-verified: `tools/registry.ts:135-137`; `finance-system.ts:145-146`; `info-value.ts:34-68,108-119`; `info-advice.ts:201`.
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `tools/registry.ts` registry spreads; `tools/registry/info-advice.ts#infoAdviceToolEntries`; `tools/registry/info-value.ts#infoValueToolEntries`.

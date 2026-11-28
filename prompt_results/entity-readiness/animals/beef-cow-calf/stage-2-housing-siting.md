@@ -1,18 +1,7 @@
-# Stage 2 — Housing and siting (beef cow-calf)
+# Stage 2 — Housing and siting
 
-Intent: managed pasture + hay barn best; overstock/overgraze worst; grazing rotation and THI disclosed.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+Best: managed pasture plus hay barn; worst: overstocked/overgrazed pasture, over-cap barn, flood/heat-prone site. `HERD_HOUSING_CAPS.beef_cow_calf = 40` (`livestock-constants.ts:53`) mirrors the buy cap and is consumed by tick/welfare (`livestock-tick.ts:235,891`, `livestock-welfare.ts:93`). Grazing rotation is real state: `grazing.ts#PADDOCK_REST_DAYS_REQUIRED = 21`, `RESIDUAL_MIN_CM = 8`, `checkRotation`/`grazePaddock`/`restPaddockGrowth` with `PARASITE_DECAY_PER_REST_DAY = 0.95` (`lat.md/livestock-systems.md#Housing and grazing:51-55`), and overstocking lowers condition via `housing-grazing.ts#overstockingConditionPenalty`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Housing cap live | source-verified | `HERD_HOUSING_CAPS.beef_cow_calf=40` (`livestock-constants.ts:53`), mirrored at buy side and synced by `divergentHerdCapacitySpecies`. |
-| Grazing state | source-verified | `engine/grazing.ts` rotation/paddock state consumed by `advanceHerdForTick:663`; starvation/overgraze reduces condition through ration intake. |
-| THI/heat observation | source-verified | `heatIntakeFactor:795-845`; `buildObservation`/observe-alerts heat bands; not dispatcher-probed. |
-| Facility availability | source-verified | hay-barn capacity from catalog/housing state; no dedicated pre-purchase siting tool found. |
-
-## Works / gaps
-Caps and grazing are live state; no tool-level disclosure of overgraze risk before committing stock.
-
-## Fix / regression
-Add `pastureForageKg`, `barnCapacity`, `thiBand` to observation. +: rotation restores forage; −: overstock reduces condition.
+Heat/THI is computed from shared weather (`heatIntakeFactor` at tick) and `observe-views.ts#heatStressIndex`; the dedicated breeding-side penalty is C-F1. Barn capacity and facility choice reach `buyLivestock` through `facilityId` (`:1582-1599`).

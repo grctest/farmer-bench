@@ -1,23 +1,15 @@
 # Step 5 — Validation
 
-Commands actually run:
+All commands read-only; outputs under `/tmp/opencode/evidence/`. Evidence: **[RT]**.
 
-| Command | Exit | Evidence |
-|---|---|---|
-| In-memory seed-1 probe (two `createRun`s; `createSession` mutation) | — | `two seed-1 runs byte-identical: true`; `createSession mutates run.state: true` |
-| In-memory night-close raw vs 6-dp probe (1/2/4/8 workers) | — | see `step-4-sharded-vs-inline-close.md` |
-| `bun run check` | 1 | stops at `file-size` (unrelated audit-artifact misclassification + two one-line source growths) |
-| `bun run types` | 0 | `gate-types.log` |
-| `bun run arch` | 0 | `gate-arch.log` |
-| `bun run reference:check` | 0 | `reference-check.log` — "verified (3 seeds, 1 fields, 12 scenarios)" |
-| `bun run cycles` | 1 | 71-module engine cycle (separate run) |
-| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
-| `bun test` | terminated | SIGTERM at 600 s during `cli.test.ts`; determinism/golden suites not completed |
+| Command | Result |
+|---|---|
+| `bun test tests/unit/parallel-determinism.test.ts` | 2 pass / 0 fail, 14 expects (`test-parallel-determinism.txt`) |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass / 0 fail, 25 expects (`test-parallel-rollup-cache.txt`) |
+| `bun run bench:tick` | PASS — checksum 33.8787 unchanged (`bench-tick.txt`) |
+| `node_modules/.bin/lat check` | PASS — `All checks passed in 40.8s` (`lat-check.txt`) |
+| `bun run file-size` | FAIL — four grown source files (`file-size.txt`) |
+| `bun run cycles` | FAIL — engine import cycle (`cycles.txt`) |
+| `bun run check` | Not completed (chain stops at `file-size`) |
 
-## Not performed
-
-- No repeated *full-season* seed run (would write run artifacts outside the assigned output folders).
-- No live provider interleaving test (requires operator authorization).
-- No transcript-duplication injection test; the arithmetic was verified by source reading only.
-
-These limits are stated explicitly; no result above is extrapolated into a claim that was not probed. No repository file was modified.
+Repeated-seed diffs for the concurrency case are covered by the determinism suite; no hash drift reproduced. No file was changed to force a gate green.

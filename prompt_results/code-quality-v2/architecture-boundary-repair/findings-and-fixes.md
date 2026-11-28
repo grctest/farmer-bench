@@ -1,27 +1,32 @@
-# Findings and fixes — architecture boundary repair
+# Findings and fixes — architecture boundary repair (current source)
 
-Severity-ranked, proposals only. No repository file was changed.
+Severity-ranked proposals only. No repository file was changed. Resolved items are listed at the end.
 
-## F1 — HIGH — 71-module runtime import cycle contradicts documented acyclicity
+## A1 — HIGH — 71-module runtime import cycle still fails the gate
 
-**Evidence (source-verified + runtime-probed):** `bun run cycles` EXIT=1, SCC of 71 modules under `src/farmbench/engine/**` (including `state/invariants.ts`, `spatial/grid-tick.ts`, `spatial/kernels.ts`, `finance/transfers-night.ts`). A minimal value-import cycle: `src/farmbench/engine/forage.ts:20` imports `harvestQualityOverlay` from `crop-quality.ts`; `src/farmbench/engine/crop-quality.ts:22` imports `FORAGE_STORAGE` from `forage.ts`. `lat.md/design-decisions.md:75-81` says "The runtime import graph in `src/` is acyclic"; `scripts/check-import-cycles.ts` is supposed to enforce it on every `check`. `bun run check` currently exits 1 earlier at `file-size`, masking the cycle.
+**Evidence (source-verified + runtime-probed):** `bun run cycles` EXIT=1 with `import cycle (71 modules)` under `src/farmbench/engine/**`. Minimal value cycle: `src/farmbench/engine/forage.ts:20` imports `harvestQualityOverlay` from `crop-quality.ts`; `src/farmbench/engine/crop-quality.ts:22` imports `FORAGE_STORAGE` from `forage.ts:101`. The previously proposed fix has **not** landed: `forage-constants.ts` exists but contains only `FORAGE_TEST_TURNAROUND_DAYS`.
 
-**Exact fix:** apply the sanctioned leaf relocation in [step-3](step-3-apply-fix.md): move `FORAGE_STORAGE`, `FORAGE_STORAGE_CAPACITY_KG`, `ForageStorageId` and `isForageStorageId` from `forage.ts:101-137` into a new leaf `src/farmbench/engine/forage-constants.ts`; re-export from `forage.ts` so `api:check` and callers are unchanged. Then continue shrinking the SCC edge by edge, using `LivestockHerdTickContext` (`livestock-tick.ts:148,175`) or `TickSystemContext` (`tick.ts:49-53`) for owner-module functions instead of reverse imports. Validate with `bun run cycles` after each removal, then golden/reference/API gates. Do not reorder `CANONICAL_SYSTEM_ORDER`.
+**Exact fix:** move `FORAGE_STORAGE`, `FORAGE_STORAGE_CAPACITY_KG`, `ForageStorageId`, `isForageStorageId` into `src/farmbench/engine/forage-constants.ts`, re-export from `forage.ts`, and point `crop-quality.ts:22` at the leaf. Continue reducing the SCC edge by edge using `LivestockHerdTickContext`/`TickSystemContext` instead of back-imports. Re-run `bun run cycles` after each removal; keep `CANONICAL_SYSTEM_ORDER` unchanged.
 
-## F2 — HIGH — `bun run check` fails on a stale file-size baseline, hiding other gates
+## A2 — HIGH — new engine→tools import and orphan in `call-vet.ts`
 
-**Evidence (runtime-probed + source-verified):** `bun run check` EXIT=1 at `bun run scripts/check-file-length.ts`: `src/farmbench/engine/observe-alerts.ts` has 2375 lines vs baseline 2374, `observe-views.ts` 3467 vs 3466 (`scripts/file-size-baseline.json:301-302`). `git diff` for both source files is empty, so the baselines are stale against committed code; two concurrent-agent `prompt_results/...` artifacts are also over the 1500-line cap (`scripts/check-file-length.ts:19`).
+**Evidence (source-verified + runtime-probed):** `src/farmbench/engine/livestock/call-vet.ts:1-12` imports `ToolInvocationContext` and `ToolInvocationResult` as types from `../../tools/registry-types.ts`, which the engine denylist forbids (`scripts/check-architecture.ts:49-57`). `bun run arch` EXIT=1 names this edge; `bun run orphans` EXIT=1 names the file as having no consumer. The unit test `tests/unit/architecture.test.ts:37` also fails on this edge.
 
-**Exact fix:** update the two baseline entries via the documented `--update` path, and shrink/exclude the two oversized audit artifacts. Then re-run `bun run check` to expose the next failing gate (currently `cycles`). Do not raise `MAX_LINES` or relax any check.
+**Exact fix:** define minimal structural result/context types in an engine-local leaf (or inline in the file) instead of importing from `tools`; wire `callVetLivestock` into a livestock-care caller or barrel so the module is reachable. Preserve the returned literal codes and data shape. Do not add a dynamic import or reverse edge.
 
-## F3 — MEDIUM — backup-artifact scan misses tracked `-tmp` files and the whole `tests/` tree
+## A3 — HIGH — aggregate gate stopped by size ratchets
 
-**Evidence (source-verified + runtime-probed):** `scripts/check-architecture.ts:118-125` globs `src/**/*` with regex `(?:\.new|\.bak|\.orig|\.save|\.tmp|~)$` and a single allowlisted `agronomy.ts.new`. Tracked files `src/farmbench/engine/scheduler/machine-capability.ts.rio-tmp`, `src/farmbench/engine/soil.ts.liv-rio-tmp` and `tests/unit/v6probe-tests.tmp` escape it; `bun run arch` still passes.
+**Evidence (runtime-probed):** `bun run check` EXIT=1 at `file-size`: 12 source files grew past `scripts/file-size-baseline.json` entries (e.g. `observe-views.ts` 3521 vs 3467; `dispatcher.ts` 1741 vs 1697). `bun run function-size` EXIT=1 with 12 functions over 800 lines (e.g. `crop-completion.ts#applyHarvestCompletion` 1193 lines). `bun run check` therefore never reaches `arch`/`cycles`.
 
-**Exact fix:** broaden the regex to `/(?:\.new|\.bak|\.orig|\.save|\.tmp|-tmp|~)$/` and scan `src/**/*` plus `tests/**/*` and `scripts/**/*`; keep the explicit allowlist for any fixture that intentionally uses one of those suffixes. Clean up the three tracked artifacts listed above in the same change.
+**Exact fix:** refresh baselines via the documented `--update` path and split the over-limit functions into leaf modules. Do not raise `MAX_LINES` (1500) or `MAX_FUNCTION_LINES` (800).
 
-## F4 — MEDIUM — stale gate claims in `lat.md`
+## A4 — MEDIUM — backup-artifact scan has blind spots
 
-**Evidence (source-verified):** `lat.md/code-quality-improvements.md:33` claims all 15 gates are green (false: cycles and check fail); `lat.md/design-decisions.md:75-81` claims acyclicity (false). `lat.md/architecture.md:7,15` and `lat.md/testing.md:45` accurately describe partial layer enforcement and should be kept.
+**Evidence (source-verified + committed-artifact):** `scripts/check-architecture.ts:118-121` regex `(?:\.new|\.bak|\.orig|\.save|\.tmp|~)$` on glob `src/**/*` misses `-tmp` suffixes and the `tests/`/`scripts/` trees. Tracked escapees: `engine/livestock-value.ts.liv-rio-tmp`, `engine/scheduler/machine-capability.ts.rio-tmp`, `engine/soil.ts.liv-rio-tmp`, `tests/unit/v6-observation-schema.test.ts.rio-tmp`, `tests/unit/v6probe-tests.tmp`.
 
-**Exact fix:** after F1/F2 land and a green `bun run check` is observed, replace the two stale claims with the observed gate state and link `[[scripts/check-import-cycles.ts]]` as the enforcement authority. Do not record the cycle as "known and accepted" while the gate fails.
+**Exact fix:** broaden the regex to include `-tmp`, scan all three trees, keep a narrow allowlist for intentional fixtures, and remove the five tracked artifacts.
+
+## Resolved since the previous audit
+
+- **HIGH — docs claim acyclicity / all gates green:** **resolved**. `lat.md/design-decisions.md:77` now states the graph is not acyclic and records the 71-module SCC; `lat.md/code-quality-improvements.md:33` records the red `file-size` and `cycles` gates. Do not reintroduce the old claim.
+- **Sanctioned leaf modules:** `lease-shared.ts`, `livestock-constants.ts`, `labour-ramp.ts`, `compliance-constants.ts`, `system-seed.ts`, `tools/registry/info-common.ts` all exist; the pattern is available for the proposed repairs.

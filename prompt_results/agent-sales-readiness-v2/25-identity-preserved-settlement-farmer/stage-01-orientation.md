@@ -1,24 +1,27 @@
-# Stage 1: Orientation — contract terms, gates and sample status
+# Stage — Orientation
 
-**Auditor question.** Does buildObservation show specialty contract terms, identity gates and sample status before sale?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-The agent needs programme terms, gate outcomes and lot identity before settling.
+Does `buildObservation` show specialty contract terms, gates and sample status?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/observe.ts#SalesObservation#credentials` (`:1533-1540`) carries `identityPreserved[]` with `lotId`, `programmeId`, `premiumCentsPerBu` and `enablingTool`; `engine/observe-views.ts:907+` also builds the credentials slice. `tools/registry/markets-specialty.ts` exposes `get_specialty_terms`, `file_specialty_document`, `sample_lot`, `record_isolation`, `sign_specialty_contract` and `settle_specialty_contract` (`:400,588,653,726,793,839`), all registered in `tools/registry.ts:163`.
+`src/farmbench/engine/observe.ts:1552-1557`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. No specialty tool was called in the seed-1 crop-only driver.
+## Verified result
 
-## Verdict
+PARTIAL — `identityPreserved` exposes `lotId`, `programmeId`, `premiumCentsPerBu`, `enablingTool`; no gate vector or sample status.
 
-**PARTIAL — gate results are observable after sampling, but the full per-gate pass/fail vector is not exposed in `buildObservation`; the agent relies on `sample_lot` responses.**
+## Findings
 
-## Fix
+Linked findings: [F-03](findings-and-fixes.md#f-03)
 
-Add a per-gate readout (`cleanout`, `isolation`, `offType`, `refuge`, `audit`) to `credentials.identityPreserved`.
+## Fix pointer
 
+Add a per-gate pass/fail vector with a remediation enabling tool.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

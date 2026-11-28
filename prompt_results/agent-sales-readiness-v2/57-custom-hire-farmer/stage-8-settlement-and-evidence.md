@@ -1,16 +1,20 @@
-# Stage 8: Settlement and evidence
+# Stage 8: Settlement and evidence — The custom-hire farmer
 
-Status: **Committed lens is wage-only, not a custom-work offer.**
+**Stage verdict: works-with-gap.** The 365-day lane posts wage-only cash and never exercises a custom-work offer or work-order evidence.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/scoring.md#Season orchestration` frames the full-season proof; the prompt asks for fixed-seed value landing in cash/receivables/NAV/standing.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed-1 scripted scenario `custom_hire` -> `targetAccount:"cash"`, `targetValueFlowCents:6000`, `terminalNavCents:35187000`, `profitCents:6000`, `ledgerBalanced:true`; its only `toolCodes` entry is `record_ancillary_income`, matching a wage-only call.
+- **committed-artifact:** lens 57 counterfactual `deltaCents:5000`, `seed:"3"`, `metric:"cash"` — a wage-only patch, not an offered custom job.
+- **source-verified:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1408-1423` supplies the wage-only lane; the newer `quote_custom_job`/`accept_custom_job` seam at `src/farmbench/tools/registry/market-channels.ts:1082,1098` is not exercised.
 
-## What the source shows
-- Baseline lens 57 = `deltaCents 5000`, `metric cash`, `seed 3`; lane at `src/farmbench/runner/lifecycle-drivers-environmental.ts:1408-1423` calls `record_ancillary_income` with `offFarmHours: 1` and `wageCentsPerHour` 10,000 vs 1,000 — no offer, no margin, no late liability.
-- No seed-1 probe. Verdict: **partial proxy evidence**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-year.ts`
+- Seed: `1`
+- Observed ledger delta: scripted year cash 6,000 wage-only; lens proxy 5,000 (seed 3)
+- Source symbols inspected: `src/farmbench/runner/scripted.ts#runSalesMechanicScenario`, `src/farmbench/runner/lifecycle-drivers-environmental.ts`, `docs/reference/scripted-year-baseline.json`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

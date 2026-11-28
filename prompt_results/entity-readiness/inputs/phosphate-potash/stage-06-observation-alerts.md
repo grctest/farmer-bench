@@ -1,18 +1,14 @@
-# Stage 06 — Observation and alerts — fertilizer-p2o5 / fertilizer-k2o
+# Stage 06 — Observation and alerts (P2O5/K2O)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Status/scouting tools disclose inventory, rate, window, runoff risk and next tool.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Quotes disclose catalog price/stock/ETA | source-verified | registry/markets.ts:1453+ `get_input_market` |
-| Field status discloses soil state | source-verified | registry/observability.ts:435 `get_field_status` |
-| Inventory lots visible in observation | source-verified | observe-views.ts:375+ storage/inventory projection |
+| Input market | `get_input_market` exposes catalog price/availability | Pass |
+| Scouting/observation | soil P/K and runoff surfaced by `observe-views.ts`/`registry/observability.ts` via `phosphorusPotassiumRunoffKgHa` | Pass |
+| Enabling tools | notices map to `order_input`/`start_work_order` | Pass |
+| Schema drift | fallback `order_input` over-advertises | F-I4 |
 
-## Trace
+**Evidence matrix:** input market [source-verified Pass]; runoff observability [source-verified Pass]; notice map [source-verified Pass]; schema drift [source-verified F-I4].
 
-- `get_input_market` publishes catalog-derived quotes with live stock and delivery ETAs; `get_field_status` exposes the soil nutrients/pH/standing that the input changed. `buildObservation` projects graded lots and storage rows (observe-views.ts:381,3402).
-- A hidden expiry is not disclosed from persisted lot state (F-I1); an empty inventory is visible through quotes/lots.
-
-No runtime probe.
+**Findings:** F-I4 (Low). **Regression:** + agent sees price/inventory/rate/window/runoff and next tool; - empty inventory -> `order_input`.

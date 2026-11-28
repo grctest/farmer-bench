@@ -1,30 +1,51 @@
-# Stage 11 — Storage, rot and spoilage-to-price (sugar_beet)
+# Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify a real clamp clock, degradation of sugar/tare over holding, and spoilage flowing to price.
 
-10-30 day clamp, warm/wet/frozen rot, spoilage reaches price.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status`, `sell_*` after holding |
+| Registration + availability predicate | info + market registry |
+| Handler | crop-quality.ts#rootHoldingWindowStatus:353 / #advanceStoredCropQuality:1005 |
+| Engine mutation | Lot grade, quantity, valueCents and storageQuality decay nightly |
+| Scheduler / Night caller | Night tick calls advanceStoredCropQuality |
+| Persisted state + invariants | holding window 20 days from grain-handling.json:194; lot storageQuality |
+| Observation / alert | rootHoldingAlerts names enabling sale tool |
+| Ledger / NAV settlement | Spoilage reduces lot valueCents, then sale cash |
+| Exact source symbols | crop-quality.ts:342-377,1005+; grain-handling.json:182-201 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Clamp window | source-verified | crop-quality.ts#rootHoldingDays:342-350 / #rootHoldingWindowStatus:353-377 / #rootHoldingAlerts:380-405 | Night sweep | 240-720h profile -> 20 days |
-| Condition rot and sucrose decay | source-verified | crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER:253-260 and #advanceStoredCropQuality:1231-1267 | agronomy.ts:1599 | warm 1.8/wet 2.4/frozen 3; grade and value factor move |
-| Grain-only helpers not misapplied | source-verified | engine/storage-logistics.ts#binMixingSpoilageShare / engine/drying.ts safe moisture | root class branch in advanceStoredCropQuality | root path uses clamp not bin logic |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Clamp window is catalog-derived 20 days | grain-handling.json:194; crop-quality.ts:349 | source-verified | PASS |
+| 2 | exceeded/elapsed/window are published | crop-quality.ts:353-377 | source-verified | PASS — SB-02 wrapper resolved |
+| 3 | Missing profile silently grants 14 days | crop-quality.ts:348 | source-verified | GAP — SB-03 |
+| 4 | Spoilage flows into settled price | advanceStoredCropQuality valueCents decay → settledLotPriceCents | source-verified | PARTIAL (cap SB-01 limits upside, not downside) |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-SB-03: silent 14-day fallback if the catalog root profile is absent.
+- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
+- **SB-02 (Medium, open (partially resolved))** — Prompt cites private/renamed storability symbols; public wrapper now exists
+- **SB-03 (Low, open)** — Silent 14-day clamp fallback when a root profile is missing
+
+## Stage verdict
+
+Stage 11 verdict: clamp clock and alerts are live; silent fallback remains (SB-03).

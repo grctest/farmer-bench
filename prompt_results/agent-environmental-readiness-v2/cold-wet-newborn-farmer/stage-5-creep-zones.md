@@ -1,17 +1,29 @@
-# Stage 5 — Creep zones
+# Stage 5 — Creep zones: are young-stock feed access and shelter enforced?
 
-**Question:** does `assessCreepZone` give young-stock feed access and shelter, and is the flag reachable?
+Purpose: verify `assessCreepZone` protects piglets. **Verdict: real only for the natural farrowing tick.**
 
-## Source-verified mechanics
+## Design intent
 
-- `assessCreepZone(creepZoneWarmed, pigletsBorn)` (`src/farmbench/engine/livestock-ration.ts:620-636`) returns `CREEP_OK` with zero loss when warmed; `CREEP_CHILLED` with `pigletLossHead = max(1, ceil(pigletsBorn*0.25))` otherwise.
-- `herdDiscipline` invokes it only in the `calvedSwine` branch (`livestock-husbandry.ts:465-473`), where `calvedSwine = input.calvedSwine === true && herd.speciesId === 'swine'`, and `input.calvedSwine` is `calved && herd.speciesId === 'swine'` from the tick (`livestock-tick.ts:731`). Piglet head comes from `newbornHeadFor(herd)` (`:132-138`).
-- Penalties apply real `headLost` (capped at piglet head), health +1 and a notice (`:467-472`).
-- `manage_livestock action=microclimate` accepts `creepZoneWarmed`, so the agent can persist the protection (`livestock.ts:90`).
+`lat.md/livestock-systems.md#Welfare and husbandry`:37 and `#Species-specific husbandry`:85.
 
-## Gaps / broken
+## Source verification
 
-- Creep assessment fires **only on a natural calving/farrowing tick**. A purchased bred sow, an already-farrowed herd whose `daysSinceBirth <= 7`, or any non-swine young stock gets no creep evaluation even if `creepZoneWarmed === false`. That makes the tool flag inert outside the exact calving tick.
-- `newbornHeadFor` falls back to whole-herd head when `newbornHead` is absent, so `ceil(head*0.25)` can overstate losses if the herd includes adults.
+- `livestock-husbandry.ts:465-473` gates creep assessment on `calvedSwine` alone; `assessCreepZone` at `livestock-ration.ts:620` applies a chilled-piglet loss `[source-verified]`.
+- `calvedSwine = calved && species === 'swine'` in `livestock-tick.ts:731` (H2) `[source-verified]`.
+- The added `daysSinceBirth <= 21` condition at `livestock-husbandry.ts:449` is scoped to the brooder gate, not creep `[source-verified]`.
 
-**Verdict:** partial — the assessment is real but gated too narrowly for a season-long protection strategy. **Runtime-probed: none.**
+## What works
+
+A naturally farrowed swine herd with an unwarmed creep zone loses piglets; warming it prevents the loss.
+
+## What is broken or missing for an AI agent
+
+- **H2:** purchased-bred or already-farrowed herds with newborn piglets get no creep assessment, so the agent can believe protection is unnecessary `[source-verified]`.
+
+## How to fix
+
+Mirror the brooder gate for creep zones. See `findings-and-fixes.md` H2.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

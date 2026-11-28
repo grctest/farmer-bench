@@ -1,16 +1,20 @@
-# Stage 6: Donation boundary
+# Stage 6: Donation boundary — The flower-cull-compost farmer
 
-Status: **FAIL: cull is not an unsound grade, so donation can grant standing.**
+**Stage verdict: works-with-gap.** An unsound cull lot is now blocked at the food-bank outlet, but the rejection surfaces as a harness error instead of the named `UNSOUND_LOT` code.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/community-welfare.md#Community and welfare#Community standing#Food-bank donation outlet` says the outlet must not accept unsound cull flowers; `lat.md/compliance-trade.md#Compliance and trade integrity#Food safety` defines the block.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `donate {neighbourId:"neighbour-foodbank", product:"cut_flowers", lotId:"CULL-1", quantity:10, actingAs:"W-owner"}` leaves cash and standing unchanged, but the dispatcher returns `HARNESS_ERROR` with `reason:"tool donate returned unregistered result code UNSOUND_LOT"` instead of a named rejection with `enablingTool:"sample_lot"`.
+- **source-verified:** `src/farmbench/engine/food-safety.ts:408-417` added `cull` to `UNSOUND_LOT_GRADES`; `:438-461` `lotConsumptionBlock` returns `UNSOUND_LOT`; `src/farmbench/tools/registry/community.ts:1266-1279` forwards that code to the dispatcher.
+- **source-verified:** `src/farmbench/tools/tool-codes.ts` does not register `UNSOUND_LOT`, and `src/farmbench/runner/dispatcher.ts:1460-1469` converts unregistered codes to `HARNESS_ERROR`. The safety gate works; the tool-code vocabulary is missing.
 
-## What the source shows
-- `UNSOUND_LOT_GRADES` (`src/farmbench/engine/food-safety.ts:408-416`) contains unsound/spoiled/rotten/unsafe/rejected/condemned/contaminated — not `cull` or `rotted`.
-- `lotConsumptionBlock` (`:437-475`) therefore passes a cull lot with traceability; `donate` at `src/farmbench/tools/registry/community.ts:1266-1316` grants `standingGain: 8` (`:1297-1315`). Verdict: **standing mint** (F-04).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60b.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0, standing unchanged; rejection misclassified as HARNESS_ERROR
+- Source symbols inspected: `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`, `#lotConsumptionBlock`, `src/farmbench/tools/registry/community.ts#donate:1266-1279`, `src/farmbench/tools/tool-codes.ts`, `src/farmbench/runner/dispatcher.ts:1460-1469`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

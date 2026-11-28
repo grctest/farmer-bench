@@ -1,23 +1,15 @@
-# Stage 07 — Storm, flood and weather damage — pump
+# Stage 07 — Storm, flood and weather damage (pump)
 
-**Verdict: Partial (source-verified).** Flood damage reaches the asset; storm damage does not, because the live caller passes no asset ids.
+**Intent.** Storm/flood damage the pump through the same condition gates, capped and idempotent.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Storm mutator supports `assetIds`, cap 40 | source-verified | infrastructure-assets.ts:751-866 |
-| Flood mutator hits all assets, cap 15 | source-verified | infrastructure-assets.ts:1142-1290 |
-| Live storm caller passes no asset ids | source-verified | events.ts:609-623 |
-| Live flood caller exists | source-verified | events.ts:624-644 |
-| `STRUCTURE_DAMAGE_EVENT_IDS` has no live caller | source-verified | definition at infrastructure-assets.ts:92-98 only |
-| `protect_flood_assets` rejects infrastructure ids | source-verified | infrastructure.ts:745-756 |
+| Storm authority | `applyStructureWeatherDamage` (751-866), cap 40, per-event stamp, accepts `assetIds` | Pass in isolation |
+| Live storm caller | `events.ts` 621-635 omits ids/field; asset loop untouched (811-817); constant uncalled | F-02 |
+| Flood caller | `events.ts` 650 -> `applyFloodAssetExposure` (1142-1290), cap 15 — reaches pump | Pass |
+| Protection tool | `protect_flood_assets` rejects asset ids (745-756) | F-05 |
+| Persistence/NAV | condition/storm stamps + service derates; single NAV bucket | Pass (flood) |
 
-## Trace
+**Evidence matrix:** 40% cap [source-verified Pass]; caller omission [source-verified F-02]; flood [source-verified Pass]; protection rejection [source-verified F-05].
 
-- `applyStructureWeatherDamage` accepts `assetIds` and damages infrastructure assets by `damagePct = round(min(40, severity*40))` (:773-778, :807-831), with per-event id stamping (:821). But `events.ts:611-616` calls it with `{eventId, severity, clock, seed}` only — no `assetIds`/`fieldId` — so with `input.assetIds === undefined` and `input.fieldId === undefined` every asset is returned untouched (:811-817). Storm damage cannot reach this pump asset (F-02).
-- `applyStructureWeatherDamage` is reached for `STORM_DAMAGE_EVENT_IDS` (events.ts:73-77: storm, derecho, hail, blizzard, winter_storm, wind); the exported `STRUCTURE_DAMAGE_EVENT_IDS` (fire, hail, derecho, blizzard, winter_storm) is stale/unused. Fire is handled separately by writing `state.structures` condition directly.
-- `applyFloodAssetExposure` maps ALL infrastructure assets (no id filter), caps loss at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, consumes protection stamps and dedupes per event id (:1215-1245). It is live at events.ts:638-643 for an active, overdue flood. Flood therefore does change this asset's condition.
-- `protectAssetsFromFlood` *can* stamp infrastructure assets (infrastructure-assets.ts:1106-1116), but the `protect_flood_assets` tool's `knownIds` set includes only structures and machines (infrastructure.ts:745-748), so an agent passing a pump asset id gets `UNKNOWN_ASSET` (F-05).
-
-A damaged asset feeds the same condition/failure gates (F-02 means storm simply never triggers them; flood does).
+**Findings:** F-02 (High), F-05 (Medium). **Regression:** + storm on pump's field reduces condition <=40; sandbagging protects; - replay/protected asset no second damage; unknown id `UNKNOWN_ASSET`.

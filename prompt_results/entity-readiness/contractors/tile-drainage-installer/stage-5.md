@@ -1,16 +1,35 @@
-# Stage 5 — Pricing, rate curves and reputation
+# Stage 5: Pricing, rate curves and reputation
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **pricing, rate curves and reputation** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Rate curve | `contractorRate` `commercial-helpers.ts:16-29`, ceiling 2.5× at `:13`; `contractorQuotedRateCents` `contractor-capacity.ts:192-197` | source-verified |
+| Quote floor | `offeredRate >= quotedRatePerAcre` enforced on future bookings only (BELOW), `machinery.ts:2388-2406` | source-verified |
+| Reputation | `reputationAdjustedContractorCapacityPct` `contractor-capacity.ts:483-498` factor `0.8 + score/250`, capacity-only | source-verified |
+| Score source | `contractorContext` `machinery.ts:524-534` reads `getCounterpartyReputation(state,'contractor').score` | source-verified |
+| Rounding | `Math.round` `commercial-helpers.ts:27` (ROUND) | source-verified |
+
+## Gate assessment
+
+Gate failure(s): TD-BELOW, TD-ROUND, TD-PENALTY — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| `12000 × (1+1.5×share²)` capped 2.5× (30000¢/acre) | `contractor-capacity.ts:64`; `commercial-helpers.ts:16-29` | source-verified | Curve exists in the model but **not used for tiling** |
-| Real tiling charge | `machinery.ts:479-481,2310-2314,2340-2343,2498-2501`; `tile-drainage.ts:68-73,141-150` | source-verified | `95000¢/acre` fixed |
-| Reputation `0.8+score/250`, capacity only | `contractor-capacity.ts:483-498`; `machinery.ts:513-521` | source-verified | Present |
 
-## Trace
-`publishedRatePerAcreCents` returns `tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)` for `service==='tiling'` before consulting the curve (`machinery.ts:479-481`). `DEFAULT_TILE_SYSTEM.installCostCentsPerAcre = 95000` (`tile-drainage.ts:68-73`), so every tiling hire is charged `95000¢/acre` — roughly 3× the advertised 30000¢ ceiling and 8× the 12000¢ base — independent of booked share and week. `BASE_RATE_CENTS.tiling`/`PEAK_WEEK.tiling` still influence capacity quotes (`contractorWeekQuote`), so the published `quotedRateCents` for tiling in `get_contractor_market` also uses the fixed cost (`machinery.ts:550-554`). Reputation adjusts only capacity and is physically capped (`contractor-capacity.ts:369-380`), so overpaying cannot buy crews or mint cash (TD-01, High).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Rate curve | `contractorRate` | source-verified |
+| Quote floor | `offeredRate >= quotedRatePerAcre` | source-verified |
+| Reputation | `reputationAdjustedContractorCapacityPct` | source-verified |
+| Score source | `contractorContext` | source-verified |
+| Rounding | `Math.round` | source-verified |
 
-## Verdict
-**Not functional as advertised** — the advertised rate curve is dead; a fixed 95000¢/acre authority governs.
+## Findings raised by this stage
+
+TD-BELOW, TD-ROUND, TD-PENALTY

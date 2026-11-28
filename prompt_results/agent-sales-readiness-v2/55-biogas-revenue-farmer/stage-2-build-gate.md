@@ -1,16 +1,20 @@
-# Stage 2: Build gate
+# Stage 2: Build gate — The biogas-revenue farmer
 
-Status: **Herd size and `powerAvailable` genuinely block construction.**
+**Stage verdict: works.** Herd size and `powerAvailable` genuinely block construction in live state.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Diversified enterprises` says a digester needs herd scale; `lat.md/land-water.md#Farm utilities` says power availability gates it.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** 60 layers -> `SCALE_NOT_MET`; after `buy_livestock {speciesId:"layer", head:100}` (160 total) `build_digester` -> OK with `capitalCents:2000000`, `annualRevenueCents:1000000`, `digesterId:"DIGESTER-0-1"`, cash -2,000,000.
+- **runtime-probed:** with 160 head but an active `report_grid_outage`, `powerAvailable(state) === false` and `build_digester` -> `PRECONDITION_FAILED` with `reason:"power_unavailable"`, `enablingTool:"buy_automation"`.
+- **source-verified:** `src/farmbench/engine/diversified-enterprises.ts#buildDigester:908-925` checks `head < DIGESTER_MIN_HEAD` then `!powerAvailable(state)`; the tool is exposed at `src/farmbench/tools/registry/diversification.ts:362`.
 
-## What the source shows
-- `src/farmbench/engine/diversified-enterprises.ts:908-996`: head gate `DIGESTER_MIN_HEAD=100` (`:912-924`,`:258`), `powerAvailable` (`:925-935`), duplicate and cash gates (`:937-951`), capital debit (`:952-955`), structure (`:973-983`).
-- Live caller `src/farmbench/tools/registry/diversification.ts:369`. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens55d.ts`
+- Seed: `1`
+- Observed ledger delta: cash -2,000,000 on build; both gates reject with named codes
+- Source symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#buildDigester`, `DIGESTER_MIN_HEAD`, `src/farmbench/engine/power-system.ts#powerAvailable`, `src/farmbench/tools/registry/diversification.ts#build_digester`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

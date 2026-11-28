@@ -1,32 +1,30 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Verdict: Partially functional.** Source supports a coherent annual loop; a fixed-seed 365-day run was **not** executed, so economic viability and harness-fault freedom are not verifiable here.
+**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. Finding SH-08 (Medium) carries into the second cycle.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `runTick` canonical system order executes herd/Night systems | `src/farmbench/engine/tick.ts:80` | source-verified |
-| `buildObservation` exposes flock, lots, receivables | `src/farmbench/engine/observe.ts` | source-verified |
-| `postLedgerEntry` posts cash once | `src/farmbench/engine/ledger.ts` | source-verified |
-| `scoreFarmRun` includes herd/inventory/equipment | `src/farmbench/engine/scoring.ts:452-477` | source-verified |
-| `assertStateInvariants` hub | `src/farmbench/engine/state/invariants.ts:104` | source-verified |
-| Annual shear gate persists across year boundary | `animal-enterprises.ts:245` (`woolLastShearYearIndex`) | source-verified |
+| `runTick` advances four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
+| `buildObservation` exposes herd/lots/receivables | `engine/observe.ts:2377` | source-verified |
+| `postLedgerEntry` settles cash/receivables once | `engine/ledger.ts` | source-verified |
+| `scoreFarmRun` includes herd value/manure | `engine/scoring.ts` | source-verified |
+| `assertStateInvariants` holds bounded/non-negative fields | `engine/state/invariants.ts:104` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Acquisition `buy_livestock`; ration/mineral, water, pasture, shear, drench, tag/vet, sales; all via registered tools.
-- **Registration / availability.** See stage 1; no hidden caller-forged values in price/grade paths (stage 9).
-- **Handler / engine mutation.** Tick advances growth, gestation, disease, ration, manure; sales settle inventory → cash; shear creates a wool lot once/year.
-- **Scheduler/Night caller.** `runTick` calls `advanceHerdForTick`, `advanceHerdDisease`, `advancePredationNight`, apiary/aquaculture/automation nights in canonical order.
-- **Persisted state + invariants.** Herd, lots, treatments, receivables, NAV survive ticks and yearIndex increments; `assertStateInvariants` validates.
-- **Observation / alert.** `buildObservation` publishes state and next tools; rejection codes are specific.
-- **Ledger / NAV settlement.** Balanced postings; NAV includes herds/inventory/structures; no double posting found at source.
-- **Exact source symbols.** `runTick` `tick.ts:80`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `invariants.ts:104`.
-- **Evidence class.** source-verified; **no runtime probe**, so no `runtime-probed` claim is made.
+- **Public tool/schema:** `run_tick`/`advance` orchestration; `get_observation`, `get_ledger`, `get_farm_status`.
+- **Registration/availability:** orchestration tools provider-visible; no hidden state for a correct agent.
+- **Handler:** `runTick` calls herd enrichment (`livestock-tick.ts`), observe (`observe.ts:2377`), ledger (`ledger.ts`), scoring (`scoring.ts`).
+- **Engine mutation:** annual-shear gate (`woolLastShearYearIndex`, `yearIndex`), gestation accumulator, litter/replacement/genetics memory persist across year boundary.
+- **Scheduler/Night:** Night settlement in `runTick`; phase clock 4×/day.
+- **Persisted state/invariants:** herd, lamb/wool lots, receivables, manure, `yearIndex`; `state/invariants.ts:104`.
+- **Observation/alert:** `buildObservation` discloses state and next enabling tool.
+- **Ledger/NAV:** cash recomputed from ledger; NAV includes herd + lots + manure once.
+- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks / reconciliation
 
-- Guard paths fail safely at source: out-of-range flock (stage 1), cattle mineral-mix (stage 3), second shear (stage 8), withdrawal sale (stage 9), dead sale (stage 11).
-- **Repeatability:** fractional litter accumulator, `woolLastShearYearIndex` and genetics ledger are persisted fields, so a second season is structurally supported; not runtime-probed.
-- **Economic viability:** not established. No fixed-seed dispatcher run was executed (not authorized), and committed artifacts are dated evidence only. Technical support and economic viability are reported separately: **technical = partially supported; economic = not verifiable**.
+Source arithmetic: 147 d gestation < 365 d; 28 d copper withdrawal = 112 ticks; annual shear keyed to `yearIndex`. Guard paths (out-of-range flock, cattle mineral-mix, second shear, toxic-withdrawal sale) are specific and non-destructive at source. **Not established:** a fixed-seed 365-day sheep-year profit, runtime NAV durability, harness-fault freedom, or a second-cycle economic reconciliation. Technical support and economic viability are reported separately; neither the scripted reference nor one seed establishes flock profitability.

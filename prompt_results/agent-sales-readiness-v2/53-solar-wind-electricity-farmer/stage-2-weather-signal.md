@@ -1,17 +1,20 @@
-# Stage 2: Weather signal
+# Stage 2: Weather signal — The solar-wind-electricity farmer
 
-Status: **Real seeded solar/wind consumed by settlement, with a 40% flat floor.**
+**Stage verdict: works.** Seeded daily solar and wind are genuinely consumed by settlement; the prompt suspicion that revenue is flat regardless of weather is stale, but a 40% contracted floor keeps part of it flat.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/weather.md#Daily weather` describes radiation that a weather-linked energy sale would use; `lat.md/enterprise-economics.md#Final energy settlement guards` describes the settlement guard. The audit asks whether `dailyWeather` is read by any settlement path.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `settle_energy_contracts` (`src/farmbench/tools/registry/diversification.ts:211-227`) feeds `regimeWeatherForDay(state, day)` into `energySeasonSolarMjTotal(365, solar)` and `windSeasonMeanMs(365, wind)` -> `windResourceMultiplier`, then calls `settleEnergyContracts(state, clock, {solarMjSeasonTotal, windMultiplier})`.
+- **source-verified:** `src/farmbench/engine/weather.ts#dailyWeather` is the underlying daily generator; `src/farmbench/engine/diversified-enterprises.ts:797-817` converts the season resource into metered kWh and pays `max(floorCents, meteredCents)`.
+- **runtime-probed:** seed 1 settlement reports `solarMjSeasonTotal:6380.2`, `windMultiplier:0.7245`, `revenueCents:136112`. The published floor is `120000 * 0.4 = 48000`, so metered output exceeded the floor on this seed; weather is not advisory.
 
-## What the source shows
-- `src/farmbench/engine/weather.ts:319` `dailyWeather` produces day-varying solar; Ames anchor 15.3 MJ in `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`.
-- `src/farmbench/tools/registry/diversification.ts:53-67` `regimeWeatherForDay` wraps `weatherForRunDay` with `energyWeatherSeedForState` (`diversified-enterprises.ts:130-137`); `:211-223` passes 365 daily solar/wind readings to settlement.
-- `src/farmbench/engine/diversified-enterprises.ts:732-745` sums daily solar with anchor-normalized fallback (`:719-725`). Weather moves cash only above the 40% floor (`:809-818`).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens53b.ts`
+- Seed: `1`
+- Observed ledger delta: cash +136,112; other_income +136,112 (metered settlement)
+- Source symbols inspected: `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/diversified-enterprises.ts#ENERGY_CONTRACTED_FLOOR_SHARE`, `#settleEnergyContracts`, `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`, `lat.md/weather.md#Daily weather`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

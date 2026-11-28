@@ -1,46 +1,41 @@
-# Stage 10: Failure modes: no-show, injury, quit, failed review, gate rejection
+# Stage 10: Failure modes — no-show, injury, quit, failed review, gate rejection
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
-
-**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-foreman`, 365 days. **Stage verdict: Partially functional (FOR-01, FOR-04).** Evidence: source-verified. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
+| Failure | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| No-show | noShowProbFor (task-assignments.ts:422); TASK_KIND_SPECS (:55) | source-verified | seeded absence from persisted no-show probability |
-| Quit/injury | resignationRisk (crew-morale.ts:13); rollInjury (labor-system.ts:184) | source-verified | remove foreman from workerAvailable |
-| Policy rejection | verifyTask codes FOREMAN_NOT_AUTHORISED / AUTONOMY_POLICY_BLOCKED (delegation.ts:304,313) | source-verified | specific and non-destructive |
-| Full span/blocked operation | SPAN_EXCEEDED (delegation.ts:197); FOREMAN_NOT_AUTHORISED (:653) | source-verified | reject before mutation |
+| No-show | `noShowProbFor` (`task-assignments.ts:422`), `reliabilityScoreFor`, `TASK_KIND_SPECS` (`:55`) | source-verified | seam/reliability-derived absence |
+| Injury | `rollInjury` private (`labor-system.ts:184`), `workerAvailable` (`labor.ts:270`) | source-verified | injured foreman removed from schedule |
+| Quit | `resignationRisk` (`crew-morale.ts:13`), `resignedDay` on `WorkerState` | source-verified | real attrition risk and state |
+| Failed review | `verifyTask` (`delegation.ts:268-272`) | source-verified | fails closed, owner-only (FOR-01) |
+| Full span / blocked operation | `spanForManager` (`delegation.ts:84-85`), `FOREMAN_NOT_AUTHORISED` (`:622`) | source-verified | specific rejection, no mutation |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | All failure codes from the registered chore/delegation/review tools. |
+| Reachable | Public args + persisted state; no caller-forged availability. |
+| Executed | Guards precede mutation; rejection leaves cash/state unchanged. |
+| Effective | Queued work has owner/other-hand recovery; wage hold released only by owner review. |
+| Observable/recoverable | Specific codes; observation discloses review backlog, morale, fatigue. |
+| Settled/durable | Seams persist; runtime year-boundary proof absent (FOR-04). |
+| Repeatable/economical | Deterministic guards; no run executed. |
 
 ## Stage-specific trace
 
-All enumerated failures have specific codes with no cash minting in the cited branches. No runtime rejection probe was run.
+`noShowProbFor` reads `workerSeams.noShowProb` or `1 − reliability` (`task-assignments.ts:422-428`), bounded 0–1. `resignationRisk` is fatigue/100 plus 0.25 when pay is late (`crew-morale.ts:13-17`), and `WorkerState.resignedDay` persists the quit. None of these paths mint cash or crash; failed critical review remains owner-only (FOR-01) with wage hold as the economic consequence.
 
 ## Stage findings and fixes
 
-
+FOR-01 (Medium), FOR-04 (Medium), FOR-03 (Low). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: an injured foreman's work stays queued and is reassigned to the owner.
+- Negative: a foreman with a policy still gets `NOT_TASK_MANAGER` on failed critical work with no mutation.
+- Probe status: **not run**.

@@ -1,48 +1,48 @@
 # Stage 5 — Harvest
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional** (F14-07, Low). Evidence: **source-verified** (F14-02/F14-03 fixed and re-verified).
 
 ## Scope
 
-`harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id.
+`harvest_fish_pond`; automatic work-order creation, real `harvest` operation, field/capacity binding, activation/completion path, crew requirement, maturity gate, surviving-fish quantity, grade and unique lot id; rejection enabling tools.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id. | source-verified |
-| Reachable | `harvest_fish_pond` (order 151) and `create_fish_harvest_work_order` (order 149.5) both registered once with `activate_work_order` hints. | source-verified |
-| Executed | Auto-booking returns `QUEUED`; with a work order it checks hired crew before calling the engine. | source-verified |
-| Effective | `createFishHarvestWorkOrder` binds field/acres/harvest effectData; `harvestFishPond` requires an `active` order on the same field, computes surviving fish and a catalog-priced graded lot. | source-verified |
-| Observable/recoverable | Rejections name `harvest_fish_pond` or `activate_work_order`, both registered tools. | source-verified |
-| Settled/durable | Harvest valuation uses `fishProvisionalPrice()`; no cash until `sell_fish`, inventory value enters NAV. | source-verified |
-| Repeatable/economical | Book, activate and complete a fish harvest after 120 days; assert one integer-lb FISH lot and one completed order. / Complete a `proposed` order or harvest a pond with no survivors; assert `WORK_ORDER_NOT_ACTIVE`/`NO_SURVIVORS` with no lot and no ledger change (F14-07: early harvest is only grade-discounted). | source-verified |
+| Exposed | `harvest_fish_pond` and work-order tools registered once. | source-verified |
+| Reachable | Auto-books `proposed` order, returns `QUEUED` + `activate_work_order`; active/field/crew checks in handler. | source-verified |
+| Executed | `createFishHarvestWorkOrder` (409-450), `harvestFishPond` (773-910) bind the real `harvest` operation. | source-verified |
+| Effective | Maturity gate is `growthDays <= 0`, not 120 days (F14-07); immature harvest gets a grade downgrade. | source-verified |
+| Observable/recoverable | `WORK_ORDER_REQUIRED`/`WORK_ORDER_NOT_ACTIVE` name registered enabling tools (F14-02/F14-03). | source-verified |
+| Settled/durable | Surviving fish → integer-lb graded lot with unique id; value from catalog provisional price. | source-verified |
+| Repeatable/economical | Second harvest without a new lot rejected; work order non-replayable. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id.
-- **Registration and availability predicate:** `harvest_fish_pond` (order 151) and `create_fish_harvest_work_order` (order 149.5) both registered once with `activate_work_order` hints.
-- **Handler:** Auto-booking returns `QUEUED`; with a work order it checks hired crew before calling the engine.
-- **Engine mutation:** `createFishHarvestWorkOrder` binds field/acres/harvest effectData; `harvestFishPond` requires an `active` order on the same field, computes surviving fish and a catalog-priced graded lot.
-- **Scheduler / Night caller:** Scheduler owns activation of the proposed order; the engine completes the order only on a successful harvest.
-- **Persisted state and invariants:** Lot id deduplicated with `uniqueNoticeId`; work-order status transitions to complete; pond stock cleared.
-- **Observation / alert:** Rejections name `harvest_fish_pond` or `activate_work_order`, both registered tools.
-- **Ledger / NAV / settlement:** Harvest valuation uses `fishProvisionalPrice()`; no cash until `sell_fish`, inventory value enters NAV.
+- **Public tool / action and schema:** `harvest_fish_pond`, `activate_work_order`.
+- **Registration and availability predicate:** Active work order matching pond field; crew requirement.
+- **Handler:** `harvestFishPond` validates order status/field, computes surviving quantity and grade, mints lot.
+- **Engine mutation:** Work order consumed; fish inventory lot created; grade A at >=120 days, B/C below.
+- **Scheduler / Night caller:** `scheduler` system activates and completes the work order.
+- **Persisted state and invariants:** Unique lot id; `assertExpansionState` validated.
+- **Observation / alert:** Enabling tools named on work-order rejections.
+- **Ledger / NAV / settlement:** Harvest valuation from `fishProvisionalPrice`; lot value in inventory NAV.
 
-Exact source symbols: src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder; src/farmbench/engine/animal-enterprises.ts#harvestFishPond; src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries; src/farmbench/engine/scheduler/index.ts#runScheduler.
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#harvestFishPond:773-910 / #createFishHarvestWorkOrder:409-450; src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries.
 
 ## Positive path
 
-Book, activate and complete a fish harvest after 120 days; assert one integer-lb FISH lot and one completed order.
+Advance 120 days, activate the auto-booked harvest order and harvest; assert grade A and full 1.5 lb/fingerling quantity.
 
 ## Negative / guard path
 
-Complete a `proposed` order or harvest a pond with no survivors; assert `WORK_ORDER_NOT_ACTIVE`/`NO_SURVIVORS` with no lot and no ledger change (F14-07: early harvest is only grade-discounted).
+Harvest after one growth day; assert either `NOT_READY` or a disclosed immature grade/reduced value (F14-07). Attempt harvest without activating the order; assert `WORK_ORDER_NOT_ACTIVE`.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+F14-07. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

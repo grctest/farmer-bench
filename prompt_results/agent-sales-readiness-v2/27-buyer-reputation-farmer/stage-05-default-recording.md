@@ -1,24 +1,27 @@
-# Stage 5: Default recording
+# Stage — Default recording
 
-**Auditor question.** Call recordDefaultReputation; does a default mutate standing durably?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-A default should both drop the score and mark the buyer for downstream gates.
+Does a default mutate standing durably?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/reputation.ts#recordDefaultReputation:255-266` applies a -25/-30 hit through `adjustReputation`. `engine/marketing-contracts.ts#settleDueForwardContracts:754+` calls it at `:941` and `:1281` and separately pushes the buyer into `extendedSystems.marketSalePaths.blacklistedBuyers` (`:883-887`, `:1266-1270`) and docks `counterpartyStanding` by 25. The reputation band becomes `blacklisted` below 15 (`reputation.ts:94-103`).
+`reputation.ts#recordDefaultReputation:255`; `marketing-contracts.ts` blacklist push
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Source-verified dual write; no default was dispatcher-observed in the seed-1 crop-only year.
+## Verified result
 
-## Verdict
+WORKS — defaults persist a standing change and push the buyer to the blacklist.
 
-**WORKS — durable score drop plus explicit blacklist marker.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

@@ -1,24 +1,43 @@
 # Verification — farm-security farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
 
-## Overall verdict
-- Technical support: **Partially functional** (orientation and deterrence math pass; installation, patrols, losses partial; alarm stage fails after cap).
-- Economic viability: **Not verifiable** — no fixed-seed protected/unprotected comparison.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
-## Gate summary
-| Gate | Result | Basis |
+## Dispatcher and shared-infrastructure chain
+Dispatcher chain (source-verified): `TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` (`:736`) / `exportToolSchemas` (`:802`) → `availableToolsForState` (`:714`) → `validateToolArgs` (`runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`tools/registry-types.ts:325`) → `invokeTool` (`runner/dispatcher.ts:835`). `buildObservation` is at `engine/observe.ts:2377`; `postLedgerEntry` at `engine/ledger.ts:141`; `scoreFarmRun` / `computeDetailedNav` at `engine/scoring.ts:968` / `:1484`; `assertStateInvariants` at `engine/state/invariants.ts:106`.
+
+## Symbol-location audit (current owners)
+| Symbol | Current location |
+|---|---|
+| `SECURITY_CONTROLS / installSecurityControl / runSecurityPatrol / raiseSecurityAlarm / investigateSecurityAlarm / securityAlerts` | `src/farmbench/engine/farm-security.ts (:18, :188, :247, :284, :341, :503+)` |
+| `theftDeterrenceFactor` | `src/farmbench/engine/farm-security.ts:425` |
+| `powerAvailable` | `src/farmbench/engine/power-system.ts` |
+| `installedSecurityCameras` | `src/farmbench/engine/automation-assets.ts` |
+| `theftNight` | `src/farmbench/engine/finance/transfers-night.ts (:163, :175)` |
+| `createFinanceSystem` | `src/farmbench/engine/finance-system.ts` |
+| `farmSecurityToolEntries` | `src/farmbench/tools/registry/farm-security.ts:18` |
+| `assertSecurityState` | `src/farmbench/engine/state/invariants-extra.ts` |
+
+## Evidence-class ledger
+| Material claim class | Count | Basis |
 |---|---|---|
-| Exposed | pass | five tools at `tools/registry/farm-security.ts:18-120`, single spread `registry.ts:175`, correct phases/domain/aliases |
-| Reachable | pass | operations domain; site validated against live state `farm-security.ts:196`; cash/cap guards |
-| Executed | pass | handlers → engine → ledger; Night theft `transfers-night.ts:155` called `finance-system.ts:133` |
-| Effective | partial | deterrence product live; patrol site-scope gap (F1); alarm cap dead-end (F4) |
-| Observable/recoverable | partial | status/alerts live; alarm enabling tool absent (F5) |
-| Settled/durable | partial | ledger once; loss cash cap without receivable (F3); 365-day control expiry |
-| Repeatable/economical | not verifiable | patrol/install repeat; alarm cycle fails after cap |
+| source-verified | all findings + matrix rows | direct `src/` reads on the re-run date |
+| committed-artifact | 0 used as evidence | prior 2026-11-27 reports read as leads only |
+| runtime-probed | 0 | no fixed-seed dispatcher probe authorized/run |
+| historical | 0 used as evidence | prior claims not relied on |
 
-## Symbol-location audit
-All prompt-cited symbols resolved: `SECURITY_CONTROLS:22`, `installSecurityControl:188`, `runSecurityPatrol:247`, `raiseSecurityAlarm:284`, `investigateSecurityAlarm:341`, `securityAlerts:504`, `theftDeterrenceFactor:425` (`engine/farm-security.ts`); `installedSecurityCameras` `automation-assets.ts:277`, `powerAvailable` `power-system.ts` (live callers in `farm-security.ts:414,443` and `automation-assets.ts:282`); `theftNight` `finance/transfers-night.ts:155` with caller `finance-system.ts:133`; `createFinanceSystem` `finance-system.ts:89`; `farmSecurityToolEntries` `tools/registry/farm-security.ts:18`; `assertSecurityState` `state/invariants-extra.ts:1559` called `state/invariants.ts:132`. No stale-path findings.
+## Gate coverage
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+Exposed: all five tools in `farmSecurityToolEntries:18`, operations domain, M/A/E vs `*` phases. Reachable: real site validation, cash, control caps. Executed: handlers mutate state; `theftNight` runs in the Night finance pass. Effective: deterrence combines serviced/powered cameras, control condition, power availability and patrol recency once (`:425-452`); losses scaled and cash-capped (F3). Observable: status/alerts disclose coverage gaps/alarms but not the response tool for alarms (F5). Settled: capital/expense/loss post once; record caps (F4). Repeatable: patrol/alarm cycles work; economics not re-probed.
 
 ## Probe limitations
-No runtime/test/provider probe; seed/ruleset/opening/horizon not re-probed (365-day horizon is design context). Line numbers from 2026-11-27 reads; parallel edits may shift them.
+Runtime behavior, one-seed profitability, and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
+
+## Scope guardrails
+Deterrence and theft settlement only. Production depth, insurance claims and community relations are out of scope except where a security decision changes them.

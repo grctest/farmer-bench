@@ -1,61 +1,74 @@
 # Findings and fixes — catalog provenance and registers
 
-Severity order: Critical → High → Medium → Low. **[S]** source-verified; **[R]** runtime-probed (`/tmp/opencode/fb023/probe.out`). No source tag was edited and no provenance fabricated.
+**Verdict:** PARTIAL — 4 open findings (1 High, 2 Medium, 1 Low); 3 stale findings resolved/partially resolved.
 
----
-
-## F1 — High: `assertSourceRegister` has no production caller [S]
-
-**File/symbol:** `src/farmbench/catalog/source-register.ts#assertSourceRegister:1570-1579` (row validation + duplicate id rejection) and `#aggregateCoverage:1590-1604`. Caller grep: only `tests/unit/catalog/source-register.test.ts:24` and `tests/unit/v6-counterfactual-docs.test.ts:42`. `src/farmbench/catalog/loader.ts#buildCatalogBundle:286-334` and `scripts/catalog_lint.ts` never call either.
-
-**Probe [R]:** `assertSourceRegister(SOURCE_REGISTER)` no throw; `aggregateCoverage` → 89/89 covered. The helpers work but are unreachable at load or release.
-
-**Impact:** a malformed or unsourced row is caught in unit tests only; the live run does not assert the register.
-
-**Fix:** call both from `buildCatalogBundle` and fail `bun run catalog` on any `missing` id.
-
----
-
-## F2 — High: bundle hash does not bind register tags [S]
-
-**File/symbol:** `src/farmbench/catalog/loader.ts#hashCatalogBundle:337-370` canonicalizes 30+ catalog data tables but not `SOURCE_REGISTER`, `PROVISIONAL_REGISTER` or `REQUIRED_SOURCE_CONSTANT_IDS`. `buildCatalogBundle:332` stores that digest as `bundle.hash` → `ResultProvenanceSchema.catalogHash` (`runner/results.ts:181`).
-
-**Impact:** a published run's `catalogHash` cannot prove which provenance tags were in force; tag edits are invisible to tamper detection.
-
-**Fix:** add a canonical `provenance` digest to `CatalogBundle` and include it in `hashCatalogBundle`.
-
----
-
-## F3 — Medium: coverage blockers are opt-in, absent from `check` and release [S/R]
-
-**File/symbol:** `scripts/calibration-report.ts#buildCalibrationRelease:1065-1071` calls `assertProvisionalCoverage`; `:1084-1094` computes source/provisional gaps. Reachable only via `package.json:37 calibration:report`; absent from `package.json:13 check` and `scripts/release.ts#RELEASE_COMMANDS:30-55`. `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence:114-142` requires V8 to be supplied externally; probes show V8 missing in `--self-check` and `--collect`.
-
-**Fix:** run `calibration:report --evidence-out` in `check` and release, then feed the metrics into `validity:gates --collect`.
-
----
-
-## F4 — Medium: no load-time block for an untagged constant [S]
-
-**File/symbol:** price authority `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` consumes catalog/engine numbers without consulting registers; `buildCatalogBundle:286-334` validates shape only. No source value was edited; an actual injection probe was **not run**.
-
-**Fix:** throw `FarmBenchValidationError` in `buildCatalogBundle` when `aggregateCoverage(...).missing` or `untaggedProvisional(...).untagged` is non-empty.
-
----
-
-## F5 — Low: no agent-visible register state [S]
-
-**File/symbol:** `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/tools/input-schema-fallbacks.ts` contain no source/provisional fields (grep: zero hits); `src/farmbench/public/catalog.ts:72` exports only the hash helper.
-
-**Fix:** add a `provenance` block to observation and export `assertSourceRegister`/`aggregateCoverage` through the public catalog facet.
-
----
+Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe. **[S]** = source-verified; **[R]** = runtime-probed in this audit (`/tmp/opencode/fb023/`); **[A]** = committed/generated artifact. No source was modified.
 
 ## Severity summary
 
 | ID | Severity | One-line |
 |---|---|---|
-| F1 | High | Register assertion test-only, not called on load/release [S] |
-| F2 | High | Bundle hash omits all provenance tags [S] |
-| F3 | Medium | Coverage blockers opt-in; V8 missing in automated gates [S/R] |
-| F4 | Medium | Untagged constant not blocked at load — caller-chain finding, no injection probe [S] |
-| F5 | Low | No agent-visible provenance state [S] |
+| F1 | High | catalogHash omits register tags; separate provenance digest not bound [R] |
+| F2 | Medium | Provisional coverage absent from check/release; V8 missing [S]/[R] |
+| F3 | Medium | Publication writer does not gate on register state [S] |
+| F4 | Low | No agent-visible provenance/register surface [S] |
+
+---
+
+## F1 — High: Published catalogHash omits all register/provenance tags
+
+**File/symbol:** `src/farmbench/catalog/loader.ts#hashCatalogBundle:364-397 (no provenance digest); #buildCatalogBundle:358 (separate `provenance` field)`.
+
+**Live-caller chain / probe:** `hashCatalogBundle` → `bundle.hash` → `engine/facade.ts:190,250` → `season/attempt.ts:347#catalogHash` → sealed result provenance.
+
+**Evidence ([R] runtime-probed):** Loaded bundle: `provenance=21fd260a…`, `bundle.hash=408500d4…`, `bundleHashEqualsProvenance:false` ([R]).
+
+**Impact:** A published run's catalogHash cannot prove which source/provisional tags were in force; tag edits are invisible to tamper detection.
+
+**Fix:** Include `hashCatalogProvenance()` inside `hashCatalogBundle`'s canonical object so `catalogHash` binds tags.
+
+## F2 — Medium: Provisional coverage blockers absent from check and release
+
+**File/symbol:** `src/farmbench/catalog/provisional.ts#assertProvisionalCoverage:974-985 called only by scripts/calibration-report.ts#buildCalibrationRelease:1069-1074`.
+
+**Live-caller chain / probe:** `package.json` `check` and `scripts/release.ts#RELEASE_COMMANDS:94-119` contain no `calibration:report` step; gate artifacts lack V8.
+
+**Evidence ([S] source-verified):** Coverage assertion succeeds with correct ids ([R]); `collect.json`/`selfcheck.json` contain no V8 ([R]).
+
+**Impact:** A missing provisional row can ship through the automated release path.
+
+**Fix:** Run `calibration:report --evidence-out` in `check` and release; feed V8 metrics into `validity:gates --collect`.
+
+## F3 — Medium: Register tags not bound to the publication decision
+
+**File/symbol:** `src/farmbench/season/reports.ts#writeSeasonReport:292-299; runner/results.ts#writeLeaderboard`.
+
+**Live-caller chain / probe:** Report writer calls only `assertPublicArtifactDisclosesNoSeed`; no coverage/hash verification in the publication path.
+
+**Evidence ([S] source-verified):** Source-verified: no `SOURCE_REGISTER`/`hashCatalogProvenance` import in `season/reports.ts` ([S]).
+
+**Impact:** A season report can be published with an unknown register tag set.
+
+**Fix:** Require a verified provenance digest in `writeSeasonReport`/`evaluatePublicationGate` and fail closed on mismatch.
+
+## F4 — Low: No agent-visible register state or public facet export
+
+**File/symbol:** `src/farmbench/engine/observe.ts#buildObservation; tools/input-schema-fallbacks.ts; public/catalog.ts:71-72`.
+
+**Live-caller chain / probe:** Public catalog facet exports bundle helpers only; no `get_catalog_provenance` tool exists.
+
+**Evidence ([S] source-verified):** Caller/export grep shows no register helpers in the agent-facing surface ([S]).
+
+**Impact:** An agent cannot discover or assert constant tagging through tools.
+
+**Fix:** Add a read-only provenance tool and export register helpers through `public/catalog.ts`.
+
+---
+
+## Resolved since the earlier audit (now fixed — not open findings)
+
+The following stale claims were re-verified and are **fixed in current source**. They are recorded here so a reader does not re-report them, and so the evidence for the fix is auditable:
+
+- **Stale F1 — 'assertSourceRegister has no production caller'** — `buildCatalogBundle:303` now calls `assertSourceRegister` and `aggregateCoverage` with a missing-id throw, plus `catalog_lint.ts:16` ([S]); probe 89/89 covered ([R]). ([S] source-verified)
+- **Stale F2 — 'bundle hash does not bind register tags' (original form)** — Partial fix: `hashCatalogProvenance()` digest added and attached as `bundle.provenance` ([S]/[R]); publication hash still omits it, recorded as F1. ([S] source-verified)
+- **Stale F4 — 'no load-time block for an untagged constant' (source-register half)** — `buildCatalogBundle:308-312` now throws on missing required source constant ids ([S]). Provisional/engine-literal half remains open (F3/stage 6). ([S] source-verified)

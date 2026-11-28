@@ -1,29 +1,30 @@
 # Stage 2 — Pond siting and water
 
-**Verdict: Partially functional.** 2000 L/acre/day demand is real, but default farms with no water system receive full delivery and cannot show a shortfall. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. FP-01 **fixed**.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `POND_WATER_L_PER_ACRE_DAY = 2000` | `src/farmbench/engine/animal-enterprises.ts:120` | source-verified |
-| Water demand computed per pond per Night | `animal-enterprises.ts:499-504` | source-verified |
-| Shortfall reduces health, raises stress and mortality | `animal-enterprises.ts:505-526` | source-verified |
-| **No wells/rights → full demand returned** | `animal-enterprises.ts:371-375` | source-verified |
-| Siting fields visible to agent | `fishPondStatus` `animal-enterprises.ts:294-332` | source-verified |
+| 2000 L/acre/day demand consumed by night tick | `animal-enterprises.ts` (`POND_WATER_L_PER_ACRE_DAY`), `:502-503` | source-verified |
+| **Drought-curtailed supply for absent water system (NEW)** | `pondWaterDeliveredL` `animal-enterprises.ts:366-405` (`:375-377`) | source-verified |
+| `pondDroughtSeverity` from live weather | `animal-enterprises.ts:350-358` | source-verified |
+| Shortage changes health/mortality through persisted state | `animal-enterprises.ts:504-529` | source-verified |
+| Siting/water source visible before building | `buildObservation`, pond tools | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `build_fish_pond` takes field/acres; water rights/wells are state, not caller labels.
-- **Handler.** `pondWaterDeliveredL` returns `demandL` when `wells.length===0 && rights.length===0` (`:374`); otherwise metered via well capacity/condition or rights allocation/curtailment, drought-cut.
-- **Night caller.** `advanceAquacultureNight` applies `shortage` to health and mortality and emits `POND_WATER_SHORTAGE`.
-- **State + invariants.** `waterDeliveredLToday`, `waterShortagePct` persisted.
-- **Observation / alert.** Siting and water figures published by `get_fish_pond_status`; shortage notices disclose delivered vs demand.
-- **Ledger / NAV.** No direct water cost in the handler; water infrastructure costs live elsewhere.
-- **Exact source symbols.** `pondWaterDeliveredL` `animal-enterprises.ts:365`; `pondDroughtSeverity` `:352`; `POND_WATER_L_PER_ACRE_DAY` `:120`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `build_fish_pond` (field/water source); water-right/well tools.
+- **Registration/availability:** pond tools require field; water state configurable.
+- **Handler:** `advanceAquacultureNight` (`:453`) computes `drought` (`:491`), `deliveredL = pondWaterDeliveredL(...)` (`:503`), `shortage` (`:504-507`).
+- **Engine mutation:** health −`shortage*5` (`:512-521`), mortality scaled by stress (`:522-529`), persisted notice.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** `healthPct`, `survivalPct`, water state; `state/invariants.ts:104`.
+- **Observation/alert:** shortage notices in `buildObservation`.
+- **Ledger/NAV:** effect via harvest quality/yield; no direct cash.
+- **Exact symbols:** `pondWaterDeliveredL` `animal-enterprises.ts:366`; `pondDroughtSeverity` `:350`; `advanceAquacultureNight` `:453`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **FP-01 (High):** a farm with no wells/rights always meets demand; a caller cannot declare water adequate, but the default state silently grants adequacy. Fix: model an unmetered catchment with a finite capacity or require a water-source record at build time.
-- No caller-supplied "adequate" label is accepted — pass; the gap is a default-state assumption, not forgery.
+2000 L/acre/day demand real (pass). FP-01 resolved: absent system no longer auto-satisfied under drought (source-verified, commit d65e9624). No caller can declare water adequate (pass). Siting visible before building (pass).

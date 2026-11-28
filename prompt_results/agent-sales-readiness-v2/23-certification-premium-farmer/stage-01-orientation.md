@@ -1,24 +1,27 @@
-# Stage 1: Orientation — certification status and premium channels
+# Stage — Orientation
 
-**Auditor question.** Does buildObservation show certification status, transition stage and available premium channels before sale?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-The agent needs status, record completeness and the enabling tool before it can plan a certified sale.
+Does `buildObservation` show certification status, transition stage and premium channels?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/observe.ts#SalesObservation#credentials` (`:1520-1532`) carries `certifications[]` with `id`, `certificationId`, `status`, `recordCount`, `expectedRecords`, `recordsComplete`, `cropIds`, `feeCentsPerAcre`, `premiumPct` and `enablingTool`; the builder is `engine/observe-views.ts:907-929` using `certificationStatusFromState` (`engine/certifications.ts#certificationStatusFromState:104`). The `enablingTool` is `get_certifications` or `log_certification_record`. `tools/registry/certification.ts` exposes those reads plus `apply_certification`.
+`src/farmbench/engine/observe.ts#credentials.certifications`; `tools/registry/certification.ts:340,411-413`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. The seed-1 driver's tool log contained no certification application; source-verified only.
+## Verified result
 
-## Verdict
+WORKS / PARTIAL — status, record counts, premiumPct and enabling tool are exposed, and audit outcome (`lastAuditPassed`, `lastAuditSkipped`, `lastAuditYearIndex`) is now surfaced; the seeded draw itself is not requestable.
 
-**WORKS — status, transition and record completeness are observable with enabling tools.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-None.
+## Fix pointer
 
+Publish the deterministic audit trigger alongside the outcome fields.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

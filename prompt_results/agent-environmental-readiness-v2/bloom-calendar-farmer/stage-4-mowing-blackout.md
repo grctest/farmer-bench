@@ -1,12 +1,18 @@
-# Stage 4 — Mowing blackout
+# Stage 4 — Mowing blackout (bloom calendar)
 
-**Question:** does mowing a blooming field actually blackout nectar, or is it cosmetic?
+## Intent
 
-**Source-verified mechanics:**
-- Stamp writers: `src/farmbench/tools/registry/field-work.ts:1152-1153` (`manage_field action=cut`, on a field with `pastureAcres > 0` and ≥100 kg standing forage) and `src/farmbench/engine/forage.ts:375-376` (forage cutting) set `field.lastForageCutYearIndex/lastForageCutDay`.
-- Reader: `src/farmbench/engine/bees.ts:1069-1077` passes `cutOrdinal = yearIndex*365 + lastForageCutDay` and `clockOrdinal` into `bloomBonusForField`; `apiary-quality.ts:764-775` returns dearth `0.3` for a cut within `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45`, overriding bloom.
-- `bees.ts:1083-1086` marks `forageDearth` when `bloomMultiplier <= FORAGE_DEARTH_FLOOR`, and `:1126-1135` drains colony health/population past `FORAGE_DEARTH_GRACE_TICKS = 28`.
+`lat.md/land-water.md` and `lat.md/catalog-domains.md` intend that mowing a field in bloom blackouts nectar and reduces honey gain.
 
-**Assessment:** The blackout is a real state-driven nectar and health hit — not cosmetic. **Reachability gap (MEDIUM):** the `cut` action requires `pastureAcres > 0`, so a pure blooming cash crop (e.g. canola with no pasture seam) cannot be mown through the public tool; the blackout is reachable only for dual-purpose/pasture fields, or via the forage-cut engine path. `BLOOM_CROPS` includes potato/cover_mix, but the tool gate is on the pasture seam, not the crop id.
+## Verified implementation
 
-**Fix:** add a `manage_field action=mow_bloom` (or let `terminate`/`mulch` work orders stamp `lastForageCutDay`) so any blooming field can be cut with the documented nectar consequence, and echo `cutBlackoutUntilDay` in the result.
+- The blackout mechanic is live: `bloomBonusForField` checks `cutOrdinal` against `clockOrdinal` within 45 days and returns `FORAGE_DEARTH_FLOOR` (`apiary-quality.ts:764-775`); `bees.ts:1069-1077` supplies the field's `lastForageCutDay` and the tick drains colony health on dearth (`:1126-1134`). `source-verified`.
+- The stamp is written only by `manage_field action=cut` (`tools/registry/field-work.ts:1237-1239`) and `engine/forage.ts:376`. `source-verified`.
+
+## Verdict
+
+**Partial — broken reachability (F1, MEDIUM).** `action === 'cut'` gates on `pastureAcres > 0` and `standingKgHa × pastureAcres × 0.8 >= 100` (`field-work.ts:1201-1209`). A pure blooming cash crop (canola, sunflower, potato) has `pastureAcres = 0`, so the agent cannot mow it — even though `BLOOM_CROPS` accepts those ids. No `mow_bloom` action or work-order completion writes the stamp.
+
+## Fix
+
+Add `manage_field action=mow_bloom` that stamps `lastForageCutDay` for any field with a standing blooming crop and posts the same nectar consequence, or let `terminate`/`mulch` work orders write the stamp on completion.

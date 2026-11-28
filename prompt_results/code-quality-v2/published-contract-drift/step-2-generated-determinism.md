@@ -1,25 +1,10 @@
 # Step 2 — Generated determinism
 
-**Source-verified**: `scripts/generate-api-manifest.ts#manifest` imports `../src/farmbench/index.ts`, takes `Object.keys(api).sort()`, and returns `{ schemaVersion: 1, exports, fingerprint: canonicalHash(exports) }`. The generator is deterministic: no timestamps, no hashing of object values, no file-order dependence. `--check` compares the serialized text byte-for-byte to `src/farmbench/api-manifest.json`; without `--check` it writes the file.
+Evidence: **[SRC]** + **[RT]** + **[ART]**.
 
-**Runtime-probed** (in-memory regeneration, no file written):
+- `scripts/generate-api-manifest.ts#manifest` derives from `src/farmbench/index.ts` and writes a sorted export list plus fingerprint; re-running with `--check` is deterministic in method. [SRC]
+- `bun run api:check` → `public API manifest is out of date` (exit 1). Committed `exports.length = 1008`, fingerprint `f26148c9…` [ART]; live `api:barrels` reports 1,011 root exports [RT]. The drift is therefore a real three-export delta, not formatting noise.
+- `scripts/check-api-barrels.ts:44,65-70` now fails on ops omissions as well as extras; `api:barrels` passes (1011/671/163). [SRC] + [RT]
+- `bun run release-check` passes. [RT]
 
-```
-manifest identical: true
-export count: 1008
-fingerprint: f26148c93a1078292e5e2cc094985192623d04bbc98aef1472e126835c9f583b
-```
-
-`bun run api:check` → exit 0, "public API manifest matches 1008 exports". `bun run api:barrels` → exit 0.
-
-## Does a barrel/symbol change fail the gate?
-
-- **Root additions/removals**: yes — the regenerated fingerprint/name list differs from the checked-in manifest, so `api:check` fails.
-- **Engine facet divergence**: yes, bidirectionally — `scripts/check-api-barrels.ts:29-45` compares `public-engine.ts` vs `public/engine.ts`.
-- **Ops-only export**: yes — `opsExtra` check at lines 47+.
-- **Ops-surface deletion**: **no** — the gate checks only names present in ops but missing from root, and the manifest covers only the root. A symbol removed from `ops-surface.ts` while still reachable through `public/runner.ts`-style aliases remains in both gates' passing sets.
-- **Type-only export**: no — `Object.keys` sees runtime values only.
-
-## Conclusion
-
-Generated determinism holds and the root surface is pinned. The gap is one-way ops coverage, not nondeterminism. Proposed fix in `findings-and-fixes.md`.
+**Fix (finding 3)**: regenerate the manifest in an authorized change and commit the new fingerprint; then require `api:check` green. Do not hand-edit JSON or relax the gate. The generator itself needs no change — the previously reported gate gap (F3) is resolved.

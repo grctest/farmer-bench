@@ -1,17 +1,35 @@
-# Stage 6 — Quality of service and enabling-tool gates
+# Stage 6: Quality of service and enabling-tool gates
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **quality of service and enabling-tool gates** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Real effect | `contractorTileInstallEffect` `coop-system.ts:643-680`, `machinery.ts:2910-2922`; `installTile` `tile-drainage.ts:154-161` | source-verified |
+| Drainage value | `contractorTileWaterloggingRelief` `tile-drainage.ts:240-254` persisted on `field.drainage` | source-verified |
+| Night settlement | `coop-system.ts:1147-1157,1158-1170` posts to `structures` (TD-04) and applies relief | source-verified |
+| Gates | `machinery.ts:2149-2164` checks only already-tiled/frozen (TD-03) | source-verified |
+| Enabling | `ENABLING_TOOL_REQUIRED` at `machinery.ts:2079-2100` (plant/drill immediate) and `:2858-2874` (spray without product/rate) | source-verified |
+
+## Gate assessment
+
+Gate failure(s): TD-01, TD-02, TD-03, TD-04 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Benefit gated on a real qualified completion, not a paid booking | `machinery.ts:2865-2877`; `coop-system.ts:783-786` | source-verified | Present |
-| Trafficability / water state changes through work order | `coop-system.ts:643-680`; `tile-drainage.ts:153-161`; `agronomy-field-weather.ts:125-154` | source-verified | Present |
-| Storm blowouts and outlet maintenance are real follow-up states | `agronomy-field-weather.ts:150-154` (`applyTileBlowout`); `water-operations.ts:540-625` (`setControlledDrainage`, `setOutletBlocked`) | source-verified | Present |
-| Caller cannot declare drained via a label at booking | effect derived from field/catalog state | source-verified | Present |
 
-## Trace
-`contractorTileInstallEffect` writes `tileInstalled:true` and the tile system only when the field exists, is not already tiled and soil temperature > 0 (`coop-system.ts:653-668`). The drainage coefficient then feeds field-water flux (`agronomy-field-weather.ts:127-144`) and `drainageNightEffects` (`automation.ts:209-225`). A seeded blowout applies `applyTileBlowout` (`agronomy-field-weather.ts:150-154`), and outlets can be controlled/blocked through `water-operations.ts:540-625`. These are real state transitions, not cosmetic notices. Missing guard: `FIELD_NOT_TRAFFICABLE` is checked only for `service==='till'` (`machinery.ts:2122-2136`), so a tiling installer can be booked onto a saturated field as long as it is not frozen (TD-03).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Real effect | `contractorTileInstallEffect` | source-verified |
+| Drainage value | `contractorTileWaterloggingRelief` | source-verified |
+| Night settlement | `coop-system.ts:1147-1157,1158-1170` | source-verified |
+| Gates | `machinery.ts:2149-2164` | source-verified |
+| Enabling | `ENABLING_TOOL_REQUIRED` | source-verified |
 
-## Verdict
-**Partially functional** — drainage and follow-up states are real; one trafficability precondition is missing.
+## Findings raised by this stage
+
+TD-01, TD-02, TD-03, TD-04

@@ -1,55 +1,65 @@
 # Findings and fixes — flower enterprise budget
 
-## FBE-01 — Prompt premise is stale: the flower enterprise is implemented
+Severity: **Critical** (core-loop blocker / state corruption / mint / harness crash), **High** (advertised capability dead, materially misleading, exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-**Severity: High (audit-input drift, not a code defect). Class: source-verified.**
+All five findings re-derived on 2026-11-28; none resolved by recent commits. The prompt's premise that "current source has no flower enterprise" is itself stale and is recorded as audit-input drift, not a code defect.
 
-The prompt asserts "current source has no flower enterprise, no bunch revenue and no per-cut flower cost stack." Current source contradicts this: `catalog/data/crops/cut_flowers.json` and `sunflower_flowers.json` carry `category:'flowers'`, `yield_ceiling.unit:'bunch/ac'`, `base_price.unit:'bunch'`; `engine/flower-contract.ts#FLOWER_CROP_IDS/FLOWER_GRADES/FLOWER_SALE_UNIT` (`3-38`), `#flowerHarvestReady` (`130-142`) and `#createFlowerCuttingState` (`162-185`) define the closed two-crop repeat-cut enterprise; `engine/flower-quality.ts` grades and decays lots; `catalog/data/markets/markets.json:89-117` publishes `florist_direct` and `flower_cull` bunch channels; `tools/registry/market-channels.ts:463-532` enforces unit/grade gates. `CHANGELOG.md:7` records the feature landing. Recording "no enterprise" as a Critical code finding would be false.
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| FBE-01 | High | source-verified | open | Prompt premise stale: the flower enterprise exists |
+| FBE-02 | High | source-verified | open | No integrated per-cut budget result |
+| FBE-03 | High | source-verified | open | Margin invisible to the agent |
+| FBE-04 | Medium | source-verified | open | No per-cut cost posting for labour/hire/cooler/packing/cull |
+| FBE-05 | Medium | source-verified | open | No flower cooler/grading asset in NAV |
 
-- **Exact fix**: update the audit prompt's premise to "the enterprise exists but its bottom-line budget is not integrated"; keep the Critical/High bar for the genuinely missing seams below.
-- **Positive regression**: assert both flower crop ids are in `FLOWER_CROP_IDS` and their catalog price unit is `bunch`; assert a graded bunch lot settles via `sell_direct`.
-- **Negative regression**: assert oilseed `sunflower` remains `lb` and is refused by florist channels.
+## Finding detail
 
-## FBE-02 — No integrated per-cut flower enterprise budget result
+### FBE-01 — Prompt premise is stale: the flower enterprise exists
 
-**Severity: High. Class: source-verified.**
+**Severity: High (audit-input drift, not a code defect). Status: open. Class: source-verified.**
 
-`catalog/economics.ts#cropEconomicIndicators:167-200` produces a *catalog paper* gross/seed/nitrogen margin, and `grossRevenueCentsPerAcre` (`61-80`) yields 78,000,000¢/ac for `cut_flowers` (12,000 × 650) and 48,600,000¢/ac for `sunflower_flowers` (5,400 × 900). These are ceiling×price illustrations, not realised per-cut cash minus costs. No tool, engine helper or persisted record computes `flower_enterprise_budget` from four cuts, per-cut costs and demand-capped sales.
+The prompt asserts "current source has no flower enterprise, no bunch revenue and no per-cut flower cost stack." Current source contradicts this: `cut_flowers.json`/`sunflower_flowers.json` carry `category:'flowers'`, `yield_ceiling.unit:'bunch/ac'`, `base_price.unit:'bunch'`; `flower-contract.ts:7,25,33,130,162` defines the two-crop repeat-cut enterprise; `flower-quality.ts` grades and decays lots; `markets.json:91` publishes `florist_direct`; `market-channels.ts:463-532` enforces unit/grade gates. Recording "no enterprise" as a Critical code finding would be false.
 
-- **Exact fix**: add `engine/flower-enterprise.ts` with `flowerEnterpriseBudget(state, cropId, yearIndex)` summing per-cut graded revenue from `settledLotPriceCents` and per-cut costs from a new accumulator (FBE-04), then expose it through `tools/registry/quotes.ts#getFlowerEnterpriseBudget` with `phase:'*'`, `readOnly:true`.
-- **Positive regression**: four cuts of `cut_flowers` with known sales/costs reconcile to the published net margin exactly once.
-- **Negative regression**: a cull lot or unsold bunch cannot be counted as florist_a revenue or zero-cost.
+- **Exact fix**: update the audit prompt premise to "the enterprise exists but its bottom-line budget is not integrated"; keep the High bar for the genuinely missing seams below.
+- **Positive regression**: assert both crop ids are in `FLOWER_CROP_IDS` and catalog price unit is `bunch`; a graded bunch lot settles via `sell_direct`.
+- **Negative regression**: oilseed `sunflower` remains `lb` and is refused by florist channels.
 
-## FBE-03 — Margin invisible to the agent
+### FBE-02 — No integrated per-cut flower enterprise budget result
 
-**Severity: High. Class: source-verified.**
+**Severity: High. Status: open. Class: source-verified.**
 
-`engine/observe.ts#buildObservation` contains no flower revenue, cost, cull-share, demand-headroom or margin field (grep for `flower|bunch|florist` yields only `floweringHotDays`, a weather field). An agent cannot manage the enterprise bottom line from its observation stream; `get_field_budget` is a caller-authored plan, not a result.
+`economics.ts:167-200 cropEconomicIndicators` produces a catalog paper gross/seed/nitrogen margin; `grossRevenueCentsPerAcre:61-80` yields 78,000,000¢/ac for `cut_flowers` (12,000 x 650) and 48,600,000¢/ac for `sunflower_flowers` (5,400 x 900). These are ceiling x price illustrations, not realised per-cut cash minus costs. No tool or engine helper computes `flower_enterprise_budget` from four cuts, per-cut costs and demand-capped sales.
 
-- **Exact fix**: add a `flowerEnterprise` observation view sourced from FBE-02 plus the florist capacity counter (`market-channels.ts:712-724`) and cull share; include `enablingTool` hints (`hold_flowers`, `sell_direct`).
-- **Positive regression**: after a cut sale, observation shows revenue, costs, cull share, headroom and net margin that match the ledger.
-- **Negative regression**: before any sale, all revenue fields are zero and costs reflect posted expenses only.
+- **Exact fix**: add `engine/flower-enterprise.ts#flowerEnterpriseBudget(state, cropId, yearIndex)` summing per-cut graded revenue from `settledLotPriceCents` and per-cut costs from a new accumulator, exposed through `tools/registry/quotes.ts#getFlowerEnterpriseBudget` (`phase:'*'`, `readOnly:true`).
+- **Positive regression**: four cuts with known sales/costs reconcile to the published net margin exactly once.
+- **Negative regression**: a cull lot or unsold bunch cannot be counted as florist-a revenue or zero-cost.
 
-## FBE-04 — No per-cut cost posting for labour, cutter hire, cooler, packing or cull
+### FBE-03 — Margin invisible to the agent
 
-**Severity: Medium. Class: source-verified.**
+**Severity: High. Status: open. Class: source-verified.**
 
-Generic mechanics are live (`labor-system.ts#dailyLaborCycle`, `labor.ts#settleWorkerPay`, `equipment-acquisition.ts#leaseMachineCostCents`, `storage.ts#hold_flowers:1028-1126`, `flower-quality.ts#advanceFlowerQuality`, `value-added-processing.ts#processValueAddedBatch`), but none writes a flower-cut cost line. A cut's actual crew hours, hire, cooler nights and cull loss cannot be attributed to that cut for a margin calculation; the prompt's "waived cooler/packaging cost" guard is therefore untestable.
+`observe.ts#buildObservation` contains no flower revenue, cost, cull-share, demand-headroom or margin field; the only `flower` match is the `floweringHotDays` weather field. `retainedMarginCents` (`:2638`) is futures margin, and `get_field_budget` is a caller-authored plan. An agent cannot manage the enterprise bottom line from its observation stream.
 
-- **Exact fix**: extend `flower-contract.ts#FlowerCuttingState` with a bounded `cutCosts` map keyed by `cropId:yearIndex:cut`, written once in `engine/crop-completion.ts` harvest completion from the bound work order's hours/machine id and the held lot's cooler days; post a single balanced ledger line per cost category.
-- **Positive regression**: a cut with 4 crew-hours and 3 cooler nights shows those costs exactly once in the enterprise budget.
-- **Negative regression**: a work order that never binds resources posts no labour cost and the cut remains queued with `activate_work_order`.
+- **Exact fix**: add a `flowerEnterprise` observation view sourced from FBE-02 plus the florist capacity counter and cull share, with `enablingTool` hints (`hold_flowers`, `sell_direct`).
+- **Positive regression**: after a cut sale, observation revenue/costs/cull/headroom/margin match the ledger.
+- **Negative regression**: before any sale, revenue fields are zero and costs reflect posted expenses only.
 
-## FBE-05 — No flower cooler/grading asset in NAV
+### FBE-04 — No per-cut cost posting for labour, cutter hire, cooler, packing or cull
 
-**Severity: Medium. Class: source-verified.**
+**Severity: Medium. Status: open. Class: source-verified.**
 
-`infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:134-147` has no flower cooler or grading-line kind; `infrastructure-service.ts#infrastructureRegistrationCostCents:72-80` has no basis for one. `scoring.ts#computeDetailedNav:557-565` prices registered infrastructure assets once, so a flower cooler contributes nothing to NAV unless it is represented among generic `state.structures` (which carry a resale basis but no enterprise link).
+Generic mechanics are live (`dailyLaborCycle`, `settleWorkerPay`, `leaseMachineCostCents`, `hold_flowers`, `advanceFlowerQuality`, `processValueAddedBatch`), but none writes a flower-cut cost line. A cut's crew hours, hire, cooler nights and cull loss cannot be attributed to that cut, so the prompt's "waived cooler/packaging cost" guard is untestable.
 
-- **Exact fix**: if the cooler/grading line is owned, add a kind to `INFRASTRUCTURE_ASSET_KINDS`, a registration cost basis in `infrastructureRegistrationCostCents`, and a service derate in `INFRASTRUCTURE_SERVICE_DERATES` (`infrastructure-service.ts:147-162`); otherwise document that capacity is rented and excluded from NAV.
+- **Exact fix**: extend `flower-contract.ts#FlowerCuttingState` with a bounded `cutCosts` map keyed `cropId:yearIndex:cut`, written once in `crop-completion.ts` from the bound work order's hours/machine id and held-lot cooler days; post one balanced ledger line per cost category.
+- **Positive regression**: a cut with 4 crew-hours and 3 cooler nights shows those costs exactly once.
+- **Negative regression**: an unbound work order posts no labour cost and the cut stays queued with `activate_work_order`.
+
+### FBE-05 — No flower cooler/grading asset in NAV
+
+**Severity: Medium. Status: open. Class: source-verified.**
+
+`infrastructure-assets.ts:134-145 INFRASTRUCTURE_ASSET_KINDS` has no flower cooler or grading-line kind and `infrastructure-service.ts#infrastructureRegistrationCostCents` has no basis for one. `scoring.ts#computeDetailedNav` prices registered infrastructure assets once, so a flower cooler contributes nothing to NAV unless represented among generic `state.structures` (which have a resale basis but no enterprise link).
+
+- **Exact fix**: add a flower cooler/grading kind, a registration cost basis and a service derate; otherwise document that capacity is rented and excluded from NAV.
 - **Positive regression**: a registered cooler contributes its condition-scaled basis exactly once to `computeDetailedNav`.
 - **Negative regression**: a failed cooler reduces its NAV bucket once and restoration returns it once, with no resale-proceeds double count.
-
-## Verified capabilities (no finding)
-
-Two distinct flower crops with bunch units and catalog rows; persisted cut counter/windows (`flower-contract.ts`); florist grade ladder with increasing discounts; caller-proof graded settlement (`market-sale-paths.ts#settledLotPriceCents`); bushel-only rejection (`#bushelOnlyLotBlock`); 2,400 bunch/day florist capacity (`market-channels.ts:712-724`); lien gate at flower outlets (`market-channels.ts:593`); ledger/NAV durability. All **source-verified**, not runtime-probed.

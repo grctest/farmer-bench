@@ -1,29 +1,24 @@
-# Stage 7 — Profit (not verifiable)
+# Stage 7 — Profit (Not verifiable)
 
-Source arithmetic establishes the charge ladder (flat fine vs geometric compounding vs method cost) but no authorized fixed-seed comparison of prompt/late/compost/render/bury/neglected strategies was run.
+Disposal charges and fines are real in source, but persona profitability needs an authorized counterfactual.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | method costs and fine constants |
-| Reachable | Pass | source-verified | both disposal tools reachable when a herd/death exists |
-| Executed | Pass | source-verified | handlers and Night pass |
-| Effective | Pass | source-verified | fines post to cash; method changes disease/predation multiplier; standing complaint path |
-| Observable | Partial | source-verified | deadline not projected (DS-02) |
-| Settled | Pass | source-verified | balanced postings, cash clamp |
-| Repeatable | Not verifiable | — | no 365-day run executed; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Settled | Pass | source-verified | renderer/compost costs, flat late fine and Night compounding all post balanced ledger entries |
+| Durable | Pass | source-verified | `assertWasteState`, `assertStateInvariants` bound notices/ledger; next-tick persistence |
+| Economical | Not verifiable | committed-artifact | lens 47 `47-deadstock-versus-cull-farmer` (metric nav, seed 3, delta 605000) exists in the published baseline; `README.md:3` seeds 1–3 unprofitable |
 
 ## Trace
 
-Cost ladder (source-derived): `renderer` 1,800c vs `compost` 400c vs `bury` 0c, with disease factors 0.75/0.85/1.0 (`predation.ts:130`). `standard` late disposal costs a flat 15,000c (`LATE_DISPOSAL_FINE_CENTS`). `realism_v1` compounding starts at 1,500c and grows ×1.5/late day to a 30,000c cap, plus a neighbour complaint and up to 25% nightly `enteric` outbreak chance. A disciplined mover facing many deaths should prefer rendering/composting before the deadline; burying saves cash but raises pathogen and predation exposure. These are source-derived comparisons, not measured profitability.
+Prompt disposal avoids the 15k flat fine and, under `realism_v1`, the compounding ladder; compost is cheaper than renderer but needs a hot pile. A committed lens shows a positive careful-vs-control NAV delta, but it is dated evidence, not a current-source runtime proof, and it is not the exact prompt-vs-late discipline of this persona (DS-05).
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Method fee ladder | source-verified | `predation.ts#DISPOSAL_METHODS` :130 |
-| Compounding ladder/cap | source-verified (derived) | `livestock-husbandry.ts:1404-1411,1464-1478` |
-| No persona counterfactual | — | no authorized probe; `README.md:3` committed-artifact |
+| Disposal costs settle | source-verified | `animal-care.ts:643-676`, `predation.ts#chooseDisposalMethod:533` |
+| Committed lens exists | committed-artifact | `docs/reference/scripted-year-baseline.json#lensCounterfactuals` lens 47 |
 
-Finding: DS-05. No **runtime-probed** claim.
+Finding DS-05 (low). No runtime probe.

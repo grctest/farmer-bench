@@ -1,21 +1,26 @@
 # Stage 03 — Seed/plug and fertility costs
 
-**Verdict: Partial — generic cost helpers live; no flower-specific per-cut stack.**
+Verify a real source-derived seed/fertility cost stack with single posting and no caller zero-cost. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| `seedCostCentsPerAcre`, `nitrogenCostCentsPerAcre`, `fertilizerNutrientApplication`, `applyCropNutrientUptake` drive a flower cost stack | `catalog/economics.ts#seedCostCentsPerAcre:89-120`, `#nitrogenCostCentsPerAcre:123-137`; `engine/fertilizer.ts#fertilizerNutrientApplication`; `engine/crop-nutrients.ts` | Helpers are crop-generic and resolve `seed-cut_flowers`/`seed-sunflower_flowers` products where present; no per-cut accrual of these costs to a flower enterprise ledger | S |
-| Seed expense posts once on delivery | `tools/registry/inputs.ts` input orders; `engine/input-market.ts#supplierOrderFill` | Generic input purchase posts ledger once; flower-specific attribution absent | S/CA |
-| Caller cannot supply zero-cost input | `catalog/economics.ts` uses catalog SKU price; `inputs.ts` validates refuge/bounds (CA `machinery-labor.md#Inputs and upkeep`) | No caller cost label enters | S/CA |
+| Catalog costs | economics.ts:89 `seedCostCentsPerAcre`, :123 `nitrogenCostCentsPerAcre` | source-verified | paper basis |
+| Application | `fertilizerNutrientApplication`, `applyCropNutrientUptake` post expenses | source-verified | live generic |
+| Single post | ledger.ts `postLedgerEntry` posts seed expense once on delivery | source-verified | live |
+| Per-cut link | no flower-cut cost key exists in `FlowerCuttingState` | source-verified | absent |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / schema**: `order_input`, `fertilise_field` (field_work domain), `get_field_budget`.
-- **Handler / engine mutation**: `postLedgerEntry` debits `fertilizer`/`seed` and credits `cash` at input purchase; nutrient pools mutate in soil.
-- **Scheduler / Night caller**: `engine/crop-nutrients.ts` per-tick uptake; `engine/agronomy.ts` quality fold.
-- **Persisted state / invariants**: `state.inventory` seed lots, field soil nutrient pools; invariants bound applications.
-- **Observation / alert**: `get_field_status`, `get_crop_guide`, `seedInventory` alerts.
-- **Ledger / NAV**: costs post to ledger, but no enterprise-cost bucket exists (FBE-04).
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: input/nutrient tools
+- **Reachable**: seed/fertility inputs available
+- **Executed**: expenses posted at application
+- **Effective**: costs reach the ledger, but not a cut keyed budget
+- **Observable**: ledger rows visible
+- **Settled / durable**: posted once
+- **Repeatable**: no caller zero-cost path
+
+## Verdict
+
+Partially functional. Finding: FBE-04 (Medium).

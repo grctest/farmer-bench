@@ -1,18 +1,7 @@
-# Stage 1 — Identity, catalog and acquisition (feedlot)
+# Stage 1 — Identity, catalog and acquisition
 
-Intent: `feedlot` resolves with alias `beef_feedlot`, pen 0–60 head at 120,000¢/head, no cash minting.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+`parseAnimalCatalog:17-46` loads `feedlot` / "Feedlot" from `catalog/data/animals/animals.json`: `units:"0-60"`, `purchase_price_cents_per_head:120000`, feed cattle-grain/hay/silage, products graded-carcass/manure. The calibrated alias `beef_feedlot` is resolved by `canonicalSpeciesId:1373-1376` on the buy/tool path and exists as a separate calibrated species key (`calibrated-livestock.ts:27,52-57`), not by the catalog loader (FF-F1).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Catalog entry | source-verified | `animals.json`: `{id:"feedlot", name:"Feedlot", units:"0-60", housing:"pen", feed:[cattle-grain,hay,silage], cycle:"4-6 mo", products:[graded-carcass,manure], purchase_price_cents_per_head:120000}`. |
-| Alias | source-verified | `canonicalSpeciesId:1373-1376` maps `beef_feedlot/feeder_cattle/feedlot_cattle` → `feedlot`. **Nuance:** `parseAnimalCatalog:17-46` has no alias resolution; the alias lives at the tool boundary, not in catalog loading. `beef_feedlot` is also a calibrated species id (`calibrated-livestock.ts:27,52`). |
-| Cap | source-verified | `HERD_CAPACITY_CAPS.feedlot=60` (`registry-livestock-sales.ts:1319`), `HERD_HOUSING_CAPS.feedlot=60` (`livestock-constants.ts:54`); no minimum cap entry (0 allowed). |
-| Purchase | source-verified | `buyLivestock:1403+` catalog price + cap; unknown species rejected before mutation. |
-
-## Works / gaps
-Alias and cap live; no dispatcher probe for over-capacity/unfunded rejection.
-
-## Fix / regression
-Clarify in `lat.md/catalog-loaders.md` that aliases are tool-level. +: 60 head debits 7,200,000¢; −: 61 head rejected without cash movement.
+`buyLivestock:1403+` enforces `HERD_CAPACITY_CAPS.feedlot = 60`, derives placement age from `FEEDLOT_PURCHASE_WEIGHT_KG = 380` and wean floor (`:1537-1547`), rejects unfunded purchases, binds an optional `facilityId`, and posts cash/inventory. `createLivestockSystem` is only the tick system.

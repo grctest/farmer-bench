@@ -1,45 +1,41 @@
-# Stage 1: Orientation — sprayer-hygiene farmer
+# Stage 1 — Orientation
 
-## Stage verdict
-
-Partially functional (all reads source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Registered machines, residue, storage expiry, field contamination and enabling tools visible before a load or spray.
+`manage_sprayer action=status`, `get_field_status`, `get_spray_stop_status`, `get_notices`; residue, storage expiry, contamination, REI/PHI, work windows and enabling tools.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `manage_sprayer` status (`field_work`, `M/A/E`), `get_field_status`, `get_spray_stop_status`, `get_notices` (`tools/registry/sprayer-hygiene.ts:24-232`; field-work/observability groups) | source-verified |
-| Provider schema / fallback / aliases | `input-schema-fallbacks.json#tools.manage_sprayer` = `action,machineId,machine_id,legal,fieldId,field_id,apiaryId,apiary_id,productId,product_id,quantityL,shelfLifeDays` | source-verified |
-| Dispatcher validation | Read-only status mutation guard; phase `'M/A/E'`, validation via `runner/tool-validation.ts#validateToolArgs` and `tools/registry-types.ts#normalizeToolArgKeys` | source-verified |
-| Handler | `tools/registry/sprayer-hygiene.ts#manage_sprayer` case `'status'` (lines 175-225) | source-verified |
-| Engine mutation | None on status; `hygieneFor` (line 120) and `contaminationFactor` (line 293) are pure reads | source-verified |
-| Scheduler / Night caller | `engine/machinery-system.ts:1614` calls `drainSprayerForLayUp` on the lay-up pass; status observes the result | source-verified |
-| Persisted state / invariants | Optional `extendedSystems.sprayerHygiene`; `engine/state/invariants-extra.ts#assertSprayerHygieneState` (line 1485) bounds ids and records | source-verified |
-| Observation / alert | `engine/sprayer-hygiene.ts#sprayerHygieneAlerts` (line 644) emits residue/expiry alerts; `get_notices` advertises enabling tools | source-verified |
-| Ledger / NAV / scoring | No posting on reads | source-verified |
+| Exposed | named read/status tools registered once; status action in `sprayerHygieneToolEntries`. | source-verified |
+| Reachable | reads are phase `'*'`; no hidden prerequisite. | source-verified |
+| Executed | status reads project `hygieneFor(state)` with no mutation. | source-verified |
+| Effective | `sprayerHygieneAlerts` reports residue and expired stock. | source-verified |
+| Observable/recoverable | alerts carry `id`, `severity`, `kind:'event'`; `buildObservation` surfaces them. | source-verified |
+| Settled/durable | read-only; no cash effect. | source-verified |
+| Repeatable/economical | repeated reads stable. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `manage_sprayer action=status`, `get_field_status`, `get_spray_stop_status`, `get_notices`.
+- **Registration/availability:** `tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`; reads phase `'*'`.
+- **Handler:** `hygieneFor` returns the optional seam; `sprayerHygieneAlerts` derives notices.
+- **Engine mutation:** none (read path).
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** `assertSprayerHygieneState` bounds machine/rinsate/notice/storage records.
+- **Observation/alert:** `sprayerHygieneAlerts:644` emits residue/expiry alerts.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/engine/sprayer-hygiene.ts#hygieneFor:120 / #sprayerHygieneAlerts:644; src/farmbench/engine/observe.ts#buildObservation.
 
 ## Positive path
-
-An agent calls `manage_sprayer action=status` and receives `enabled`, per-machine `residueProductId`, `lastCleanoutDay`, `contaminationByField`, `contaminationByMachine`, and per-product stored-expiry `efficacy` (lines 181-223), then reads field/weather work-window status before loading.
+Register a machine, then read status and field/spray-stop to plan a clean changeover.
 
 ## Negative / guard path
+Read status before any registration; assert read-only, empty-hygiene result with no mutation.
 
-With no hygiene seam the status returns `enabled:false` and empty maps; no hidden registration or contamination is inferred (lines 182, 187-213).
+## Findings raised in this stage
+L-36-8 (Low, dead `residueTestFromLot`) is noted here but tracked in `findings-and-fixes.md`.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`
-- `src/farmbench/engine/sprayer-hygiene.ts#hygieneFor`, `#sprayerHygieneAlerts`, `#contaminationFactor`, `#storageEfficacyFactor`
-- `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState`
-
-## Evidence labels
-
-**source-verified** throughout; no **runtime-probed** rows, no probe was executed.
-
-## Stage-specific findings
-
-- **L-36-5 (Low):** the status handler reads the `action` alias `verb` but `input-schema-fallbacks.json` omits `verb`; a provider using that alias is rejected before dispatch.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

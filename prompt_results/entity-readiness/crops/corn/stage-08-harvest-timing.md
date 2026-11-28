@@ -1,29 +1,24 @@
 # Stage 8: Harvest timing: right, too early, too late — corn (field)
 
-**Stage verdict: Fully functional.** 20-28% field moisture, 15-20% market and 13-15% safe band drive shrink, drydown and grade at settlement.
+**Stage verdict: Fully functional.** Moisture, drydown, dockage, shatter and lodging are published and consumed at settlement.
 
-Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
+Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
-| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
-| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
-| Harvest window | catalog/data/crops/corn.json harvest Sep 20-Nov 10; year_offset=0 | source-verified | catalog window and offset published to `get_field_status` |
-| Moisture / loss | engine/harvest.ts#harvestToInventory / engine/harvest-moisture.ts / engine/machinery.ts#COMBINE_SETTING_WINDOWS :1353; drying.ts#drydownMoisture / #moistureDiscountCents | source-verified | `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents`, shatter/lodging live. |
+| Window | `src/farmbench/catalog/data/crops/corn.json:45-57` | source-verified | Sep 20-Nov 10, year_offset 0 |
+| Moisture math | `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct:30 / harvest.ts#drydownMoisture:148/#moistureDiscountCents:193` | source-verified | 20-28% field, 13-15% safe, severe near 22% |
+| Observability | `src/farmbench/tools/registry/observability.ts:1528-1561` | source-verified | drydown forecast and moisture published before the combine is booked |
 
 ## Complete end-to-end trace
 
-- Early harvest pays a drying/shrink/dock bill; late harvest pays shatter/lodging/mycotoxin loss.
-- `get_field_status` exposes a drydown forecast before the combine is booked.
-- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
-- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
-- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
+- Harvest: `src/farmbench/engine/harvest.ts#harvestToInventory:547` with `combineLossFromSettings:248`, `headerMismatchOutcome:347` (18%), `rockIngestionOutcome:410` (25,000¢ + 2 downtime days), `drydownMoisture:148`, `moistureDiscountCents:193`; machine gates `src/farmbench/engine/machinery.ts#checkMachineConfigure:701`/`#headerCoversCrop:797` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss:1205`.
+- `lodgingLossFactor` is advisory; live lodged-stand loss is `yield.ts#lodgingStressFactor` through settlement.
 
 ## Findings at this stage
 
-No stage-specific defect found; every applicable gate is source-verified as passing.
+CR-03: advisory-only `lodgingLossFactor` documented but not live.
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

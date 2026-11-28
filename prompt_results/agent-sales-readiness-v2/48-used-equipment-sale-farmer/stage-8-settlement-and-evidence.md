@@ -1,12 +1,11 @@
 # Stage 8 — Settlement and evidence
 
-**Question.** Does a fixed-seed 365-day year show value landing in cash/NAV? **Verdict: SOURCE-VERIFIED; NO PROBE.**
+Runtime probes show real cash and gain/loss posting; the committed lens delta is a proxy.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Runtime `[RP]` (seed 1).**
+- `sell_machine planter_8row priceCents:1` → `OK`, cash +712,500c, gross 750,000c, commission 22,500c, transport 15,000c, loss 825,962c.
+- `repair_machine utility_tractor_75 conditionGain:25` → `OK`, state resale −1,332,692c, reported valueGain +129,808c.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Committed artifact `[CA]`.** `docs/reference/scripted-year-baseline.json` → `lensCounterfactuals` has `48-used-equipment-sale-farmer`, seed `3`, `nav`, `deltaCents: 349952`, `pass:true`. Transform: `machineLens(... 'machine resale value', SOUND, WORN, ['documented','undocumented'])` at `runner/lifecycle-drivers-environmental.ts:1346-1352` — a proxy over machine resale, not a sale-tool replay.
 
-- `[SV]` Chain: `registry/machinery.ts:1543-1545` (quote/settlement) -> `:1552-1599` (ledger) -> `equipment-acquisition.ts:89-103` (removal) -> `scoring.ts:549-552,661` (NAV). All in one returned state and therefore carried across phases of a 365-day run.
-- `[SV]` `src/farmbench/runner/scripted.ts` and `docs/reference/scripted-year-baseline.json` contain machinery sale scenarios, but they are committed artifacts, not evidence from a probe here.
-
-`[RP]` Not run: no `--seed 1` dispatcher probe (no `bun`, unreadable `node_modules/.bin`, injected EIO). **Fix:** on a healthy host, script buy -> repair -> `sell_machine` under `--seed 1` and assert cash, `other_income`/`equipment_disposal_loss`, and machinery NAV delta.
+**Bottom line.** Equipment resale value flow is real and settled. The material defect is the repair/condition-write valuation basis, which also undermines the "repairs compound NAV" narrative in prompt 50.

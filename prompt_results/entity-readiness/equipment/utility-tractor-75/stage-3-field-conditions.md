@@ -1,4 +1,4 @@
-# Stage 3 — Best and worst field conditions — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 3 — Field conditions — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,31 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: wear formula min(5, hours × wearFactor × 0.1 × weather multiplier) | `engine/machinery.ts#applyMachineWear:232` |
-| source-verified: mud ≥0.85 → 2.5; frozen <2 °C → 1.6; forced ×1.5 | `engine/machinery.ts#weatherWearMultiplier:152` |
-| source-verified: cold-season wearFactor 2 / warm 0.5; combined hazard cap 0.6 | `engine/machinery-system.ts#createMachinerySystem:217` |
-| source-verified: standalone hazard cap 0.25 | `engine/machinery.ts#breakdownHazard:266` |
-| source-verified: grounding condition 40 | `engine/machinery.ts#GROUNDED_CONDITION:509, #machineGrounded:578` |
-| source-verified: fuel burn rate helper | `engine/machinery.ts#machineFuelBurnL:1280` |
+| source-verified: wear `min(5, hours × wearFactor × 0.1 × weatherMultiplier)` | `engine/machinery.ts#applyMachineWear:232-255` |
+| source-verified: mud ×2.5, frost ×1.6, forced ×1.5 multipliers | `engine/machinery.ts#weatherWearMultiplier:152` |
+| source-verified: grounding below 40 condition stops work | `engine/machinery.ts#machineGrounded:578`, `#GROUNDED_CONDITION:509` |
+| source-verified: 7 L/h burn against 70 L tank | `catalog/data/equipment.json`; `engine/machinery.ts#machineFuelBurnL:1280` |
 
 ## Full implementation trace
 
-**Public tool/action.** Field-work work orders and the machinery Night system; no separate condition tool is needed.
+**Public tool/action.** Work-order activation and `get_machinery_status`; weather is read from persisted `DailyWeather`.
 
-**Registration/availability.** `createMachinerySystem` (`machinery-system.ts:217`) is registered in the tick chain; work orders bind only after capability/trafficability checks.
+**Registration/availability.** A trafficability or grounding gate refuses impossible work before hours are consumed.
 
-**Engine mutation.** `applyMachineWear` (`machinery.ts:232`) computes `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)`; mud (water ≥0.85) ×2.5, frozen (<2 °C) ×1.6, forced override ×1.5. `wearFactor` is 2 in freezing weather and 0.5 otherwise (`machinery-system.ts`).
+**Handler → engine mutation.** `applyMachineWear` computes base wear from hours × `wearFactor` × 0.1 and multiplies by the weather factor (cold-season `wearFactor` 2 vs warm 0.5; mud/frost/forced multipliers in `weatherWearMultiplier`), capping at 5 points, and recomputes resale from the stable basis. `machineGrounded` refuses work at condition < 40. `machineFuelBurnL` debits 7 L/h from the 70 L tank.
 
-**Scheduler/Night.** A late freeze pauses the bound order instead of wearing it; grounding below 40 pauses it with `MACHINE_GROUNDED`; breakdown sets `outOfService`, `readyTick` 2 days (5 if condition <20) and pauses the order.
+**Scheduler/Night.** Wear and fuel are applied during progress; Night notices report low reserve and grounded orders.
 
-**Fuel.** `machineFuelBurnL` (`machinery.ts:1280`) burns 7 L/h from the 70 L tank with calibration and terrain uplift; tank dry pauses the order and names `refuel`.
+**Persisted state/invariants.** Condition, engine hours, mud-work hours and tank litres persist as integers/bounded values.
 
-**Observation.** Notices `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`, `MACHINE_COLD_EXPOSURE` carry enabling tools via `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2208`.
+**Observation/alert.** Status and alerts disclose condition, weather wear delta and fuel reserve with `refuel` / `repair_machine` enabling tools.
 
-**Ledger/NAV/invariants.** Wear writes condition and resale through `withRecomputedResale` (`machinery.ts:453`), the one condition-write site; invariants bound condition and tank.
+**Ledger/NAV/settlement.** Wear changes resale basis; no free work is completed on a grounded or empty-tank machine.
 
 ## Conclusion
 
-Mud, frost, forced work, grounding, fuel draw and breakdown are persisted and consequential. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Best/worst field mechanics are live and persisted. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

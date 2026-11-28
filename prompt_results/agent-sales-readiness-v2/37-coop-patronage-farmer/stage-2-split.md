@@ -1,23 +1,16 @@
-# Stage 2: Split
+# Stage 2 — Split
 
-Does `patronageSplitCents` with `PATRONAGE_CASH_PCT` pay exactly half cash and half equity?
+**Works (source-verified).** `patronageSplitCents(total, cashPct = PATRONAGE_CASH_PCT)` (`src/farmbench/engine/coop.ts:70-86`) rounds the cash leg and assigns the remainder to equity; with `PATRONAGE_CASH_PCT = 0.5` (`:14`) a 101-cent distribution becomes 51 cash / 50 equity, never straying from the published 50/50 policy.
 
-## Design intent
+Two live callers use the same constant:
 
-lat.md/community-welfare#Cooperatives: PATRONAGE_CASH_PCT pays half; lat.md/marketing-channels: split is cash taxable now, equity retired later.
+1. Night path: `patronageNight` calls `patronageSplitCents(totalPatronage, PATRONAGE_CASH_PCT)` (`src/farmbench/engine/finance/transfers-night.ts:14,65-67`).
+2. Delivery path: `deliver_to_coop` calls `patronageSplitCents(...)` (`src/farmbench/tools/registry/community.ts:34,593`).
 
-## Source-verified evidence
+`patronageCents` prices volume from `COOP_PATRONAGE_CENTS_PER_BU` (`coop.ts:22-23,88-100`), and `coopPatronageCents` (`coop-system.ts:45-50`) is the single authority both callers use. Callers cannot inject a private rate or cash share: the tool schemas expose no such argument, and the helper validates both inputs.
 
-- `PATRONAGE_CASH_PCT = 0.5` (`src/farmbench/engine/coop.ts:14`); `patronageSplitCents` (`:70-86`) rounds cash = total*0.5 and equity = total - cash.
-- Live callers: `patronageNight` (`src/farmbench/engine/finance/transfers-night.ts:14,67`) and `deliver_to_coop` (`src/farmbench/tools/registry/community.ts:34,593`), both passing the published constant, not a caller rate.
-- `coopPatronageCents` (`src/farmbench/engine/coop-system.ts:45-50`) prices bushels at the single `COOP_PATRONAGE_CENTS_PER_BU` (coop.ts:23); callers cannot set a private rate.
+**Broken / missing.** Nothing in the narrow split stage. The suspected "advisory calculator never called by posting" seam is **resolved**: `patronageSplitCents` has two live callers and the Night caller posts both legs (stage 4).
 
-## Verdict
+**Fix.** None required. Keep `PATRONAGE_CASH_PCT` as the sole authority; if a future tool needs a split, route it through `patronageSplitCents` rather than recomputing.
 
-WORKS — the split is real, shared by both posting paths, and uses the published 50%.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/community-welfare.md#Cooperatives` (5c/bu, half cash), `lat.md/finance.md`.

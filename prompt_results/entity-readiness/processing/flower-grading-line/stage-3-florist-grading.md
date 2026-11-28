@@ -1,27 +1,15 @@
-# Stage 3 — Grading into florist a/b/c/cull (`flower_grading_line`)
+# Stage 3 — Grading into florist a/b/c/cull
 
-Verdict: **partially functional** — a state-derived grader exists but no line calls it. Evidence class: **source-verified**.
+Verifies grade is derived from persisted quality, ordered and non-forgeable.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Deterministic grade | `flowerHarvestGrade` maps persisted stress (quality, infection, hail, frost, water stress, delay) to `florist_a ≥88 / b ≥72 / c ≥50 / cull` | `engine/flower-quality.ts:53–65` |
-| Snapshot | `evaluateFlowerQuality` stamps grade, turgor, stem length, bloom count, damage and vase life from state | `flower-quality.ts:71–116` |
-| Live caller | Harvest quality overlay calls `evaluateFlowerQuality`; decay calls `advanceFlowerQuality` | `engine/crop-quality.ts:761`, `:1040` |
-| Canonical haircuts | `florist_a:0, b:0.08, c:0.22, cull:0.65` | `engine/grade-discounts.ts:61–64` |
-| Pass-through | `processValueAddedBatch` copies `source.grade` onto a flower output lot; `processHarvestLot` uses `lot.grade ?? storageQuality.flowerQuality.grade ?? 'florist_c'` | `value-added-processing.ts:762–770`; `postharvest.ts:494–496` |
-| No line grader | `PROCESSING_LINES` has no grade stage and `finishedGoodPriceCentsPerKg` ignores lot grade | `value-added-processing.ts:44–185, 195–203` |
+| Deterministic state-derived grade | `engine/flower-quality.ts#flowerHarvestGrade:53-65`: stress ≥88 a, ≥72 b, ≥50 c, else cull | source-verified |
+| Grade persisted on output | graded lot `grade: flowerLot ? (lot.grade ?? storageQuality?.flowerQuality?.grade ?? 'florist_c') : profile.grade` (`postharvest.ts:494-496`) | source-verified |
+| Value-added preserves grade | `processValueAddedBatch` copies source `grade` and `storageQuality` for flower lots (`value-added-processing.ts:756-764`) | source-verified |
+| No caller override | handlers pass only ids (`crop-animal-expansion.ts:104-111`, `value-added-processing.ts:50-59`); grader reads no caller grade key | source-verified |
+| Ordered ladder | `GRADE_DISCOUNTS` a=0 < b=0.08 < c=0.22; `FLOWER_GRADES` order used by `advanceFlowerQuality` | source-verified |
+| Cull not barred from sale | 0.65 haircut only — FG-01 | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: no grade argument is accepted by either processing tool; caller grade keys are echoed as ignored (`tools/registry/value-added-processing.ts:70–75`).
-- **Reachability**: grade is carried on inventory lots from harvest (`crop-quality.ts` live caller) and preserved through adjacent lines.
-- **Execution**: the grader is a pure function called at harvest; no grading step runs at a flower line.
-- **Scheduler/Night**: nightly downgrade through `advanceFlowerQuality` is live (`crop-quality.ts:1040`).
-- **Persisted state/invariants**: `FlowerQualityState` on lots; `isFlowerGrade` validated in `crop-completion.ts:1333` and `invariants-sensing-marketing-water.ts:629`.
-- **Observation**: `get_value_added_status.finishedLots[].flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct` disclose the persisted grade.
-- **Ledger/NAV**: no grade-specific posting.
-- **Exact fix**: in `engine/value-added-processing.ts#processValueAddedBatch`, when `kind === 'flower_grading_line'`, derive the output grade by calling `engine/flower-quality.ts#flowerHarvestGrade` on the source lot's persisted `FlowerQualityState` (never on caller input) and persist it on the output lot.
-- **Positive regression**: a high-quality bunch yields `florist_a`, a damaged bunch yields `florist_c`/`cull`, both persisted.
-- **Negative regression**: a caller-supplied `grade:'florist_a'` on a cull bunch is ignored and the lot retains `cull`.
+**Trace:** `evaluateFlowerQuality` at harvest → `FlowerQualityState.grade` on lot → `processHarvestLot` graded lot → `settledLotPriceCents` grade discount → sale.
+**Verdict:** PASS for grade derivation; FG-01 concerns stage 6/11.

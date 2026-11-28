@@ -1,18 +1,16 @@
-# 05 — Night finance settlement order
+# 05 — Night settlement order and no negative-NAV leak
 
-**Gate fires: YES (source-verified ordering). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/finance-night.md#Ordered Night passes`. **Source:** `engine/finance-system.ts#createFinanceSystem`, `engine/finance/lending-night.ts:64,105,147-192` (`interestAccrualNight`, `settlementSweepsNight`, `covenantsNight`), `engine/finance/` modules, `engine/state/nav.ts#computeNav`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/finance-night.md#Night finance internals`: ordered Night passes; `lat.md/finance.md#Night settlement`: penalties/interest posted once, no negative-NAV leak.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Double-post penalties | fixed subsystem order; idempotency keys dedupe replay (`dispatcher.ts:811-830`) | guarded |
+| Negative NAV leak | `computeNav` is the single authority used by scoring/covenants | guarded |
+| Missed payment cascade | `mandatoryPaymentFailure` finalized in the tail pass (`lending-night.ts:167-173,186-188`) | guarded |
+| Counter decay on solvent day | `lending-night.ts:174-185` resets `negativeCashDays`/`insolventDays` to 0 | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/engine/finance-system.ts:89` — `createFinanceSystem` is the composition root. Header (`:3-7`, `:79-86`) states the subsystem order is the **ledger-posting and hash order**, explicitly warning not to reorder without a golden-hash review.
-- Imported subsystems (`:12-52`) include `compliance-night`, `household-night`, `insurance-night`, `lending-night`, `lifecycle-night`, `obligations-night`, `payroll-night`, `tax-audit-night`, `transfers-night`.
-- `src/farmbench/engine/finance/obligations-night.ts:311` — application-keyed idempotency makes a repeated Night pass a no-op ("the application key makes a repeated Night pass idempotent").
-- `src/farmbench/engine/state/nav.ts` and `scoring.ts:757,968` provide NAV/bankruptcy checks; `assertStateInvariants` (`state/invariants.ts:104`) runs on tick close (`engine/tick.ts:102-104`) to catch non-negative-state violations.
-
-## Assessment
-
-Ordering is fixed in one composer, repeated passes are keyed, and invariants are asserted at tick close. No double-post or negative-NAV leak found by source inspection. No runtime probe of an actual Night close was run.
+**HELD.** The prior finding that no source decrements the insolvency counters is **now fixed**: `covenantsNight` recomputes both counters each Night, incrementing when the condition holds and resetting to 0 otherwise. A seeded Night probe for exact posting counts was not executed (no `bun`) — recorded as INFO in `findings-and-fixes.md`.

@@ -1,42 +1,41 @@
-# Stage 4: Drench decisions
+# Stage 4 — Drench decisions
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Caller FEC fields are explicitly ignored in favor of a diagnostic-derived value; resistance is seeded and withdrawal is recorded.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/herd-work.ts#herdWorkToolEntries; schema: sessionId, product/product_id, optional fecEpg/daysSinceFec (echoed in ignoredArgs) | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
+| Executed | Partially functional | runDrenchDecision (engine/herd-work.ts:333+), drenchEfficacy (engine/livestock-husbandry.ts), recordTreatment/withdrawalTicksRemaining (livestock-health.ts); Night caller: None (synchronous) | source-verified |
+| Effective | Partially functional | Derived FEC fallback, efficacy, compounding resistance, treatment record, withdrawal ticks | source-verified |
+| Observable and recoverable | Partially functional | Session result + gap notices; source symbols: tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
+| Settled and durable | Partially functional | Withdrawal propagates to livestockSaleGate; state/invariants: Treatment seam persisted; sale gate consumes withdrawal | source-verified |
+| Repeatable and economical | Partially functional | fecEpg/daysSinceFec caller values are echoed as ignored (registry:180-190) so fabricated FEC cannot bypass the derived decision. withdrawalTicks is hard-coded Math.round(14*4)=56 (herd-work.ts:367) despite TREATMENT_PRODUCT_RULES being consulted for species compatibility (:333-338) (HW-03). source-verified. | source-verified |
 
-- **Public tool / action:** manage_herd_work action=drench with sessionId, product/product_id, optional fecEpg/daysSinceFec
-- **Exact schema / aliases:** product aliases; fecEpg/fec_epg and daysSinceFec/days_since_fec accepted but reported in ignoredArgs.
-- **Registration & availability predicate:** herdWorkToolEntries; operator gate.
-- **Handler:** drench case (registry/herd-work.ts:176-222) -> derivedFec (:25) -> runDrenchDecision.
-- **Engine mutation:** drenchEfficacy (livestock-husbandry.ts:865), resistance clamp, recordTreatment with 56 withdrawal ticks (herd-work.ts:367-375).
-- **Scheduler / Night caller:** Resistance/withdrawal consumed at subsequent ticks and sale gate.
-- **Persisted state & invariants:** extendedSystems.herdWork.drenchResistance/lastDrenchProduct; herd.treatments.
-- **Observation / alert:** PRECONDITION_FAILED names enablingTool run_herd_diagnostic; ignoredArgs disclosed.
-- **Ledger / NAV settlement:** Treatment recorded; costCents 0 for session, product cost via other paths.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One entry (source-verified). |
-| Reachable | Diagnostic prerequisite (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Efficacy/resistance/treatment mutate (source-verified). |
-| Observable | ignoredArgs and enabling tool (source-verified). |
-| Settled | Treatment persisted once (source-verified). |
-| Repeatable | One-time completion (source-verified). |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| derivedFec requires parasite programme or completed fec diagnostic | source-verified | tools/registry/herd-work.ts:25-76 |
-| Caller FEC arguments ignored and disclosed | source-verified | tools/registry/herd-work.ts:180-190 |
-| Product species mismatch rejected | source-verified | herd-work.ts:333-338 |
-| Withdrawal ticks hard-coded 14*4=56 | source-verified | herd-work.ts:367 |
+| Public tool / action | manage_herd_work action=drench (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | sessionId, product/product_id, optional fecEpg/daysSinceFec (echoed in ignoredArgs) | source-verified |
+| Registration entry (exactly one) | tools/registry/herd-work.ts#herdWorkToolEntries | source-verified |
+| Availability predicate | livestock domain; M/A/E | source-verified |
+| Handler | runDrenchDecision (engine/herd-work.ts:333+), drenchEfficacy (engine/livestock-husbandry.ts), recordTreatment/withdrawalTicksRemaining (livestock-health.ts) | source-verified |
+| Engine mutation | Derived FEC fallback, efficacy, compounding resistance, treatment record, withdrawal ticks | source-verified |
+| Scheduler / Night caller | None (synchronous) | source-verified |
+| Persisted state and invariants | Treatment seam persisted; sale gate consumes withdrawal | source-verified |
+| Observation / alert | Session result + gap notices | source-verified |
+| Ledger / NAV settlement | Withdrawal propagates to livestockSaleGate | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+fecEpg/daysSinceFec caller values are echoed as ignored (registry:180-190) so fabricated FEC cannot bypass the derived decision. withdrawalTicks is hard-coded Math.round(14*4)=56 (herd-work.ts:367) despite TREATMENT_PRODUCT_RULES being consulted for species compatibility (:333-338) (HW-03). source-verified.
+
+## Findings touching this stage
+
+- **HW-03 [Low, OPEN]** — Drench withdrawal ticks are a hard-coded constant
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

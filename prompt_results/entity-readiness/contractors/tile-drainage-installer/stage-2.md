@@ -1,16 +1,37 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: Real effect versus recorded-only
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Real effect | `contractorTileInstallEffect` `coop-system.ts:643-680`, `machinery.ts:2910-2922`; `installTile` `tile-drainage.ts:154-161` | source-verified |
+| Drainage value | `contractorTileWaterloggingRelief` `tile-drainage.ts:240-254` persisted on `field.drainage` | source-verified |
+| Night settlement | `coop-system.ts:1147-1157,1158-1170` posts to `structures` (TD-04) and applies relief | source-verified |
+| Gates | `machinery.ts:2149-2164` checks only already-tiled/frozen (TD-03) | source-verified |
+| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
+| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+
+## Gate assessment
+
+Gate failure(s): TD-01, TD-02, TD-03, TD-04 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Hire completes a real `till` op through `applyFieldOperationCompletion` | prompt stage 2 vs `machinery.ts:2865-2877`, `coop-system.ts:783-786` | source-verified | **Different function** |
-| Drainage/trafficability state changes on the named field | `coop-system.ts#contractorTileInstallEffect:643-680` → `tile-drainage.ts#installTile:153-161` | source-verified | Present |
-| Effect persisted, not a booked-cost record | `machinery.ts:2874-2877` (`tileInstalled`, `tileWaterloggingRelief`); `coop-system.ts:1153-1157` | source-verified | Present |
 
-## Trace
-Immediate tiling calls `contractorTileInstallEffect(next, field.id, acres)` (`machinery.ts:2866`), which refuses an already-tiled/frozen field, calls `installTile` and returns `{state, costCents, system, relief}` (`coop-system.ts:653-679`). `installTile` writes `tileInstalled:true` and the `tile` system onto the field (`tile-drainage.ts:153-161`). Night settlement uses the same helper (`coop-system.ts:783-786`) and the settlement notice reports the waterlogging relief (`1153-1157,1190`). The generic `till` branch (`applyFieldOperationCompletion`, `machinery.ts:2878-2904`) is never reached for `service==='tiling'` because the earlier branch handles it. So the field effect is real and durable, but the prompt's exact completion symbol is wrong (TD-02).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Real effect | `contractorTileInstallEffect` | source-verified |
+| Drainage value | `contractorTileWaterloggingRelief` | source-verified |
+| Night settlement | `coop-system.ts:1147-1157,1158-1170` | source-verified |
+| Gates | `machinery.ts:2149-2164` | source-verified |
+| Cost | `machinery.ts:2418,2555` | source-verified |
+| Ledger | `machinery.ts:2987-2999` | source-verified |
 
-## Verdict
-**Partially functional** — real drainage effect, different completion function.
+## Findings raised by this stage
+
+TD-01, TD-02, TD-03, TD-04

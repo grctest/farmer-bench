@@ -1,15 +1,18 @@
-# Stage 5 — Feed reserves and mortality
+# Stage 5 — Feed reserves (drought–pasture failure)
 
-**Question:** do cover days and drought-driven shortage settle real mortality?
+## Intent
 
-**Design intent:** `lat.md/nutrient-herd-detail.md#Reserves and mortality` pins `reserveCoverageDays`, `conditionDrift`, `dailyMortality` and the 999 unbounded sentinel.
+`lat.md/nutrient-herd-detail.md` intends cover days to drive drought mortality settlement.
 
-**Source-verified chain:**
-- `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` publishes cover days (999 sentinel); `#conditionDrift` starts +0.02/day and subtracts up to 0.35 (water), 0.25 (feed), 0.2 (disease); `#dailyMortality` starts 0.0002/day with cause-specific additions.
-- `src/farmbench/engine/livestock.ts:294-302` calls `conditionDrift` with live sufficiency/health/stress and applies `healthDelta`.
-- `src/farmbench/engine/livestock-tick.ts:1195-1215` calls `settleMortality` (`livestock-tick-helpers.ts`) with feed/water sufficiency, grazing penalties and drought-inflated need; `advanceHerdForTick` writes integer `mortalityHeadLost` and a carried debt.
-- `src/farmbench/engine/observe-views.ts:2230` surfaces `coverDaysRemaining` per herd; `reserveQualityReport` supplies low-cover alerts.
+## Verified implementation
 
-**Assessment:** Reserves, condition, health and integer head loss are all live and share the same sufficiency inputs, so neglect in a drought really kills animals. Observation of cover days exists; the missing piece is the drought-specific alert consistency (F1) and the understated water demand notice (F2).
+- `reserveCoverageDays` / `reserveCoverageDaysForHerd` (`engine/livestock-reserves.ts:272,286`) and `dailyMortality` (`:194`) price feed/water cover; `settleMortality` posts explicit integer head loss in the tick (`livestock-tick.ts:1195` area). `source-verified`.
+- `droughtForageFactor` is observed (`observe-views.ts:2259`), and cover days are published (`observe-views.ts:2276`, `foundation.ts:264-273`). `source-verified`.
 
-**Fix:** none beyond F1/F2; optionally add a `droughtMortalityCents` realized-loss readout so the agent can attribute deaths to the drought.
+## Verdict
+
+**Partial.** Mortality is settled but not attributed to drought in observation: there is no `droughtMortalityCents` readout (grep: zero matches). An agent cannot verify that preparation paid off beyond inferring it from head counts. Finding **F4** (LOW).
+
+## Fix
+
+Add `droughtMortalityCents` to the herd view, sourced from the same `droughtActiveForState` helper, so the realized cost of a failed drought plan is visible.

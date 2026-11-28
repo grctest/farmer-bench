@@ -1,19 +1,21 @@
-# Dryland / water-limited stress farmer — testing readiness
+# Dryland / water-limited stress farmer — testing readiness (re-run)
 
-**Audit stance.** Environmental-stress tester, seed convention `--seed 1`. **All results are source-verified** by direct reads of `lat.md` and `src/farmbench/**`; no season was executed and no live model was invoked, so nothing is labelled runtime-probed.
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked.
 
-**Docs read (non-test):** `lat.md/land-water.md`, `weather.md`, `crops.md`, `precision-agronomy.md`, `enterprise-economics.md`, `tool-catalog.md`; root `README.md`.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Current line numbers used.
+
+**Docs read (non-test):** `lat.md/land-water.md`, `weather.md`, `crops.md`, `precision-agronomy.md`, `enterprise-economics.md`, `tool-catalog.md`; root `README.md`. `lat check` passes via node (`R`); no `bun` on PATH.
 
 ## Verdict summary
 
 | Constraint | Result | Evidence |
 | --- | --- | --- |
-| Rights / feasibility | HELD, remedy disclosure gap | `water-rights.ts:209,360,396-478` (F-1) |
-| Sensing | HELD | `registry/water.ts:103`, `sensor-irrigation.ts:65-90` |
-| Scheduling / frost | HELD | `water-rights.ts:902,1007`, `water-operations.ts:322` |
-| Drainage / utilities | HELD | `infrastructure-assets.ts:735`, `tile-drainage.ts`, `power-system.ts` |
-| Frost / winterisation | HELD | `water-rights.ts:677,709,1466` |
-| Yield / insurance | HELD | `soil.ts:620`, `yield.ts:293`, `insurance-engine.ts:248`, `registry/insurance.ts:459` |
+| Rights / feasibility | HELD, remedy disclosure gap | `water-rights.ts:396-478` `S` |
+| Sensing | HELD | `registry/water.ts`, `sensor-irrigation.ts` `S` |
+| Scheduling / frost | HELD | `water-rights.ts:902,1007`, `water-operations.ts:322` `S`,`R` |
+| Drainage / utilities | HELD (one citation drift) | `infrastructure-assets.ts`, `registry/field-work.ts:971` `S` |
+| Frost / winterisation | HELD (cap not published) | `water-rights.ts:677,709,1007-1019,1466` `S`,`R` |
+| Yield / insurance | HELD | `soil.ts#waterStress`, `yield.ts#etDeficitYieldFactor`, `insurance-engine.ts` `S` |
 | Profit survivability | NOT RUNTIME-VERIFIED | source contract only |
 
-**Top finding:** water-feasibility rejections report precise codes but not the enabling tool, contrary to the prompt's requirement that rejections name the remedy. Per-constraint evidence in `01-rights-and-feasibility.md` … `07-profit.md`; ranked fixes in `findings-and-fixes.md`.
+**Top finding:** feasibility rejections report precise codes but not the enabling tool, contrary to the prompt's "rejections name the enabling tool" requirement. Frost protection caps survival at 0.85 and does not publish the cap. Per-constraint evidence in `01-…07-…`; ranked fixes in `findings-and-fixes.md`.

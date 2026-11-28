@@ -1,48 +1,48 @@
 # Stage 1 — Plan and monitor
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`.
+`record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`; actual actions, dated information, deadlines and enabling tools.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`. | source-verified |
-| Reachable | `record_farm_plan`/`get_farm_plan_variance` (farm-plan.ts registry:21/64), `manage_markets` (market-rhythm.ts:24), `get_events` (events.ts:42). | source-verified |
-| Executed | Registered once each; plan amendment uses `amend:true` and re-baselines with a supersedes link. | source-verified |
-| Effective | `recordFarmPlan` stores a caller-supplied budget transparently; `visibleProfitOpportunities` publishes bounded, tool-linked levers. | source-verified |
-| Observable/recoverable | Active events and deadlines are observable with enabling tools (`observe-views.ts:2696`). | source-verified |
-| Settled/durable | No cash posting from a plan; it is advisory budget bookkeeping. | source-verified |
-| Repeatable/economical | File a plan, then amend it after a bad market report; assert variance re-baselines to the latest revision. / Omit `amend` after a pivot; assert variance remains against the original baseline rather than silently re-baselining. | source-verified |
+| Exposed | named tools registered once in their groups. | source-verified |
+| Reachable | phase prerequisites and domain gates; plan state writable. | source-verified |
+| Executed | `recordFarmPlan` supports `amend:true` re-baselining; reads project state. | source-verified |
+| Effective | `farmPlanVariance` computes variance against the latest plan. | source-verified |
+| Observable/recoverable | `visibleProfitOpportunities` + `selectObservedOpportunities` publish bounded opportunities with prerequisites; events dated. | source-verified |
+| Settled/durable | plan record persists; read-only observations no cash effect. | source-verified |
+| Repeatable/economical | Amendment re-baselines variance after a pivot; repeat reads stable. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`.
-- **Registration and availability predicate:** `record_farm_plan`/`get_farm_plan_variance` (farm-plan.ts registry:21/64), `manage_markets` (market-rhythm.ts:24), `get_events` (events.ts:42).
-- **Handler:** Registered once each; plan amendment uses `amend:true` and re-baselines with a supersedes link.
-- **Engine mutation:** `recordFarmPlan` stores a caller-supplied budget transparently; `visibleProfitOpportunities` publishes bounded, tool-linked levers.
-- **Scheduler / Night caller:** No mutation beyond plan state; forecasts/events are dated by tick.
-- **Persisted state and invariants:** Plan revision and variance persist; `assertFarmPlanState` bounds records.
-- **Observation / alert:** Active events and deadlines are observable with enabling tools (`observe-views.ts:2696`).
-- **Ledger / NAV / settlement:** No cash posting from a plan; it is advisory budget bookkeeping.
+- **Public tool / action and schema:** `record_farm_plan` (with `amend`), `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`.
+- **Registration and availability predicate:** `farmPlanToolEntries`; reads phase `'*'`; `manage_markets` actions `enable`/`calendar`/`bid`/`weight`.
+- **Handler:** `recordFarmPlan` writes latest plan; `farmPlanVariance` derives variance.
+- **Engine mutation:** Plan record persists; amendment re-baselines.
+- **Scheduler / Night caller:** Read-only observations; no Night dependence for plan.
+- **Persisted state and invariants:** `assertFarmPlanState` bounds plan records.
+- **Observation / alert:** `selectObservedOpportunities` reserves a persona-critical slot and rotates up to `MAX_OBSERVED_OPPORTUNITIES` relevance-ranked levers.
+- **Ledger / NAV / settlement:** Plan/observation reads have no direct cash effect.
 
-Exact source symbols: src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries; src/farmbench/engine/farm-plan.ts#recordFarmPlan; src/farmbench/engine/farm-plan.ts#farmPlanVariance; src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities; src/farmbench/engine/observe-views.ts#buildObservationTail.
+Exact source symbols: src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries; src/farmbench/engine/farm-plan.ts#recordFarmPlan / #farmPlanVariance; src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities:771; src/farmbench/engine/observe.ts#buildObservation / #selectObservedOpportunities:614.
 
 ## Positive path
 
-File a plan, then amend it after a bad market report; assert variance re-baselines to the latest revision.
+File a whole-farm plan, read climate/forecast/market/opportunities and record a variance against the plan.
 
 ## Negative / guard path
 
-Omit `amend` after a pivot; assert variance remains against the original baseline rather than silently re-baselining.
+Attempt an invalid plan amendment; assert specific rejection and that the latest plan remains intact.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

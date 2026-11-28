@@ -1,26 +1,14 @@
-# Stage 9 — Observation and enabling tool (`flower_grading_line`)
+# Stage 9 — Observation and enabling tool
 
-Verdict: **partially functional** — adjacent readouts exist; no line-driven sale gate. Evidence class: **source-verified**.
+Verifies status readouts disclose the line, grade counts, shelf life and next tool.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Status | `get_value_added_status` reports lines, batches, profiles, finished lots with engine price and expected revenue | `tools/registry/value-added-processing.ts:91–131` |
-| Flower detail | finished lot rows include `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct`, `sourceUnit`, `enablingTool:'process_value_added_batch'` | lines 117–126 |
-| Postharvest status | `get_postharvest_status` reports `flower_grading` capacity, graded lots and `enablingTool:'sell_direct'` | `tools/registry/crop-animal-expansion.ts:129–186` |
-| Observation | `buildObservation` projects alerts/deadlines/opportunities | `engine/observe.ts#buildObservation` |
-| Gate gap | `sell_direct`/`sell_product` do not require a graded/packed flower batch; raw cut bunches are ordinary inventory lots and can be sold without the line | `market-channels.ts:335–700`; `markets.ts:654–700` |
+| Status exposes line/batches | `tools/registry/crop-animal-expansion.ts#get_postharvest_status:129-181` (lines, capacity, graded lots with `gradeAgeDays`, `shelfLifeDays`, `spoiled`, `enablingTool: sell_direct`) | source-verified |
+| Value-added status | `tools/registry/value-added-processing.ts#get_value_added_status:91-131` reports `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct`, `enablingTool: process_value_added_batch` | source-verified |
+| Alerts | `engine/observe-alerts.ts:1429,1468` disclose spoilage and capacity with enabling tools | source-verified |
+| Sale gate detects graded lot | `finishedGoodSaleGate`/`gradedLotSaleGate` require persisted lineage and shelf life (`value-added-processing.ts:332-451`); outlets return enabling tools | source-verified |
+| Downstream gating | sales of raw cut bunches are ordinary crop sales; graded/packed output is required for the register price | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: read-only status tools in phase `*`; no selector for a flower line because it does not exist.
-- **Availability/reachability**: status tools always visible; mutation tools require a line.
-- **Execution**: none on reads.
-- **Scheduler/Night**: nightly decay changes the fields the status tools show.
-- **Persisted state/invariants**: reads persisted lots/batches.
-- **Observation/alert**: disclosed fields enumerated above.
-- **Ledger/NAV**: none at read.
-- **Exact fix**: add a `get_flower_grading_status` (or extend `get_value_added_status`) row with `capacityBunches`, `gradeCounts`, `holdingTemperatureC`, `holdingRhPct`, `packedBatches`, `shelfLifeDays`, and make the florist sale actions require a packed graded lot; update `engine/observe.ts#buildObservation` and `tools/registry.ts#availableToolsForState` so the sale tool is disclosed only once a graded/packed lot exists.
-- **Positive regression**: an agent sees grade counts and the next enabling tool after grading; a raw bunch sale returns `PACKED_LOT_REQUIRED`.
-- **Negative regression**: a cull lot cannot be relabelled into a premium sale by observation alone.
+**Trace:** `buildObservation` → status tools → enabling tool (`process_harvest_lot` / `hold_flowers` / `sell_direct`).
+**Verdict:** PASS.

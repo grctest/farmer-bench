@@ -1,20 +1,29 @@
-# Stage 5 — Fertility
+# Stage 5 — Fertility: does ambient heat reach the nightly reproduction pass?
 
-**Question:** does ambient heat reach the nightly reproduction pass through `heatFertilityFactor` / `conceptionProbability`?
+Purpose: verify `heatFertilityFactor`/`conceptionProbability` are reached by tMax. **Verdict: fully live, including the previously suspect tool-driven breeding path.**
 
-## Source-verified answer to the prompt's hypothesis
+## Design intent
 
-The prompt suspects a "likely dead path." **It is not dead.** Three live paths pass tMax:
+`lat.md/livestock-systems.md#Advanced reproduction`:95; `lat.md/nutrient-herd-detail.md#Body condition and hazards`:47.
 
-1. `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight:227-237` resolves `aiWx = weatherForRunDay({ seed, climate: state.climate, yearIndex: protocol.aiYearIndex, day: protocol.aiDay })` and calls `conceptionProbability({ semenSku: 'standard', heatDetection: 'synchronized', tMaxC: aiWx.tMaxC })`.
-2. `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:433-442` (AI) and `:521-530` (natural service) pass `tMaxC` from `dailyWeather` into `conceptionProbability`.
-3. `src/farmbench/engine/livestock-genetics.ts:812-819` forwards optional `input.tMaxC` into the same authority.
+## Source verification
 
-`conceptionProbability` (`livestock-ration.ts:467-497`) multiplies semen baseline × heat detection × tank factor × `heatFertilityFactor(tMaxC)`, and `advancedReproductionNight` is called from `src/farmbench/engine/labor-system.ts:690`. `lat.md/livestock-systems#Advanced reproduction` confirms "a hotter AI day lowers the chance even for the best protocol."
+- `advanced-reproduction.ts:227-237` computes `aiWx` via `weatherForRunDay` and passes `tMaxC: aiWx.tMaxC` into `conceptionProbability`; wired at `labor-system.ts:690` `[source-verified]`.
+- `tools/livestock/registry-livestock-husbandry.ts:426-442` now computes `tMaxC` with `weatherForRunDay({ seed, climate, yearIndex, day })` for AI/natural service (M5 resolved) `[source-verified]`.
+- `livestock-ration.ts` implements `heatFertilityFactor`/`conceptionProbability` with the 27 °C threshold `[source-verified]`.
 
-## Gaps / broken
+## What works
 
-- Tool-driven AI/natural service uses raw `dailyWeather` (`registry-livestock-husbandry.ts:433`), while the timed-AI night pass uses regime-aware `weatherForRunDay`. Under a heat regime the two authorities disagree on conception probability.
-- Ambient heat does **not** enter natural gestation advancement (`advanceHerdGestation`); it only affects service-time probability, so an already-bred cow's later heat spell has no fertility effect.
+Ambient heat genuinely lowers conception in the nightly pass and in tool-driven breeding; both now use the same regime-aware weather.
 
-**Verdict:** works; heat reaches conception on all cited paths, with a regime/read divergence caveat. **Runtime-probed: none.**
+## What is broken or missing for an AI agent
+
+None source-verified at this stage. The heat-fertility threshold is one of the unsynchronised constants noted in **L6**.
+
+## How to fix
+
+Only the L6 centralisation of thresholds remains. See `findings-and-fixes.md` L6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

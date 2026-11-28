@@ -1,20 +1,17 @@
-# Stage 3 — PPE (worker-safety and PPE farmer)
+# Stage 3 — PPE — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional (technical).** PPE items are catalog-authoritative, quantities are safe integers, cost/line caps and cash gates are enforced, and the strongest usable stock sets the hazard factor consumed by worker and owner Night injury rolls. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `buy_ppe ppeId=... quantity=...` | `ppeId`/`ppe_id`, `quantity` (default 1) | `complianceToolEntries`, handler `src/farmbench/tools/registry/compliance.ts:850-862` | `buyPPE` (`src/farmbench/engine/labour-compliance.ts:441`) validates profile, `Number.isSafeInteger`, `MAX_PPE_LINES`, cash, then writes stock and posts a ledger pair | Night rolls read stock | `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | source-verified |
-| `ppeHazardFactor` | engine helper | `labour-compliance.ts:168` | `usablePPEQuantity` caps stock at eligible workers; takes strongest profile hazardFactor | consumed by `rollInjury` (`labor-system.ts:197`), owner roll (:360) and `machinery-system.ts:368` | status readout shows factor | source-verified |
+| `buy_ppe ppeId=... quantity=...` | ppeId, integer quantity | complianceToolEntries | `buyPPE` validates item id, integer stock, cost and line caps | Night injury rolls consume strongest stock | ppeStock in safety status | source-verified |
 
 ## Complete trace
 
-`buyPPE` returns a typed result with `costCents` and `usefulQuantity`, so a caller cannot declare a protection level; only real stock counts. `ppeHazardFactor` iterates stock lines and selects the minimum published `hazardFactor` among lines with at least one usable unit, preventing quantity from multiplying protection beyond the strongest item. The same factor reaches worker strain/incident rolls, the owner injury roll and the machinery breakdown hazard, so a single purchase is reflected across the safety surface. WSP-4's "PPE does not reduce strain" is closed.
-
-## Findings raised in this stage
-
-- None.
+`buyPPE` enforces item authority, integer stock and cost caps. `ppeHazardFactor` derives protection from the strongest stocked item and is consumed in both worker incident rolls (`labor-system.ts:194-220`) and owner exposure (`labor-system.ts:360`); PPE therefore changes injury outcomes, not just a label. No finding.

@@ -1,16 +1,16 @@
 # Stage 3 — Phase capacity
 
-`phaseCapacity` must turn current resources into slot hours and be called on the live dispatch path.
+Does the per-phase slot count reflect computed resources and change when capacity grows?
 
 ## Intent (docs)
 
-`lat.md/scheduler.md#Scheduling loop` says resources and `phaseCapacity` are derived once per tick so the capacity snapshot, reserve hold and dispatch agree with `get_action_capacity`.
+`lat.md/scheduler.md#...`: `phaseCapacity` multiplies window hours by crew/machine/truck counts.
 
 ## Source-verified
 
-- `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity:284-326` validates resources (`:288-301`), uses `phaseWindow` + `daylightHoursForRunDay` for interactive field hours (`:306-313`), and returns `crewHours = windowHours × ((crew-1) × workerFactor + ownerMultiplier)`, `machineHours = windowHours × machines`, `truckHours = windowHours × trucks` (`:319-325`).
-- Live callers: `scheduler/index.ts#runScheduler:695-700` computes `crewAfterReserve` and `bookingCrewSlots` for dispatch; `:1854-1855` in the Night carry-over/queue path; `tools/registry/scheduler.ts:188` for `get_action_capacity`; `tools/registry/animal-care.ts:385-387`, `engine/herd-work.ts:114-118`, `tools/registry-work-order-activation.ts:990`, `engine/observe-views.ts:1341`. All pass resources from `capacityResourcesForState`, so slot counts follow live state.
+- `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity:305-324` returns `crewHours`, `machineHours: windowHours * resources.machines`, `truckHours`, with daylight/night-light gating. **[source-verified]**
+- Live callers: `scheduler/index.ts:695,1855`, `dispatcher.ts:390`, `herd-work.ts:118`, `observe-views.ts:1352`. **[source-verified]**
 
-## Verdict
+## Runtime probe (seed 1) — [runtime-probed]
 
-**Functional.** Phase capacity is a pure function of current resources and clock, and every live caller derives those resources from current state before calling it.
+`phaseCapacity({day:100,yearIndex:0,phase:'morning'}, resources-from-stage-2)` → `{phase:'morning', windowHours:6, fieldHours:6, crewHours:0, machineHours:6, truckHours:0}`. The one serviceable machine yields 6 machine-hours; slot math follows the derived fleet, not the base.

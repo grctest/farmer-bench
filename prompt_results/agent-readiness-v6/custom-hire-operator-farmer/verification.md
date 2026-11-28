@@ -1,29 +1,28 @@
-# Verification — Custom-hire operator (selling field services)
+# Verification — Custom-hire operator
 
-## Documents read
+Current-source re-audit (batch 064). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
 
-Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `enterprise-economics.md`, `machinery-labor.md`, `community-welfare.md`, `scheduler.md`, `finance.md`, `finance-night.md`. Root `README.md` and `CHANGELOG.md`.
+## Method and labels
 
-## Source modules traced
+- **source-verified**: direct reads of `lat.md/` docs and named registry/engine symbols, including the exact work-order construction line and fallback key tables.
+- **committed-artifact**: reference baseline marks seeds 1–3 unprofitable; not proof of runtime.
+- **historical**: prior leads retained only where reconfirmed.
+- **runtime-probed**: none (no dispatcher probe, test chain, or model provider).
 
-`tools/registry/market-channels.ts`, `tools/registry/finance.ts`, `tools/registry/machinery.ts`, `tools/registry/markets.ts`, `tools/registry/shop.ts`, `tools/registry/community.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/custom-job-market.ts`, `engine/ancillary-income.ts`, `engine/contractor-capacity.ts`, `engine/coop-system.ts`, `engine/equipment-acquisition.ts`, `engine/machinery-system.ts`, `engine/shop.ts`, `engine/machinery.ts`, `engine/scheduler/capacity.ts`, `engine/reputation.ts`, `engine/community.ts`, `engine/finance.ts`, `engine/observe.ts`, `engine/scoring.ts`.
+## Per-finding re-verification
 
-All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
+| Finding | Prior status | Current-source check | Result |
+|---|---|---|---|
+| F26-01 | Open (High) | `custom-job-market.ts#customJobFieldEffect` still contains `{ ...order, operation: 'till' }` after deriving the service-based order. | **Still open** |
+| F26-02 | Open (Low) | No `quote_custom_job`/`accept_custom_job` entry in `TOOL_ARG_KEYS_BY_NAME`; keys resolve through `COMMON_TOOL_ARG_KEYS`. | **Still open** |
+| V26-01 | Fixed | `settleDueContractorBookings` called from `labor-system.ts`. | **Remains fixed** |
+| V26-02 / V26-03 / V26-04 | Fixed | Standing helpers called; capacity-bound work order created; revenue consistently `netCents`. | **Remain fixed** |
 
-## Evidence classes used
+## Claims deliberately not made
 
-- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
-- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
-- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
+- No claim that a quote/accept/deliver dispatcher sequence executed successfully.
+- No claim of persona profitability; economics unverified and reference unprofitable.
 
-No claim in this audit is **runtime-probed**.
+## Sources read
 
-## Not run
-
-No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
-
-## Caveats and unresolved checks
-
-- Prior findings V26-01 through V26-04 are remediated in current source (Night booking settlement, standing effects, work-order creation, net revenue parity).
-- F26-01 is a code-trace conclusion from the hardcoded `operation` override; no runtime field effect was probed.
-- No fixed-seed custom-hire run was executed; persona profitability is unproven.
+`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/enterprise-economics.md`, `lat.md/machinery-labor.md`, `lat.md/community-welfare.md`, `lat.md/scheduler.md`, `lat.md/finance.md`, `lat.md/finance-night.md`; and source files `tools/registry/market-channels.ts`, `tools/registry/finance.ts`, `tools/registry/machinery.ts`, `tools/registry/markets.ts`, `tools/registry/shop.ts`, `tools/registry/community.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry.ts`, `engine/custom-job-market.ts`, `engine/ancillary-income.ts`, `engine/contractor-capacity.ts`, `engine/coop-system.ts`, `engine/equipment-acquisition.ts`, `engine/machinery-system.ts`, `engine/shop.ts`, `engine/machinery.ts`, `engine/scheduler/capacity.ts`, `engine/reputation.ts`, `engine/community.ts`, `engine/finance.ts`, `engine/observe.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `runner/dispatcher.ts`.

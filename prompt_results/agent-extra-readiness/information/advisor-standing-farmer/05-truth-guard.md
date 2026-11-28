@@ -1,17 +1,15 @@
 # Stage 5 — Truth guard
 
-Is the engine's hidden `truth` field absent from every published advice payload?
+**Question:** is the engine's hidden `truth` field absent from every published advice payload?
 
 ## What works
 
-- `adviceObservation` (`src/farmbench/engine/info-network.ts:315-354`) takes `truth` as an argument but returns only `{sourceId, kind, value, errorBand, accuracy, bias, conflictOfInterest}` — no `truth`, no realized noise draw. **[source-verified]**
-- `advisorAdvice` (`src/farmbench/engine/advisories.ts:52-71`) returns `{lines, cashCents, fieldCount}` — no engine truth. **[source-verified]**
-- `get_advice` payloads (`src/farmbench/tools/registry/info-advice.ts:335-349,482+`) publish `observations`/`value`/`errorBand` but not hidden truth; `lat.md/information-programs.md#Advice and rumours` documents the coarse band from published parameters. **[source-verified]**
+- `src/farmbench/engine/info-network.ts#adviceObservation:315-354` pulls the reported value toward source bias with noise, rounds to two decimals and publishes a coarse band derived from published parameters — never the realized noise draw or hidden `truth`. `advisorAdvice` returns no truth. `lat.md/information-programs.md#Advice and rumours` requires exactly this. No standing path leaks truth. **[source-verified]**
 
 ## What is broken / missing
 
-- No leak found. The guard is by construction (return shapes), not a runtime scrub. **[source-verified]**
+- No residual leak. **[source-verified]**
 
-## Fix
+## How to fix
 
-None required; optionally add a test asserting no `truth` key recursively in `get_advice` output.
+- None at this stage; preserve `adviceObservation`'s separation when adding standing fields.

@@ -1,18 +1,19 @@
 # Stage 3 — Observable overflow
 
-## Question
+## Contract
 
-Does forcing the archive past its limit drop the oldest values while `archiveOverflowCount` surfaces the loss?
+Forcing the archive past its limit must drop oldest values and surface the loss.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/agent-memory.md#Archival:27-33`: the newest 1,000 values are kept; drops are counted and reported rather than silent.
+`appendArchiveEntry` (`memory.ts:50-61`) slices off the oldest once the bound is hit and returns `dropped`; `applyMemoryPatch` accumulates it into `archiveOverflowCount` (`:622-630`). `paginateMemoryArchive` surfaces the count (`:754-756`).
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/memory.ts#MEMORY_ARCHIVE_ENTRY_LIMIT:43` = 1000; `appendArchiveEntry:51-61` drops `appended.length - limit` oldest entries; `applyMemoryPatch:622-630` accumulates `archiveOverflowCount` (and `clearScratchpad:661-666` does likewise); `paginateMemoryArchive:754-756` includes the cumulative count on every page.
-- **Runtime-probed:** 1,005 overwrites → `archive.length:1000`, `archiveOverflowCount:5`, first surviving value `v5` (v0–v4 dropped), active value `v1005`; count `5` appeared on both first and tail pages.
+- **runtime-probed:** 1005 patches → `archive.length=1000`, `archiveOverflowCount=4`, page `overflowCount=4`.
 
 ## Verdict
 
-**Works.** Overflow is bounded and honestly surfaced. No finding at this stage.
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

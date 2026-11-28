@@ -1,24 +1,21 @@
 # Stage 5 — Recurrence and invariants
 
-Verdict: **Partially functional** (state invariant is live; economic recurrence is blocked by F100-01).
-
-## Public tool, schema and registration
-
-- `manage_bees action:'inspect_contracts'` returns `state.apiaryContracts` (`registry-apiary-contracts.ts:226`).
-- `assertApiaryContracts` (`engine/state/invariants-livestock.ts:514`) is called by `assertStateInvariants` (`engine/state/invariants.ts:140`), so it runs on every committed tick.
+**Verdict:** Fully functional. One contract per year, bounded contract state and fresh offers survive ticks and the year boundary without double credit.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `inspect_contracts` routed and schema-admitted (source-verified) |
-| Reachable | Pass | Read-only; no prerequisites (source-verified) |
-| Executed | Pass | `assertApiaryContracts` has a live caller in `assertStateInvariants` (source-verified) |
-| Effective | Pass | Invariant validates ids, year/day bounds, positive safe-integer fee, living colony refs, dedup, accepted-vs-settled fields and exact settlement recomputation (source-verified) |
-| Observable/recoverable | Pass | `apiaryContracts` and `apiarySeams` persist; settlement kind `booking`/`delivery` disclosed (source-verified) |
-| Settled/durable | Pass | One contract per year via `pollinationOffers` year roll (`registry-apiary-contracts.ts:157-161`) + `DUPLICATE_YEAR` guard; overlap check prevents double credit (`invariants-livestock.ts:597-613`) |
-| Repeatable/economical | Not verifiable | Fresh offers appear each year within the `currentYear+1` cap; no fixed-seed run re-probed and cash direction is a debit |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Contract invariant | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified | pass |
+| One contract/year | `registry-apiary-contracts.ts:398-405` reserves per `yearIndex`; stale offer remap :331-360 | source-verified | pass |
+| Idempotent settlement | `bees.ts` filters `status:'settled'` before posting (:1613-1618) | source-verified | pass |
+| Fresh offers | `pollinationOffers` recomputes from current bloom stands and `clock.yearIndex` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`pollinationOffers` increments `yearIndex` past an existing contract and returns `[]` beyond next year, preventing same-year duplicate acceptance through the published surface. `assertApiaryContracts` recomputes `expectedSettlement` for both `booking` (25% of contracted hives) and `delivery` (fulfilled × feeFactor) and rejects mismatches, and rejects two accepted contracts in the same year whose day windows overlap and share a colony. The booking fee share is therefore single-credited and auditable. Cancellation recovery is dead (F100-02). No runtime probe was run.
+- **Exposed / reachable / executed:** invariants run in the state assertion chain; offers regenerate each year.
+- **Effective:** a settled contract is not re-posted; new-year offers are built from current stands; stale ids remap to fresh offers rather than double-paying.
+- **Observable/recoverable:** `inspect_contracts` discloses status/settlement; stale-offer refusal is non-destructive with `freshOfferId`.
+- **Settled/durable:** contracts survive ticks/year; `assertApiaryContracts` bounds ids and colony reservations.
+- **Repeatable/economical:** recurrence works mechanically; the economic direction defect is F100-01 and the cancel-recovery defect is F100-02.
+- No new finding in this stage.

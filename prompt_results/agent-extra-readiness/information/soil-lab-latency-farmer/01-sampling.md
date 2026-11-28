@@ -1,21 +1,20 @@
 # Stage 1 — Sampling
 
-## Question
+## Contract
 
-Does `soil_test` charge the composite cost and record sampling conditions the agent can vary?
+The design contract (`lat.md/precision-agronomy.md#Soil testing`) is that a composite costs $15, records sampling conditions, and yields a provisional (not ground-truth) reading.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Soil testing:17-24` promises composite costs, sampling-condition uncertainty, turnaround, nitrate credit and IDW interpolation. `lat.md/information-programs.md#Information dating:47-54` says info artifacts carry their own date arithmetic.
+`soil_test` (`tools/registry/field-work.ts:653-782`) validates an optional `samplingConditions` object through `soilTestConditionsArg` (`:110-142`) and falls back to `soilTestSamplingConditions` (`field-work-advisory.ts:183-252`, deriving from weather, completed fertilizer work orders, manure records and `field.soil`). Both feed `createSoilTestRecord` (`engine/soil-test.ts:343-427`) which calls `assessSoilTestSamplingConditions` (`:248-305`) and `measureComposite` (`:690-803`). The fee is posted at `:839-855`.
 
 ## Evidence
 
-- **Source-verified, works:** `soil_test` is registered (`tool-catalog`) and reachable via `invokeTool`. `src/farmbench/engine/soil-test.ts#createSoilTestRecord:417` sets `costCents = compositeCount × SOIL_TEST_COST_CENTS_PER_COMPOSITE` (1,500, `:11`). Handler `src/farmbench/tools/registry/field-work.ts#soil_test:614-696` posts a balanced `professional_fees`/`cash` ledger entry (`:753-769`) and decrements `finance.cashCents` (`:795`).
-- **Runtime-probed:** `probe-info.ts` seed 1, F-001 (40 acres): `compositeCount:2`, `costCents:3000`, `cashDelta:-3000`, `turnaroundBusinessDays:2`, `availableAt:{0,3}`.
-- **Source-verified, broken:** the handler reads only `fieldId`, `zoneId`, `samplingMode`, `workerId` (`:620-697`); it never reads a `samplingConditions` argument. Conditions come from `src/farmbench/tools/registry/field-work-advisory.ts#soilTestSamplingConditions:183-252`, derived from weather, completed `fertilize` work orders, manure records and `soil.waterMm/saturation`. `src/farmbench/tools/registry/info-economy.ts#scout_field_visit:535-629` writes scouting records/field observations only; no edge reaches the soil-test derivation.
-- **Runtime-probed:** two fresh seed-1 runs — one with `scout_field_visit(focus='nutrient'|'moisture')` and an explicit `samplingConditions{daysSinceFertilizerApplication:3, precipitationPastSevenDaysMm:120, waterContentFraction:0.95, saturationFraction:0.5}` — returned `uncertaintyMultiplier:1`, `warnings:[]`, and the same stored state-derived conditions (`precipitationPastSevenDaysMm:0`, `waterContentFraction:0.14`).
-- **Source-verified:** `precision_grid` mode is real (`soil-test.ts#soilTestGridLocations`, `field-work.ts#precisionGridPrescription`); it changes composite count/cores but is not driven by scouting.
+- **source-verified:** caller chain `dispatcher.invokeToolCore` → `soil_test.invoke` → `createSoilTestRecord` → `assessSoilTestSamplingConditions`.
+- **runtime-probed:** seed 1, `samplingConditions:{waterFilledPoreSpace:0.97}` → `warnings[0].cause=waterlogging`, `uncertaintyMultiplier=2`; baseline → no warnings, multiplier 1.
 
 ## Verdict
 
-Cost and record-keeping work. **The agent cannot vary the sampling conditions that are supposed to add noise** — the declared arg is ignored and scouting does not feed the derivation. Fix: F1/F2 in [findings-and-fixes.md](findings-and-fixes.md).
+**Works for explicit caller-supplied conditions; partial for the prompt's scouting variant.** `scout_field_visit` (`tools/registry/info-economy.ts:535-634`) only appends scouting records; `soilTestSamplingConditions` never reads them, so differing scouting focus alone still leaves the reading unchanged ([S3](findings-and-fixes.md)).
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

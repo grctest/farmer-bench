@@ -1,48 +1,48 @@
 # Stage 4 — Yield path
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F17-02 fixed; yieldScore validation newly fixed).
 
 ## Scope
 
-`record_block_yield` vs `harvest_perennial_block`; bounded history, duplicate-year rejection, juvenile gate, quality factors, caller-yield economics.
+`record_block_yield` versus `harvest_perennial_block`; bounded annual history, duplicate-year rejection, juvenile gate, quality factors and whether caller-entered yield can create value without a live producer.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `record_block_yield` vs `harvest_perennial_block`; bounded history, duplicate-year rejection, juvenile gate, quality factors, caller-yield economics. | source-verified |
-| Reachable | Both tools registered once; `record_block_yield` explicitly advertises advisory-only behavior. | source-verified |
-| Executed | Caller `yieldScore` is tagged advisory and cannot consume the real harvest record. | source-verified |
-| Effective | `recordBlockYield` writes a bounded `advisory: true` entry; `perennialBlockFactor` excludes advisory entries from the biennial mean. | source-verified |
-| Observable/recoverable | Status/observation reports years-to-bearing and advisory history. | source-verified |
-| Settled/durable | Advisory yield creates no inventory or cash; real harvest does. | source-verified |
-| Repeatable/economical | Harvest a bearing block; assert history gains one non-advisory record and the next-year factor uses it. / Write a huge advisory `yieldScore` on a juvenile block; assert `perennialBlockFactor` is unchanged and no lot/cash appears. | source-verified |
+| Exposed | yield/harvest tools registered once. | source-verified |
+| Reachable | Block presence; open window; bearing age. | source-verified |
+| Executed | `recordBlockYield` writes advisory history; `harvestBlock` mints a real lot. | source-verified |
+| Effective | Advisory observations never consume the real harvest record or biennial mean (F17-02). | source-verified |
+| Observable/recoverable | Duplicate-year and invalid-score rejections specific (NEW: `PRECONDITION_FAILED`). | source-verified |
+| Settled/durable | Bounded history; `assertExpansionState`. | source-verified |
+| Repeatable/economical | `record_block_yield` now validates `yieldScore` in [0,1] (registry:387-397, `d65e9624`). | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `record_block_yield` vs `harvest_perennial_block`; bounded history, duplicate-year rejection, juvenile gate, quality factors, caller-yield economics.
-- **Registration and availability predicate:** Both tools registered once; `record_block_yield` explicitly advertises advisory-only behavior.
-- **Handler:** Caller `yieldScore` is tagged advisory and cannot consume the real harvest record.
-- **Engine mutation:** `recordBlockYield` writes a bounded `advisory: true` entry; `perennialBlockFactor` excludes advisory entries from the biennial mean.
-- **Scheduler / Night caller:** No Night dependency; history is bounded by `MAX_BLOCK_YIELD_HISTORY`.
-- **Persisted state and invariants:** `PerennialBlockState.yieldHistory` persists and passes invariants.
-- **Observation / alert:** Status/observation reports years-to-bearing and advisory history.
-- **Ledger / NAV / settlement:** Advisory yield creates no inventory or cash; real harvest does.
+- **Public tool / action and schema:** `record_block_yield` (`fieldId`, `yieldScore`), `harvest_perennial_block`.
+- **Registration and availability predicate:** `perennialBlockToolEntries`; block and bearing gate.
+- **Handler:** `recordBlockYield:454` marks caller observations `advisory: true`; registry rejects non-finite/out-of-range `yieldScore` at 387-397.
+- **Engine mutation:** Advisory history stored; `perennialBlockFactor:729` filters `entry.advisory !== true`.
+- **Scheduler / Night caller:** None; advisory read only.
+- **Persisted state and invariants:** Bounded annual history; duplicate-year rejection.
+- **Observation / alert:** `get_perennial_status` shows years-to-bearing; invalid score gives specific code.
+- **Ledger / NAV / settlement:** Advisory yield has no direct cash; only real harvest mints lots.
 
-Exact source symbols: src/farmbench/engine/perennial-blocks.ts#recordBlockYield; src/farmbench/engine/perennial-blocks.ts#harvestBlock; src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor.
+Exact source symbols: src/farmbench/engine/perennial-blocks.ts#recordBlockYield:454 / #harvestBlock:477 / #perennialBlockFactor:729; src/farmbench/tools/registry/perennial-blocks.ts:387-397.
 
 ## Positive path
 
-Harvest a bearing block; assert history gains one non-advisory record and the next-year factor uses it.
+Record an advisory yield with valid score in [0,1]; assert it never changes biennial bearing and no duplicate-year entry.
 
 ## Negative / guard path
 
-Write a huge advisory `yieldScore` on a juvenile block; assert `perennialBlockFactor` is unchanged and no lot/cash appears.
+Pass `yieldScore` outside [0,1]; assert `PRECONDITION_FAILED` with unchanged block state (newly fixed this run).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None (F17-02 fixed; new yieldScore fix re-verified). See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`, whose only change here was yieldScore validation). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

@@ -1,29 +1,29 @@
 # Stage 4 — Night execution and the advisory trap
 
-**Verdict: Mostly functional.** Execution is asset- and power-gated; the `applied` flag is over-inclusive. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding AF-03 (no-op counted as applied).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `runNightAutomations` default seed `'farmbench'` | `src/farmbench/engine/automation.ts:374-378` | source-verified |
-| Non-irrigation rule requires serviced asset | `automation.ts:523-543` | source-verified |
-| `no_execution_seam` + `AUTOMATION_RULE_ADVISORY`, no state change | `automation.ts:529-543` | source-verified |
-| Power gate returns `power_unavailable` + notice | `automation.ts:545-560` | source-verified |
-| `applied: outcome.notes.length > 0` | `automation.ts:577`, `:621` | source-verified |
+| `runNightAutomations` (default seed `'farmbench'`) calls rule only when serviced, powered asset exists | `automation.ts:522-562` | source-verified |
+| Otherwise `no_execution_seam` + `AUTOMATION_RULE_ADVISORY`, no state change | `automation.ts:531-545` | source-verified |
+| `NO_OP_EFFECT_CODES` excludes no-ops from `didWork` | `automation.ts:54-58`, `:134-137` | source-verified |
+| But `applied` = `notes.length > 0` | `automation.ts:579`, `:623` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** No direct tool; Evening `set_automation` commits the rule before `end_phase`; Night is passive.
-- **Handler / engine mutation.** `executeAutomationAsset` (`:117-140`) evaluates effect first, wears condition only if `didWork` (state changed or a non-no-op note), avoiding wear on idle assets.
-- **Night caller.** `runTick` calls the Night pass.
-- **State + invariants.** Execution log stored in result; rule/asset state persists.
-- **Observation / alert.** Advisory/power notices disclose next tool.
-- **Ledger / NAV.** Annual maintenance and labour charged in the Night pass (`:388-389`).
-- **Exact source symbols.** `runNightAutomations` `automation.ts:374`; `executeAutomationAsset` `:117`; `applyAutomationEffect` `automation-effects.ts:507`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `run_night_automations` / Night orchestration; seed default `'farmbench'`.
+- **Registration/availability:** Night pass requires bound rule.
+- **Handler:** `runNightAutomations` resolves asset (`:525`), checks power (`:547`), wear (`:564`), calls `executeAutomationAsset` (`:573`), logs `applied` (`:579`).
+- **Engine mutation:** real effect only when executed; no-op leaves state unchanged but may be logged applied (AF-03).
+- **Scheduler/Night:** Night execution via `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** execution log; `state/invariants.ts:104`.
+- **Observation/alert:** advisory/power notices with enabling tool.
+- **Ledger/NAV:** no cash on advisory/no-op; wear only on real execution.
+- **Exact symbols:** `runNightAutomations` `automation.ts`; `NO_OP_EFFECT_CODES` `:54`; `didWork` `:134`; `applied` `:579/:623`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Advisory-only rule is not counted as a working loop by the engine's `applied` field? **No** — `applied` is derived from note count, so a no-op note can be logged as applied; AF-03 (Medium). The *state* is unchanged, so no money/feed is minted.
-- Control Night with no asset/power/input leaves state unchanged at source. Pass.
+Advisory rule not silently counted as working loop (pass at source). `applied` flag can claim a no-op as applied (AF-03, Medium). No state change on advisory (pass).

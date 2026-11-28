@@ -1,15 +1,21 @@
-# Stage 3 — Lameness pressure
+# Stage 3 — Lameness pressure (weather–fly–lameness)
 
-**Question:** do wet months drive footbath/lameness pressure, and does `checkBarnHygiene` feed it?
+## Intent
 
-**Source-verified mechanics:**
-- `src/farmbench/engine/livestock-husbandry.ts:822-836` — for ruminants with `wetMonth = weather.precipMm > 3`, a missing footbath stamp or one older than `FOOTBATH_INTERVAL_DAYS = 21` adds `0.25` health penalty/day and the notice "footbath rotation slipped in wet weather".
-- `src/farmbench/tools/registry/animal-care.ts:1627-1655` — `dip_footbath` charges 1,000¢ and writes the stamp via `recordFootbath` (`livestock-husbandry.ts:141-151`); a real mutation.
-- `src/farmbench/engine/predation.ts:554-589` — `checkBarnHygiene` pays for bedding+clean care tasks and sets `beddingConditionPct = 95`, re-rolls `pestCount`, and `advancePredationNight` decays hygiene nightly (`:606-623`).
-- `src/farmbench/engine/predation.ts:718-737` — `predationIntroductionMultiplier` uses bedding/pests/carcasses, and is consumed by the livestock tick at `livestock-tick.ts:906` for disease, **not** for lameness.
+`lat.md/environmental-systems.md` (worker safety / footbath) and `lat.md/nutrient-herd-detail.md` intend that wet months drive footbath rotation and lameness, and that hygiene upkeep limits the penalty.
 
-**Assessment:** Wet-month lameness is live when a programme exists, and `dip_footbath` is a genuine mitigation. But `checkBarnHygiene` — the hygiene action the persona watches — has **no path into `programmePenalties`**: a spotless barn does not reduce the 0.25 lameness penalty. The doc `lat.md/livestock-systems.md#Predation and barn hygiene` is honest about hygiene feeding disease, not lameness; the prompt's expectation is not met.
+## Verified implementation
 
-**Broken / missing:**
-- HIGH — `dip_footbath` writes `parasiteProgramme` with only a footbath stamp. For a non-sheep herd that previously had no programme, this switches on FEC (0.15), fly (0.2) and housing-check penalties via `programmePenalties:797-846`. The mitigating action can *increase* total penalty. Fix: make penalty terms independent per-handle rather than conditioning the whole block on programme existence.
-- MEDIUM — no observation field for footbath recency or wet-month lameness risk.
+- `programmePenalties` has a live wet-month term: `if (input.wetMonth && ruminant)` with `wetMonth = weather.precipMm > 3` (`livestock-husbandry.ts:409,434,822`), adding +0.25 health penalty when the footbath rotation is stale (`:827-835`). `source-verified`.
+- `footbathOrdinalFor` (`:118`) resolves a resettable footbath stamp; `recordFootbath` (`:141-148`) writes it. `source-verified`.
+
+## Verdict
+
+**Partial.** Two gaps:
+
+- **F3 (MEDIUM):** the lameness term reads only the footbath rotation stamp. It does **not** read barn hygiene from `checkBarnHygiene` (`engine/predation.ts:554-589`), which feeds only `predationIntroductionMultiplier` (disease) at `livestock-tick.ts:906`. Hygiene upkeep cannot reduce lameness. `source-verified`.
+- **F4 (MEDIUM):** no wet-month/lameness band is surfaced in observation (see stage 1). `source-verified`.
+
+## Fix
+
+Include a bounded hygiene factor from `beddingConditionPct` in the wet-month footbath term, and publish `lamenessRiskBand` / `footbathDue` in the herd view. Document disease-only hygiene in `lat.md/community-welfare.md#Housing and pasture` if the no-fix policy is preferred.

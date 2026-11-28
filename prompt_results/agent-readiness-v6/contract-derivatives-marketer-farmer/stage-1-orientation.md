@@ -1,36 +1,29 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation (contract and derivatives marketer)
 
-Verify offers, pricing variants, report days, cash bids, buyer standing, contracts, positions and margin state are visible without caller-supplied prices becoming truth.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_market_prices` (observe.ts), `manage_markets` (market-rhythm.ts `markets/M/A/E`, calendar/bid), `get_market_standing` (market-channels.ts `markets/*`), `get_options` (advanced-systems.ts `options/*`), `get_profit_levers` (profit-levers.ts).
+Offers, pricing variants, report days, cash bids, buyer standing, contracts, positions and margin state are visible without caller-supplied prices becoming truth.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | markets.ts/advanced-systems.ts/market-channels.ts/info-economy.ts/market-rhythm.ts entries | source-verified | Pass |
-| Reachable | phase * reads; M/A/E mutators | source-verified | Pass |
-| Executed | forwardOfferPriceCents→observe.ts:1580/quotes.ts:663 | source-verified | Pass |
-| Effective | engine-marked prices only | source-verified | Pass |
-| Observable | get_options positions/readouts | source-verified | Pass |
-| Settled/durable | n/a read-only | source-verified | N/A |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_market_prices` (`*`) | `observe.ts:832` | source-verified |
+| `manage_markets` (`calendar`/`bid`) | `market-rhythm.ts:24` | source-verified |
+| `get_market_standing` (`*`) | `market-channels.ts:311` | source-verified |
+| `get_options` (`*`) | `advanced-systems.ts:167` | source-verified |
+| `get_profit_levers` (`*`) | `profit-levers.ts` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_market_prices` (`*`), `manage_markets` (M/A/E), `get_market_standing` (`*`), `get_options` (`*`), `get_profit_levers` (`*`)
-- **Registration and availability predicate:** Unique entries with correct domains/phases.
-- **Handler / dispatcher validation & normalization:** Read handlers call engine market/standing/options helpers; caller prices are not used as truth.
-- **Engine mutation:** No mutation.
-- **Scheduler / Night caller:** `advanceMarketRhythmNight` updates report-day state (market-rhythm.ts:83 → finance-system.ts:148).
-- **Persisted state and invariants:** Positions, contracts and standing persisted and validated.
-- **Observation / alert / recovery:** Offers, bids, standing, positions and margin returned with enabling tools.
-- **Ledger / NAV settlement:** No cash effect from reads.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** five `phase:'*'` reads/actions, single-registered.
+- **Registration & availability:** owners above; no phase lock for reads.
+- **Handler:** read-only; engine market marks prices.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** n/a for reads.
+- **Persisted state/invariants:** positions/contracts persist.
+- **Observation/alert:** `buildObservation` surfaces offers/report days.
+- **Ledger/NAV settlement:** none.
+- **Exact source symbols:** `observe.ts#get_market_prices`, `market-channels.ts#get_market_standing`, `advanced-systems.ts#get_options`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V35-03 (Low) — stale ownership citations in the prompt/doc map; tool behavior is source-supported.

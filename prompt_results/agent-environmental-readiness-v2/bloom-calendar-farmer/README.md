@@ -1,23 +1,33 @@
-# Audit index — bloom-calendar farmer
+# Bloom-calendar farmer — audit index (re-run)
 
-Source-first audit of wildflower/crop bloom windows and mowing blackout (persona: fixed-seed, 365-day agent). **No runtime probe was run**; all claims source-verified from `src/` against non-test `lat.md/` docs.
+## Scope and evidence basis
 
-**Overall verdict: PARTIALLY READY.** The calibrated bloom calendar is loaded and consulted, placement bonuses reach daily honey gain, and cut-regrowth blackout is real. But the blackout is reachable only through the forage `cut` action on fields with `pastureAcres > 0` — a pure blooming cash crop cannot be mown through the advertised tool surface, and the observed `bloomBonusForField` never exposes the 45-day cut window to the agent.
+Re-run of prompt 33 against current source at commit `b22a8a34`. Narrow lens: wildflower nectar windows and crop bloom state drive honey flow, and mowing a bloom crop blackouts nectar. Crop sales, tillage, irrigation and marketing are out of scope; fields matter only as nectar/bloom sources.
 
-## Stage documents
+**Evidence labels**
 
-1. [Orientation](stage-1-orientation.md) — `get_apiary_quality`, `get_field_status`, bloom windows.
-2. [Placement](stage-2-placement.md) — `manage_bees place`, `bloomBonusForField`, `near_bloom_placement_factor`.
-3. [Calendar windows](stage-3-calendar-windows.md) — `APIARY_BLOOM_CALENDAR`, `FORAGE_CUT_NECTAR_WINDOW_DAYS`.
-4. [Mowing blackout](stage-4-mowing-blackout.md) — cut stamp → nectar dearth.
-5. [Honey flow](stage-5-honey-flow.md) — `apiaryBloomActive` → daily gain.
-6. [Harvest and grade](stage-6-harvest-and-grade.md) — lot, grade, cash.
-7. [Profit](stage-7-profit.md) — fixed-seed consequence (source-derived).
+- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
+- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
+- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
 
-## Top findings
+## Verdict
 
-See [findings-and-fixes.md](findings-and-fixes.md): F1 mowing blackout unreachable for pure bloom crops (MEDIUM), F2 cut window not observed (MEDIUM), F3 honey grade independent of bloom (LOW).
+The bloom-driven honey-flow model is **live and consequential**: the calibrated bloom calendar is loaded, `apiaryBloomActive` and `bloomBonusForField` reach the daily honey-gain mutation, catalog nectar season/flow are live, and a forage cut genuinely blackouts nectar through one shared factor. However, the **mowing action that would trigger the blackout is unreachable for a blooming cash crop**, and the blackout window is not observed.
 
-## Design intent sources
+**Current open finding count: 4** (2 MEDIUM, 2 LOW). See `findings-and-fixes.md`.
 
-`lat.md/crops.md#Crop development`, `lat.md/catalog-domains.md`, `lat.md/land-water.md#Crop history and rotation`, `lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md`, `lat.md/tool-catalog.md`, root `README.md`.
+## Stage map
+
+| Stage | Document | Bottom line |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Bloom calendar and `inBloom` observed; cut window not. |
+| 2. Placement | [stage-2-placement.md](stage-2-placement.md) | `bloomBonusForField` reaches honey gain. Works. |
+| 3. Calendar windows | [stage-3-calendar-windows.md](stage-3-calendar-windows.md) | Windows real and date-bounded, but 30-day months. |
+| 4. Mowing blackout | [stage-4-mowing-blackout.md](stage-4-mowing-blackout.md) | Blackout mechanic live, but not reachable for a blooming cash crop. |
+| 5. Honey flow | [stage-5-honey-flow.md](stage-5-honey-flow.md) | Bloom bonus translates into measurable daily gain. Works. |
+| 6. Harvest and grade | [stage-6-harvest-and-grade.md](stage-6-harvest-and-grade.md) | Quantity/cash react; grade does not. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired `in-bloom-window` vs `missed-bloom` lens exists. |
+
+## Previously reported, now fixed
+
+**None.** All four prior findings remain open against current source. Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

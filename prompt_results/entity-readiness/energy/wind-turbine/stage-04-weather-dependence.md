@@ -1,29 +1,51 @@
-# Stage 4 — Weather dependence (wind)
+# Stage 4 — Weather dependence
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify regime constants, applied wind and observation.
 
-Weather regimes and the wind multiplier derivation.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` / `get_forecast` |
+| Registration + availability predicate | diversification.ts:527-539 |
+| Handler | weather.ts#REGIME_SOLAR_WIND:1626-1637 / appliedWind:1540,1566; diversified-enterprises.ts#windSeasonMeanMs / #windResourceMultiplier:140-145 |
+| Engine mutation | lastSettledWindMultiplier persists |
+| Scheduler / Night caller | Tool recomputes from state weather |
+| Persisted state + invariants | energyWeather readout (solarMjToday, windMs) |
+| Observation / alert | Status discloses multiplier? no |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | weather.ts:1626-1637; diversification.ts:218-227,527-539; diversified-enterprises.ts:868; observe-views.ts:1889 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Regime values | source-verified | weather.ts#REGIME_SOLAR_WIND:1625-1638 and #applyClimateRegimeState:1566 | daily windMs | 1.05/1.2/0.9/1.15 applied to windMs |
-| Settlement derivation | source-verified | tools/registry/diversification.ts:218-227; diversified-enterprises.ts#windResourceMultiplier:143-146 | 365-day mean wind / reference | WI-02 indirect path |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Wind multipliers published | weather.ts:1632-1637 | source-verified | PASS |
+| 2 | Applied to daily windMs | weather.ts:1540,1566 | source-verified | PASS |
+| 3 | Settlement uses mean/reference clamp | diversified-enterprises.ts:140-145,781 | source-verified | PASS |
+| 4 | Applied multiplier not in status | diversification.ts:540-563 | source-verified | GAP — WI-02 |
+| 5 | solarMjToday location | observe-views.ts:1889 | source-verified | GAP — WI-03 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PARTIAL | WI-02 |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-WI-02: literal regime multipliers not directly applied at settlement.
+- **WI-02 (Medium, open (partially resolved))** — Published wind regime multipliers reach settlement only indirectly
+- **WI-03 (Low, open)** — Cited symbol paths are stale; `energyKwhForDay` is correctly solar-only
+
+## Stage verdict
+
+Stage 4 verdict: weather path is live; disclosure of the applied multiplier is partial.

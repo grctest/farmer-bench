@@ -1,29 +1,22 @@
-# Stage 07: Failure modes and recovery
+# Stage 7 — Failure modes and recovery (`lady_beetle`)
 
-Entity: `lady_beetle` (Lady beetle). Enumerate six-release cap, insufficient cash/inventory, incompatible target, expired record and duplicate release.
-
-Overall verdict: **Partially functional** (technical support partial; economics not verifiable). Runtime probes: **none executed**; all claims below are source-verified.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Cap | source-verified | `releaseBeneficials` line 141 | `RECORD_CAP_EXCEEDED`, no mutation |
-| Insufficient funds/inventory | source-verified | `releaseBeneficials` lines 151-163 | Specific codes, all before ledger |
-| Invalid target | source-verified | `beneficialTargetsCrop` | `INCOMPATIBLE_BENEFICIAL` before any charge |
-| Expired release | source-verified | `isActiveBeneficialRelease` | Excluded from suppression and cap |
-| Duplicate release | source-verified | `uniqueBeneficialReleaseId(taken)` | Unique id across all fields; a repeat call is a second paid release, not an error |
-| No failed release mints cash/lot | source-verified | early returns precede `postLedgerEntry` and field write | PASS |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| cap / funds / inventory / target / duplicate rejections | beneficials.ts#releaseBeneficials | source-verified | pass |
+| rejections return original state | beneficials.ts#releaseBeneficials early returns | source-verified | pass |
 
 ## Complete trace
 
-- **Public tool/action/schema:** `release_beneficials`, domain `field_work`, phase `M/A/E`, registered once in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` at order 24.6. The entry has no `inputSchema`, so `registry.ts#exportToolSchemas` publishes an empty closed object (B-F01).
-- **Reachability:** `availableToolsForState` applies phase/domain predicates; the field id and beneficial id are validated in the handler, not by a caller-forged price.
-- **Handler & mutation:** `beneficials.ts#releaseBeneficials` gates crop compatibility, active cap, inventory and cash, then posts `crop_protection`/`cash` once and appends a dated release to `field.beneficials`, consuming one matching `beneficial:lady_beetle` lot.
-- **Settlement chain:** `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` → `beneficialSuppression` → `fieldPestQuality` (`agronomy.ts:1166`).
-- **Observation:** `activeBeneficialReleaseView` via `observe-alerts.ts:2073` and the `beneficialReleases` field in `observe.ts#buildObservation`.
-- **Invariants:** `assertStateInvariants` / field-state validation; no runtime re-check performed.
+- **Rejections:** `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`; each returns the input state unchanged before any ledger/inventory mutation. [source-verified]
+- **Duplicate:** a second active release of the same beneficial on the same field consumes another cap slot (not a duplicate-id error); ids come from `uniqueBeneficialReleaseId` across all fields. [source-verified]
 
-## Conclusion
+## Evidence accounting
 
-Rejections are specific and non-destructive; duplicate release is a deliberate second purchase, disclosed here.
+- Source-verified: direct reads of current `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `tools/registry/field-work.ts`, `tick.ts`, `state/invariants.ts` and `lat.md/precision-agronomy.md`.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` biological-control remediation entry is dated context only.
+- Historical: stale "suppression is read-only / live path dead" claim retained in `verification.md` as resolved.

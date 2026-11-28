@@ -1,29 +1,48 @@
-# Stage 8 — Harvest timing at bloom (sunflower_flowers)
+# Stage 8 — Harvest timing: the bloom cut window
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify the window derives from persisted stage and no grain-moisture/test-weight logic applies.
 
-Bloom-stage cut timing with no grain moisture/test weight.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `start_work_order` |
+| Registration + availability predicate | work-order registry |
+| Handler | crop-completion.ts:1272-1282; harvestQualityOverlay:732; harvest.ts moisture fields null for flowers |
+| Engine mutation | Cut grade/value mutate |
+| Scheduler / Night caller | Harvest work order binds cutter |
+| Persisted state + invariants | Stand day/stage |
+| Observation / alert | get_field_status publishes bloom forecast |
+| Ledger / NAV settlement | No cash until sale |
+| Exact source symbols | crop-completion.ts:1272-1325; harvest.ts:1373-1374 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Bloom window | source-verified | flower-contract.ts#flowerHarvestReady / #flowerCutWindowAllows; crop-completion.ts:1272-1282 | completion recheck | out-of-window cut throws |
-| No grain conversion | source-verified | crop-completion.ts:1327-1338 rejects moisture/testWeight and requires flower overlay | harvestToInventory | bunch lot only |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Bloom-stage cut gate live | crop-completion.ts:1272-1282 | source-verified | PASS |
+| 2 | No grain moisture/test weight on stem lot | crop-completion.ts:1327-1334; harvest.ts:1373-1374 | source-verified | PASS |
+| 3 | Weather forecast visible | get_field_status/get_forecast | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Stem length/bloom quality gates live in flower-quality quality snapshot rather than a named `stemLength` field.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 8 verdict: bloom cut timing is live and unit-correct.

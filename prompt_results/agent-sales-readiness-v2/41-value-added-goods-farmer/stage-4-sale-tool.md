@@ -1,29 +1,16 @@
-# Stage 4: Sale tool
+# Stage 4 — Sale tool
 
-Is `sellFinishedGoodLot` exposed, reachable and posted to cash through the dispatcher?
+**Works (source-verified + runtime-probed).** `sell_product` is the public dispatcher tool (`src/farmbench/tools/registry/markets.ts:654+`) and calls the private `sellFinishedGoodLot` helper (`:111`, called at `:675`). The helper:
 
-## Design intent
+- resolves the engine price via `finishedGoodPriceCentsPerKg` (`:125`),
+- checks inventory, lien release and processed-lot lineage (`:134-170`),
+- enforces the spoilage/withdrawal gate (`:144-179`),
+- posts cash through `sellSpotLot` (`:181-189`).
 
-lat.md/tool-domains#Registry groups: tool names in docs vs private helpers in source.
+At seed 1 `sell_product` is present in the dispatcher tool list and `get_value_added_status` is reachable, so the path is exposed and state-backed.
 
-## Source-verified evidence
+**Broken / missing (finding F-01 part 2, LOW).** The prompt's literal `sellFinishedGoodLot` is a private helper, not a named tool; an agent using the public surface must call `sell_product`. This is a naming mismatch, not a functional gap.
 
-- `sellFinishedGoodLot` (`markets.ts:111-211`) is a **private helper**, not a named tool. It is reached only through the public `sell_product` tool (`:654-696`, call at `:675`).
-- The helper checks price, inventory, lien, origin batch/provenance and food-safety blocks before posting `sellSpotLot` and refreshing cash (`:181-210`).
-- No dispatcher entry literally named `sellFinishedGoodLot` exists in `src/farmbench/tools/registry/`.
+**Fix.** Expose a named `sellFinishedGoodLot` alias or correct the prompt/documentation to `sell_product`; do not duplicate the sale logic.
 
-## Verdict
-
-PARTIAL — settlement is reachable via `sell_product`; the prompt-cited tool name is stale.
-
-## Finding (LOW)
-
-`sellFinishedGoodLot` is a private helper, not an exposed tool; an agent searching the tool registry for that name will not find it.
-
-**Evidence:** markets.ts:111,654-696; registry.ts (no such tool)
-
-**Fix:** Either expose a named `sell_finished_good_lot` tool that delegates to the helper, or update the prompt/docs to name `sell_product` as the public entry point.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/public-api.md`, `lat.md/tool-domains.md`, `lat.md/marketing-channels.md`.

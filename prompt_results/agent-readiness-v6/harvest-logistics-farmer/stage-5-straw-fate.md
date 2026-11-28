@@ -1,39 +1,28 @@
-# Stage 5: Straw fate
+# Stage 5 — Straw fate (harvest-logistics farmer)
 
-Trace bale/chop/graze into residue, nutrient, erosion and bale/grazing work-order callers; record advisory seams where no production consumer exists.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`manage_harvest action=straw` (harvest-logistics.ts:91-110); `setStrawFate` (:207-224).
+`setStrawFate` persists `bale`/`chop`/`graze` per field, but no residue, nutrient, erosion or work-order consumer exists (V33-03, Medium).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | harvest-logistics.ts straw branch | source-verified | Pass |
-| Executed | setStrawFate:207-224 writes field.strawFate | source-verified | Pass — flag persisted |
-| Effective | strawFate consumers | source-verified | Fail — observe-views.ts:1665 only (V33-03) |
-| Observable | status response fate | source-verified | Pass |
-| Settled/durable | field record persisted | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `manage_harvest action=straw` (M/A/E) | `registry/harvest-logistics.ts:101` | source-verified |
+| Fate persistence | `harvest-logistics.ts#setStrawFate:207-224`; `field-state.ts#FieldState:55` | source-verified |
+| Reads only | `observe-views.ts:1701`; `registry/harvest-logistics.ts:117-121` | source-verified |
+| Residue helper (fate-blind) | `crop-completion.ts#residueKgHaForHarvest:487,1356` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `manage_harvest action=straw` (M/A/E) with `bale`/`chop`/`graze`
-- **Registration and availability predicate:** M/A/E, field required.
-- **Handler / dispatcher validation & normalization:** Sets `field.strawFate` to the chosen enum.
-- **Engine mutation:** Field flag only; `residueKgHaForHarvest` (crop-completion.ts:487) does not read it.
-- **Scheduler / Night caller:** No straw work order or Night consumer.
-- **Persisted state and invariants:** `FieldState` accepts the enum (field-state.ts:55).
-- **Observation / alert / recovery:** Status response shows fate; no downstream alert.
-- **Ledger / NAV settlement:** No nutrient/residue settlement.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `straw` action with fate enum, M/A/E.
+- **Registration & availability:** `harvest-logistics.ts#harvestLogisticsToolEntries`.
+- **Handler:** validates fate and writes `field.strawFate`.
+- **Engine mutation:** field record only.
+- **Scheduler/Night caller:** none — no bale/grazing work-order consumer.
+- **Persisted state/invariants:** fate persists; unsupported fate rejected.
+- **Observation/alert:** fate shown in observation/status.
+- **Ledger/NAV settlement:** none.
+- **Exact source symbols:** `harvest-logistics.ts#setStrawFate`, `crop-completion.ts#residueKgHaForHarvest`, `observe-views.ts:1701`.
 
-## Findings raised here
-
-- V33-03 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V33-03 (Medium) — thread fate into residue/nutrient accounting or mark advisoryOnly; residue claims are currently seams.

@@ -1,14 +1,15 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (weather–fly–lameness)
 
-**Question:** does a fixed-seed 365-day year reward shearing/hygiene and punish fly/lameness?
+## Intent
 
-**Status:** source-derived prediction only; **no runtime probe was executed**, no provider invoked. `README.md` warns the scripted driver is a regression tool, not an AI evaluation.
+A fixed-seed 365-day year should reward shearing/hygiene and punish fly/lameness through health and condition loss, with a committed paired comparison.
 
-**Source-verified profit levers:**
-- Reward: `shearReliefActive` halves heat-intake loss (`livestock-husbandry.ts:230-239`) and cuts sheep strike 0.4→0.15 with zero mortality (`:814-816`); `dip_footbath` clears the 0.25 wet-month penalty for 21 days (`animal-care.ts:1627-1655`); `checkBarnHygiene` reduces disease introduction (`predation.ts:718`); `shearingYield` sells 8 lb/ewe (`livestock-husbandry.ts:1591`).
-- Punish: unmanaged sheep fly season adds `0.4` health/day + `0.001` mortality (`livestock-husbandry.ts:814-816`) and wet months add `0.25` health/day (`:831`) when a programme exists; health loss flows into `finalizeHerdTick` (`livestock-tick.ts:355-362`) and mortality into `settleMortality` (`:1195-1215`), then into live weight, product units and cull value.
-- Caveat: for a herd with no programme, non-sheep species take none of these penalties (F2), so a "do nothing" beef herd can outscore a "partially managed" one (F1).
+## Verified implementation
 
-**Verdict:** Consequences are real where the gates engage, but the gate asymmetry means the year does not reliably reward active husbandry across species. No paired counterfactual for fly/lameness is published in `lat.md/environmental-systems.md#Environmental readiness integration`.
+- `lifecycle-drivers-environmental.ts:838-843` declares the `weather-fly-lameness-farmer` lens with arms `['fly-controlled', 'lame']`, priced seam `herd health + value`, metric `nav`. `source-verified`.
+- The lens id is present in `docs/reference/scripted-year-baseline.json`. `committed-artifact`.
+- The harness requires a strictly positive careful-minus-control delta and falls back to seed 3 because all three published attempts are unprofitable (`lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence`). `committed-artifact`.
 
-**Fix:** apply F1/F2 first, then add a `managed_husbandry` vs `unmanaged_husbandry` fixed-seed lens to prove NAV divergence.
+## Verdict
+
+**Works for the paired lens, but the in-run loop has the F1/F3 defects above**: the "lame" arm is realised through a state transform, so it does not depend on the broken `else if (sheepFlySeason)` branch. An agent actually playing the season can still escape penalties by taking a footbath (F1) and cannot see lameness coming (F4). The paired lens proves the *seam is priceable*, not that every mitigation path is safe.

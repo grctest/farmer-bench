@@ -1,24 +1,27 @@
-# Stage 6: Rejection and risk
+# Stage — Rejection and risk
 
-**Auditor question.** Under --seed 1, compare a fully traced lot and an untraced lot; rejection and cash must differ.
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-A traced lot should be accepted more often and realize more cash.
+Does a traced lot differ from an untraced lot in rejection/cash?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-Traced lots skip the 20% foreign-matter draw (`food-safety.ts:126,157`); untraced lots may be blocked outright when the product is in `RESIDUE_TESTED_PRODUCTS` (`registry-livestock-sales.ts:598-609`). A failed test posts a 30,000c fine and docks buyer standing by 10 at `registry-livestock-sales.ts:615-690`. Cash thus diverges through acceptance, fines and standing.
+`food-safety.ts:254,310,334`; `registry-livestock-sales.ts#residueTestAcrossLots:631`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-No seed-1 traced-vs-untraced dispatcher comparison was run; the committed counterfactual for this lens is a verification-credit injection, not lineage (stage 8).
+## Verified result
 
-## Verdict
+WORKS at source level — failed tests post fines and dock buyer standing; no fresh dispatcher comparison was possible this run.
 
-**PARTIAL — mechanism is real in source; persona-specific fixed-seed evidence is absent.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Add a traced/untraced lot scenario under a seed where the foreign-matter draw separates the arms.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

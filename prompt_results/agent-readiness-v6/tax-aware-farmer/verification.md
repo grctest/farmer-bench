@@ -1,28 +1,106 @@
 # Verification — tax-aware farmer
 
-## What was run
+**Re-run metadata:** 2026-11-28; current source commit `b22a8a34`. The previous v6 deliverables were committed at `265dcc16`. All 10 deliverable files in this folder were replaced in this re-run. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; reference statements are **committed-artifact**/**historical**.
+## Documents read (committed-artifact)
 
-## Source-verified checks
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/machinery-labor.md`
+- `lat.md/land-water.md`
+- `lat.md/scoring.md`
+- `lat.md/invariants.md`
+- `lat.md/tool-catalog.md`
+- `lat.md/tool-plumbing.md`
+- `lat.md/tools.md`
+- `lat.md/tool-domains.md`
+- `lat.md/navigation.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- `lat.md/state-model.md`
+- `lat.md/architecture.md`
+- `lat.md/season-workflows.md`
+- `README.md`
+- `CHANGELOG.md`
+- `docs/reference/scripted-year-baseline.json` (lens-id check)
 
-| Check | Result | Citation |
-|---|---|---|
-| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
-| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
-| Tax tool registrations (close/balance-sheet/cash-flow) | Pass (TAX-03 closed) | `tools/registry/finance-tax.ts:308,365,384` |
-| Purchase basis recorded from buy_machine | Pass | `equipment-acquisition.ts:65`; `tools/registry/machinery.ts:1302` |
-| Depreciation + asset gains Night callers | Pass | `financial-lifecycle.ts:393-394` |
-| Land/asset disposal gains with markers | Pass (TAX-04 closed) | `tax.ts:729,748,912`; `assets.ts` memo prefixes `tax.ts:344` |
-| Election keys ignored (no mutation) | Fail (TAX-01) | `tax.ts#validateTaxElection:153-208`; `finance-tax.ts:136` |
-| Night audit deduction/basis check | Fail (TAX-02) | `finance/tax-audit-night.ts:55-60` |
-| Tax counterfactual | Fail (TAX-05) | `lifecycle-drivers-environmental.ts:1589` |
+## Source modules read or symbol-inspected (source-verified)
 
-## Symbol status
+- `src/farmbench/tools/registry/finance.ts#financeToolEntries`
+- `src/farmbench/tools/registry/finance-tax.ts#financeTaxToolEntries`
+- `src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries:82`
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries`
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+- `src/farmbench/tools/registry/structures.ts#structuresToolEntries`
+- `src/farmbench/tools/registry/leases.ts#leasesToolEntries`
+- `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`
+- `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_TAX`
+- `#section179DeductionCents`
+- `#bonusDepreciationPct`
+- `#macrsLifeYears`
+- `#prepaidInputCapCents`
+- `src/farmbench/engine/tax.ts#taxElectionState:105`
+- `#recordedPurchaseBasisCents:67`
+- `#stateDerivedTaxPosition`
+- `#validateTaxElection:153-208`
+- `#taxableIncome`
+- `#estimatedTaxDue`
+- `#cashBasisTaxableIncome`
+- `#depreciationExpenseCents`
+- `#expensingDeductionCents`
+- `#depreciationScheduleCents`
+- `#TAX_FILING_THRESHOLD_CENTS`
+- `#underpaymentPenalty`
+- `#postUnderpaymentPenalty:613`
+- `#landSaleGainCents`
+- `#postLandSaleGain`
+- `#applyPendingAssetSaleGains:912`
+- `src/farmbench/engine/property-tax.ts#applyPropertyTax`
+- `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents`
+- `#parcelCapitalGainCents`
+- `src/farmbench/engine/finance-system.ts#createFinanceSystem`
+- `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight:55-60`
+- `src/farmbench/engine/finance/obligations-night.ts#propertyTaxNight`
+- `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`
+- `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+- `#closePeriod`
+- `#trialBalanceCents`
+- `#profitAndLossCents`
+- `#balanceSheetCents`
+- `#cashFlowCents`
+- `src/farmbench/engine/financial-report.ts#buildFinancialReport`
+- `#buildBalanceSheetReport`
+- `#buildCashFlowReport`
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`
+- `#namedDeadlines`
+- `src/farmbench/engine/scoring.ts#computeNav:757`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
 
-All section-4 named symbols for this prompt resolve in current source, including `financeToolEntries`, `financeTaxToolEntries`, `financeFilingsToolEntries`, `observeToolEntries`, `machineryToolEntries`, `structuresToolEntries`, `leasesToolEntries`, `inputsToolEntries`, `CALIBRATED_TAX`, `section179DeductionCents`, `bonusDepreciationPct`, `macrsLifeYears`, `prepaidInputCapCents`, `taxElectionState`, `recordedPurchaseBasisCents`, `stateDerivedTaxPosition`, `validateTaxElection`, `taxableIncome`, `estimatedTaxDue`, `cashBasisTaxableIncome`, `depreciationExpenseCents`, `expensingDeductionCents`, `depreciationScheduleCents`, `TAX_FILING_THRESHOLD_CENTS`, `underpaymentPenalty`, `postUnderpaymentPenalty`, `landSaleGainCents`, `postLandSaleGain`, `applyPropertyTax`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `createFinanceSystem`, `taxAuditNight`, `propertyTaxNight`, `settlementSweepsNight`, `advanceFinancialLifecycles`, `closePeriod`, `trialBalanceCents`, `profitAndLossCents`, `balanceSheetCents`, `cashFlowCents`, `buildFinancialReport`, `buildBalanceSheetReport`, `buildCashFlowReport`, `buildObservation`, `noticeEnablingTool`, `namedDeadlines`, `computeNav`, `assertStateInvariants`. No absent symbol recorded.
+## Method
 
-## Limitations
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) → `providerVisibleTools` (:736) / `exportToolSchemas` (:802) → `availableToolsForState` (:714) → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Direct source reads only.
+Each prior finding's exact symbol was re-opened; helper callers were searched directly to distinguish live seams from advisory-only helpers. The 2026-11-28 commits `d65e9624` and `b22a8a34` were diffed to attribute recent fixes; none of the open findings below was resolved by those two commits.
 
-- Source-only analysis can establish the absence of a public election mutation; it cannot establish profitable tax timing over a season.
-- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.
+## Evidence classes used
+
+Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+
+## Re-status of prior findings
+
+- TAX-01 — STILL OPEN (source-verified). `validateTaxElection:153` still pushes every caller election key to `ignoredArgs`.
+- TAX-05 — STILL OPEN (source-verified + committed-artifact). No tax lane in `V6_PERSONA_LENSES` after the 2026-11-28 commits.
+- TAX-02 — STILL OPEN (source-verified). `tax-audit-night.ts:55-60` still checks only income underreporting.
+- TAX-03/04 — CLOSED (re-verified). Statement tools and disposal-gain posting are live.
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script, CLI or live provider was run.
+- Generic `marketLens`/`herdLens` counterfactuals price a field, not this persona's decision; they cannot establish persona viability.
+
+## Caveat
+
+Source snapshot only. Other agents may edit source in parallel. A source-only audit can establish a defect or an impossibility but cannot assert that a dispatcher path succeeds or that the persona is profitable on a fixed seed.

@@ -1,57 +1,34 @@
-# Verification record — ROOT-STORAGE-n / ROOT-STORE-n
+# Verification — `ROOT-STORAGE-n` / `ROOT-STORE-n` (current-source re-run, 2026-11-28)
 
-## Method (source-first)
+## Method
+Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
 
-1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
+| Check | Source symbol | Class | Result |
+|---|---|---|---|
+| Build/load tools and unique ID | `operations.ts#build_root_storage:489`; `registry.ts:171`; `storage-logistics.ts#nextRootStructureId:138-144` | source-verified | PASS (RC-01 domain) |
+| cwt/t/short_ton conversions integer-safe | `storage-logistics.ts#rootQuantityCwt:79`, `#rootOccupancyCwt:190`, `#storageOverflowBu:546` | source-verified | PASS |
+| Capacity/overflow live callers | `registry/storage.ts:166-167,349-354,372,2010-2092` | source-verified | PASS |
+| Cure/hold storability and loss | `crop-quality.ts#potatoCureOutcome:213`, `#rootHoldingWindowStatus:353`, `:153-164`; `configure_root_store` at `storage.ts:2260+` | source-verified | PASS (RC-03) |
+| Failed-structure spoilage scope | `infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP:691`, `#failedStorageSpoilageFactor:700` (grain_bin/silo only) | source-verified | FAIL (RC-04) |
+| Storm/flood/frost | `infrastructure-assets.ts:751,1070`; `drying.ts:91,642`; weather inputs | source-verified | PASS |
+| Grade decay / cull-to-feed | `crop-quality.ts:1005,1863`; `assertStateInvariants` | source-verified | PASS |
+| Repair / storage tools exposed | `machinery-repair.ts:41,561`; `registry/storage.ts:1502`; `registry.ts:168` | source-verified | PASS (RC-02 alias) |
+| Resale / auction | `machinery.ts:400,477,1560` | source-verified | PASS (book/cash note) |
+| Invariants / ledger / scoring / observation | `tick.ts:80,103`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified | PASS |
 
-2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+## Evidence classes
+- **source-verified** — current `src/` during this audit.
+- **committed-artifact** — catalog/grain-handling JSON values, dated only.
+- **historical** — prior finding IDs only.
+- **runtime-probed** — none (probe not authorized).
 
-3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
+## Explicit non-probes
+No fixed-seed season run; no root-storage profitability claim; no runtime second-year cure/storability memory measurement; no reference/seed inference.
 
-4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
+## Now-fixed items (verified against current source)
+1. **Root weight helpers live** — `rootQuantityCwt`/`rootOccupancyCwt`/`storageOverflowBu` with callers in `registry/storage.ts` and `observe-views.ts`.
+2. **Storm/flood protection reachable** — `infrastructure-assets.ts:751,1070` via `registry/infrastructure.ts:802`.
+3. **`repairStructureToolEntries` present** — `machinery-repair.ts:561` (doc-alias nuance remains).
 
-
-## Executed / not executed
-
-| Check | Status |
-|---|---|
-| Direct reads of `src/` symbols and catalog JSON | Executed |
-| Static caller/duplicate/schema/units/invariant searches | Executed |
-| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
-| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
-| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
-| Live model provider | **Not run** |
-| `lat.md/`, source, tests, catalogs, config | **Not modified** |
-| Sibling `entity-readiness/**` folders | **Not touched** |
-
-
-## Evidence-class ledger
-
-| Class | Used for |
-|---|---|
-| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
-| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
-| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
-| `historical` | Prior audit IDs/probes only; not used to establish current status. |
-
-
-## Gate application (7 gates)
-Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
-
-
-## Verdict summary
-
-- Overall **Partially functional**.
-- Technical support: Partial — build, cwt accounting, occupancy/overflow, storability decay, grade, failure spoilage, storm/flood, repair and sale are live; build-domain and cure-phase documentation drift remain.
-- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
-- Findings: Critical 0, High 0, Medium 2, Low 1.
-
-
-## Persona parameters recorded (no runtime evidence)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+## Stale claims removed from active findings
+"Absent root helpers" resolved. New current gaps recorded as RC-01, RC-03, RC-04, RC-02.

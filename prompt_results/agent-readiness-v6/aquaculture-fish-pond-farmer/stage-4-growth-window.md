@@ -1,48 +1,48 @@
 # Stage 4 — Growth window
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified** (canonical tick re-verified; F14-06 fixed).
 
 ## Scope
 
-`advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary.
+`advance_aquaculture_night` through the canonical tick system; 120-day growth, mortality/survival, health, season notices, year-boundary arithmetic and whether agent action is required.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary. | source-verified |
-| Reachable | `advance_aquaculture_night` is a registered read-only preview (phase `'*'`); growth is owned by the `aquaculture` tick system. | source-verified |
-| Executed | `createAquacultureSystem` is always in `createStandardSystems` (systems.ts:198) and `CANONICAL_SYSTEM_ORDER` (tick.ts:34); the preview tool cannot advance a live session. | source-verified |
-| Effective | `advanceAquacultureNight` is night-gated, derives drought/weather, care recency, ration, mortality, notices and year-boundary growth days. | source-verified |
-| Observable/recoverable | Season notices (`POND_SEASON`) and status expose growth vs. wall-clock days. | source-verified |
-| Settled/durable | Mortality disposal cash effects post inside the night pass once per night. | source-verified |
-| Repeatable/economical | Advance 120 nights with planned ration and timely care; assert `growthDays` reaches 120 and harvest readiness flips. / Call `advance_aquaculture_night` during a live session; assert `previewOnly: true` and unchanged pond growth (no double advance). | source-verified |
+| Exposed | `advance_aquaculture_night` registered phase `'*'`, `readOnly: true`, `previewOnly: true` (F14-06). | source-verified |
+| Reachable | Preview has no mutation; canonical `aquaculture` system owns growth. | source-verified |
+| Executed | `advanceAquacultureNight` (453-606) invoked by the canonical tick, not the preview tool. | source-verified |
+| Effective | Growth, daily mortality (`FISH_DAILY_MORTALITY_RATE`), health and water drought effects persist. | source-verified |
+| Observable/recoverable | Season notices and `get_fish_pond_status` show growth/health. | source-verified |
+| Settled/durable | Mortality/death disposal charges post once; year-boundary arithmetic uses `clock.yearIndex`. | source-verified |
+| Repeatable/economical | Preview tool cannot double-advance a live session; second call returns `previewOnly: true`. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary.
-- **Registration and availability predicate:** `advance_aquaculture_night` is a registered read-only preview (phase `'*'`); growth is owned by the `aquaculture` tick system.
-- **Handler:** `createAquacultureSystem` is always in `createStandardSystems` (systems.ts:198) and `CANONICAL_SYSTEM_ORDER` (tick.ts:34); the preview tool cannot advance a live session.
-- **Engine mutation:** `advanceAquacultureNight` is night-gated, derives drought/weather, care recency, ration, mortality, notices and year-boundary growth days.
-- **Scheduler / Night caller:** Called by the canonical `aquaculture` system inside `runTick`; no second caller advances a live pond.
-- **Persisted state and invariants:** Growth days, health, survival and notices persist; `assertExpansionState` bounds ponds.
-- **Observation / alert:** Season notices (`POND_SEASON`) and status expose growth vs. wall-clock days.
-- **Ledger / NAV / settlement:** Mortality disposal cash effects post inside the night pass once per night.
+- **Public tool / action and schema:** `advance_aquaculture_night` (read-only preview).
+- **Registration and availability predicate:** Phase `'*'`, `readOnly: true` (crop-animal-expansion.ts:701-712).
+- **Handler:** `advanceAquacultureNight` is the engine function; preview returns `previewOnly: true` without mutation.
+- **Engine mutation:** Canonical `aquaculture` tick advances growth, mortality, health and water.
+- **Scheduler / Night caller:** `createStandardSystems`/`runTick` supply the canonical system; `createSession` wires it.
+- **Persisted state and invariants:** `assertExpansionState` validates pond seam across ticks/year boundary.
+- **Observation / alert:** Growth/health notices with enabling tools.
+- **Ledger / NAV / settlement:** Mortality/disposal charges post once; pond/structure in NAV.
 
-Exact source symbols: src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight; src/farmbench/engine/systems.ts#createAquacultureSystem; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/animal-enterprises.ts#fishPondStatus.
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight:453-606 / #FISH_GROWTH_DAYS:48 / #FISH_DAILY_MORTALITY_RATE:119; src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/engine/tick.ts#runTick; src/farmbench/tools/registry/crop-animal-expansion.ts:701-712.
 
 ## Positive path
 
-Advance 120 nights with planned ration and timely care; assert `growthDays` reaches 120 and harvest readiness flips.
+Advance a stocked pond through 120 days via the canonical tick; assert growth to `FISH_GROWTH_DAYS`, survival and health notices.
 
 ## Negative / guard path
 
-Call `advance_aquaculture_night` during a live session; assert `previewOnly: true` and unchanged pond growth (no double advance).
+Invoke `advance_aquaculture_night` on a live session; assert `previewOnly: true` and unchanged pond state (no double advance).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None (F14-06 fixed and re-verified). New in `d65e9624`: drought-bounded unmetered pond water strengthens the live growth input. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`, which changed `pondWaterDeliveredL`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

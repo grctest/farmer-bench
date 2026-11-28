@@ -1,38 +1,24 @@
 # Stage 13: Profit, invariants and repeatability — winter wheat
 
-**Stage verdict: Not functional.** Invariants and ledger survive ticks, but the 365-day horizon ends at yearIndex 1/day 1 before the grain and straw sale.
+**Stage verdict: Not functional.** A 365-day run cannot reach the year-2 harvest, so the autumn-cost/summer-revenue reconciliation is unattainable by default.
 
-Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
+Evidence classes: **source-verified** = direct read of current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless labelled otherwise.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
-| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
-| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
-| Durability | src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/scoring.ts:968-1009; src/farmbench/engine/state/invariants-extra.ts | source-verified | ledger, receivables, inventory and NAV survive ticks and the year boundary |
-| Rotation repeat | engine/yield.ts#WATER_STRESS_KY :190-210 / #waterStressCropIdFor :215-237 / #continuousCornYieldFactor :326-340; crop-quality.ts:595-616 | source-verified | A 730-day horizon is required; rotation memory and residue state are otherwise durable. |
+| Horizon impossibility | `src/farmbench/catalog/data/crops/winter_wheat.json:57 / catalog/crops.ts#cropCalendarWindow:250-262 / observability.ts:1704-1705` | source-verified | harvest endDay > 365; `requiresMultiYear:true`, `enablingTool:'season --days 730'` |
+| Clock rollover | `src/farmbench/engine/clock.ts:122-130` | source-verified | 365-day run ends yearIndex 1/day 1 with a mature stand and no sale |
+| Ledger split | `src/farmbench/engine/ledger.ts#postLedgerEntry / scoring.ts#scoreFarmRun` | source-verified | autumn costs post in year 1; summer revenue would post in year 2, outside the default horizon |
 
 ## Complete end-to-end trace
 
-- No fixed-seed dispatcher probe was run; economic viability is reported separately.
-- Autumn costs land in year one and summer revenue would land in year two; the latter cannot occur in the default 365-day run.
-- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
-- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
-- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
+- Invariants: crop/soil/storage assertions in `src/farmbench/engine/state/invariants*.ts` run through `assertStateInvariants` at `src/farmbench/engine/state/invariants.ts`; `runTick` calls it after every tick (`tick.ts:102-104`).
+- A 730-day run is required; no such fixed-seed probe was authorized. The impossibility is source-derived, not runtime-probed.
 
 ## Findings at this stage
 
-### CR-02 — Critical: Year-offset harvest cannot be reached inside a 365-day run
+WW-01 (Critical) is decisive; WW-02 (High) and WW-03 (Medium) are residual.
 
-Evidence: `winter_wheat.json:57` sets `year_offset: 1`; Jul 5-20 converts to run days ~551-566 via `cropCalendarWindow` (`crops.ts:246-258`), and observability explicitly publishes `requiresMultiYear: runDays.endDay > 365` plus `enablingTool: 'season --days 730'` (`observability.ts:1687-1701`). The clock rolls day 365 into `yearIndex+1/day 1` (`clock.ts:122-130`), so a 365-day season terminates before the harvest window. The work-order harvest-window gate only handles dry_bean/sugar_beet (`registry-work-order-harvest.ts:171-192`).
-
-Fix: Require a 730-day horizon whenever a field carries a `year_offset=1` crop, and add a cross-year harvest-window gate that compares absolute days (`yearIndex*365 + day`) against the offset window.
-
-Regression (+): A 730-day fixed-seed run plants in autumn, vernalizes, harvests in year two and settles grain plus straw.
-
-Regression (-): A 365-day run ends at yearIndex 1/day 1 with a mature stand and no grain or straw sale; this is the current default horizon.
-
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

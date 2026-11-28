@@ -1,34 +1,42 @@
-# Findings and fixes — seam-ordering farmer
+# Findings and fixes — seam-ordering farmer (current source)
 
-Severity ranks: HIGH = breaks the lens guarantee on the live path; MEDIUM = observable gap that hides the break; LOW = documentation/clarity only.
+Severity: HIGH = breaks the producer-before-consumer guarantee on the live path;
+MEDIUM = hides the break; LOW = doc/clarity.
 
-## HIGH-1 — Scheduler consumes prior-tick trafficability
+| # | Sev | Finding | Evidence |
+|---|---|---|---|
+| 1 | HIGH | Scheduler consumes prior-tick trafficability | source-verified + runtime-probed (order) |
+| 2 | MEDIUM | `resumeWeatherPausedOrders` cannot self-heal the lag | source-verified |
+| 3 | LOW | Doc names fixed order but not the producer/consumer inversion | committed-artifact |
 
-`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` (lines 26–43) places `scheduler` at index 3 and `agronomy` at index 4; `src/farmbench/engine/systems.ts#createStandardSystems` keeps the same order (173–191); `src/farmbench/engine/tick.ts#runTick` iterates the array verbatim (99–101). `src/farmbench/engine/scheduler/index.ts#runScheduler` reads `field.trafficable` at 827, 1072, 1432, 1490; `src/farmbench/engine/agronomy.ts#createAgronomySystem` writes it at 1058 in the later slot. Live caller chain: `tools/registry/clock.ts#end_phase` → `runner/phase-advance.ts:105` → `engine/facade.ts#endPhase:317` → `engine/tick.ts#runTick:99-101` → `scheduler/index.ts#createSchedulerSystem:1844` → `runScheduler:827`.
+## HIGH-1 — Scheduler reads `V[T-1]` trafficability
+`tick.ts#CANONICAL_SYSTEM_ORDER:26-43` (scheduler idx 3 at line 30, agronomy idx 4 at
+line 31); `systems.ts#standardSystemNames:150-151`; `runTick:99-101` iterates verbatim;
+`agronomy.ts:966-970,1058` writes `field.trafficable`; `scheduler/index.ts#runScheduler`
+reads it at 827, 1072, 1432, 1490 with no shared helper. Live chain:
+`tools/registry/clock.ts#end_phase` → `runner/phase-advance.ts` →
+`facade.ts#endPhase:317` → `runTick` → `createSchedulerSystem` (`index.ts:2065`) →
+`runScheduler:827`.
+**Fix:** export pure `trafficabilityForField(...)` from `agronomy.ts` and call it at the
+four scheduler gate sites with `completedClock`; keep slot order so golden hashes stay
+stable. (Reordering requires regenerating `docs/reference/scripted-year-baseline.json`.)
 
-**Fix**: export a pure `trafficabilityForField(state, field, clock, seed)` from `agronomy.ts` (factoring lines 956–970) and call it from `runScheduler`'s four gate sites using `completedClock`. This preserves slot order and golden hashes while making the consumer fresh. If reordering is preferred instead, move `agronomy` before `scheduler` in both `tick.ts#CANONICAL_SYSTEM_ORDER` and `systems.ts#createStandardSystems`, then regenerate `docs/reference/scripted-year-baseline.json`.
+## MEDIUM-1 — Resume passes inherit the lag
+`scheduler/index.ts#resumeWeatherPausedOrders:1432/1490` re-validates via
+`observedConditionsForOrder:1454/1536`, which reads the raw stale flag.
+**Fix:** route its trafficability check through the same `trafficabilityForField` helper.
 
-## MEDIUM-1 — No disclosure of which tick produced the observed trafficability
+## LOW-1 — Intent vs live order not stated
+`lat.md/simulation.md#Tick ordering` lists scheduler before agronomy but never says the
+consumer therefore reads last tick's state. **Fix:** add one sentence (doc owner).
 
-`get_fields` (`tools/registry/observe.ts#observeToolEntries`, order 1) publishes `trafficable` with no source-tick stamp; `Observation.fields` (`engine/observe.ts#FieldObservation`) has the same gap. The agent cannot detect the one-tick lag from any public view.
-
-**Fix**: add optional `trafficableAsOfTick` to `FieldObservation` and populate it in the field projection inside `engine/observe.ts#buildObservation`, sourced from the field's last agronomy write (a new optional seam key or the current tick when agronomy just ran).
-
-## MEDIUM-2 — `resumeWeatherPausedOrders` cannot self-heal the lag
-
-`src/farmbench/engine/scheduler/index.ts#resumeWeatherPausedOrders` (1328–…) re-validates resume gates inside the scheduler slot, so it also sees `V_{T-1}`. A field that becomes trafficable in T cannot resume in T.
-
-**Fix**: route its trafficability check through the same `trafficabilityForField` helper; keep `observedConditionsForOrder` (566–589) for soil/weather-only gates.
-
-## LOW-1 — Doc intent vs live order not stated
-
-`lat.md/simulation.md#Tick ordering` describes a fixed canonical order but never says agronomy follows scheduler. A reader can assume producer-before-consumer.
-
-**Fix**: add one sentence to that section naming the actual relative order and the shared-helper mitigation. (This prompt forbids modifying `lat.md/`; recorded here as a documentation fix for the owning agent.)
+## Now fixed (removed from active findings)
+- **MEDIUM — no tick/source stamp on observed trafficability:** `FieldObservation`
+  now has `trafficableSourceTick`/`trafficableAsOf` (`observe.ts:712-719`, populated
+  2577-2578); seed-1 probe showed both populated. *source-verified + runtime-probed.*
 
 ## Non-findings (verified working)
-
-- `runTick` is the single live tick driver; order validation is unconditional (source-verified).
-- `assertSameSystemSet` has a live caller chain (`facade.ts#endPhase` → `runTick:87-89`) and compares exact name sets.
-- Agronomy writes a real state mutation each tick; scheduler pauses real work orders — neither is advisory-only.
-- RNG and canonical hashing make replays deterministic; the bug is semantic staleness, not non-determinism (source-verified; full-year hash replay not run).
+- `runTick` is the only tick driver; `validateSystemOrder` unconditional (source-verified).
+- `assertSameSystemSet` has a live caller chain (`facade.ts#endPhase` → `runTick:87-89`).
+- Agronomy and scheduler both perform real state mutations, not advisory records.
+- RNG/canonical hashing make replays deterministic (source-verified; full-year hash not run).

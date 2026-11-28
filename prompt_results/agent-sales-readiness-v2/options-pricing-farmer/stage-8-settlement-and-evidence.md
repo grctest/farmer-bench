@@ -1,25 +1,18 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — options-pricing farmer
 
-PREMIUM/MARGIN CASH IS REAL; published lens is a spot-price proxy..
+**Status: Real cash in code; published proof is a spot-price proxy.**
 
 ## What works
+- Premium, marks, margin calls and settlement all post real ledger entries through registered tools and the nightly market system. (**source-verified**)
+- Committed artifact: lens row `options-pricing-farmer` seed 3 `deltaCents:15950, pass:true`. (**committed-artifact**)
 
-- Premium, margin and exercise post ledger entries with resynced cash; committed artifact seed 3 `options-pricing-farmer` cash delta +15,950c, `pass: true` (no `proxy` flag).
+## Broken / missing
+- The lens is `marketLens('options-pricing-farmer','market.corn price',535,305,['option-exercised','option-expired'])` + `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1091-1094`): it never opens/marks/settles an option and publishes no `proxy` flag. A flat-premium or dead option book passes. (**source-verified** + **committed-artifact**)
+- No fresh dispatcher season probe this sweep (no bun). (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- Lens is `marketLens("options-pricing-farmer","market.corn price",535,305,["option-exercised","option-expired"])` with `sell_spot` steps — no option is opened or settled in either arm (`lifecycle-drivers-environmental.ts:630-655,1091-1094`).
-- Seed 1 scripted year is −20,105,289c and unprofitable.
-
-## How to fix
-
-- Add an option-led counterfactual opening the same contract in both arms and exercising only when intrinsic is positive; flag proxy lanes.
+## Fix
+- Add an option-led paired counterfactual on a profitable seed that calls `open_option`, lets the night path mark and post margin, then `settle_option`; flag proxy lanes and regenerate the artifact.
 
 ## Evidence
-
-- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1091-1094`; committed artifact lens row; `README.md:3-5`.
-- Source-verified: Runtime-probe limitation: see verification.md.
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `tools/registry/advanced-systems.ts#openOptionTool`, `#settleOptionTool`; `engine/market-system.ts#createMarketSystem` option night chain; lens spec at `:1091`; artifact row.
+- Design anchors: `lat.md/catalog-domains.md#Water, sensors, and contracts`, `lat.md/validity.md`.

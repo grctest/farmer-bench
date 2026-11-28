@@ -1,22 +1,18 @@
-# Step 5 — Keep gates green
+# Step 5 — Keep graph gates green
 
-Authoritative graph scripts exist in the repo: `scripts/check-architecture.ts`, `scripts/check-import-cycles.ts`, `scripts/check-orphan-modules.ts`, `scripts/check-unused-exports.ts`, `scripts/check-file-length.ts`, `scripts/check-api-barrels.ts` (confirmed by direct file reads). Their relevant contracts:
+Graph gates could not be executed in this environment (`bun` absent); `tsc --noEmit` and `lat check` pass but enforce neither cycles nor architecture direction nor orphan modules. [runtime-probed / blocker]
 
-| Gate | What a split must prove |
-|---|---|
-| `bun run orphans` (`check-orphan-modules.ts`) | New modules are imported by at least one wired consumer; a helper file nobody imports fails. |
-| `bun run unused-exports` (`check-unused-exports.ts`) | Re-exports that no caller uses still count against the ratchet in `scripts/unused-exports-baseline.json`; add re-exports only where a real caller exists. |
-| `bun run cycles` (`check-import-cycles.ts`) | Runtime import graph stays acyclic; type-only edges are excluded. |
-| `bun run arch` (`check-architecture.ts`) | Engine files still avoid `tools`, `providers`, `runner`, `observe`, `persistence`, `season`, `validity`, `cli` (`ENGINE_FORBIDDEN_SEGMENTS`, :46-54); full nine-layer table is computed by `forbiddenSegmentsFor` (:84) but only the engine hop is enforced today. |
-| `bun run api:barrels` (`check-api-barrels.ts`) | `public-engine.ts` / `public/engine.ts` runtime export sets match; `ops-surface.ts` exports exist in `index.ts`. |
-| `bun run file-size` | No new oversized file and no baselined file growth. |
+`lat.md/code-quality-improvements.md:33` records that `cycles` independently exits 1 on a **71-module engine import cycle** [committed-artifact] — a pre-existing condition the splits must not worsen. `scripts/check-architecture.ts:18-19` documents known upward edges owned by other refactors. [source-verified]
 
-## Source-verified gate caveats
+Proposed gate order for the implementation pass (from `package.json#scripts.check`) [committed-artifact]:
 
-- `check-architecture.ts:18-19` TODO documents known upward edges still owned elsewhere (settings→runner, tools→runner/season, providers/season→cli, persistence→runner/engine); a split must not add a new one.
-- `check-architecture.ts:117-123` rejects backup artifacts (`*.new`, `*.bak`, `*.orig`, `*.save`, `*.tmp`, `~`), with one known stale copy allow-listed (`src/farmbench/engine/agronomy.ts.new`). Several other probe/temp artifacts exist in `src/farmbench/engine/` but do not match that suffix pattern; do not introduce new ones during a split.
-- None of these gates could be executed here (`bun` missing). `tsc --noEmit` and `lat check` passed on the untouched tree; `lat check` does not enforce import direction or size.
+```
+bun run orphans
+bun run unused-exports
+bun run cycles
+bun run arch
+bun run api:barrels
+bun run check
+```
 
-## Recommended gate order after implementation
-
-`bun run file-size` → `bun run orphans` → `bun run unused-exports` → `bun run cycles` → `bun run arch` → `bun run api:barrels` → `bun run check` → `bun run golden` → `bun run reference:check` → `lat check`.
+Rules for the split: add no new upward edge; place shared primitives in existing leaf modules; keep every moved symbol reachable through the same barrel so `orphans` and `unused-exports` stay green.

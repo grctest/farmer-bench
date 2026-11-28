@@ -1,18 +1,7 @@
 # Stage 1 — Orientation
 
-Intent: does the agent see which nine sections are mandatory and how completeness maps to publication?
+Verdict: works. Evidence: source-verified.
 
-## Docs vs source (source-verified)
+`lat.md/validity-evidence.md#Automated evidence assembly` says `buildValidityEvidence` maps only supplied inputs to v1–v10 and omits absent sections; `validityEvidenceComplete` requires a publishable report with at least nine gate results; V1–V5 and V8 remain opt-in. `lat.md/validity.md#Publication gates` defines V1–V9 plus conditional V10, with every missing section rendered as a failing gate.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Nine sections V1–V9, conditional V10 | source-verified | `lat.md/validity.md:9-11`; `gates.ts#ValidityGateId:17-27`, `GATE_NAMES:174-185`. |
-| All sections optional in the shape | source-verified | `gates.ts#ValidityEvidence:149-166` — every field `?`; comment "missing evidence fails closed, never passes". |
-| Completeness requires present + passing | source-verified | `lat.md/validity-evidence.md:53`; `evidence.ts#validityEvidenceComplete:81-87` (`report.publishable && results.length >= 9`). |
-| Public agent can query completeness | source-verified | `src/farmbench/public/ops-validity.ts:8-15` exports `validityEvidenceComplete` and `missingEvidenceSections`. |
-
-## Works / broken
-The nine-section contract is discoverable in docs and the public facet exports the two helpers. However, there is no dispatcher tool or observation field that reports section presence; the agent must call the library directly. `ValidityEvidenceInput` (`evidence.ts:29-45`) uses flat keys (`golden`, `referencePolicy`, `outcomes`, …), whereas `ValidityEvidence` uses `v1`..`v10` — two shapes the agent must distinguish.
-
-## Fix
-Add `get_validity_evidence_status` to the public tool surface returning `missingEvidenceSections()` and each section's presence; document the input-shape vs evidence-shape distinction in `lat.md/validity-evidence.md`.
+Source matches: `evidence.ts#buildValidityEvidence:52-87`, `#validityEvidenceComplete:90-96`, `gates.ts#evaluateValidityGates:190-246` and `#missing:533-535`. The nine mandatory sections are V1–V5, V6, V7, V8, V9 (V10 conditional). An agent sees all of this in docs; no tool exposes it in-game (E15-F5).

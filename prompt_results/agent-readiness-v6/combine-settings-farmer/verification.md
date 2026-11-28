@@ -1,75 +1,54 @@
-# Verification
+# Verification — combine-settings farmer
 
-Documents and symbols consulted for the combine-settings persona.
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
+- `lat.md/crop-operations.md`, `lat.md/machinery-labor.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/scheduler.md`, `lat.md/finance.md`
+- Root `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` / `harvest_field:382-390`
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` / `schedule_maintenance:1644`
+- `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry:31`; `machinery-repair.ts#repairToolEntries:45`; `machinery-logistics.ts#calibrateToolEntry:110/#refuelToolEntry:487`; `shop.ts#shopToolEntries:26`
+- `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` / `mismatchOverride:219-252` / settings bounds `:354-395`
+- `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder`
+- `src/farmbench/engine/harvest.ts#combineLossFromSettings:248` / `#headerMismatchOutcome:347` / `#rockIngestionOutcome:410` / `#harvestToInventory:547`
+- `src/farmbench/engine/machinery.ts#combineRotorLossPct:1374` / `#crackedGrainDockPct:1403` / `#repairMachine:360` / `#repairQuoteCents:855` / `#machineGrounded:578` / `#coldStartFailureRisk:1307`
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / double-count guard `:1270-1288`
+- `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb:499`
+- `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` / `#moistureCoupledHarvestLossPct:373`
+- `src/farmbench/engine/work-windows.ts#assessWorkWindow:122` / `#workWindowAlerts:221`; `soil.ts#isTrafficable:630`; `workforce.ts#workerSkillFactor:1114`
+- `src/farmbench/engine/scheduler/machine-capability.ts:710`; `crop-completion.ts#applyCropWorkOrderCompletion` / `combineLossApplied:2217`
+- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#computeNav/#scoreFarmRun`
+
+## Method
+
+Traced `TOOL_REGISTRY` → visibility/schema/availability → validation/normalization → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants by direct reads. Re-opened each prior finding's exact symbol; confirmed the rejection field removal and the double-count guard.
 
 ## Evidence classes used
 
-- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+## Re-status of prior audit findings
 
-- **historical** — earlier audit folders, consulted only as leads after source analysis.
+- **V32-01 — STILL OPEN (Low):** `harvest_field` still has no input schema.
+- **V32-02 — STILL OPEN (Low, verified guard):** flag still prevents double application.
+- **V32-03 — FIXED:** rejection no longer displays `mismatchLossPct`; priced loss is an explicit acknowledged decision.
 
-- **runtime-probed** — none; no probe was authorized or performed.
+## Unresolved checks / blockers
 
-## Design documents read
+- No fixed-seed 365-day dispatcher run; terminal ledger, inventory, NAV and persona profitability not runtime-probed.
+- No `bun test`, check chain, script or live provider was run.
 
-- `lat.md/crop-operations.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/crops.md`
-- `lat.md/weather.md`
-- `lat.md/scheduler.md`
-- `lat.md/finance.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- root `README.md`, root `CHANGELOG.md`
+## Caveat
 
-## Source files read / symbol-traced
-
-- `tools/registry/field-work.ts`
-- `tools/registry/machinery.ts`
-- `tools/registry/machinery-configure.ts`
-- `tools/registry/machinery-repair.ts`
-- `tools/registry/machinery-logistics.ts`
-- `tools/registry/shop.ts`
-- `tools/registry-work-order-harvest.ts`
-- `tools/registry-work-orders.ts`
-- `tools/registry-work-order-activation.ts`
-- `tools/input-schema-fallbacks.ts`
-- `tools/registry.ts`
-- `runner/tool-validation.ts`
-- `runner/dispatcher.ts`
-- `engine/harvest.ts`
-- `engine/machinery.ts`
-- `engine/machinery-system.ts`
-- `engine/crop-completion.ts`
-- `engine/scheduler/machine-capability.ts`
-- `engine/harvest-moisture.ts`
-- `engine/work-windows.ts`
-- `engine/soil.ts`
-- `engine/workforce.ts`
-- `engine/calibrated-livestock.ts`
-- `engine/observe.ts`
-- `engine/state/invariants.ts`
-- `engine/scoring.ts`
-
-## Checks performed
-
-- All 47 prompt §4 symbol/file pairs exist.
-- Caller search: combineLossFromSettings→crop-completion.ts:1873; combineRotorLossPct/crackedGrainDockPct→machinery-system.ts:1225/1229; headerMismatchOutcome→machine-capability.ts:710 and harvest.ts:580; rockIngestionOutcome→crop-completion.ts:1897; axleLimitLb current owner calibrated-livestock.ts:499 with live callers scheduler/index.ts:467 and registry-work-order-activation.ts:584.
-- No double count: `harvestToInventory` sets `combineLossApplied:true` (crop-completion.ts:2217) and machinery-system.ts:1236 skips flagged lots.
-- `harvest_field` declares no `inputSchema` in field-work.ts:343-350; bounds enforced in registry-work-order-harvest.ts:354-395.
-- `mismatchOverride` is caller-supplied (registry-work-order-harvest.ts:219-252) and priced through `headerMismatchOutcome`.
-
-## Limits and unresolved checks
-
-- No runtime probe of machine wear/breakdown/recovery or terminal loss-adjusted bushels.
-- No persona-specific 365-day profitability measurement.
+Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.

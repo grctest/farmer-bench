@@ -1,35 +1,27 @@
 # Findings and fixes — The seed-production farmer (seed SKUs as the product)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics separate and **not verifiable** from source alone. No fix applied during this audit.
 
-Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
+All prompt-cited symbols resolve in current source (`isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`) — **source-verified**. Prior findings are **historical** leads only.
 
-## SP-01 — Medium
+## Resolved since the prior audit
 
-Source-verified trust gaps: (a) the activation `plantingBlocked` call reads caller flags `usedSavedTraitSeed`/`savedTraitSeed` (`registry-work-order-activation.ts:640`), so a caller can omit them; the independent state-derived `lot.seedLot.traitLicensed === false` branch at `:676` and the planting-creation branch at `registry-work-order-planting.ts:875-885` still fail closed. (b) `postStewardshipFine` has no per-lot idempotency key, so the fine can be posted at both the creation and activation seams if both are reached for one seed lot.
+**None.** Every finding previously reported in this folder (SP-01, SP-02, SP-03) is still present in current source; no "now-fixed" item applies here.
 
-**Fix (exact symbol):** Replace the caller flags in `src/farmbench/tools/registry-work-order-activation.ts#activateWorkOrder` with a state-derived saved-seed lookup, and give `engine/specialty-contracts.ts#postStewardshipFine` a per-seed-lot idempotency key.
+## SP-01 — Medium — caller flags and fine idempotency at activation
 
-**Positive regression:** A saved trait seed lot is blocked and fined exactly once regardless of caller flags.
+**source-verified.** `activateWorkOrder` (`tools/registry-work-order-activation.ts:640`) calls `plantingBlocked(input['usedSavedTraitSeed'] === true || input['savedTraitSeed'] === true)` — caller-controlled flags that a caller can omit. Fail-closed state-derived seams still exist: `lot.seedLot.traitLicensed === false` at `:676` and the planting-creation branch at `tools/registry-work-order-planting.ts:875-885`. However, `postStewardshipFine` (`engine/specialty-contracts.ts:604-630`) posts `SAVED_TRAIT_SEED_FINE_CENTS` (50,000c, `:345`) with no per-seed-lot idempotency key, so the fine can post at both the creation and activation seams for one lot if both are reached. Neither seam was runtime-probed.
 
-**Negative regression:** Omitting the caller flag allows activation, or two ledger fines post for one lot.
+**Fix (exact symbol):** replace the caller flags in `src/farmbench/tools/registry-work-order-activation.ts#activateWorkOrder` with a state-derived saved-seed lookup, and give `engine/specialty-contracts.ts#postStewardshipFine` a per-seed-lot idempotency key. **Positive:** a saved trait seed lot is blocked and fined exactly once regardless of caller flags. **Negative:** omitting the caller flag allows activation, or two ledger fines post for one lot.
 
-## SP-02 — Low
+## SP-02 — Low — no seed-specific NAV bucket
 
-No seed-specific NAV bucket: seed lots are valued through the generic `inventory` bucket (`engine/scoring.ts:540-542`); there is no separate certified-seed line in `engine/state/nav.ts`.
+**source-verified.** `engine/state/nav.ts` and `engine/scoring-nav-helpers.ts#lotNavLines` have no certified-seed line; seed lots are valued through the generic `inventory` bucket (`engine/scoring.ts:540-542`). Adequate for valuation, not separately reportable.
 
-**Fix (exact symbol):** Add a certified-seed NAV line in `engine/scoring-nav-helpers.ts#lotNavLines` keyed on `seedLot.specialtyIdentity`.
+**Fix (exact symbol):** add a certified-seed NAV line in `engine/scoring-nav-helpers.ts#lotNavLines` keyed on `seedLot.specialtyIdentity`. **Positive:** a certified-seed run shows a non-zero seed NAV line. **Negative:** reports zero outside generic inventory.
 
-**Positive regression:** A certified-seed run shows a non-zero seed NAV line.
+## SP-03 — Low — SKU gate bypass when no programme id is supplied
 
-**Negative regression:** A certified-seed run reports zero outside generic inventory.
+**source-verified.** `seedSkuGateMet` (`engine/specialty-contracts.ts:592-600`) returns `true` when `programmeId === undefined` or `skuId === undefined`. An uncertificated purchase is therefore not SKU-gated at activation; the economics rely on a signed programme supplying the id (`programmeIdForContract`, `:571`). This is a fail-open default in a gate that otherwise uses `isApprovedSeedSku` (`:551`) correctly.
 
-## SP-03 — Low
-
-`seedSkuGateMet` returns `true` when no programme id is supplied (`engine/specialty-contracts.ts:592-600`), so an uncertificated purchase is not SKU-gated at activation; the economics rely on the signed programme to activate the gate.
-
-**Fix (exact symbol):** Document the no-programme bypass in `lat.md/plan-prompts.md` or make gate activation explicit in `tools/registry-work-order-planting.ts`.
-
-**Positive regression:** A seed lot with no programme and no approved SKU is refused at activation.
-
-**Negative regression:** A seed lot with no programme passes the SKU gate silently.
+**Fix (exact symbol):** make gate activation explicit — document the no-programme bypass in `lat.md/plan-prompts.md` or require an approved SKU in `tools/registry-work-order-planting.ts` when a `specialtyIdentity` is present. **Positive:** a seed lot with no programme and no approved SKU is refused at activation. **Negative:** it passes the SKU gate silently (current behavior).

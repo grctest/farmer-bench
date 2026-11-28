@@ -1,29 +1,23 @@
 # Stage 4 — Tending
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | `applyCropNutrientUptake`, `applyNutrients`, `coverCropNitrogenCredit`, `settleCropNutrientsAtHarvest` share one nutrient ledger; `checkApplicationLabel` gates spray. | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `get_amendment_status` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Work-window, label and qualification gates apply to spray/fertilize; cover/amendment records exist on the field. | src/farmbench/engine/application-constraints.ts#checkApplicationLabel | source-verified | Pass |
+| Executed | `applyFieldOperationCompletion` consumes field operations and applies cover/amendment effects once. | src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | Pass |
+| Effective | `amendmentUptakeFactor`, `amendmentWaterFactor`, `intercropFactor` and slow N release feed uptake; `applyCropNutrientUptake` consumes the single nutrient ledger without per-tick inflation. | src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | Pass |
+| Observable / recoverable | `get_amendment_status` and observation expose uptake status; label/work-window refusals are specific. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Nutrient ledger balanced; invariants validate field seams at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Repeatable tending cycle; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `scout_field`, `spray_field`, `fertilise_field`, `irrigate_field`, `get_amendment_status`; `graze_cover_crop` is out of scope. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Operations create work orders with label/work-window gates; `amendmentUptakeFactor` and `amendmentWaterFactor` are applied from persisted amendment records. | `runScheduler` progresses orders; `settleCropNutrientsAtHarvest` runs at harvest; `applyCropNutrientUptake` runs in the agronomy tick. | `field.soil`, `field.cropStand`, `field.nutrientLedger`, `workOrders`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor`; `src/farmbench/engine/soil.ts#applyNutrients`; `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified | Fully functional |
+Fully functional.
 
-## Gate assessment
+## Findings touching this stage
 
-Source-verified: slow N release, water factor and cover competition reach soil and crop state; no per-tick nutrient inflation was found in the traced helpers.
-
-No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
-
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+None in current source. `graze_cover_crop` is out of scope for this no-livestock persona and is not required.

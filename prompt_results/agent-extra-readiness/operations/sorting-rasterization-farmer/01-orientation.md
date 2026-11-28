@@ -1,21 +1,24 @@
 # 1. Orientation — queues, priorities, cellM and zone progress
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Scheduling loop` — orders are sorted, preempted and dispatched each pass; `lat.md/spatial-internals.md#Cell addressing and hashing` — canonical cell grid underpins mask rasterization.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:1737, 1764` — work-order count/ids; `get_work_orders` returns raw rows including `priority`, `coverage.cellM`, `zoneProgress` (`tools/registry/observe.ts:413-432`).
-- `src/farmbench/engine/scheduler/work-orders.ts:452-455` — `cellM` defaults to 10 on orders.
+- **source-verified** — `src/farmbench/engine/observe.ts#buildObservation` exposes queued work orders and `workOrderIds`; `src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState` carries `priority`, `coverage.cellM` (1/5/10), `zoneProgress` and `doneRuns`.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder:792` derives a square grid from `acres` at `cellM`, returning null over the cell cap.
 
 ## What works
 
-- The agent can inspect queue order inputs before a scheduling pass.
+The agent can see queued orders, priorities, coverage resolution and per-zone progress before a scheduling pass.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No orientation defect for this lens.
 
 ## Fix
 
-- Project coverage mode into the compact observation (SR-02).
-
+None for this stage.

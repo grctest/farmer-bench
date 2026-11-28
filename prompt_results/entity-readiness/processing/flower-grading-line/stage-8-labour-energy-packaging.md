@@ -1,27 +1,15 @@
-# Stage 8 — Labour, energy and packaging costs (`flower_grading_line`)
+# Stage 8 — Labour, energy and packaging costs
 
-Verdict: **partially functional**. Evidence class: **source-verified**.
+Verifies costs post from source rates and reach NAV.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Labour rate | `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25`, per-batch cost from profile minutes × kg | `engine/value-added-processing.ts:292, 665–670` |
-| Energy | Profile `energyCentsPerKg` (bouquet 60¢/kg) | `value-added-processing.ts:151, 671` |
-| Posting | One `postLedgerEntry` debits inventory and credits cash by `totalCostCents` | `value-added-processing.ts:729–748` |
-| Cash guard | `INSUFFICIENT_FUNDS` before the posting | `value-added-processing.ts:673–675` |
-| Postharvest alternative | `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30` and energy per kg | `engine/postharvest.ts:162, 444–451` |
-| Packaging gap | No packaging/consumable rate exists in either profile table or ledger posting | source-verified |
-| Scoring | NAV inventory and structures buckets include the capital and batch cost | `engine/scoring.ts#computeNav` |
+| Per-batch labour/energy | grading: `POSTHARVEST_LABOUR_CENTS_PER_MINUTE=30`, `energyCentsPerKg` (`postharvest.ts:444-451`); value-added: 25¢/min + energy (`value-added-processing.ts:659-666`) | source-verified |
+| Ledger posting | `postLedgerEntry(labor/utilities/cash)` (`postharvest.ts:520-529`), `postLedgerEntry(inventory/cash)` (`value-added-processing.ts:723-742`) | source-verified |
+| Recurs per batch/tick | each `process_harvest_lot`/`process_value_added_batch` posts; night spoilage is cash-neutral | source-verified |
+| NAV includes costs | `engine/scoring.ts#computeNav` reads inventory values and `structures` (`:559`) | source-verified |
+| No zero-cost caller label | handlers accept only ids; rates are constants/profile fields | source-verified |
+| Packaging consumable not separately posted | bouquet line has no packaging account leg (note, not a defect) | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: costs are not caller arguments; ignored price/value keys are echoed in `ignoredArgs`.
-- **Reachable/executed**: cost computed from consumed kg after capacity guard; zero-cost labels cannot be supplied.
-- **Scheduler/Night**: no recurring line charge beyond per-batch and nightly spoilage.
-- **Persisted state/invariants**: ledger, cash, lot value; invariants check value consistency.
-- **Observation**: `get_value_added_status` returns batch `costCents` data.
-- **Ledger/NAV**: cost posted once per batch.
-- **Exact fix**: add `packagingCentsPerKg` and `coolingEnergyCentsPerKg` to the new line profile and include them in `processValueAddedBatch`'s `totalCostCents` and ledger memo; expose them in `get_value_added_status`.
-- **Positive regression**: a 100 kg graded bunch batch posts labour + cooling + packaging from persisted rates; buyer cash falls exactly once.
-- **Negative regression**: an over-capacity or insufficient-cash batch posts nothing.
+**Trace:** tool → handler → rate constants/profile → `postLedgerEntry` → `finance.cashCents` → NAV.
+**Verdict:** PASS with note — labour/energy/capital are posted; packaging is folded into the line's cost band.

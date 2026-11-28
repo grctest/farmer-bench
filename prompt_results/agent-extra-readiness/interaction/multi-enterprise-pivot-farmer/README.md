@@ -1,17 +1,26 @@
 # Multi-enterprise pivot farmer — audit index
 
-Persona: an AI agent running a fixed-seed (`--seed 1`) 365-day season, recording a whole-farm plan, pivoting through concrete purchases (`buy_livestock`, `manage_bees establish`, `buy_machine`, `buy_land`), then re-baselining the plan. The lens is whether domain growth, a fixed tick-system set and clean re-baselining are live through the public tool surface.
+**Verdict: PARTIAL.** A seeded pivot through concrete tools genuinely grows active domains,
+holds the tick-system set fixed structurally, and re-baselines the whole-farm plan. Three
+coverage gaps remain: `buy_land` cannot grow `activeDomains`, the capability map has no
+`bees`/`farm` row, and set-equality is skipped when a caller passes explicit systems.
 
-## Overall verdict: PARTIAL — pivot and re-baseline are live; "land grows a domain" is false
+Scope: concrete-tool pivots (livestock, bees, machinery, land), active-domain growth,
+system-set invariance, plan re-baselining. Home life/succession and unrelated tech trees
+out of scope.
 
-Domains grew from `[farm, livestock, machinery, storage]` to `[farm, livestock, apiary, bees, machinery, storage]` under a fixed-seed dispatcher probe, and an amended plan superseded the original with `revision: 1`. However, `buy_land` cannot grow `activeDomains` because no `land` domain exists in `src/farmbench/engine/active-domains.ts#activeDomains`, and `domainCapabilityMap` has no `bees`, `farm` or `land` entry. System-set invariance holds structurally (domain activation does not feed `createStandardSystems`).
-
-Evidence classes: **source-verified** (symbols/callers) and **runtime-probed** (fixed-seed Node 26 type-stripping probe with a Bun I/O shim; no Bun binary in the tree). Probe commands and outputs are summarized in stage 8.
+Evidence labels: **source-verified** = file/symbol and live-caller chain traced in current `src/`; **runtime-probed** = fixed-seed `--seed 1` dispatcher probe run for this audit; **committed-artifact** = committed design doc stating intent.
 
 ## Stage documents
+| Stage | File | Status |
+|---|---|---|
+| 1 Orientation | `01-orientation.md` | Works |
+| 2 Plan baseline | `02-plan-baseline.md` | Works |
+| 3 Pivot via real tools | `03-pivot-via-real-tools.md` | Partial (land) |
+| 4 Domain growth | `04-domain-growth.md` | Partial (bees row) |
+| 5 System-set invariance | `05-system-set-invariance.md` | Partial (explicit systems) |
+| 6 State validity | `06-state-validity.md` | Works |
+| 7 Re-baselining | `07-re-baselining.md` | Works |
+| 8 Evidence and settlement | `08-evidence-and-settlement.md` | Partial |
 
-1. `01-orientation.md`, 2. `02-plan-baseline.md`, 3. `03-pivot-via-real-tools.md`, 4. `04-domain-growth.md`, 5. `05-system-set-invariance.md`, 6. `06-state-validity.md`, 7. `07-re-baselining.md`, 8. `08-evidence-and-settlement.md`, 9. `findings-and-fixes.md`.
-
-## Design docs read
-
-`README.md`; `lat.md/runner-scripts.md#Whole-farm planning and budgeting`; `lat.md/state-model.md#Active domains`; `lat.md/simulation.md#Tick ordering`, `#Farm state and invariants`; `lat.md/tools.md#Observations`. No `plans/`, `deferred/` or test-doc folders were read.
+Ranked findings and exact fixes: `findings-and-fixes.md`.

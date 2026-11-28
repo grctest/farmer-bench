@@ -1,48 +1,45 @@
-# Elevator-matrix farmer — agent readiness v6 (source-only)
+# Elevator-matrix farmer — agent readiness v6 (source-only re-run)
 
-Source-only audit of the harvest-delivery/elevator-matrix tech tree through the public tool surface; no runtime success or persona profitability is claimed.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC), by direct reads after commits `d65e9624` and `b22a8a34`. Prior v6 deliverables (2026-11-27 20:11) are **historical** leads only; every gap below was re-opened in current source.
 
-**Overall verdict: Partially functional**
+**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` (default) · opening scenario: default/base opening state (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified**, **committed-artifact**; **historical** for prior text. No **runtime-probed** claim.
 
-- **Technical support:** Partially functional — destination ranking, booking, queue/ticket truth, one-time settlement and missed-window penalties have live callers and engine-marked prices; the dedicated reputation-priced elevator ticket helper is dead even though reputation reaches price through buyer standing.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day delivery-optimization probe was run.
+## Overall verdict: Partially functional
+
+- **Technical support:** Partially functional. Elevator matrix, destination ranking, slot booking, ticket settlement, reputation and Night delivery-miss handling are source-supported with one-time ledger/NAV postings. Reputation now reaches cash through a live settlement call (V30-01 fixed). Residual gap: no public `rank_haul_destinations` tool exists (V30-02, verified absence, low).
+- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day delivery-season probe was run; the committed reference year is unprofitable on seeds 1–3 (root README, committed-artifact) and does not prove this persona.
 
 ## Scope
 
-Seven stages of prompt 30 §3; spot delivery into the best cash bid net of haul, no forward contracting/hedging/processing/direct channels except for gate parity.
+Seven stages of prompt 30 §3: orientation, destination ranking, slot booking, settlement, reputation, missed windows, profit. Forward contracting, hedging, processing and direct channels are excluded except where a delivery decision changes them.
 
-## Method and evidence
-
-- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
-
-- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
-
-- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Severity counts
+## Severity counts (current)
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 1 |
+| Medium | 0 |
 | Low | 1 |
 
 ## Stage documents
+
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Destination ranking | Fully functional | [stage-2-destination-ranking.md](stage-2-destination-ranking.md) |
-| 3 | Slot booking | Fully functional | [stage-3-slot-booking.md](stage-3-slot-booking.md) |
-| 4 | Settlement | Partially functional | [stage-4-settlement.md](stage-4-settlement.md) |
-| 5 | Reputation | Partially functional | [stage-5-reputation.md](stage-5-reputation.md) |
-| 6 | Missed windows | Fully functional | [stage-6-missed-windows.md](stage-6-missed-windows.md) |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Destination ranking | Fully functional by source | [stage-2-destination-ranking.md](stage-2-destination-ranking.md) |
+| 3 | Slot booking | Fully functional by source | [stage-3-slot-booking.md](stage-3-slot-booking.md) |
+| 4 | Settlement | Fully functional by source | [stage-4-settlement.md](stage-4-settlement.md) |
+| 5 | Reputation | Fully functional by source | [stage-5-reputation.md](stage-5-reputation.md) |
+| 6 | Missed windows | Fully functional by source | [stage-6-missed-windows.md](stage-6-missed-windows.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **V30-01 (Medium)** — Reputation-priced elevator settlement ticket helper is dead (engine/elevator.ts#elevatorSettlementWithReputation:1198; #applyReputationTermsToSettlement:1184)
-- **V30-02 (Low)** — No public rank_haul_destinations tool (naming-drift guard) (tools/registry.ts#TOOL_REGISTRY; engine/elevator.ts#elevatorBuyerAlternatives:585)
+1. **V30-02 (Low)** — verified absence: no public `rank_haul_destinations` tool; ranking is correctly exposed through `get_elevator_matrix` (`logistics.ts:757`) and engine `rankHaulDestinations` is internal-only.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.
+## Now-fixed / re-verified fixed items
+
+- **V30-01 — FIXED (re-verified).** Prior "reputation-priced settlement ticket helper is dead" claim no longer holds as a material gap: the live settlement path now calls `applyReputationTermsToSettlement(flooredPriceCentsPerUnit, buyerScore, ...)` at `logistics.ts:1662-1665`, so buyer reputation changes posted price/cash. The wrapper `elevatorSettlementWithReputation` (`elevator.ts:1198`) remains an unused convenience helper, but reputation terms are live through the wired call. No regression in current source.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,34 +1,41 @@
-# Findings and fixes — multi-enterprise pivot farmer
+# Findings and fixes — multi-enterprise pivot farmer (current source)
 
-Severity: HIGH = claimed pivot mechanic cannot work on the live path; MEDIUM = works but coverage/visibility gap; LOW = clarity or design note.
+Severity: HIGH = claimed pivot mechanic cannot work; MEDIUM = works but coverage/visibility
+gap; LOW = clarity.
 
-## MEDIUM-1 — `buy_land` cannot grow `activeDomains`
+| # | Sev | Finding | Evidence |
+|---|---|---|---|
+| 1 | MEDIUM | `buy_land` cannot grow `activeDomains` | source-verified + runtime-probed |
+| 2 | MEDIUM | Capability map has no `bees`/`farm` row | source-verified + runtime-probed |
+| 3 | MEDIUM | `assertSameSystemSet` skipped for explicit systems | source-verified |
 
-`src/farmbench/engine/active-domains.ts#activeDomains` (11–35) has no `land` domain; `farm` is always active and land tenure lives in `state.land.parcels`. Runtime probe: `buy_land({parcelId:'river_bottom_80'})` returned `INSUFFICIENT_FUNDS` (42,432,000¢ vs 5,675,000¢ cash), so no domain change was even observable — and a successful purchase would still leave `activeDomains` unchanged.
+## MEDIUM-1 — Land purchase cannot activate a domain
+`active-domains.ts#activeDomains:11-35` has no `land` domain; land tenure lives in
+`state.land.parcels`. Seed-1 probe `buy_land {parcelId:'river_bottom_80'}` →
+`INSUFFICIENT_FUNDS` (42,432,000¢ vs 10,000,000¢); success would still leave domains
+unchanged. **Fix:** add a `land` domain keyed on an owned parcel plus a capability row, OR
+amend the persona/docs to state land changes tenure inside `farm`. Add financing before
+probing land at seed 1.
 
-**Fix**: either add `land` to `activeDomains` keyed on an owned parcel and a matching `domainCapabilityMap` row, or amend the persona/docs to state that land purchase changes tenure within the `farm` domain, not the active-domain set. Add `financed: true, amountCents: <down payment>` plus a prior `borrow_operating_line` call when probing land at seed 1.
+## MEDIUM-2 — No capability row for `bees` or `farm`
+`active-domains.ts:16-18` activates `apiary` and `bees` together; `domainCapabilityMap:49-107`
+has seven rows, none for `bees` or `farm`. Probe after bee establishment showed `bees`
+active with no matching capability row. **Fix:** add rows keyed on `state.apiary` and
+`state.fields`; keep `assertDomainCapabilities:110-118` as the sole consumer.
 
-## MEDIUM-2 — `domainCapabilityMap` has no `bees` (or `farm`) entry
+## MEDIUM-3 — Set equality caller-dependent
+`tick.ts#assertSameSystemSet:113-127` fires only when `expected !== undefined`
+(`runTick:87-89`); `facade.ts#endPhase:300-302` resolves `expected` only when
+`systems === undefined`. **Fix:** compute `standardSystemNames(defaultOptions)`
+unconditionally and pass as `expected` by default.
 
-`src/farmbench/engine/active-domains.ts#domainCapabilityMap` (49–107) registers livestock, apiary, machinery, storage, manure, aquaculture and `extendedSystems`. `activeDomains` activates `apiary` and `bees` together (16–18), but live validation (`assertDomainCapabilities`, 110–118) cannot check a bee-specific seam. Runtime probe: after `manage_bees establish` created `B-001`, `activeDomains` contained `bees` while the capability map had no `bees` row.
-
-**Fix**: add a `bees` capability row with `present: Array.isArray(state.apiary)` and a `farm` row with `present: Array.isArray(state.fields) && state.fields.length > 0`; keep `assertDomainCapabilities` as the single consumer.
-
-## MEDIUM-3 — `assertSameSystemSet` is skipped when callers pass explicit systems
-
-`src/farmbench/engine/tick.ts#assertSameSystemSet` (113–127) is only called when `expected !== undefined` (`runTick:87-89`). `src/farmbench/engine/facade.ts#endPhase` resolves `resolvedExpected` to `standardSystemNames(defaultOptions)` only when `systems === undefined` (300–302). A caller supplying explicit systems gets order validation but no set-equality check, weakening the "pivot cannot change the tick-system set" guarantee.
-
-**Fix**: in `facade.ts#endPhase`, compute `standardSystemNames(defaultOptions)` unconditionally and pass it as `expected` by default, even when explicit `systems` are supplied; allow an opt-out only with an explicit sentinel.
-
-## LOW-1 — Plan baseline is not part of `Observation`
-
-`buildObservation` (`engine/observe.ts#buildObservation`) emits `domains`, `capacity`, `cashFlow` but no `farmPlan`; the agent must call `get_farm_plan_status` separately to see its baseline. `domainCapabilityMap` is likewise absent from the observation.
-
-**Fix**: add optional `farmPlan` and `capabilities` fields to `src/farmbench/engine/observe.ts#Observation`, populated from `latestFarmPlan(state)` and `domainCapabilityMap(state)` in `buildObservation`.
+## Now fixed (removed from active findings)
+- **LOW — plan baseline not in `Observation`:** `Observation.farmPlan` and `capabilities`
+  now exist (`observe.ts:1743-1745`, populated 2541-2542) — source-verified + runtime-probed.
 
 ## Non-findings (verified working)
-
 - `recordFarmPlan` amendment is real and queryable (`revision 1`, `supersedes`) — runtime-probed.
-- Three of four pivot tools mutate state and post cash/ledger effects — runtime-probed.
-- `createStandardSystems` never reads active domains, so system-set invariance holds structurally — source-verified.
-- `assertStateInvariants` has live callers on run creation, restore, tick and validated Night close — source-verified.
+- Concrete tools `manage_bees establish` and `buy_machine` mutate state and post cash — runtime-probed.
+- `buy_livestock` is registered/routed; the probe's `BATCH_BELOW_MINIMUM` is a valid minimum-batch rule.
+- `createStandardSystems` never reads active domains; the standard session set is stable.
+- `assertStateInvariants` has live callers on run creation, restore, and validated Night close.

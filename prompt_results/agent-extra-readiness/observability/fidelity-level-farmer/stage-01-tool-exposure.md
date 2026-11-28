@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** is the observe tool registered, routed and callable from a fixed-seed run?
+**Lens audit stage** of the fidelity-level-farmer operational loop. Verdict: PASS — observe tool exposed and level parsed..
 
-**Source-verified.** `src/farmbench/tools/registry/observe.ts#observeToolEntries` declares `get_observation` (line 301) → `src/farmbench/tools/registry.ts` line 80 / line 125 (`TOOL_REGISTRY`). Dispatcher path: `src/farmbench/runner/dispatcher.ts#invokeTool` → `#invokeToolCore`. The observation is produced by `src/farmbench/engine/observe.ts#buildObservation` (line 2280), cached by `#cachedObservation` (`lat.md/runner-internals.md#Observation and result caching`), then projected by `applyObservability` in `src/farmbench/providers/prompt.ts` line 373 and `src/farmbench/runner/dispatcher-transcript.ts` line 88.
+## What works
+- `get_observation` registered at `tools/registry/observe.ts#observeToolEntries` -> `tools/registry.ts#TOOL_REGISTRY`; `--seed 1` `get_observation` OK.
+- `--observability <full|noisy|delayed|missing>` parsed by `parseObservabilityLevel` (`runner/observability.ts#parseObservabilityLevel`, 63–70) and carried on the run/session (`dispatcher.ts` 451).
 
-**Runtime-probed.** Direct `buildObservation(state, {seed:'1'})` succeeded and produced a full observation; no dispatcher round executed.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on registration/routing (source-verified); dispatcher call NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/observe.ts#observeToolEntries`, `runner/observability.ts#parseObservabilityLevel`, `runner/dispatcher.ts` (451).
+- runtime-probed: `--seed 1` `get_observation` OK.
+
+## Stage verdict
+PASS — observe tool exposed and level parsed.

@@ -1,28 +1,35 @@
-# Findings and fixes — rumour reliability
+# Findings and fixes — rumour reliability (current source)
 
-All findings are **source-verified**; no runtime probe was executed (`bun` unavailable).
+Severity-ranked. `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
 
-## MEDIUM-1 — Knowledge flags tighten generic advice fidelity but never change the named risk
+## F1 — MEDIUM: published confidence conflates reliability with a seeded draw
 
-`src/farmbench/engine/info-network.ts#KNOWLEDGE_FLAG_REDUCTION` publishes per-flag reductions (0.15 resistance, 0.25 grain rescue, 0.10 pesticide licence, 0.05 CDL, 0.12 finance). `knowledgeFlagReduction` has no live production caller; `adjustedRiskRate` has one — `src/farmbench/tools/registry/info-advice.ts:452` — where it is invoked as `adjustedRiskRate(1, knowledgeFlags)` and applied to *every* advice topic's fidelity. No flag reaches `application-constraints.ts#resistanceFactorAfterSpray`, grain-loss settlement or label gates.
+`rumourItem` publishes `confidence = reliability × draw` without the reliability band or draw separately, so an agent cannot weight a rumour by its tag reliability. Probe: `price` tag (band 0.45) delivered confidence `0.01`. [source-verified] [runtime-probed]
 
-**Fix:** consume each flag at its named authority (e.g. multiply the resistance base rate by `adjustedRiskRate(base, heldFlags)` in the spray decision, and the labour/vehicle risk base in `task-assignments.ts`), or scope the advice multiplier by topic so the resistance flag only tightens crop advice.
+- Evidence: `src/farmbench/engine/info-network.ts:165-183,208-232`; `RumourItem` fields at `:185-199`; probe on `seededBriefingRumours('1',0,10,8)[0]`. `lat.md/information-programs.md#Advice and rumours` promises explicit reliability. [committed-artifact]
+- Fix: add `readonly reliability: number` and `readonly evidenceStrength: number` to `RumourItem`, publish `confidence = reliability` (or keep composite but expose both factors), and let the briefing show the band.
+- Verified fixed? No.
 
-## MEDIUM-2 — Rumour `stale` flag is inert in the live briefing path
+## F2 — LOW: briefing rumours are never marked stale
 
-`src/farmbench/engine/info-network.ts#seededBriefingRumours` defaults `claimDay = observedDay`; its live caller `src/farmbench/tools/registry/observe.ts:317` passes only three arguments. `rumourItem` computes `stale = observedDay - claimDay > 2`, which is therefore always `false`. The agent receives a staleness field it can never use.
+The delivery call omits `claimDay`, so `rumourItem` defaults `claimDay = observedDay` and `stale = observedDay - claimDay > 2` is always false. [source-verified]
 
-**Fix:** in `get_observation`, derive `claimDay` from the seeded RNG (e.g. `observedDay - Math.floor(uniform(seed,'advice',day,'rumour-age',0) * 4)`) and pass it as the fourth argument, so some briefings are genuinely stale.
+- Evidence: `src/farmbench/tools/registry/observe.ts:318-322` passes only `(seed, yearIndex, day)`; default parameter at `info-network.ts:258`; stale formula at `:229`.
+- Fix: seed a per-tag claim lag (e.g., from `uniform(seed,'advice',..., 'claimlag:tag')`) and pass `claimDay = observedDay - lag` so staleness is observable and actionable.
+- Verified fixed? No.
 
-## LOW-3 — Published rumour confidence is roughly half the reliability band
+## F3 — MEDIUM: knowledge flags reduce advice noise, not a physical risk rate
 
-`info-network.ts#rumourItem` computes `confidence = reliability × uniformDraw` with the draw uniform over [0,1], so the expected confidence is ≈ half the published band (e.g. 0.35 weather claim → ≈0.18). An agent weighting by `RUMOUR_RELIABILITY` will systematically over-trust a briefing relative to its own `confidence` value.
+`knowledgeFlagReduction` is live via `adjustedRiskRate`, but its only consumer is `get_advice` fidelity; no pest, injury, yield or work-order rate is reduced. The "trust/knowledge changes risk" promise is therefore cosmetic with respect to the farm's physical risk. [source-verified]
 
-**Fix:** either publish `confidence: reliability` and keep the draw in a separate `drawSeed` field, or document/return the expected-value scaling so the two published signals agree.
+- Evidence: `src/farmbench/engine/info-network.ts:512-542`; only live caller `src/farmbench/tools/registry/info-advice.ts:445-454`; probe `adjustedRiskRate(1,['grain_rescue_training'])=0.75`. [runtime-probed]
+- Fix: apply `adjustedRiskRate` to a real hazard (e.g., resistance/pest roll or safety incident rate) keyed on held flags, or rename the helper to `adviceConfidenceMultiplier` and update the doc so the contract matches behavior.
+- Verified fixed? No — live consumer exists, physical effect absent.
 
-## Verified working (no fix needed)
+## Now-fixed items (previous suspected seams resolved against current source)
 
-- `seededBriefingRumours` deterministic via named RNG stream, seven non-empty items.
-- `attend_event` registered, routed, fee-debited, phase/hour/cash gated, and persists flags.
-- Flags reach `get_advice` fidelity and, through a bounded delivered price signal, a settled sale.
-- Rumours are correctly `stateChange: false` and never mutate state.
+- **Rumours are delivered:** `seededBriefingRumours` live in `observe.ts:318-322`; probe 7 deterministic items. [runtime-probed]
+- **Reliability/TruthRate helpers are live:** `RUMOUR_RELIABILITY` → `rumourReliability` → `rumourItem`; `rumourTruthRate` → `rumourItem` (`info-network.ts:147-153,176-183,221-230`). [source-verified]
+- **Event flags are persisted:** `attend_event` writes `info.knowledgeFlags` (`info-events.ts:50-79`). [source-verified]
+- **`knowledgeFlagReduction` is not export-only:** live caller in `get_advice` fidelity (`info-advice.ts:452`). [source-verified]
+- **Tools registered/routed:** `get_observation` (`registry.ts:125`) and `attend_event` via `infoEconomyToolEntries` (`registry.ts:136`). [source-verified]

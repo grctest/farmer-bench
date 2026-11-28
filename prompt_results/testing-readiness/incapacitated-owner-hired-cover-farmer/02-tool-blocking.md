@@ -1,17 +1,19 @@
 # 02 — Owner-only tool blocking
 
-**Result: HELD. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/scheduler.md#Supervisor hierarchy and capacity`, `lat.md/tool-catalog.md#Labor tools`. **Source:** `engine/owner-exposure.ts:137-166`, `runner/dispatcher.ts:1089-1123`. Evidence `S`,`R`.
 
-## Design intent
+## Mechanism
 
-Prompt expectation: dispatcher blocks owner-only tools listed in `OWNER_CAPABILITY_TOOLS` and names `assign_task`/`delegate_work_order`/`hire_worker` as alternatives.
+`OWNER_CAPABILITY_TOOLS` (`owner-exposure.ts:137-143`) maps `bin_entry→bin_entry`, `spray_field→chemical_handling`, `harvest_field→heavy_machinery`, `manage_livestock→livestock_handling`. `requiredOwnerCapability` (`:163-166`) is the single lookup used by `invokeToolCore` (`dispatcher.ts:1089`). When the injury seam's `blockedCapabilities` includes the required capability, the dispatcher rejects with `OWNER_CAPABILITY_BLOCKED`, `alternatives`, and `expectedRecoveryDay` (`:1107-1122`).
 
-## Observed implementation
+## Runtime probe (`R`)
 
-- `src/farmbench/engine/owner-exposure.ts:137` — `OWNER_CAPABILITY_TOOLS: Readonly<Record<string, OwnerCapability>>` is the authoritative map. `requiredOwnerCapability(toolName)` at `:163-166` returns `OWNER_CAPABILITY_TOOLS[toolName]`.
-- `src/farmbench/runner/dispatcher.ts:1086-1120` — `invokeToolCore` reads `requiredOwnerCapability(name)`; if the capability appears in `state.extendedSystems.ownerInjury.blockedCapabilities`, it returns `OWNER_CAPABILITY_BLOCKED` with `{tool, capability, alternatives: blockedAlternatives(availableTools(session), crewHired), expectedRecoveryDay}` (`:1104-1116`). The available alternatives are filtered against actually available tools and hired-crew count.
-- The rejection is idempotency-cached under the call id (`:1118`).
+```
+requiredOwnerCapability('spray_field')   = chemical_handling
+requiredOwnerCapability('harvest_field') = heavy_machinery
+capability-map size = 4
+```
 
-## Stale citation (F-1)
+## Verdict
 
-The prompt lists `OWNER_CAPABILITY_TOOLS` under `runner/dispatcher.ts`. The dispatcher imports/uses `requiredOwnerCapability` but does **not** define the table; the definition is `engine/owner-exposure.ts:137`. An auditor following the prompt path will not find the symbol in the cited file.
+**HELD.** Guard present and deterministic. Finding F-1 is citation drift: the prompt places `OWNER_CAPABILITY_TOOLS` in `runner/dispatcher.ts`, but it is defined in `engine/owner-exposure.ts`. No functional gap.

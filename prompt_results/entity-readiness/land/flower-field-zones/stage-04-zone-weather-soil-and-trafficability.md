@@ -1,31 +1,40 @@
-# Stage 04 — Zone weather, soil and trafficability (`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`)
-**Stage verdict:** Partially functional
+# Stage 04 — Zone weather, soil and trafficability (flower field zones (`flower_field_zones`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Microclimate, WFPS, hail/frost, zone yield factor.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `crop-zones.ts#microclimateForField` (1326), `#dynamicWaterFilledPoreSpace` (1313), `#floweringHeatGroup` (1338) and `#HAIL_EVENT_INTENSITY` (1306) provide per-zone weather; `fieldZonesYieldFactor` is read-side (F-05) (source-verified).
-- Flower cut windows are catalog-derived (`flower-contract.ts#flowerCutWindowAllows`) and the state-derived quality overlay gates the cut (crop-zone-commit.ts:352-387) (source-verified).
+Verify each zone gets its own frost/hail/heat/soil outcome across successive cuts.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `crop-zones.ts#microclimateForField` (1326), `#dynamicWaterFilledPoreSpace` (1313), `#floweringHeatGroup` (1338) and `#HAIL_EVENT_INTENSITY` (1306) are live via `agronomy.ts:49-50,1216,1299` (source-verified).
+- `fieldZonesYieldFactor` is observable and `buildObservation` carries per-zone rows (`observe-views.ts:2741`) (source-verified).
+- Wet/frozen zone gates are live through trafficability and frost guards (`soil.ts#isTrafficable`; `water-rights.ts#frostPlantingGate`) (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+| Per-zone microclimate | engine/crop-zones.ts#microclimateForField:1326; agronomy.ts:49-50 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Microclimate, WFPS, hail/frost, zone yield factor.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify each zone gets its own frost/hail/heat/soil outcome across successive cuts.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-07: Flower zone lot ids omit the cut ordinal; per-cut history and cross-zone parity are absent
-- F-08: There is no flower-cut work-order operation or crew specialty binding
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+flower field zones (`flower_field_zones`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

@@ -4,19 +4,21 @@ Question: does a fixed-seed 365-day year punish pushing through mud and reward p
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
+The lens asks for committed seasonal evidence that trafficability decisions change work completion, fuel, repairs and NAV.
 
 ## What works (source-verified)
 
-- The engine makes pushing through costly and waiting enforceable (stages 2–6): real pause mutations, multiplier-driven wear/fuel, breakdown hazard from lower condition.
-- A lens id `mud-trafficability-machine-wear-farmer` exists with arms `['firm','muddy']` (`lifecycle-drivers-environmental.ts:965-971`).
+- Pauses, wear and fuel are real mutations, so a patience-vs-force comparison is mechanically possible.
 
 ## What is broken / missing for an AI agent
 
-- **High:** the lens is `fieldLens(...)` (`:425-439`) that patches `field.compaction` (0 vs 0.95) and machine condition/resale (`SOUND`/`WORN`, `:674-685`) but never runs a scheduler tick, soil moisture path, `trafficOverride` decision or wear roll. `scenario-library.ts#runLensCounterfactual` (`:788`) defaults `days = 1`; `runAllLensCounterfactuals` (`:830-838`) uses the default. No 365-day patience-vs-force profit evidence exists.
-- `assessWorkWindow` does not close `spray`/`harvest` for trafficability (stage 3), so a careful agent following the work-window tool alone could still attempt blocked work and only be stopped later by the scheduler.
+- **F-01 (High):** `fieldLens` (`lifecycle-drivers-environmental.ts:425-439`, id `:965-971`) is a 1-day compaction/condition proxy; no scheduler/soil/wear step. `scenario-library.ts#runLensCounterfactual` defaults `days = 1` (`:791`).
+- No committed artifact compares completed work, fuel, repairs, downtime and NAV between respect-pause and forced-work arms.
 
 ## How to fix
 
-- Add a 365-day `trafficability` driver: on a fixed seed, run one arm that respects paused orders and one that forces mud work, and compare completed work, fuel, repairs, breakdowns and NAV.
-- Align the work-window verdicts with the scheduler gate before publishing this as an agent-visible readiness claim.
+Add a 365-day `trafficability` driver with a forced-work arm (priced override) and a respect-pause arm, comparing the full cost basis.
+
+## Previously-reported-now-fixed
+
+None: the 1-day proxy finding still reproduces.

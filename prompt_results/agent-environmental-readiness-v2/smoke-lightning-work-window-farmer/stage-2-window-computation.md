@@ -1,21 +1,31 @@
-# Stage 2 — Window computation
+# Stage 2 — Window computation: is the verdict a real consolidated per-day decision?
 
-**Question:** is the work window a real consolidated verdict per day from weather flags, not a static label?
+Purpose: establish that the work window is derived from seeded weather flags each day, not a static label. **Verdict: fully live and deterministic.**
 
-## Source-verified mechanics
+## Design intent
 
-- `workWindowForDay(seed, yearIndex, day)` (`src/farmbench/engine/work-windows.ts:50-77`) draws smoke as `round(uniform(seed, 'weather.ops', day, coordinate, 0) * 100)` on the isolated `weather.ops` stream, where `coordinate = rngPhaseCoordinate(yearIndex, 'work-window', 'day', String(day))`.
-- Lightning is `bernoulli(LIGHTNING_BASE_PROBABILITY * (day >= 120 && day <= 260 ? 2 : 0.4), ...)`, with `LIGHTNING_BASE_PROBABILITY = 0.06` (`work-windows.ts:16,62-69`); `restartDelayHours` is 2 on a lightning day, else 0.
-- `assessWorkWindow` (`work-windows.ts:122-176`) combines smoke bands (`>= SMOKE_RESTRICT_INDEX` 55 → closed; `>= 35` → marginal), the lightning boolean, and a `trafficable` argument into a `Record<'spray'|'harvest'|'outdoor', WindowAssessment>`.
-- Canonical codes are `LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`, `OK`; each carries `status`, `reasons`, `enablingTool` (`manage_work_windows`, or `install_tile` for a trafficability block). All four codes are in the registered tool-code vocabulary (`src/farmbench/tools/tool-codes.ts:240,319,394,746,750`).
-- `observedWorkWindow` (`work-windows.ts:211-218`) exposes the cached smoke/lightning/restart values to scheduler reads.
+`lat.md/weather.md#Weather and climate#Work windows`:51-55 states that `workWindowForDay` derives flags on the isolated `weather.ops` stream and `assessWorkWindow` combines smoke, lightning and trafficability into spray/harvest/outdoor statuses. `lat.md/weather.md#Weather and climate#Seed and rate authority`:43 covers the seed authority.
 
-## Verification of prompt-cited symbols
+## Source verification
 
-All cited symbols exist in `work-windows.ts` exactly as named: `workWindowForDay` (:50), `advanceWorkWindowNight` (:104), `assessWorkWindow` (:122), `workWindowAlerts` (:221), `SMOKE_RESTRICT_INDEX` (:14), `LIGHTNING_BASE_PROBABILITY` (:16). **No stale symbol in this stage.**
+- `work-windows.ts:50-77` uses `rngPhaseCoordinate(yearIndex, 'work-window', 'day', day)` and separate `uniform`/`bernoulli` draws on stream `weather.ops` for smoke and lightning `[source-verified]`.
+- `work-windows.ts:14` `SMOKE_RESTRICT_INDEX = 55` (closed at ≥55, marginal from 35 at `:129-134`); `work-windows.ts:16` `LIGHTNING_BASE_PROBABILITY = 0.06`, doubled on days 120–260 and 0.4× otherwise (`:62-69`) `[source-verified]`.
+- `work-windows.ts:136-175` folds lightning, smoke and an optional `trafficable` flag into per-operation `status`, `reasons`, `code` and `enablingTool` `[source-verified]`.
+- `work-windows.ts:183-201` `workWindowGate` returns the canonical code plus cached day and restart delay for work-order owners `[source-verified]`.
 
-## Gaps / broken
+## What works
 
-- `assessWorkWindow` assigns `spray` and `harvest` the **same object** (`work-windows.ts:155-156`); neither leg consults `trafficable`. A frozen or saturated field therefore reports an open spray/harvest window while `outdoor` reports `TRAFFICABILITY`. Other soil/order gates may still block, but the *consolidated window verdict* is internally inconsistent.
+The verdict is genuinely per-day, seeded and consolidated: smoke and lightning are independent draws that combine into three operation-specific assessments with canonical codes and enabling tools. There is no hard-coded "closed all season" label.
 
-**Verdict:** works as a real seeded per-day verdict; internal inconsistency on the spray/harvest trafficability leg. **Runtime-probed: none.**
+## What is broken or missing for an AI agent
+
+- **M5:** inside `assessWorkWindow`, `harvest` is literally the same object as `spray` (`work-windows.ts:154-156`) and neither spray nor harvest checks `trafficable`; only `outdoor` does (`:141-147`). A field-level closure can be missing from two of the three verdicts `[source-verified]`.
+- **M4:** the observation headline passes a farm-wide `.some(field => field.trafficable)` (`observe-views.ts:1465-1468`), collapsing per-field truth `[source-verified]`.
+
+## How to fix
+
+Give `harvest` and `spray` their own trafficability checks with code `TRAFFICABILITY` and `enablingTool: 'install_tile'`; publish per-field verdicts in `projectWeatherView`. See `findings-and-fixes.md` M5, M4.
+
+## Evidence
+
+All statements `[source-verified]` from the cited symbols. No `[runtime-probed]` evidence.

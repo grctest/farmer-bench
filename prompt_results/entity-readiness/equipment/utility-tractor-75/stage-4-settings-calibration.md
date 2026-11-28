@@ -1,4 +1,4 @@
-# Stage 4 — Settings and calibration — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 4 — Settings and calibration — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,29 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: kinds and 365-day intervals | `engine/calibration.ts#CALIBRATION_KINDS:45, #CALIBRATION_INTERVAL_DAYS:82` |
-| source-verified: overdue computation | `engine/calibration.ts#calibrationOverdue:302` |
-| source-verified: Night consequence applier has live caller | `engine/machinery-system.ts#applyCalibrationConsequences:931, called at :511` |
-| source-verified: planter error reaches crop completion | `engine/crop-completion.ts:839-846` |
+| source-verified: calibration kinds and 365-day intervals | `engine/calibration.ts#CALIBRATION_KINDS:45`, `#CALIBRATION_INTERVAL_DAYS:82` |
+| source-verified: Night consequences from overdue calibration | `engine/machinery-system.ts#applyCalibrationConsequences:972` |
+| source-verified: planter seed error / uneven emergence penalties | `engine/calibration.ts#planterSeedErrorPct:333`, `#unevenEmergencePenaltyPct:203` |
+| source-verified: configure records chosen implement | `tools/registry/machinery-configure.ts:229-249` |
 
 ## Full implementation trace
 
-**Public tool/action.** `calibrate_equipment` (`tools/registry/machinery-logistics.ts:110`), `configure_machine` (`machinery-configure.ts:31`).
+**Public tool/action.** `calibrate_equipment` and `configure_machine`.
 
-**Schema/registration.** Closed `CALIBRATION_KINDS` union drives the handler; aliases admitted by the generated schema.
+**Registration/availability.** Calibration is phase-gated and kind-specific; the tyre/planter 365-day intervals are published from state.
 
-**Availability.** Cost/worker-hour gates and tier gates are handler-side; no caller can assert a calibration date.
+**Handler → engine mutation.** `calibrate_equipment` stamps the kind's calibration day, resetting the clock. At Night, `applyCalibrationConsequences` checks `calibrationOverdue(kind, stamp, now)` for work orders that progressed this tick; an overdue paired planter yields `planterSeedErrorPct(true)` and an `unevenEmergencePenaltyPct` notice, and an uncalibrated planter is treated as overdue by construction. `configure_machine` persists the chosen attachment/header rather than trusting a caller label.
 
-**Engine mutation.** `calibrate_equipment` resets the per-kind stamp; `calibrationOverdue` treats a missing stamp as overdue. `applyCalibrationConsequences` stamps overdraft consequences on active orders and publishes named notices; `configure_machine` records the chosen implement in machine state.
+**Scheduler/Night.** Consequences are posted by the Night machinery pass (`machinery-system.ts:516`), not a dead notice.
 
-**Scheduler/Night.** The consequence applier runs in the machinery tick; `regimeFuelUplift` applies overdue-debit burn uplift; planter emergence error is consumed in `crop-completion.ts:839-846`.
+**Persisted state/invariants.** Calibration stamps and configured IDs persist across ticks and years.
 
-**Observation.** `PLANTER_UNCALIBRATED`, `TYRES_UNCALIBRATED`, `CULTIVATOR_DEPTH_UNCALIBRATED` notices map to `calibrate_equipment` in `observe-alerts.ts`.
+**Observation/alert.** Notices name `calibrate_equipment` as the enabling tool.
 
-**Ledger/NAV/invariants.** Fuel and quality debits post through the shared ledger; calibration stamps persist in `machine.calibrationDays`.
+**Ledger/NAV/settlement.** A stale calibration changes persisted crop outcomes; no material consequence is caller-supplied.
 
 ## Conclusion
 
-Calibration clocks reset and consumed debits reach persisted fuel/quality outcomes. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Calibration and configuration are live and consequential. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

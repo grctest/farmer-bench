@@ -1,23 +1,50 @@
-# Verification record — Seedbed and plant-population farmer
+# Verification — Seedbed and plant-population farmer
 
-## What was verified
+## Evidence labels
 
-- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at cited paths (11 transient I/O misses confirmed on retry).
-- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
-- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
+- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
+- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
+- **historical**: a prior report's claim, re-checked; status never inherited from it.
+- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
 
-## Symbol status
+## Source files read (source-verified)
 
-All cited seed-population, crop-intervention, work-order, phenology, timing-curve and valuation symbols resolved; the prompt warning about the efficacy owner does not apply here.
+- `src/farmbench/catalog/seed-populations.ts`
+- `src/farmbench/engine/crop-interventions.ts`
+- `src/farmbench/engine/timing-curves.ts`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/phenology.ts`
+- `src/farmbench/engine/crop-valuation.ts`
+- `src/farmbench/engine/soil.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/tools/registry/field-work.ts`
+- `src/farmbench/tools/registry/scheduler.ts`
+- `src/farmbench/tools/registry/observability.ts`
+- `src/farmbench/tools/registry/w3-read-tools.ts`
+- `src/farmbench/tools/registry-work-order-planting.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/registry-work-order-zones.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
 
-## Not probed (explicit)
+## Committed artifacts consulted (dated evidence, not proof of today's behavior)
 
-No runtime probe, no `bun test`, no check chain, no CLI dispatch, no live provider. All conclusions are source-derived.
+- `CHANGELOG.md` (Unreleased remediation entries)
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- Focused domain docs named by the prompt; `README.md`
 
-## Stale, moved or absent symbols
+## What was explicitly NOT re-probed
 
-No stale or absent cited symbol; no runtime profitability claim.
+No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
 
-## Non-modification
+## Source-derived limits and arithmetic
 
-No files outside seedbed-plant-population-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.
+Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+
+## Files rewritten in this audit
+
+- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/seedbed-plant-population-farmer/`.
+
+No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.

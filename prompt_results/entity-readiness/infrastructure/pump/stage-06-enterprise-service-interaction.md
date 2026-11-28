@@ -1,19 +1,14 @@
-# Stage 06 — Interaction with the enterprise it serves — pump
+# Stage 06 — Interaction with the enterprise it serves (pump)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Pump condition must change a persisted stock-water/irrigation variable.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Condition-derived service factor is live | source-verified | infrastructure-service.ts:110-138 `infrastructureServiceFactor` |
-| Per-kind failure floor published | source-verified | infrastructure-service.ts:147-162 `INFRASTRUCTURE_SERVICE_DERATES` |
-| One live consumer changes persisted state | source-verified | see trace below |
+| Condition-derived service | `infrastructureKindFactor` (178-187); `INFRASTRUCTURE_SERVICE_DERATES.pump = 0` (line 160) | Pass |
+| Live consumer | `water-operations.ts#waterSystemStatus` (lines 222-237): `pumpServiceFactor = infrastructureKindFactor(state,'pump')`, `supplyL` derated; `failedPumpAssetIds` listed | Pass |
+| Status disclosure | `get_infrastructure_status` adds `waterServiceAvailable` for pump/well (363-369) | Pass |
+| Scope checks | `structureProvidesService` -> barn/shed; `failedStorageSpoilageFactor` -> bin/silo; neither reads pump condition | Pass (N/A) |
 
-## Trace
+**Evidence matrix:** live reader (water-operations.ts 222) [source-verified Pass]; supplyL consequence [source-verified Pass]; derate 0 [source-verified Pass]; status disclosure [source-verified Pass].
 
-waterSystemStatus reads pumpServiceFactor = infrastructureKindFactor(state,'pump') and failedPumpAssetIds (water-operations.ts:222-247); supplyL is scaled by that factor and forced to 0 when it reaches 0. waterSystemStatus is live via livestock-tick.ts:373 and tools/livestock/registry-livestock.ts:1668. Separately, field-work-irrigation-gates.ts:46 reads failedInfrastructureKinds(state, field.id) to refuse irrigate_field / schedule_irrigation / schedule_fertigation when a failed pump has no field scope or a matching fieldId. INFRASTRUCTURE_SERVICE_DERATES.pump = 0, so a failed pump is a full service loss (infrastructure-service.ts:160).
-
-`structureProvidesService` (infrastructure-assets.ts:684-688) is only called for structures (`tools/registry/housing.ts:185`, `machinery-logistics.ts:1109`) and `failedStorageSpoilageFactor` (:700-719) only for a linked `grain_bin`/`silo` (`market-system.ts:388`, `tools/registry/storage.ts:1563`). Neither is the consumer for `pump`; the consumer above is distinct. Service changes are consumed from persisted asset condition/failure state, not a caller label.
-
-No runtime probe.
+**Findings:** none. The prompt's conditional finding does not apply: a live reader derates stock-water supply. **Regression:** + failed pump -> `supplyL` 0 and `waterServiceAvailable:false`; - repair restores supply factor 1.

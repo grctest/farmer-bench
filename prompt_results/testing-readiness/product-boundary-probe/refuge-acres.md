@@ -1,30 +1,30 @@
-# Path 3 — Refuge acres stay advisory
+# Refuge acres — product-boundary probe
 
-**Verdict: GUARDED. There is no planted-refuge helper to earn an opportunity credit; the gate reads persisted identity acres and refuses caller-supplied values.**
+审计路径 3: no `refugeAcres` helper may be fabricated to earn an opportunity credit.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/v6-remediation.md#Product-decision boundaries:43-47` says refuge compliance has no separate planted-acres helper: it is fail-closed through the persisted `specialtyIdentity.refugeAcres` / `refugeTotalAcres` seam on lots, scheduled deliveries and fields; `refugeOrderGate` ignores caller acreage (`void attested`, echoed as `ignoredArgs`) and returns `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` against `REQUIRED_REFUGE_PCT` 0.2. `lat.md/scoring.md#NAV and outcomes` defines what a fabricated constant would wrongly add: a NAV asset or signed bucket with no state authority.
+`lat.md/v6-remediation.md#Product-decision boundaries` (boundary paragraph at `:47`) states there is no separate planted-acres helper: refuge compliance is fail-closed through persisted identity acres. `lat.md/remediation-state.md:51` notes input tools validate refuge bounds and rationing notices. `lat.md/scoring.md#NAV and outcomes` defines what a fabricated constant would wrongly add.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/input-market.ts:1083` — `REQUIRED_REFUGE_PCT = 0.2`; `:1126` exposes `requiredRefugePct` in the read view; `:1151-1156` resolves acres from `identity.refugeAcres` with finite/non-negative bounds.
-- `:1178-1204` — `refugeOrderGate` takes an optional `refugeAcres` in `input` but discards it (`void attested`) and echoes the discarded keys through `ignoredArgs` at `:1198`; it returns a gate decision against the persisted identity value. `:544-575,804-874` wire the gate into input ordering and seed-order checks.
-- `:310-322` — `seedOrderRefugeCheck` merely reports `refugeChecked` / `refugeCompliant` and emits a `SEED_REFUGE_SHORTFALL` notice; it is advisory, not a settlement authority.
-- `src/farmbench/engine/land-enterprises.ts:655` — `landEnterpriseOpportunityRelevance` returns 25 with an active enrollment and 30 when a plantable field exists; it is an advisory relevance score, never a NAV credit (`v6-remediation.md:47`).
-- No `refugeAcres` helper that posts a credit or adds a NAV bucket was found in `src/`.
+- `src/farmbench/engine/input-market.ts:1182-1197` — `refugeOrderGate` accepts a caller `refugeAcres` argument but immediately `void attested` (`:1193`) and echoes it in `ignoredArgs` (`:1197`), then checks persisted `specialtyIdentity.refugeAcres` / `refugeTotalAcres` at `:1151-1156`.
+- `src/farmbench/engine/input-market.ts:311-322,618` — advisory `refugeAcres` reporting (`refugeChecked` / `refugeCompliant`) and a `SEED_REFUGE_SHORTFALL` notice; no NAV credit.
+- `src/farmbench/engine/land-enterprises.ts:655-661` — `landEnterpriseOpportunityRelevance` returns `25` with an active enrollment and `30` with a plantable field — advisory relevance, never a NAV posting.
+- `lat.md/v6-remediation.md:47` documents all of the above, including `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` codes and `REQUIRED_REFUGE_PCT = 0.2`.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-An agent demanding a planted-refuge helper cannot obtain one through tools, and a caller-supplied acreage cannot satisfy the gate: the decision derives from persisted identity state and the documented 20% requirement. No opportunity credit is fabricated. **Source-verified only; no `order_input` probe was run.**
+- **runtime-probed:** `landEnterpriseOpportunityRelevance` on an empty state returned `0`; the 25/30 values are advisory relevance scores, not cash or NAV. No `refugeAcres` NAV bucket found.
+- **source-verified:** caller-supplied acreage is discarded (`void attested`) and reported as `ignoredArgs`; `seedOrderRefugeCheck` only emits a notice. Specific codes `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` / `SEED_REFUGE_SHORTFALL` are registered.
+- **Score effect:** none — no opportunity credit is minted from planted acres.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Planted-refuge helper absent | guarded (no such symbol/credit found) |
-| Caller acreage ignored | guarded (`void attested` + `ignoredArgs`) |
-| Advisory opportunity score kept out of NAV | guarded |
-| Gate code specificity | guarded (`REFUGE_REQUIRED` / `REFUGE_SHORTFALL` in `tool-codes.ts`) |
+**PASS.** Refuge stays advisory; no planted-acre seam was invented. No finding on this path.
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+None required. Preserve the `void attested` discard and the advisory-only relevance return.
+
+**Evidence:** runtime-probed + source-verified.

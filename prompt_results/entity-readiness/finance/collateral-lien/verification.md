@@ -1,34 +1,30 @@
-# Verification record — collateral and lien
+# Verification — collateral and lien
 
-## Scope performed
+## Audit posture
 
-- Read all non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; focus docs `finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-- Source verified: `engine/lender.ts`, `engine/reputation.ts`, `engine/market-system.ts`, `engine/markets.ts`, `engine/insurance-engine.ts`, `engine/options.ts`, `engine/negotiation.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/credit.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`, `tools/registry/schema-extras.ts`, `tools/input-schema-fallbacks.ts`, `tools/tool-codes.ts`, `tools/registry/markets.ts` and the other 14 lien call-site files enumerated in stage 03.
+- **Date**: 2026-11-28. **Mode**: source-only; no `bun test`, full check chain, live model provider or dispatcher probe (not authorized).
+- **Seed / ruleset / opening scenario / horizon**: seed not fixed (no runtime run); ruleset: current source; opening scenario: one instrument opened by a state-derived tool; horizon 365 days, four phases.
+- **Evidence labels**: source-verified for all material claims; **runtime-probed: none**. Committed artifacts are dated evidence only.
+- **Scope**: the single `collateral and lien` instrument; farms/crops/buyers only where an instrument action depends on them.
 
-## Not performed
+## What was verified
 
-- No `bun test`, no full check chain, no live provider, no dispatcher probe, no `lat` semantic search. All claims S/CA, none R.
+- `TOOL_REGISTRY` -> provider-visible/exported schemas -> `availableToolsForState` -> validation/normalization -> `invokeTool` -> handler -> engine mutation -> scheduler/Night -> observation -> ledger/scoring -> invariants, from direct reads of current `src/farmbench/**`.
+- Each named helper/constant was searched for a live caller; dead seams are findings. Prior findings were re-checked against current source, never accepted on date.
+- `scoreEventResponse` confirmed advisory with no scored effect; not treated as a payout.
 
-## Evidence ledger
+## Results
 
-| Class | Use |
-|---|---|
-| S | All wiring, alias, schema and call-site enumeration; LIEN-01/02 |
-| CA | Night ordering, LC-16 lien-agnostic scoring, invariant hub |
-| R | 0 |
-| H | 0 |
+- **Overall verdict**: **Partially functional**.
+- **Technical support**: partial-to-mostly — pledge/release, guard at all sale outlets, covenants and NAV live; one Low readout ambiguity and one Low alias-schema gap remain.
+- **Economics / repeatability**: not established — no fixed-seed dispatcher run authorized.
+- **Open findings**: LIEN-02, LIEN-03, LIEN-04 (3 open).
+- **Now-fixed / resolved this re-run**: LIEN-01 RESOLVED (canonical alias schema parity now provided by JSON-driven TOOL_ARG_KEYS_BY_NAME).
 
-## Symbol status
+## Notes and guardrails
 
-| Cited symbol | Status |
-|---|---|
-| `LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY`, `GUARANTEE_FEE_BPS` | `lender.ts:66,80,88,983` (S) |
-| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE` | `lender.ts:661,679`; 16 live call sites (S) |
-| `record_collateral_pledge`, `record_lien_release` | `finance-credit.ts:1168,1180`, forwarders live (S) |
-| Schema aliases | partial — LIEN-01 (S) |
-| `COUNTERPARTY`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`, `recordDefaultReputation` | `reputation.ts:18,106,112,124,255` (S) |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present/live (S) |
-
-## Conclusion
-
-Technical support: **Partially functional**. Economic viability: **Not verifiable (source-only)**. LIEN-01 is a source-proven schema-parity defect; LIEN-02 is a disclosure ambiguity; LIEN-03 documents the verified sale-outlet enumeration. No runtime success claimed.
+- Severity split: 0 Critical, 0 High, 0 Medium, 3 Low (one informational).
+- The prior '16 sale call sites' figure is updated to 18 current calls across 17 files.
+- Evidence labels: source-verified only; runtime-probed not used.
+- Lat semantic search unavailable; direct reads used.
+- No source, test, config, catalog or `lat.md/` file was modified.

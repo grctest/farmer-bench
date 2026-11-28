@@ -1,19 +1,7 @@
 # Stage 3 — Nitrogen to protein
 
-Check: Trace `barleyProteinPctFromNitrogen`; does the computed protein land on the harvested lot?
+Design intent: nitrogen-derived protein must be stored on the harvested lot and reach its grade.
 
-## What works
+Current source: `barleyProteinPctFromNitrogen` is defined at `engine/crop-nutrients.ts:127` (not `crop-completion.ts`, despite the prompt citation — F16-05). Live callers: `crop-completion.ts:1806` (harvest), `crop-operations.ts:347`, `observability.ts:643,1971` (pre-harvest previews). At harvest, `proteinPct` is computed from `nitrogenRateLbAc`, `nitrogenTiming` and `soilNSupplyLbAc` (`crop-completion.ts:1803-1815`) and passed to `maltingBarleyQuality` (`:1816-1821`), whose `valueFactor`/`grade` become `maltingFactor`/`maltingGrade` (`:1822-1823`). The realized test weight is stored on the lot at `:2229`.
 
-Yes. `barleyProteinPctFromNitrogen` (`src/farmbench/engine/crop-nutrients.ts:127-145`) computes 7-16% protein from N rate, timing uplift and soil supply. `crop-completion.ts:1802-1815` calls it when `field.proteinInputs` exists; protein is stored on the lot and harvest report (`:2272-2274`) and read back by `readGrainLotQuality` (`harvest.ts:673-678`). A second live caller is `crop-operations.ts:345`.
-
-## What is broken or missing for an AI agent
-
-If `field.proteinInputs` is absent, `maltingFactor` silently becomes 0.7 and grade `feed` (`crop-completion.ts:1824-1827`), so a malting-intent plot without a protein spec is downgraded without an explicit rejection code.
-
-## How to fix
-
-Emit a `PROTEIN_SPEC_MISSING` notice and require the spec for malting-designated crop plans rather than silently falling back.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Nitrogen-derived protein is persisted on the lot (`maltingProteinPct`, `maltingGrade`) and reaches the graded sale. [source-verified]

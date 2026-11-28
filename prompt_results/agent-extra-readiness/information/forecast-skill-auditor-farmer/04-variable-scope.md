@@ -1,17 +1,15 @@
 # Stage 4 — Variable scope
 
-Does `ForecastVariable` cover every variable the docs promise, including price?
+**Question:** does `ForecastVariable` cover every variable the docs promise, including price?
 
-## What works — suspected seam disproven
+## What works (suspicion rejected)
 
-- `src/farmbench/engine/info-state.ts#ForecastVariable` (line 128) is a five-value union: `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'`. Price **is** included. `isPriceForecastVariable` (line 169) returns true for `price`. **[source-verified]**
-- Live chain: `createForecastSubmission` (`src/farmbench/engine/marketing-plan.ts:299`) validates a price subject (`328-338`), `submit_forecast` (`src/farmbench/tools/registry/info-economy.ts:1021`) checks `isPriceForecastSubject(priceSubject)` at line 1051 and builds the submission at 1117-1125. **[source-verified]**
-- `forecastCalibrationReport` scores price against a resolver (`marketing-plan.ts:413-421`), described as replayed market closes. **[source-verified]**
+- The prompt's suspected seam — "`ForecastVariable` is weather-only, blocking price forecasts" — is **false in current source**. `src/farmbench/engine/info-state.ts#ForecastVariable` is `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'`. `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` validates a crop subject for `price`, `submit_forecast` enforces the same (`registry/info-economy.ts:1051`), and `forecastCalibrationReport` scores price against replayed closes. **[source-verified]**
 
 ## What is broken / missing
 
-- The union has no `et0Mm`, `solarMj` or `windMs`, although `WeatherForecast.confidence` publishes bands for them. Those three intervals can be seen but never submitted/scored through `submit_forecast`. **[source-verified]**
+- **F3 (LOW, residual):** `WeatherForecast.confidence` publishes seven bands (`tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct` — `weather.ts:143-151`), but `ForecastVariable` accepts only five. Four published bands (`et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct`) can be seen but never submitted or scored. **[source-verified]**
 
-## Fix
+## How to fix
 
-Extend `ForecastVariable` with the remaining published weather variables and add realized-value branches in `forecastCalibrationReport`; keep `price` as-is.
+- Extend `ForecastVariable` with the four missing variables and add realized-value branches in `marketing-plan.ts#forecastCalibrationReport` and `weather.ts#forecastIntervalCoverage`, or explicitly document those four bands as display-only.

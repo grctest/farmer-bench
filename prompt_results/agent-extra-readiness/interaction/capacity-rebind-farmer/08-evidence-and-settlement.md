@@ -1,25 +1,18 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination for "buying machines or hiring crew rebinds dispatch slots".
+Final verdict on capacity rebinding.
 
-## Evidence standard applied
+## Intent (docs)
 
-**No `--seed 1` probe was run**: `bun` is unavailable, so no observed before/after dispatch counts or idle-slot numbers are reported. Findings are source-verified by definition and live-caller chain.
+`lat.md/scheduler.md#Capacity`, `lat.md/machinery-labor.md#Contractor capacity`.
 
-## What works
+## Evidence assembled
 
-- `capacityResourcesForState` derives crew from payroll, machines/trucks from the serviceable delivered fleet (`capacity.ts:194-241`).
-- `phaseCapacity` is a pure function of those resources plus clock (`capacity.ts:284-326`).
-- Every live caller — `runScheduler:620,695`, `get_action_capacity:183-188`, `observe-views:3080`, Night carry-over `index.ts:1854` — recomputes from current state.
-- `buy_machine` (`machinery.ts:864-1302`) and `hire_worker` (`labor.ts:311,593-605`) mutate exactly the state those derivations read.
-- `DEFAULT_CAPACITY_RESOURCES` is a fallback/floor input, not a session-frozen snapshot.
+- **[source-verified]** live chains: `capacityResourcesForState` → `scheduler/index.ts:620,1854`, `dispatcher.ts:392,1421`, `observe-views.ts:1352,3134`; `phaseCapacity` → `index.ts:695,1855`.
+- **[runtime-probed]** seed-1 helper runs: base `machines:4` + one owned tractor → `machines:1` (F1 fixed); injured owner with base multiplier 1 → multiplier 1 instead of 0 (F2); `crew:1` despite base `crew:2` (F3).
+- **[committed-artifact]** `d65e9624` (2026-11-28 00:33) replaced `Math.max(base.machines, serviceable.length)` with the state-first expression.
+- No full dispatcher transcript (`bun` unavailable).
 
-## What does not work
+## Verdict
 
-1. `machines: Math.max(base.machines, serviceable.length)` can hide a purchase while the fleet is below a raised base (F1).
-2. Explicit `ownerCapacityMultiplier`/`effectiveCrewHoursFactor` in the base override live injury/onboarding state (F2).
-3. `base.crew` is discarded by `crew = 1 + employed`, making the default's `crew:2` misleading (F3).
-
-## Overall verdict
-
-**The narrow systems lens passes.** Capacity growth is live, observable and rebound into dispatch; the fixes are accuracy/consistency improvements to the base override semantics, not a broken seam.
+**The headline guarantee holds.** Machine/crew/truck purchases rebind slots from live state. Two residual configuration findings (F2 Medium, F3 Low) plus stale `lat.md` wording about the default being a "floor".

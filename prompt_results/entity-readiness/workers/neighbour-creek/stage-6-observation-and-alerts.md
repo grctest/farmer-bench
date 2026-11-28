@@ -1,25 +1,26 @@
 # Stage 6 — Observation and alerts
 
-**Verdict: Mostly functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
 | `communityReport` band/distance/bearing/flags | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| `buildObservation` notices/reputation | `src/farmbench/engine/observe.ts:1246-1257,1820-1824,2449-2451` | source-verified |
+| `communityAlerts` enabling tool | `src/farmbench/engine/community.ts:1182-1213` | source-verified |
+| `get_drift_risk` advisory observation | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
+| NAV standing split not disclosed | `community.ts:357-368`; `scoring.ts:400-422` | source-verified |
 
 ## Complete trace
 
-- Neighbour band, distance/bearing where relevant, and notices with enabling tools are published.
-- The dual-write seam avoids a hidden standing change; the priced-vs-donated split is not disclosed (NB-03).
-- Neighbour interactions are synchronous, so tools publish post-trade state.
+- Agent sees band, distance/bearing, `waterBody` flag and enabling tools; drift risk published as advisory.
+- NAV effect of standing undisclosed (NB-03); no hard setback alert tied to the creek id (CR-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Standing band and spatial attributes are observable.
-- Next enabling action is published for donation/landscape tools, less so for generic trade.
+- Standing band/distance/next tool visible — yes. Hidden NAV effect — NB-03.
 
 ## Findings raised here
 
-- NB-03 (Low)
+- NB-03 (Low), CR-01 (Medium).

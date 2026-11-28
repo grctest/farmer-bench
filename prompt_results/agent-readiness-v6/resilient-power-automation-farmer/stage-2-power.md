@@ -1,45 +1,40 @@
-# Stage 2: Power — resilient-power automation farmer
+# Stage 2 — Power
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-Generator purchase, grid outage reporting, refuelling, automatic-transfer prerequisites, load coverage, nightly fuel burn, ledger cost and low-reserve recovery.
+`buy_automation assetKind=generator_auto_transfer`, `report_grid_outage`, `refuel_generator`; scale/cash gates, outage bounds, transfer prerequisites, load coverage, nightly burn, ledger cost, low-reserve recovery.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `buy_automation assetKind=generator_auto_transfer` (`tools/registry/operations.ts`), `report_grid_outage` (`:969`), `refuel_generator` | source-verified |
-| Provider schema / fallback | `days`, `assetKind`, `linkedId`, litres keys registered | source-verified |
-| Dispatcher validation | `reportGridOutage` requires safe integer `days` in [1, `MAX_OUTAGE_DAYS=30`] (`:174-176`) | source-verified |
-| Handler | `operations.ts:979` calls the engine and returns `powerAvailable(result.state)` | source-verified |
-| Engine mutation | `reportGridOutage` (167-196) sets `gridUp:false`, `outageDaysRemaining`, `cause`; `advancePowerNight` (232-280) burns load-based litres and decrements days | source-verified |
-| Scheduler / Night caller | `engine/automation.ts:638` calls `advancePowerNight` each night | source-verified |
-| Persisted state / invariants | Fuel rounded to 0.01 L, floored at zero; ledger balanced through `utilities`/`cash` | source-verified |
-| Observation / alert | `GENERATOR_LOW_RESERVE_NIGHTS=2` and outage notices | source-verified |
-| Ledger / NAV / scoring | Fuel delivery posts once per outage night; `powerAvailable` gates automation effects | source-verified |
+| Exposed | power tools registered once; asset kind in fallback. | source-verified |
+| Reachable | outage bounded 1..MAX_OUTAGE_DAYS; purchase scale/cash gated. | source-verified |
+| Executed | `reportGridOutage`/`advancePowerNight` mutate and post fuel. | source-verified |
+| Effective | load-based fuel burn; `generatorUsable` gate remains. | source-verified — M-39-1 |
+| Observable/recoverable | low-reserve alert + enabling tool; `VALIDATION_ERROR` specific. | source-verified |
+| Settled/durable | fuel/cost arithmetic shared by alert and ledger. | source-verified |
+| Repeatable/economical | repeated outages burn once per night; cause unvalidated. | source-verified — L-39-2 |
+
+## Complete trace
+- **Tool/action and schema:** `buy_automation`, `report_grid_outage`, `refuel_generator`.
+- **Handler:** `operations.ts` entries → `power-system.ts#reportGridOutage:167` / `#advancePowerNight:232`.
+- **Engine mutation:** sets `gridUp:false`, `outageDaysRemaining`, `cause`; burns `generatorNightFuelLitres`.
+- **Scheduler/Night caller:** Night power advance after rule evaluation.
+- **Persisted state/invariants:** integer fuel/cost postings.
+- **Observation/alert:** low-reserve alert, outage alert with `enablingTool:'get_power_status'`.
+- **Ledger/NAV:** `utilities` debit / `cash` credit per carried night.
+- Exact symbols: src/farmbench/engine/power-system.ts#reportGridOutage:167 / #generatorUsable:124 / #generatorNightFuelLitres:218 / #advancePowerNight:232.
 
 ## Positive path
-
-A purchased automatic-transfer generator satisfies `generatorUsable`; an outage of bounded length is carried without stopping automation, with one ledger debit per night and a low-reserve alert before depletion.
+Report a bounded outage with a fuelled installed switch; assert power carries and one fuel posting per night.
 
 ## Negative / guard path
+Report an outage with a fuel-only seam; assert `generatorUsable` false and status names the missing asset (M-39-1); invalidate cause (L-39-2).
 
-`days=0,31`, fractional or non-finite values return `VALIDATION_ERROR` with pristine state; an out-of-fuel generator makes `powerAvailable` false so night automations do not run.
+## Findings raised in this stage
+M-39-1 (Medium), L-39-2 (Low).
 
-## Exact source citations
-
-- `src/farmbench/engine/power-system.ts#reportGridOutage`, `#advancePowerNight`, `#generatorUsable`, `#powerAvailable`, `#MAX_OUTAGE_DAYS`
-- `src/farmbench/tools/registry/operations.ts:969-991`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **M-39-1 (Medium):** `generatorUsable` (`:118-135`) returns false whenever `automationAssets` exists but contains no live `generator_auto_transfer` asset, even if `power.generatorKw>0`, `autoTransfer` and fuel are present. The prerequisite is a hidden state seam: an agent that seeds only the power record gets no backup and no specific enabling tool from the status read. Fix: derive `generatorKw` from installed assets when present, or emit `ENABLE_GENERATOR_AUTO_TRANSFER`.
-- **L-39-2 (Low):** `reportGridOutage` stores `cause` verbatim (`:191`) without validating it against an event id or catalog; cosmetic but caller-controlled text enters persisted state.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

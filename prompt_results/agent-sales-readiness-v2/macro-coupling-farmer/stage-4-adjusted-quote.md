@@ -1,25 +1,18 @@
-# Stage 4 — Adjusted quote
+# Stage 4 — Adjusted quote — macro-coupling farmer
 
-WORKS for the commodity leg on the live order path..
+**Status: PARTIAL — commodity pass-through applies; energy leg is zero.**
 
 ## What works
+- `macroAdjustedUnitPriceCents(shockQuotedCents, price_index, commodityMove)` is applied in both the order path (`engine/input-market.ts:706-710`) and read quote (`market-input-quote.ts:73-77`), and in machinery fuel pricing (`machinery.ts:1178-1182`). (**source-verified**)
+- Probe: `macroAdjustedUnitPriceCents(1000,'fertilizer',10,10) → 1060` (0.35×10 + 0.25×10 = 6%); `macroAdjustedUnitPriceCents(1000,'diesel',10) → 1010` because the fourth arg is omitted in production. (**runtime-probed**)
+- The result is floored at 1 cent and rejected if unsafe, so a forged magnitude cannot mint a zero/negative quote. (**source-verified**)
 
-- `placeInputOrder` applies catalog shock multiplier then `macroAdjustedUnitPriceCents` to `product.price_index` (`input-market.ts:687-710`), and applies the supplier standing multiplier and bulk tier afterwards (`:733-747`).
-- `supplierQuotedUnitPriceCents` is the seeded +25% supplier event helper (`:191-213`); probed 500c → 625c.
+## Broken / missing
+- Half of the advertised pass-through is unreachable (stage 2); an agent comparing diesel quotes sees only the 0.1 commodity beta. (**source-verified** + runtime-probed)
+- No quote reports the per-leg contribution or the beta values used. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Energy contribution is structurally zero here; the agent cannot profit from an energy view even though the beta table advertises one.
-
-## How to fix
-
-- Thread an energy move into this call and report the per-leg contribution in the order result.
+## Fix
+- Thread the energy move and emit `commodityAdjustmentCents` / `energyAdjustmentCents` in the quote payload.
 
 ## Evidence
-
-- Runtime-probed: `macroAdjustedUnitPriceCents(500,"fertilizer",10)` = 518; with energy 10 = 530; `supplierQuotedUnitPriceCents(500,100,true,25)` = 625.
-- Source-verified: `input-market.ts:687-747`.
-
-Lens: Beta pass-through from commodity prices into input quotes, with a hard-coded zero energy leg.
-
-Persona: Seed-1 agent tracking corn moves, reading beta-adjusted input quotes and deciding when selling still nets a profit after coupled input costs.
+- `engine/input-market.ts#macroAdjustedUnitPriceCents` + three live callers (listed above); `engine/supply-shocks.ts#supplyShockPriceMultiplier` supplies the pre-adjustment base.

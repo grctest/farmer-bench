@@ -1,36 +1,38 @@
-# Findings and fixes — `soil_moisture_probe`
+# Findings and fixes — soil-moisture probe (current source)
 
-Severity-ranked, **source-verified** against current `src/farmbench`. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider. Frame: seed 7, `standard`, default farm with one field and no sensors, 365-day horizon; no runtime success claimed.
+**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
 
-## SM-01 — No duplicate-install guard on the same field [Medium]
+## SM-01 — Published 0.62 noise band becomes 0.82 in advice [Medium]
 
-- **Evidence**: `tools/registry/info-economy.ts#buy_sensor:281–354` validates id, field existence, `MAX_SENSORS`, cash and owner hours, then appends `quantity` new installs with derived ids. Nothing checks for an existing active `soil_probe` on the named field.
-- **Impact**: repeated purchases on one field stack noise multipliers (`sensorNoiseMultiplier` multiplies factors, floored at 0.15), inflating perceived accuracy beyond the published single-probe band and charging extra cash/owner hours. This is a hidden-state and economic-friction gap, not a price mint.
-- **Exact fix**: in `tools/registry/info-economy.ts#buy_sensor`, add an `ALREADY_INSTALLED` rejection when an active `sensor.kind === 'soil_probe'` already covers `fieldId`; restrict `quantity > 1` to farm-wide devices.
-- **Positive regression**: a second probe buy on the same field returns `ALREADY_INSTALLED` with unchanged cash, hours and sensors.
-- **Negative regression**: a probe on a different field, or after the first expires, succeeds with a new unique id and one catalog charge.
+- **Evidence**: `SENSOR_CATALOG.soil_moisture_probe.noiseMultiplier = 0.62` (`info-sensors.ts:54-57`); `toSensorState` maps `accuracy: clampUnit(1 - sensor.noiseMultiplier)` (`tools/registry/info-records.ts:47`) → 0.38, then `moistureNoiseMultiplier` computes `max(0.2, min(1, 1.2 - accuracy + drift))` (`sensor-irrigation.ts:56-59`) → 0.82 with zero drift. `sensorIrrigationAdvice` applies `errorMm = (draw×2−1) × 12 × noise` (`:79`), so the probe's band is ±9.8 mm instead of the advertised ±7.4 mm.
+- **Impact**: the instrument's published accuracy benefit is materially under-delivered in the only decision that consumes it; the agent pays 24,000¢ for a smaller improvement than advertised.
+- **Exact fix**: in `engine/sensor-irrigation.ts#moistureNoiseMultiplier`, use the installed sensor's published `noiseMultiplier` directly (or map accuracy so `1.2 − accuracy === noiseMultiplier`), preserving the catalog band.
+- **Positive regression**: with one active probe, `advice.noiseMultiplier === 0.62` and the error bound is ±7.44 mm.
+- **Negative regression**: with no sensor, `noiseMultiplier === 1` and the bound stays ±12 mm; hidden truth is never exposed.
 
-## SM-02 — Two parallel sensor seams with separate noise helpers [Low]
+## SM-02 — Field-binding helper does not verify field existence [Low]
 
-- **Evidence**: `engine/info-sensors.ts` maintains `InstalledSensor` records with `noiseMultiplier` and `sensorNoiseMultiplier`/`scoutingSensorMultiplier`; `engine/state/sensing-state.ts` and `engine/sensor-irrigation.ts` maintain `SensorState` with `accuracy/drift` and `moistureNoiseMultiplier`. `tools/registry/info-records.ts#toSensorState:28–50` bridges them at purchase only.
-- **Impact**: drift/outage updates on one seam are not reflected in the other, so scouting and irrigation advice can disagree about the same probe.
-- **Exact fix**: make `toSensorState` the single bridge and have any drift/outage writer update both seams, or derive one seam from the other on read.
-- **Positive regression**: an outage stamped on `SensorState` also reduces the scouting multiplier from `InstalledSensor`.
-- **Negative regression**: a probe with no drift record produces identical accuracy in both readouts.
+- **Evidence**: `engine/info-sensors.ts#sensorAppliesToField:111-116` accepts any non-null `fieldId` for a field device; `createInstalledSensor:119-142` stamps it without state. The public `buy_sensor` handler validates `state.fields` (`tools/registry/info-economy.ts:300-311`, `UNKNOWN_FIELD`), so the exploit is not reachable through the tool surface.
+- **Impact**: a direct engine caller could bind a probe to a nonexistent field, weakening the "one probe → one real field" invariant.
+- **Exact fix**: pass `FarmState` into `createInstalledSensor` (or validate in the handler only and document the seam) and reject unknown field ids with `UNKNOWN_FIELD`.
+- **Positive regression**: `buy_sensor {sensorId:'soil_moisture_probe', fieldId:'field-1'}` creates one bound sensor.
+- **Negative regression**: an unknown field id returns `UNKNOWN_FIELD` with no cash debit or sensor row.
 
-## SM-03 — `schedule_irrigation` proposes rather than settles [Low]
+## SM-03 — Catalog is a TS constant, not loader-backed [Low]
 
-- **Evidence**: `tools/registry/crop-animal-expansion.ts#schedule_irrigation:311–329` creates a work order and returns `orderId`; water, energy and right usage post only at `engine/water-rights.ts#applyIrrigateCompletion`.
-- **Impact**: an agent may read the mm advice as applied water. The chain is complete but requires the documented activation/completion step.
-- **Exact fix**: include `enablingTool:'activate_work_order'` (and the order id) in the OK response, consistent with other proposal tools.
-- **Positive regression**: the response names activation as the next tool and a later completion posts energy once.
-- **Negative regression**: a rejected feasibility gate creates no work order and posts no cash.
+- **Evidence**: `SENSOR_CATALOG` is a hardcoded array (`info-sensors.ts:34-95`); unlike `catalog/water.ts#loadWaterCatalog`, there is no JSON sensor catalog with `provenance`/confidence fields in `catalog/data/`.
+- **Impact**: doc claims about catalog-authoritative sensor terms with provenance are only partially true; price/noise live in code.
+- **Exact fix**: documentation-only — state that `SENSOR_CATALOG` in `engine/info-sensors.ts` is the authority, or add a validated JSON catalog with provenance.
+- **Positive regression**: `get_sensors` returns the same `noiseMultiplier`/`costCents` used by `buy_sensor`.
+- **Negative regression**: a caller-supplied `sensorId`/price is rejected with `UNKNOWN_ID`/catalog price.
 
-## Verified-correct boundaries (not findings)
+## Now-fixed / resolved
 
-- `SENSOR_CATALOG` row, price, coverage, life and noise multiplier are catalog-derived; no caller price is read.
-- `createInstalledSensor` rejects an unbound field device (`sensorAppliesToField`) and derives expiry from catalog lifetime.
-- `sensorIrrigationAdvice` uses hidden moisture plus a bounded seeded error; exact truth is never disclosed.
-- `checkIrrigationFeasibility` gates (no-right, acreage, limit, well capacity, burst, saturation, wilting point) are reachable from `schedule_irrigation`.
-- `settleVariableIrrigation` post-zone water and energy once; `sensorResidualCents` prices the asset at or below cost.
-- No dispatcher probe, fixed-seed 365-day run or second-season replay was executed; economic outcomes are **not verifiable**.
+- `buy_sensor`/`get_sensors` are provider-visible with complete schemas (aliases `sensorId`/`sensor`/`sensor_id`, `field_id`, quantity 1–10, `MAX_SENSORS` cap).
+- No caller-forged id or price: `sensorDefinition` is the sole authority; cash debit from `sensor.costCents`.
+- `sensorResidualCents('soil_probe')` = purchase cost, counted in `computeNav` (`scoring.ts:236`) — buying cannot mint NAV.
+- `sensorIrrigationAdvice` → `schedule_irrigation` creates a gated irrigation work order; `settleVariableIrrigation` is called once at `applyIrrigateCompletion` (`water-rights.ts:1200`).
+
+## Non-findings / verified-correct boundaries
+
+The error band derives from published accuracy, never the hidden `field.soil.waterMm`; `observe` exposes only the noisy reading, multiplier and confidence. No right/burst/saturated gate is bypassed by advice (`assertIrrigationOrderGates`).

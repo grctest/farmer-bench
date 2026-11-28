@@ -1,20 +1,47 @@
-# Verification — Livestock worker (source-only)
+# Verification — Livestock worker
 
 ## Method
-Adopted the persona described in the audit prompt and read the cited non-test `lat.md/` docs plus root `README.md`/`CHANGELOG.md`, then re-derived reality directly from `src/farmbench/**`. No public-dispatcher probe, `bun test`, check chain or live model provider was run (no operator authorization); dispatcher success is **not runtime-probed**. Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
+
+Source-first audit of current `src/`: registry entries → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for a live caller. Design intent was read from `lat.md/*.md` (non-test), `README.md` and `CHANGELOG.md`; `plans/`/`deferred/` were not used for current status. `lat search` was unavailable (no LLM key), so direct reads and `lat locate`-style lookup were used.
 
 ## Evidence classes
-- **source-verified** — all material claims, traced to `file:line` symbols.
-- **committed-artifact** — NAV/scoring role notes from dated design docs, not proof of today's runtime.
-- **historical** — prior 2025-11 audit artifacts, used only to spot stale claims.
-- **runtime-probed** — none.
 
-## Verified symbols (shared labour/subsystem surface)
-`laborToolEntries`, `laborPayrollToolEntries`, `laborPerformanceToolEntries`, `workforceToolEntries`, `delegationToolEntries` (all registered once); `WorkerState`, `workerAvailable`, `updateWorkerDay`, `fatigueGainForHours`, `settleWorkerPay` (`engine/labor.ts`); `createLaborSystem`, private `rollInjury`, private `runNightDomainPasses` (`engine/labor-system.ts`); `ONBOARDING_RAMP_DAYS=14`, `FIELD_WORK_MIN_SKILL=0.5`, `ONBOARDING_HOURS_MULTIPLIER=1.25` (`engine/labour-ramp.ts`); `hireWorker`, `hireMarketCandidate`, `trainWorker`, `payrollPenaltyCents`, `workersCompPremiumCents`, `ROLE_WAGE_BAND` (`engine/labour-management.ts`); `WORKER_SPECIALTIES`, `CERT_EXAM_IDS`, `attemptCertification`, `setWorkerSpecialty`, `setStandingDuty`, `workerSkillFactor`, `PPE`-adjacent certification logic (`engine/workforce.ts`); `TASK_KIND_SPECS`, `noShowProbFor`, `reliabilityScoreFor`, `FARM_CDL_EXEMPT_MILES`, `cdlGateForHaul` (`engine/task-assignments.ts`); `capacityResourcesForState` (`engine/scheduler/capacity.ts`); `SPECIALTY_FOR_OPERATION`, `SPRAY_REQUIRED_CERTIFICATION`, `WPS_REQUIRED_CERTIFICATION`, `operatorQualifiedForOperation` (`engine/scheduler/index.ts`); `delegateWorkOrder`, `verifyTask`, `FOREMAN_TASK_ALLOWLIST`, `FOREMAN_BLOCKED_OPERATIONS`, `ORG_OWNER_ID` (`engine/delegation.ts`); `moraleBand`, `resignationRisk` (`engine/crew-morale.ts`); `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy` (`engine/worker-performance.ts`); `PPE_PROFILES`, `LABOUR_FILING_IDS` (`engine/labour-compliance.ts`); `heatInjuryFactor` (`engine/safety-system.ts`); `buildObservation` (`engine/observe.ts`), `runTick` (`engine/tick.ts`), `postLedgerEntry` (`engine/ledger.ts`), `scoreFarmRun` (`engine/scoring.ts`), `assertStateInvariants` (`engine/state/invariants.ts`).
+- **source-verified** — claim traced to a current `file:symbol/line` in `src/`.
 
-## Stale / absent symbols
-- `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; the live hiring authority is the British-spelling `labour-management.ts` plus the `hire_worker` tool handler. Old citations are documentation drift.
+- **committed-artifact** — dated published artifact or NAV/ledger note; not proof of today's runtime behavior.
+
+- **runtime-probed** — none; no fixed-seed public-dispatcher probe was authorized.
+
+- **historical** — prior-audit claim retained only to mark it stale/resolved.
+
+## Probe configuration
+
+Seed / ruleset / opening scenario / horizon: **not applicable** (no runtime evidence used). No `bun test`, full check chain, or live model provider was run.
+
+## Recently resolved / now-fixed items
+
+- Stale-bedding welfare is now backed by `care.ts` state writes (not just a notice). _[source-verified]_
+- `SPECIALTY_FOR_CARE_TASK` now gates health-sensitive care to stockperson. _[source-verified]_
+- Night recovery no longer blocked by ordinary day hours. _[source-verified]_
+
+## Stale or absent citations checked
+
+- `src/farmbench/engine/labor-management.ts` (American spelling): **absent**; British `labour-management.ts` is the single live hiring authority (documentation drift retained).
+
+- Prior union-of-all-bands wage claim: **stale**; validation is per-role via `ROLE_WAGE_BAND` when the catalogue is in context.
+
+- Prior 'buildObservation omits ramp day' claim: **fixed**; `readiness.crew[].rampDaysRemaining` is published via `crewPayRampProjection`.
+
+- Soil-test latency is an `availableAt` read-gate, not a Night-resolved pending flag; this is documented rather than treated as a regression.
+
+- Night −12 recovery is no longer blocked by ordinary day order hours; it remains conditional on overtime, injury and night-work exposure.
 
 
-## Overall verdict
-**Partially functional.** Technical support: **partial in source (runtime unprobed)**. Economic result (separate): **not established by source-only audit**.
+## Verified symbol coverage
+
+All symbols named in the prompt section 4 were located in current source and are cited in the stage evidence matrices. Claims of absence (American-spelling module, milker `SPECIALTY_FOR_OPERATION` mapping in the prior pack, stockperson work-order mapping, milker wage band, per-diem line) were verified as present/absent as stated in the findings.
+
+
+## Verdict basis
+
+Technical support: **Partially functional — role/band/specialties/standing duties/bedding welfare live; seam-vs-state wording, conditional recovery and two-phase settlement remain.**. Economic result: **Not established — source-only; no fixed-seed 365-day run.**. A source-only audit establishes defects and doc drift but cannot claim dispatcher success.

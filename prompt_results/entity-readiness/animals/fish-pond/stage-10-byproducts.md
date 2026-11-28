@@ -1,28 +1,28 @@
 # Stage 10 — Byproducts and pond aftermath
 
-**Verdict: Mostly functional.** Residue mass is retained as a bounded nutrient seam; pond capital survives harvest. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding FP-03 (residue seam).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `POND_RESIDUE_LB_PER_FISH=0.1`, `residueLb` persisted | `src/farmbench/engine/animal-enterprises.ts:112`, `:899` | source-verified |
-| Pond structure retains resale basis after harvest | `animal-enterprises.ts:671-681`, `:894-900` | source-verified |
-| Mortality disposal cost posted | `animal-enterprises.ts:553-566` | source-verified |
-| Non-negative stocks / unique pond ids | `state/invariants.ts:104` | source-verified |
+| Post-harvest mud/residual feed/nutrient value persisted or safely excluded | `animal-enterprises.ts:112` (`residueLb`), `:899` | source-verified |
+| Mass balance: fingerlings+feed in, fish+mortality+residue out | `animal-enterprises.ts` (stock/growth/mortality/harvest paths) | source-verified |
+| `assertStateInvariants` catches negative stocks/duplicate pond IDs | `state/invariants.ts:104` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** No separate residue-sale tool; safe exclusion documented in harvest code (`:894-896`).
-- **Handler / engine mutation.** Harvest clears fish fields and writes `residueLb` on the pond; structure keeps `resaleValueCents`.
-- **Night caller.** Aquaculture night tick.
-- **State + invariants.** Residue bounded by survivors; pond ids unique.
-- **Observation / alert.** Pond status shows residual state.
-- **Ledger / NAV.** Disposal cost posted at mortality; structure value retained.
-- **Exact source symbols.** `POND_RESIDUE_LB_PER_FISH` `animal-enterprises.ts:112`; `POND_MORTALITY_DISPOSAL_CENTS_PER_FISH` `:110`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** pond status shows residue; no full land-application nutrient credit for pond mud.
+- **Registration/availability:** pond tools require pond record.
+- **Handler:** harvest retains bounded `residueLb` (`:112`, `:899`); mortality disposal posted (`:558`).
+- **Engine mutation:** residue persists on pond; pond capital kept once.
+- **Scheduler/Night:** nightly via `runTick`.
+- **Persisted state/invariants:** pond/residue state; `state/invariants.ts:104`.
+- **Observation/alert:** aftermath/residue in `buildObservation`.
+- **Ledger/NAV:** pond capital once; no double-counted nutrient credit.
+- **Exact symbols:** `residueLb` `animal-enterprises.ts:112`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Mass balance fingerlings+feed in → harvested fish + mortalities + residues out is represented at source.
-- FP-03 (Low): residue is a bounded seam, not a full land-application credit path; document the safe exclusion or add a nutrient credit.
+Mass balance consistent (pass). Residue is a bounded safe exclusion, not a full nutrient credit (FP-03, low). No negative/duplicate stock (pass).

@@ -1,41 +1,30 @@
-# Stage 4: Damage and replant
+# Stage 4 — Damage and replant (planting-window farmer)
 
-Verify crusting emergence loss, frost kill, population triggers and season feasibility are persisted by agronomy/Night and that recommendations match the live stand.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_replant_advice` (observability.ts:2426); replant expressed through `plant_field` with `replant:true` (registry-work-order-planting.ts:1058).
+Crusting emergence loss, frost kill, population triggers and season feasibility are persisted by agronomy/Night and consumed by `get_replant_advice`; the partial result is the caller-steerable read path (V28-02).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | observability.ts#getReplantAdvice | source-verified | Pass |
-| Executed | observability.ts:2436-2485 | source-verified | Partial — caller day steers verdict |
-| Effective | crop-zones.ts:1445 / :1467 | source-verified | Pass — persisted damage consumers |
-| Observable | observability.ts:2462-2484 | source-verified | Partial — V28-02 |
-| Recovery | plant_field replant branch :1058 | source-verified | Pass |
-| Settled/durable | stand damage persisted | source-verified | Pass |
-| Repeatable | pure replant curves | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| Replant trigger curve | `timing-curves.ts#replantTriggered` | source-verified |
+| Crust loss curve | `timing-curves.ts#crustingEmergenceLossFraction` | source-verified |
+| `get_replant_advice` handler | `observability.ts#getReplantAdvice:2448-2519` | source-verified |
+| Persisted stand fields | `observability.ts:2464,2486-2488,2511-2512` | source-verified |
+| Replant via `plant_field` | `field-work.ts#fieldWorkToolEntries` | source-verified |
+| Night/agronomy damage | `agronomy.ts#createAgronomySystem` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_replant_advice` (`*`), `plant_field` with `replant:true` (`*`)
-- **Registration and availability predicate:** Unique entries; replant path requires the same activation prerequisites as planting.
-- **Handler / dispatcher validation & normalization:** Caller `plantingDay` is preferred over `stand.plantingDay` (observability.ts:2447-2450) and passed to `replantTriggered` (:2454).
-- **Engine mutation:** `crustLossPct` and `replantRecommended` are stored on the crop stand by crop-zones.ts:1445/1467.
-- **Scheduler / Night caller:** No separate Night job; stand effects persist through crop completion.
-- **Persisted state and invariants:** Stand damage fields persisted and validated by state invariants.
-- **Observation / alert / recovery:** `replantFeasible` uses `Math.max(0, 365 - state.clock.day) * 12` remaining GDD (observability.ts:2462-2468).
-- **Ledger / NAV settlement:** Advice itself posts no cash; replant work order is priced normally.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `get_replant_advice` (`*`, read-only) and `plant_field` replant path; both single-registered.
+- **Registration & availability:** `observability.ts#observabilityToolEntries` / `field-work.ts#fieldWorkToolEntries`; `phase:'*'`.
+- **Handler:** `getReplantAdvice` reads `field.cropStand`; caller `plantingDay` wins over `stand.plantingDay` (`:2469-2472`), caller `rainMmLast48h` wins over `stand.crustRain48hMm` (`:2485-2488`); `replantRecommended` prefers persisted value (`:2511-2512`).
+- **Engine mutation:** none for the read tool; replant execution mutates state via a new planting work order and zone terminate/replant paths.
+- **Scheduler/Night caller:** agronomy Night persists `crustLossPct`/`replantRecommended` on the stand.
+- **Persisted state/invariants:** stand fields read; no write on the read path.
+- **Observation/alert:** returns `crustLossPct`, `replantRecommended`, `replantFeasible`, `enablingTool:'plant'`.
+- **Ledger/NAV settlement:** failed replant attempts are non-destructive (rejection before work-order creation).
+- **Exact source symbols:** `observability.ts#getReplantAdvice`, `timing-curves.ts#replantTriggered/#crustingEmergenceLossFraction`, `agronomy.ts#createAgronomySystem`.
 
-## Findings raised here
-
-- V28-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V28-02 (Medium) — when `stand.replantRecommended` is absent, a caller planting day/rain can change the verdict; the response echoes the caller day. Damage persistence and feasibility itself are source-supported.

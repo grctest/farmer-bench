@@ -1,33 +1,53 @@
-# Findings and fixes — Wind turbine site (wind)
+# Findings and fixes — Wind turbine site (`wind`)
 
-Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift).
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
 
-## WI-01 — Decommission liability has no discharge or execution seam (Medium)
+Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
 
-**Evidence:** Same source evidence as SO-01: `diversified-enterprises.ts:604-632` books the 10% liability; no consumer discharges it (`:227,401,642,699-703`, invariants `:261`, observation `diversification.ts:610,683`). Source-verified absence.
+## Open findings
 
-**Exact fix:** Add `decommission_energy_site` to `src/farmbench/engine/diversified-enterprises.ts` with a single ledger discharge and expose it in `src/farmbench/tools/registry/diversification.ts`.
+### WI-01 — Decommission liability has no discharge seam (shared with solar) (Medium)
 
-**Positive regression scenario:** Decommissioning a wind site clears the field `energyUse`, removes the structure and releases the payable once.
+**Status:** open
 
-**Negative regression scenario:** A second decommission call returns a specific non-destructive code and posts no cash.
+**Evidence (source-verified):** `convertFieldToEnergy` books the 10% decommission payable (diversified-enterprises.ts:603-632); no consumer discharges it (:227,:401,:642,:699-703; invariants-extra.ts:261; diversification.ts:610,683). Source-verified absence.
 
-## WI-02 — Published regime wind multipliers reach settlement only indirectly (Medium)
+**Exact fix:** Add `decommission_energy_site` in `src/farmbench/engine/diversified-enterprises.ts` with one ledger release and expose it once in `src/farmbench/tools/registry/diversification.ts`.
 
-**Evidence:** `REGIME_SOLAR_WIND` lists wind multipliers drought 1.05 / wet 1.2 / heat 0.9 / cool 1.15 (`weather.ts:1625-1638`), applied to daily `windMs` at `:1566`. Settlement instead computes `windResourceMultiplier(windSeasonMeanMs(...))` (`diversification.ts:218-227`; helpers at `diversified-enterprises.ts:143-162`), i.e. mean daily wind divided by `ENERGY_WIND_REFERENCE_MS` and clamped to [0.4,1.6]. The effect is close but the literal constants are not directly applied at settlement and are not separately observable. Source-verified.
+**Positive regression scenario:** Decommissioning a wind site clears energyUse, removes the structure and releases the payable once.
 
-**Exact fix:** Expose the settlement wind multiplier and reference speed in `get_enterprise_status` alongside `lastSettledWindMultiplier`, and add a regression that forces drought/wet/cool regimes and asserts the ordered generation response; alternatively pass the published regime multiplier directly into `settleEnergyContracts` for wind.
+**Negative regression scenario:** A second call returns a specific non-destructive code and posts no cash.
 
-**Positive regression scenario:** A wet regime yields strictly more wind kWh than neutral and a heat regime strictly less, with the applied multiplier visible in observation.
+### WI-02 — Published wind regime multipliers reach settlement only indirectly (Medium)
 
-**Negative regression scenario:** Missing daily wind readings fall back to the reference multiplier of 1 and must not mint generation.
+**Status:** open (partially resolved)
 
-## WI-03 — Cited symbol paths are partly stale (Low)
+**Evidence (source-verified):** `REGIME_SOLAR_WIND` publishes wind multipliers drought 1.05 / wet 1.2 / heat 0.9 / cool 1.15 (weather.ts:1632-1637), applied to daily windMs at :1540/:1566. Settlement instead uses `windResourceMultiplier(windSeasonMeanMs(...))` = clamp(meanWindMs / 6, 0.4, 1.6) (diversified-enterprises.ts:140-145; diversification.ts:218-226; diversified-enterprises.ts:781-800). `lastSettledWindMultiplier` is now persisted (:868) and bounded by invariants (invariants-extra.ts:273-276), but is not published in `get_enterprise_status` (:540-563). Source-verified; the prior "no persistence" aspect is resolved.
 
-**Evidence:** `ENERGY_CONTRACTED_FLOOR_SHARE` is exported (`diversified-enterprises.ts:105`); `solarMjToday` lives in `observe-views.ts:1845`. `energyKwhForDay` exists but is the solar helper and, correctly, is not called for wind settlement (`settleEnergyContracts:797-800`). Source-verified doc drift.
+**Exact fix:** Expose `lastSettledWindMultiplier` and `ENERGY_WIND_REFERENCE_MS` in `get_enterprise_status` in `src/farmbench/tools/registry/diversification.ts`, and add a regression forcing drought/wet/cool regimes and asserting the ordered generation response.
 
-**Exact fix:** Correct the prompt's symbol table and state explicitly that `energyKwhForDay` must remain solar-only.
+**Positive regression scenario:** A wet regime yields strictly more wind kWh than neutral and a heat regime strictly less, with the applied multiplier visible in status.
 
-**Positive regression scenario:** A reader navigates to the live symbols and sees the wind branch at diversified-enterprises.ts:797-800.
+**Negative regression scenario:** Missing daily wind readings fall back to multiplier 1 and mint no generation.
 
-**Negative regression scenario:** No behavioural change; documentation-only regression.
+### WI-03 — Cited symbol paths are stale; `energyKwhForDay` is correctly solar-only (Low)
+
+**Status:** open
+
+**Evidence (source-verified):** `ENERGY_CONTRACTED_FLOOR_SHARE` is exported (diversified-enterprises.ts:105); `solarMjToday` lives in observe-views.ts:1889, not observe.ts (:797). `energyKwhForDay` exists but is not called for wind: the wind branch is `capacityKw * performanceRatio * 8760 * seasonWindMultiplier` at diversified-enterprises.ts:797-800. Source-verified doc drift.
+
+**Exact fix:** Correct the prompt symbol table and state explicitly that `energyKwhForDay` must remain solar-only.
+
+**Positive regression scenario:** A reader navigates to the live wind branch at diversified-enterprises.ts:797-800.
+
+**Negative regression scenario:** No behavioural change; regression is documentation-only.
+
+## Resolved / now-fixed since the prior audit
+
+- **EN-R1 — Energy catalog, meter profiles and site cap are live** (source-verified): ENERGY_ECONOMICS solar 900,000/120,000 and wind 1,400,000/160,000 ¢/acre (diversified-enterprises.ts:87-88); ENERGY_METER_PROFILES solar 12 kW/PR 0.8, wind 6 kW/PR 0.35 (:98-99); MAX_ENERGY_SITES = 20 (:255); DIVERSIFIED_RESALE_SHARE = 0.6 (:264); DECOMMISSION_SHARE = 0.1 (:266).
+- **EN-R2 — Field conversion, annual settlement and export tools are exposed once** (source-verified): convertFieldToEnergy refuses standing crop / duplicate conversion / cap / insufficient cash (diversified-enterprises.ts:559-602) and posts capital + liability (:603-647); settle_energy_contracts (diversification.ts:205-240) returns ALREADY_SETTLED (:765-773); sell_power_export ignores caller price/quantity args (diversification.ts:245-300).
+- **WI-R3 — Wind settlement multiplier is now persisted and invariant-bounded** (source-verified): lastSettledWindMultiplier is stamped at diversified-enterprises.ts:868 and bounded at invariants-extra.ts:273-276; the public tool derives it from state weather (diversification.ts:218-226).
+
+## Finding count
+
+Open: **3**. Resolved/now-fixed: **3**.

@@ -1,23 +1,24 @@
 # Findings and fixes — calf-piglet-product farmer
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Evidence legend.** `[SV]` source-verified. `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`). `[CA]` committed reference artifact. No live model provider was invoked.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+## F-01 — HIGH (open): `piglet` catalog row has no species mapping
+`[SV][RP]` `livestock.json:131-145` defines a sellable-looking `piglet` product at 5000c/head, but `speciesForLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:104-130`) has no `piglet` case, so `isMappedLivestockProduct` is false and `sellLivestockProduct:409-418` returns `INVALID_SALE`. `animals.json:102` lets `process_livestock` mint the lot, so inventory can be stranded. Seed-1 probe: `INVALID_SALE` / "catalogued livestock product has no source species mapping".
+**Fix:** add `case 'piglet': return 'swine'` (and update `speciesIdsForLivestockProduct` / wean write-off sets), then assert a minted piglet lot settles cash in a seed-1 regression.
 
-## F-01 — HIGH: catalogued `piglet` has no species mapping, so every sale is rejected
-`livestock.json` has `piglet` at 5000c/head; `speciesForLivestockProduct` (`registry-livestock-sales.ts:104-130`) omits it; `isMappedLivestockProduct` (`:168-173`) therefore fails and `sellLivestockProduct` returns `INVALID_SALE` (`:409-418`). No cash, inventory or herd effect. **Fix:** add `case 'piglet': return 'swine';` and add a catalog-lint rule requiring a mapping for every livestock product.
+## F-02 — MEDIUM (open): no young-stock sale opportunity in observation
+`[SV][RP]` `buildSalesObservationSlices` has no product-lot slice; seed-1 `get_observation` published only `energyExport` under `sales`.
+**Fix:** publish `productId`, lot id, quantity and `enablingTool:'sell_product'` for young-stock lots.
 
-## F-02 — MEDIUM: `weaned_piglet` maps to `swine` but has no catalog row
-`registry-livestock-sales.ts:125-126,162-165` maps/flags `weaned_piglet`, but `livestock.json` has no such row, so it returns `UNKNOWN_ID` at `:403-408`. **Fix:** either add the row or document `weaned_piglet` as a modifier on `piglet` (as `weaned_calf` is on `beef-calf`, `:158-161`).
+## F-03 — LOW (open): provisional price provenance is undisclosed to the agent
+`[SV]` Both `beef-calf` (150000c/head) and `piglet` (5000c/head) are `source:'estimate'`, `confidence:'low'` in the catalog; `sell_product` result data does not echo provenance.
+**Fix:** include the catalog provenance/source in the sale result so the agent can discount the quote's authority.
 
-## F-03 — LOW: observation does not pre-flag unsellable catalog products
-No young-stock slice in `observe-views.ts`; unmapped products are discovered only at sale time. **Fix:** project `speciesIdsForLivestockProduct` into the inventory slice with `saleable:false` for unmapped ids.
-
-## F-04 — LOW: reference lens does not distinguish this scenario
-`docs/reference/scripted-year-baseline.json:1304-1319` gives lens 45 and 46 identical deltas/hashes. **Fix:** add a distinct piglet-sale counterfactual once the mapping exists.
-
-## Verified working (not findings)
-`beef-calf` catalog row and species mapping; `gradeMultiplier` reach to cash; caller-price rejection; correct herd removal; cash/receivable posting and reputation. See stages 2,4-7.
+## Now fixed (not counted as open)
+- Piglet catalog row now exists (`livestock.json:131`); stale "no piglet row" finding resolved.
+- `gradeMultiplier` is a live settlement caller (`registry-livestock-sales.ts:528,980,1231`); stale advisory finding resolved.
+- Caller prices rejected explicitly before settlement (`:390-402`); seed-1 probe confirmed.
+- Weaned lots avoid double head write-off (`WEANED_LIVESTOCK_PRODUCTS` at `:162-165`).
 
 ## Runtime status
-`[RP]` No probe executed; see Verification boundary. All findings `[SV]`.
+All findings `[SV]`; F-01/F-02 `[RP]` executed with local Bun 1.4.5 on `seed:'1'`. `[CA]` lens delta is a proxy transform (stage 8).

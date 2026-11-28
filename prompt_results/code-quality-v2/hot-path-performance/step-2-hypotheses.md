@@ -1,33 +1,15 @@
 # Step 2 — Hypotheses
 
-Each hypothesis states the exact work removed and why values/order are preserved. None was applied.
+Every hypothesis must be value-, order- and hash-neutral. Evidence: **[SRC]** unless noted.
 
-## H1 — Reuse the cached subtree serializer for `stateHash`
+## Closed hypotheses (previously reported, now resolved)
+- **H-1 (was High)**: "Enable the subtree hash cache." `canonicalHashCached` was a no-op. **Now implemented**: `canonical.ts:55` hashes `canonicalStringifyCached(value)` with the same `farmbench-canonical-json-v1\0` prefix; `stateHash` consumes it. Cached parity is asserted by `zz-todo-v3-contracts.test.ts:1060,1066` [SRC] and the `wire-canonical-helpers` suite passes 8/8 [RT]; the larger `zz-todo-v3-contracts` file reports 37 pass / 1 fail, the failure being an unrelated CLI-leaderboard artifact case at `:793` [RT].
+- **H-2 (was High)**: "Make session creation immutable before enabling H-1." **Now implemented**: `dispatcher.ts:379-388` clones `run`/`state` before defaulting; `createSession` no longer mutates the caller's `marketRhythm` seam. [SRC]
 
-**Target**: `src/farmbench/core/canonical.ts#canonicalHashCached` (lines 53-55) and `#canonicalStringifyCached` (lines 25-27).
+## Open hypotheses
+- **H-3 (Medium)**: route `get_observation` through `cachedObservation`, then compute `rumours` outside the cached payload. The option set (seed, includeYesterday) is already the cache-key input, so the cached `buildObservation` payload is identical. [SRC]
+- **H-4 (Medium)**: add `MAX_ROLLUP_ENTRIES` FIFO eviction to `cachedZoneMean` and prune deref'd `WeakRef`s in `liveRollupCaches`. Memo-only; no engine math or hash effect. [SRC]
+- **H-5 (Low, optional)**: reuse a bounded module scratch buffer in `drawUniform` while byte-matching the blake2b input. Reject if framing changes. [SRC]
 
-`canonicalHashCached` currently calls `canonicalHash` → `canonicalStringify(value)` with **no** `WeakMap`, even though `canonicalStringifyCached` already implements identity-keyed subtree memoization. Hypothesis: hash `canonicalStringifyCached(value)` with the same `farmbench-canonical-json-v${CANONICAL_VERSION}\0` domain prefix; unchanged child objects are not re-serialized.
-
-**Why bytes are unchanged**: `encode()` produces byte-identical output with or without the cache (source-verified at lines 98-99, 158); the cache only short-circuits repeat visits to the same object identity. **Precondition**: cached objects must stay immutable. `src/farmbench/runner/dispatcher.ts#createSession` (lines 374-385) mutates `run.state.extendedSystems` in place, so enabling the cache today could serve a stale subtree. H1 is blocked until that mutation is removed or the cache is explicitly invalidated.
-
-## H2 — Route `get_observation` through `cachedObservation`
-
-**Target**: `src/farmbench/tools/registry/observe.ts:310` → `buildObservation`.
-
-Hypothesis: call `cachedObservation(state, options)` instead. The cache is identity-keyed and bounded at 16 (source-verified), so a repeated read at the same state/options avoids a full observation build.
-
-**Why values are unchanged**: `cachedObservation` calls the same `buildObservation` on a miss and returns the identical object on a hit. The tool additionally adds `rumours` from `seededBriefingRumours`, which is deterministic by seed/day and must stay outside the cached payload (compute after the cached observation is spread).
-
-## H3 — Reuse per-draw suffix buffers in `drawUniform`
-
-**Target**: `src/farmbench/core/rng.ts#drawUniform` (lines 180-214).
-
-Hypothesis: replace the per-draw `new Uint8Array(prefix.length + 12 + …)` with a module-scoped scratch buffer plus explicit length, keeping the same `DataView` framing. This removes one allocation per draw. **Why values are unchanged**: the framed bytes are identical; blake2b input is unchanged. Lower priority than H1/H2 because the prefix cache already removes the dominant repeated work.
-
-## H4 — Do not tighten `runTick` validation
-
-`assertStateInvariants` on every tick is expensive but is a published determinality/comparability contract (`lat.md/simulation.md#Tick ordering`, `lat.md/invariants.md`). Hypothesis rejected: skipping validation would change failure semantics. No change proposed.
-
-## Ordering constraint
-
-None of H1-H3 may introduce concurrency. System order in `runTick` and key order in `encode()` (sorted via `compareCodeUnits`) stay fixed.
+## Rejected hypotheses
+Do not change draw counts, system order, hash domain prefixes, grid LOD semantics, or publish golden/reference artifacts to gain speed. Those would trade determinism for speed and are out of scope.

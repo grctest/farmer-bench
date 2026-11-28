@@ -1,16 +1,20 @@
-# Stage 1: Orientation
+# Stage 1: Orientation — The net-metering farmer
 
-Status: **Power state, outage flags and export credit quote observable.**
+**Stage verdict: works.** Power availability, outage flag and an export quote are observable before any decision; the export quote uses an 8c/kWh engine tariff.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/land-water.md#Farm utilities` describes on-farm power, outages and grid ties; `lat.md/enterprise-economics.md#Diversified enterprises` and `#Final energy settlement guards` describe any sale/credit path for produced power; `lat.md/marketing-channels.md#Direct channels` frames the public quote.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed 1 `get_power_status` returns `{power:null, available:true, generatorKw:0, generatorFuelL:0, autoTransfer:false, lowReserveNights:2, standaloneSurplus:null}` — the outage/generator state is a real read.
+- **runtime-probed:** `buildObservation` publishes `sales.energyExport = {exportMeterKwh:0, tariffCentsPerKwh:8, creditCents:0, digesterAnnualRevenueCents:200000, enablingTool:"settle_power_export"}`; `sell_power_export` with no meter reports `exportKwh:0, tariffCentsPerKwh:8, creditCents:0, enablingTool:"settle_energy_contracts"`.
+- **source-verified:** `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` assemble the slice; `src/farmbench/tools/registry/operations.ts#get_power_status` publishes the power read.
 
-## What the source shows
-- `src/farmbench/engine/observe-views.ts:1512-1565` publishes power seam; `:1052-1060` publishes `energyExport` with meter kWh, tariff, credit, enabling tool.
-- `src/farmbench/engine/observe.ts:1570-1577` declares the slice; `get_power_status` at `src/farmbench/tools/registry/operations.ts:1028`. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens54.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; tariff 8c/kWh published through observation and the sale quote
+- Source symbols inspected: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, `src/farmbench/tools/registry/operations.ts#get_power_status`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

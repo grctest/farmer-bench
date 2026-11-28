@@ -1,36 +1,41 @@
-# Stage 09 — Auction and neighbour competition (hill_quarter_160)
-**Stage verdict:** Partially functional
+# Stage 09 — Auction and neighbour competition (hill quarter 160 (`hill_quarter_160`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Trace reserve, soil multiplier, cap rate, commodity cycle, neighbour bids and anti-forgery.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `lease-engine.ts#leaseAuctionReserveCentsPerAcre` (691), `#neighbourAuctionBids` (742) and `#settleLeaseAuction` (809) are live via `land-auctions.ts:367` (source-verified).
-- `AUCTION_CAP_RATE=0.032`, `COMMODITY_CYCLE_MIN=0.6`, `COMMODITY_CYCLE_MAX=1.4` and `SOIL_RENT_MULTIPLIER` (A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82) are at lease-engine.ts:639-648 (source-verified).
-- `get_land_auctions` joins the catalog parcel's soil class and features to each lot (land-auctions.ts:164-207), so reserve and disclosure share one parcel identity (source-verified).
-- Agent bids are checked against the engine reserve and deterministic neighbour bids; sub-reserve bids return BELOW_RESERVE (lease-engine.ts:837-848) (source-verified).
+Verify the reserve/soil multiplier/commodity cycle and that a caller cannot forge a winning bid.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `lease-engine.ts#leaseAuctionReserveCentsPerAcre` (691-713), `SOIL_RENT_MULTIPLIER` A+1.12/A1.07/B+1.01/B0.96/C0.82 (644-649), `AUCTION_CAP_RATE=0.032` and commodity cycle 0.6–1.4 (640-642) are live (source-verified).
+- `#neighbourAuctionBids` (743,823) and `#settleLeaseAuction` are live; public `bid_on_land_auction` (`land-auctions.ts:234`) uses the engine reserve and refuses a below-reserve bid with a specific code (344-356) (source-verified).
+- Bid/cycle values are engine-derived; caller cannot forge a winning bid or below-reserve rent (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Reserve/multipliers | engine/lease-engine.ts:639-648,691 | source-verified | yes |
-| Public auction path | tools/registry/land-auctions.ts:367 | source-verified | yes |
+| Reserve + soil multiplier | engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre:691/#SOIL_RENT_MULTIPLIER:644 | source-verified | yes |
+| Public bid gate | tools/registry/land-auctions.ts#bid_on_land_auction:305-356 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Trace reserve, soil multiplier, cap rate, commodity cycle, neighbour bids and anti-forgery.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify the reserve/soil multiplier/commodity cycle and that a caller cannot forge a winning bid.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
-- F-04: Rotation-quality helper chain has no live caller
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+- None.
+
 ## Conclusion
-hill_quarter_160: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+hill quarter 160 (`hill_quarter_160`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

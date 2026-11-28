@@ -1,11 +1,27 @@
-# Stage 5 — Artifact wrapping
+# Stage 05: Artifact wrapping — is there a content-hashed reviewable artifact?
 
-Is `buildNightlyArtifact` called anywhere to produce a reviewable content-hashed artifact?
+Audit lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S]: no.** `src/farmbench/validity/nightly-harness.ts#buildNightlyArtifact:357-367` wraps a `BlockingReport` in `{schemaVersion:1, masterSeed, reportHash: canonicalHash(report), report}`. Caller grep across `src/`, `scripts/` and `tests/` found **zero** references to `buildNightlyArtifact` or `NightlyArtifact` beyond its declaration. `scripts/validity-gates.ts#runNightly:156-174` prints a hand-picked subset of the raw report (stage 3) and never hashes it. `lat.md/validity.md:17` describes the artifact as the reviewable wrapper, so the doc names a function with no live caller — a finding in its own right.
+## What works
 
-**What works [S].** The underlying `BlockingReport` already contains a domain-separated `seedSetHash` (`nightly-harness.ts:344`), so a hashable, deterministic artifact can be built without new data.
+`buildNightlyArtifact` (`nightly-harness.ts:357`) wraps the report with `schemaVersion:1` and `canonicalHash(report)`; `runNightly:192` builds it and `:233` prints it ([S]). Probe: `artifactKeys=[schemaVersion,masterSeed,reportHash,report]`, `reportHash=e5c0e927…` ([R], `nightly.json`).
 
-**Impact:** no content hash is available for comparing nightly runs across CI or for detecting silent drift in the sampled seed set/horizons; the script's stdout JSON is the only record.
+## What is broken or missing for an AI agent
 
-**Fix.** Call `buildNightlyArtifact(masterSeed, report)` in `scripts/validity-gates.ts#runNightly`, print that object, and write it to a committed `nightly/` evidence path; add `--check <artifact>` to compare `reportHash`.
+The artifact is printed to stdout only; no `--out` option writes it to disk, so a prior artifact for `--check` must be captured manually by an operator ([S]). No release command persists it ([S]).
+
+## How to fix it
+
+Add `--out <artifact.json>` to `runNightly`, commit a nightly profile artifact, and persist its `reportHash` in `dist/release.json` ([S]).
+
+## Evidence
+
+Probe artifact keys/hash ([R]); CLI usage text `:48-84` has no `--out` for nightly ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.

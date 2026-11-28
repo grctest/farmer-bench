@@ -1,17 +1,33 @@
-# Stage 6 — Quality of service and enabling-tool gates
+# Stage 6: Quality of service and enabling-tool gates
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **quality of service and enabling-tool gates** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Enabling gate | `machinery.ts:2858-2874` returns `ENABLING_TOOL_REQUIRED`/`spray_field` only when productId or rate is missing | source-verified |
+| Immediate effect | `WO-CONTRACTOR-SPRAY` `machinery.ts:2880-2908` → `applySprayWorkOrder` (ungated, SP-01) | source-verified |
+| Booked effect | `boundSprayApplication` `coop-system.ts:690-701` + Night forfeiture `:1109-1120` require a completed gated `spray_field` | source-verified |
+| Enabling | `ENABLING_TOOL_REQUIRED` at `machinery.ts:2079-2100` (plant/drill immediate) and `:2858-2874` (spray without product/rate) | source-verified |
+
+## Gate assessment
+
+Gate failure(s): SP-01 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Later `spray_field` enforces label/PHI/REI/applicator/weather gates | `tools/registry-work-orders.ts:1579-1683` (`checkStandardSprayBlocks` → `LABEL_VIOLATION`; `EXPIRED_STOCK`; applicator at activation) | source-verified | Present on booked path |
-| Hired crew does not waive them | `coop-system.ts:690-701` requires the completed gated `spray_field` order | source-verified | Present on booked path |
-| Immediate hire passes the same gates | `machinery.ts:2830-2864` → `crop-operations.ts#applySprayWorkOrder:965-1003` → `#applySprayWorkOrderCore:532-776` | source-verified | **No blocking gate** |
-| `ENABLING_TOOL_REQUIRED` names the exact next tool | `machinery.ts:2071-2086` (plant/drill), `2819-2828` (spray missing inputs) | source-verified | Not emitted for a valid immediate spray |
 
-## Trace
-`spray_field` derives `sprayLegalContextWithBuffer` and calls `checkStandardSprayBlocks` (`registry-work-orders.ts:1613,1645-1664`), returning `LABEL_VIOLATION` for legal-mirror cuts (PHI/REI/setbacks) and recording non-legal cuts as violations/warnings (`1665-1683`). Applicator certification is enforced at activation (`1604-1605`). The immediate contractor path constructs a `status:'complete'` synthetic order with `operatorId:'CONTRACTOR'` and calls `applySprayWorkOrder` directly (`machinery.ts:2835-2863`). `applySprayWorkOrderCore` applies efficacy modifiers (drift, scouting, sub-label resistance, pollinator efficacy factor `0.9` at `723-733`) and stamps REI (`749-753`), but never calls `checkStandardSprayBlocks`, never records a compliance violation, and never checks applicator certification. It consumes chemical inventory (`579-627`). Thus a caller can pay 900–2250¢/acre for an off-label, PHI-violating or uncertified application that the public `spray_field` tool would refuse (SP-01, High). The booked path remains correctly gated, so the defect is specifically the immediate path.
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Enabling gate | `machinery.ts:2858-2874` | source-verified |
+| Immediate effect | `WO-CONTRACTOR-SPRAY` | source-verified |
+| Booked effect | `boundSprayApplication` | source-verified |
+| Enabling | `ENABLING_TOOL_REQUIRED` | source-verified |
 
-## Verdict
-**Not functional as advertised** — the defining enabling-tool gate is bypassed by the immediate hire.
+## Findings raised by this stage
+
+SP-01

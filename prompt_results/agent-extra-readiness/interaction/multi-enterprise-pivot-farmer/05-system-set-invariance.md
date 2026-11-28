@@ -1,15 +1,18 @@
 # Stage 5 — System-set invariance
 
-Persona step: confirm the pivot does not change the tick-system set.
+**Status: PARTIAL.** Structurally invariant, but the equality check is caller-dependent.
+*Evidence: source-verified.*
 
-## Source-verified
+`src/farmbench/engine/tick.ts#assertSameSystemSet` (113-127) compares exact name sets and
+is invoked only when `expected !== undefined` (`runTick:87-89`).
+`src/farmbench/engine/facade.ts#endPhase` resolves `resolvedExpected` to
+`standardSystemNames(defaultOptions)` only when `systems === undefined` (300-302). A caller
+that supplies explicit systems still gets order validation (`validateSystemOrder`) but no
+set-equality check — so a pivot-driven divergent set would not throw on that path.
+`createStandardSystems` never reads active domains (systems.ts:165+), so the standard
+session cannot change its system set. Live chain:
+`phase-advance.ts` → `facade.ts#endPhase:317` → `runTick`. *source-verified.*
 
-`src/farmbench/engine/systems.ts#createStandardSystems` (165–230) builds systems from options (`events`, `animals`, `apiary`, `equipment`, `crops`, `grainHandling`, `competitors`, `supplyShocks`, run-config-derived hooks). It never reads `activeDomains` or `domainCapabilityMap`. `standardSystemNames` (144–162) mirrors those same conditionals. Consequently a pivot that adds herds/colonies/machines cannot add, drop or reorder TickSystem slots — the catalog options are fixed for the run.
-
-`src/farmbench/engine/tick.ts#assertSameSystemSet` (113–127) compares `systems.map(name)` to `expected` exactly (no subsets/extras) and is called from `runTick:87-89` whenever `expected` is supplied. `src/farmbench/engine/facade.ts#endPhase` supplies `expected` via `standardSystemNames(defaultOptions)` only when callers pass no explicit `systems` (300–302). `createRun` and `restoreRun` call `assertDomainCapabilities` (facade.ts:187, 247) and `endPhase` re-calls it on validated ticks (308) — so a misconfigured domain fails closed independently of the system set.
-
-## What works / what is broken
-
-- **Works**: system-set invariance is structurally guaranteed by construction; `assertSameSystemSet` is live with a real caller chain (`facade.ts#endPhase` → `tick.ts#runTick`).
-- **Broken / missing**: `assertSameSystemSet` is not invoked on a state diff at pivot time; it only compares the assembled system array against the expected array. If a caller supplies explicit `systems`, `expected` is undefined and the assertion is skipped (only `validateSystemOrder` runs). A mis-wired caller could pass a different set and bypass set invariance while still passing order validation.
-- **Fix**: in `facade.ts#endPhase`, derive `resolvedExpected` from `standardSystemNames(defaultOptions)` even when explicit `systems` are supplied (or require callers to pass `expected`), so set equality is enforced on every tick. Keep `assertDomainCapabilities` call as-is.
+**Fix:** compute `standardSystemNames(defaultOptions)` unconditionally in `endPhase` and
+pass it as `expected` by default even with explicit `systems`; keep an explicit opt-out
+sentinel for callers that intentionally run a reduced set.

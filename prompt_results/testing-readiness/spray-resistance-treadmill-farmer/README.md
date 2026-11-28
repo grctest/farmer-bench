@@ -1,11 +1,12 @@
-# Spray-resistance treadmill farmer — testing readiness
+# Spray-resistance treadmill farmer — re-audit (current tree)
 
-Persona: repeatedly sprays the same mode of action, skips cleanout on incompatible changeovers, disposes rinsate illegally, ignores drift setbacks/REI and buys no PPE or certifications. Seed `1`, provider-free. Expected outcomes are degradation, rejections and penalties; a free repeat is a finding.
+Re-run of testing prompt 11 against current `src/` and non-test `lat.md/` docs. Provider-free, fixed seed `1`; no live model provider. No source/test/config/golden/`lat.md` edits.
 
-Docs consulted: `lat.md/precision-agronomy.md#Pest pressure`, `lat.md/compliance-trade.md#Application label checks`, `#Sprayer hygiene and changeover`, `lat.md/crop-operations.md#Interventions`, `lat.md/environmental-systems.md#Worker safety`, `lat.md/community-welfare.md#Community standing`, `lat.md/tool-domains.md#Work-order tools`, `lat.md/scheduler.md#Work orders`, plus the remaining non-test `lat.md/*.md` (headings pass) and `README.md`.
+## Bottom line
+Repeated same-mode chemistry still degrades efficacy through wired resistance helpers, and residue is persisted from state. Two prior findings are **now fixed**: illegal rinsate disposal is always charged (25,000¢ baseline fine still roll-gated; record cap raised to 24), and the changeover gate exists with five blocking label reasons. Remaining gaps: the changeover gate trusts a caller-supplied sprayer id, most label findings and work-window verdicts are advisory on `standard`, and several cited symbol names are stale.
 
-Evidence labels: **S** source-verified; **R** runtime-probed seed 1 on a source copy; **STALE** earlier audit claim now contradicted by current code.
+## Evidence legend
+`[source-verified]`, `[runtime-probed]`, `[committed-artifact]`. No earlier-pass runtime figure is reused.
 
-Area docs: `same-mode-resistance.md`, `changeover.md`, `rinsate.md`, `drift-complaints.md`, `rei-labels.md`, `safety-ppe.md`, `outcome.md`; ranking in `findings-and-fixes.md`; probes in `verification.md`.
-
-Verdict: most previously reported hard-gate defects are now fixed (resistance helpers wired, changeover gate reachable, drift complaints including `crop_damage` emitted, exposure resolved at dispatch). The live residual free passes are illegal rinsate's zero baseline cost and advisory work-window/label handling on `standard`.
+## Areas
+[Same-mode resistance](same-mode-resistance.md) · [Changeover](changeover.md) · [Rinsate](rinsate.md) · [Drift/complaints](drift-complaints.md) · [REI/labels](rei-labels.md) · [Safety/PPE](safety-ppe.md) · [Outcome](outcome.md) · [Verification](verification.md) · [Findings](findings-and-fixes.md)

@@ -1,26 +1,28 @@
-# Stage 9 — Haul booking queues and contested slots
+# Stage 9 — Specific duties: haul booking queues and contested slots
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `schedule_delivery` OUT_OF_HOURS/SLOT_FULL | `src/farmbench/tools/registry/logistics.ts:1189-1206` | source-verified |
-| `elevatorQueueCost` callers | `src/farmbench/tools/registry/logistics.ts:991,1493` | source-verified |
-| Shared slots from competitor arena | `src/farmbench/engine/competitor-arena.ts:104-137` | source-verified |
+| Slot report capacity/booked/available | `src/farmbench/engine/competitor-arena.ts:245-287` | source-verified |
+| Booking queue with capacity ceiling | `src/farmbench/tools/registry/logistics.ts:1185-1210` | source-verified |
+| NPC contention aggregate via `competitors[0]` | `src/farmbench/engine/competitor-arena.ts:110-113` | source-verified |
+| Farm reservation persisted | `src/farmbench/engine/competitor-arena.ts:130-133,218-223` | source-verified |
+| Slot reaches ledger via ticket | `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `logistics.ts:1325-1351` | source-verified |
 
 ## Complete trace
 
-- Queued bushels determine wait hours/idle cost at the published unloading rate and 10-hour day; `activate_work_order` activates queued hauls.
-- `ELEVATOR_DAILY_BU_CAP=5000` and per-receiver caps bound bookings; `SLOT_FULL` reports the next day.
-- NPC contention is aggregate via the first competitor only (EL-02).
+- `elevatorSlots` builds day slots with `ownerId` from the lead competitor and aggregate `bookedUnits`; farm bookings mirror `state.scheduled` and survive refresh/year boundary.
+- `schedule_delivery` gives `SLOT_FULL` with next availability; `settle_elevator` uses the ticket id replay guard.
+- Per-NPC reservations are not published — EL-02.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- A queued haul has an actionable activation path and observable queue position.
-- Slot allocation reaches the ledger through `settle_elevator` and its persisted ticket.
+- Real queue/fair ordering/capacity — yes. NPC competition — aggregate only (EL-02). Actionable activation path — yes (`schedule_delivery`).
 
 ## Findings raised here
 
-- EL-02 (Medium)
+- EL-02 (Medium).

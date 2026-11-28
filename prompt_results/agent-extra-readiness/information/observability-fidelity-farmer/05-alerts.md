@@ -1,18 +1,15 @@
 # Stage 5 — Alerts
 
-Do alerts leak fidelity-derived values or hidden canonical truth?
+**Question:** do alerts leak fidelity-derived values or hidden canonical truth?
 
 ## What works
 
-- `ambiguousAlerts` (`src/farmbench/runner/observability.ts:163-178`) adds one clearly-labelled medium-severity alert under `noisy`, seeded by `unitDraw`; it does not fabricate canonical events. **[source-verified]**
-- `delayed` filters alerts by `expiresAtTick <= observation.tick` (`observability.ts:224-228`); `missing` may drop alert records (`MISSING_RECORD_KEYS` includes `'alerts'`, line 297). Both are presentation-layer omissions. **[source-verified]**
-- `alertRanking`/`selectPromptAlerts` (`src/farmbench/providers/prompt.ts:391-395`) only deduplicates/ranks for display. **[source-verified]**
+- Alerts originate from `src/farmbench/engine/observe-alerts.ts` on canonical state; the engine cannot import the observability layer, so no fidelity-derived value reaches alert construction. `applyObservability` only removes/dims alerts in the projected prompt view (`lat.md/providers.md#Fidelity and perturbation`: `delayed` keeps only expired alerts; `noisy` may add an ambiguous alert). **[source-verified]**
 
 ## What is broken / missing
 
-- No fidelity-derived value is written into canonical notices: `lettersAlerts` and other alert producers read state and return views (`src/farmbench/engine/letters.ts:433`, `observe-views.ts:2884`); the reverse import is forbidden by the architecture gate. **[source-verified]**
-- A `noisy` ambiguous alert can be mistaken for a real farm event by a text-only agent unless it reads the `observability.notes` field. **[source-verified]**
+- Alerts *in read payloads* pass through the same `projectValue` path as other read data (Stage 4), so an alert array under a `MISSING_RECORD_KEYS` key can be thinned at `missing`. That is view perturbation, not canonical leakage; no hidden canonical truth is revealed. **[source-verified]**
 
-## Fix
+## How to fix
 
-Prefix the ambiguous alert id/message with `observability:` (currently only the id is namespaced) and include `enablingTool: 'scout_field_visit'` as the doc promises for a confirm step.
+- None for canonical leakage. If exact alert parity is required, apply F1's fix (remove read-payload projection).

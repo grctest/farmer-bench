@@ -1,35 +1,98 @@
 # Verification — maintenance-shop farmer
 
-## What was run
+**Re-run metadata:** 2026-11-28; current source commit `b22a8a34`. The previous v6 deliverables were committed at `265dcc16`. All 10 deliverable files in this folder were replaced in this re-run. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; reference-year statements are **committed-artifact**/**historical**.
+## Documents read (committed-artifact)
 
-## Source-verified checks
+- `lat.md/machinery-labor.md`
+- `lat.md/scheduler.md`
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/scoring.md`
+- `lat.md/tool-catalog.md`
+- `lat.md/tool-plumbing.md`
+- `lat.md/tools.md`
+- `lat.md/tool-domains.md`
+- `lat.md/navigation.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- `lat.md/state-model.md`
+- `lat.md/architecture.md`
+- `lat.md/weather.md`
+- `lat.md/invariants.md`
+- `README.md`
+- `CHANGELOG.md`
+- `docs/reference/scripted-year-baseline.json` (lens-id check)
 
-| Check | Result | Citation |
-|---|---|---|
-| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
-| Dispatcher validation, alias normalization, idempotency, seed threading | Pass | `src/farmbench/runner/dispatcher.ts:832,915,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
-| Shop tool names registered once | Pass | `tools/registry/{shop,machinery,machinery-repair,machinery-logistics}.ts` |
-| Parts authority, integer qty, lead days, caps, cash gates | Pass | `src/farmbench/engine/shop.ts:124-182` |
-| Maintenance countdown exposed | Pass | `src/farmbench/engine/shop.ts:196-214` |
-| Night service / wear / breakdown loop has live caller | Pass | `src/farmbench/engine/machinery-system.ts:217`; `machinery.ts:266,340,578,923` |
-| Resale recomputation has limited caller; event damage bypasses it | Fail (defect) | `machinery.ts:453`; `machinery-configure.ts:558`; `events.ts:507` |
-| Upkeep debt hidden in standard ruleset | Fail (defect) | `tools/registry/finance.ts:660-715` |
-| Shop bay hours fixed | Fail (defect) | `engine/shop.ts:35` |
-| Shop counterfactual lane | Fail | `lifecycle-drivers-environmental.ts:1589` |
+## Source modules read or symbol-inspected (source-verified)
 
-## Symbol status (stale / absent — recorded as findings)
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
+- `#availableToolsForState`
+- `#exportToolSchemas`
+- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+- `src/farmbench/runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/shop.ts#shopToolEntries`
+- `src/farmbench/engine/shop.ts#orderParts:124`
+- `#onHandParts:182`
+- `#maintenanceDue:204`
+- `#openRepairJob:233`
+- `#completeRepairJob:330`
+- `#DEFAULT_SHOP_BAY_HOURS:35`
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays`
+- `#readyTickAfterDays`
+- `#machineMaintenanceCostCents:223`
+- `#applyMachineWear:232`
+- `#breakdownHazard:266`
+- `#rollBreakdown:340`
+- `#fullConditionValueCents:395`
+- `#withRecomputedResale:453`
+- `#machineGrounded:578`
+- `#repairQuoteCents:855`
+- `#dealerRepairQuoteCents`
+- `#machineSaleQuoteCents`
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+- `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
+- `#applyMachineOdometer:1501`
+- `#applyMachineLayUp:1582`
+- `#MACHINE_LAY_UP_NOTICE:1499`
+- `#machineryNeglectUpliftWithLedger`
+- `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents`
+- `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`
+- `src/farmbench/tools/registry/finance.ts#get_upkeep:660`
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/shop.ts#shopAlerts`
+- `src/farmbench/engine/events.ts:519`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
 
-| Prompt-cited symbol | Current status |
-|---|---|
-| `src/farmbench/engine/machinery.ts#repairQuoteCents` | **Absent**. Current: `dealerRepairQuoteCents` (machinery.ts:875), `machineSaleQuoteCents` (:1511) |
-| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | **Absent**. `realism_v1` deferral math in `machinery.ts#machineryNeglectUpliftWithLedger:1743` |
-| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | **Absent**. Lay-up notice present as `MACHINE_LAY_UP_NOTICE` at `machinery-system.ts:1458` |
-| `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown`, `#machineGrounded` | Present at :266, :340, :578 (prompt path correct) |
-| `src/farmbench/engine/shop.ts#DEFAULT_SHOP_BAY_HOURS` | Present at :35 |
+## Method
 
-## Limitations
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) → `providerVisibleTools` (:736) / `exportToolSchemas` (:802) → `availableToolsForState` (:714) → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Direct source reads only.
+Each prior finding's exact symbol was re-opened; helper callers were searched directly to distinguish live seams from advisory-only helpers. The 2026-11-28 commits `d65e9624` and `b22a8a34` were diffed to attribute recent fixes; none of the open findings below was resolved by those two commits.
 
-- A source-only audit can establish a stale resale basis or hidden debt; it cannot establish that a dispatcher run reaches terminal state profitably.
-- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.
+## Evidence classes used
+
+Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+
+## Re-status of prior findings
+
+- MSH-10 — STILL OPEN (source-verified + committed-artifact). `lifecycle-drivers-environmental.ts:1589` re-read after the 2026-11-28 commits; no shop lane exists.
+- MSH-12 — STILL OPEN (source-verified). `events.ts:519` still writes raw `condition: 0`; no `withRecomputedResale` import/caller in that path.
+- MSH-06 — STILL OPEN (source-verified). `finance.ts:682` still gates `debtByCategory` on `realism_v1`.
+- MSH-08 — STILL OPEN (source-verified). `shop.ts:35` still fixes bay hours at 16 with no upgrade seam.
+- MSH-13 — RESOLVED (re-verified). Symbols now exist; prior 'absent' status is historical.
+- MSH-05 — CLOSED (re-verified). `maintenanceDue` (`shop.ts:204`) exposes `hoursUntilService`/`dueInHours`.
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script, CLI or live provider was run.
+- Generic `marketLens`/`herdLens` counterfactuals price a field, not this persona's decision; they cannot establish persona viability.
+
+## Caveat
+
+Source snapshot only. Other agents may edit source in parallel. A source-only audit can establish a defect or an impossibility but cannot assert that a dispatcher path succeeds or that the persona is profitable on a fixed seed.

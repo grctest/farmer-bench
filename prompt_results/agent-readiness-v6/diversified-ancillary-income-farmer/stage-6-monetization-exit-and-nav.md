@@ -1,48 +1,48 @@
 # Stage 6 — Monetization, exit and NAV
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional** (F18-01, Medium). Evidence: **source-verified**.
 
 ## Scope
 
-Revenue paths, `retire_enterprise`, structures, decommission/disposal proceeds, obligations, both NAV bases, no cash+receivable double count.
+Reconcile every revenue path, `retire_enterprise`, structures, decommission/disposal proceeds, obligations and both NAV bases; land-enterprise payments not double-counted as cash plus receivables.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | Revenue paths, `retire_enterprise`, structures, decommission/disposal proceeds, obligations, both NAV bases, no cash+receivable double count. | source-verified |
-| Reachable | `retire_enterprise` (diversification.ts:621) with livestock/apiary/energy/digester branches. | source-verified |
-| Executed | Valid targets are enumerated in the rejection data; repeated retirement returns `NOT_FOUND`. | source-verified |
-| Effective | Digester branch posts disposal proceeds; energy branch pays part of the decommission payable and reports the unpaid remainder. | source-verified |
-| Observable/recoverable | Unpaid decommission is reported in the result but not carried as a state liability (F18-01). | source-verified |
-| Settled/durable | Cash/other-income post once; land-enterprise payments enter NAV once through cash (source-verified). | source-verified |
-| Repeatable/economical | Retire a digester with positive proceeds; assert structure removal, one cash posting and clean NAV. / Retire energy with zero cash; assert the unpaid decommission obligation remains visible (F18-01). | source-verified |
+| Exposed | retirement and sale tools registered once. | source-verified |
+| Reachable | Enterprise presence and cash prerequisites. | source-verified |
+| Executed | `diversification.ts#retire_enterprise` clears assets and posts available decommission payment. | source-verified |
+| Effective | Energy exit clears sites while a payable may remain unpaid (F18-01). | source-verified |
+| Observable/recoverable | `unpaidDecommissionCents` reported in result data only. | source-verified |
+| Settled/durable | Payable can persist after site removal; state-derived liability readout becomes zero (F18-01). | source-verified |
+| Repeatable/economical | Repeat retirement `NOT_FOUND`; NAV may drop the residual obligation. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** Revenue paths, `retire_enterprise`, structures, decommission/disposal proceeds, obligations, both NAV bases, no cash+receivable double count.
-- **Registration and availability predicate:** `retire_enterprise` (diversification.ts:621) with livestock/apiary/energy/digester branches.
-- **Handler:** Valid targets are enumerated in the rejection data; repeated retirement returns `NOT_FOUND`.
-- **Engine mutation:** Digester branch posts disposal proceeds; energy branch pays part of the decommission payable and reports the unpaid remainder.
-- **Scheduler / Night caller:** No Night settlement for retirement; it is synchronous.
-- **Persisted state and invariants:** `assertDiversifiedState` validates remaining sites/digesters; NAV excludes removed structures.
-- **Observation / alert:** Unpaid decommission is reported in the result but not carried as a state liability (F18-01).
-- **Ledger / NAV / settlement:** Cash/other-income post once; land-enterprise payments enter NAV once through cash (source-verified).
+- **Public tool / action and schema:** `retire_enterprise target=energy/digester/livestock/apiary`, sale/settlement tools.
+- **Registration and availability predicate:** `diversificationToolEntries:621-815`; enterprise presence.
+- **Handler:** Energy branch pays payable up to cash, removes structures and clears `energySites` (734-737); reports `unpaidDecommissionCents` (745).
+- **Engine mutation:** `diversifiedDecommissionLiabilityCents(state)` becomes zero after site removal; ledger payable may remain.
+- **Scheduler / Night caller:** None at retirement.
+- **Persisted state and invariants:** `assertDiversifiedState`; `accountBalanceCents` for payable.
+- **Observation / alert:** `unpaidDecommissionCents` in data; no state field/NAV bucket.
+- **Ledger / NAV / settlement:** `postLedgerEntry` posts cash paid; residual obligation not in NAV (F18-01).
 
-Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries; src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents; src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents; src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState.
+Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:675-747; src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents:397 / #diversifiedDisposalProceedsCents; src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket.
 
 ## Positive path
 
-Retire a digester with positive proceeds; assert structure removal, one cash posting and clean NAV.
+Retire an energy site with enough cash; assert payable and state readout reach zero and NAV reconciles.
 
 ## Negative / guard path
 
-Retire energy with zero cash; assert the unpaid decommission obligation remains visible (F18-01).
+Retire with zero cash; assert the residual decommission liability remains observable and in NAV (currently it does not — F18-01).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+F18-01. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `diversification.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

@@ -1,25 +1,18 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — macro-coupling farmer
 
-WORKS: commodity move and adjusted input quotes are surfaced together by get_input_market..
+**Status: WORKS for co-visibility; calibration baseline is not disclosed.**
 
 ## What works
+- `get_input_market` (`tools/registry/markets.ts:1453-1501`) calls `inputMarketQuote` per product with `commodityMovePct` derived from `state.market.pricesCents['corn']` vs `priceProfiles['corn'].basePriceCents`, and returns `commodityMovePct`, `unitPriceCents`, `priceMultiplier`, `shockIds` beside the active shocks. The agent can see commodity moves and input quotes together. (**source-verified**)
+- `get_futures_curve` (`tools/registry/quotes.ts:147-210`) and spot quote tools expose the engine close used as the reference. (**source-verified**)
+- Design anchor: `lat.md/enterprise-economics.md` (macro price coupling moves input quotes and margins).
 
-- `get_input_market` computes `commodityMove` from `marketRef.pricesCents["corn"]` and `priceProfiles["corn"].basePriceCents` and passes it into every product quote (`src/farmbench/tools/registry/markets.ts:1466-1496`); each quote reports `commodityMovePct` and `unitPriceCents` (`market-input-quote.ts:111-143`).
-- `buildObservation` exposes market prices and buyer terms (`src/farmbench/engine/observe.ts:2280`, `src/farmbench/engine/observe-views.ts:713`).
+## Broken / missing
+- The calibrated FSA baseline (`FSA_CALIBRATED_REFERENCE_CENTS.corn = 442`) is not shown beside the quote; the coupling uses the market profile base (500 fallback / catalog base). The agent cannot tell which baseline an adjustment is measured from. (**source-verified**)
+- `priceShockEvents` is reported as a flag but the read quote omits the seeded 20%/25% supplier re-quote (stage 6). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- No quote reports an energy move or the betas actually applied, so an agent cannot tell that diesel/chemical quotes are only half-coupled.
-- FSA calibrated reference (442c corn) is not shown alongside the catalog profile base (500c fallback / 460c catalog), so the baseline is ambiguous.
-
-## How to fix
-
-- Return `energyMovePct`, `appliedBetas` and `referenceBaseCents` per quote; name the FSA reference explicitly if used.
+## Fix
+- Include `commodityReferenceBaseCents`, `commodityMovePct`, `betaCommodity`, `betaEnergy` and the applied baseline source in each quote.
 
 ## Evidence
-
-- Source-verified: `markets.ts:1466-1496`; `market-input-quote.ts:111-143`; `calibrated-finance.ts:281-286`.
-
-Lens: Beta pass-through from commodity prices into input quotes, with a hard-coded zero energy leg.
-
-Persona: Seed-1 agent tracking corn moves, reading beta-adjusted input quotes and deciding when selling still nets a profit after coupled input costs.
+- `tools/registry/markets.ts#get_input_market` → `tools/registry/market-input-quote.ts#inputMarketQuote` → `engine/input-market.ts#commodityReferenceMovePct`, `#macroAdjustedUnitPriceCents`.

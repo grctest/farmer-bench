@@ -1,40 +1,35 @@
-# Stage 3 — Skills, certifications and training
+# Stage 3 — Skills Certifications And Training
 
-**Stage verdict: Partially functional.** `workerSkillFactor` scales field-sensitive settlement and `trainWorker` raises skill by +0.1 with a real cost; certifications exist but field chores require none, so the skill floor is the only gate.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | `train_worker` and `manage_workforce` certify exposed once (source-verified) |
-| Reachable | PASS | Cash and employed worker required (source-verified) |
-| Executed | PASS | `trainWorker` raises skill; `attemptCertification` charges 6000 (source-verified) |
-| Effective | PASS | `workerSkillFactor` applies skill/performance/fatigue (source-verified) |
-| Observable | PASS | `get_worker_performance` and status expose skill (source-verified) |
-| Settled | PARTIAL | Training cost posted; certification grants skill on pass (source-verified) |
-| Repeatable | PASS | Skill persisted on `WorkerState` (source-verified) |
+| Exposed | PASS | `manage_workforce`/`trainWorker` exposed |
+| Reachable | PASS | skill>=0.8 clears ramp |
+| Executed | PASS | train persists +0.1 skill |
+| Effective | PARTIAL | No field specialty/cert gate |
+| Observable/recoverable | PASS | Skill/ramp observable |
+| Settled/durable | PASS | Skill gain persists |
+| Repeatable/economical | PARTIAL | Field work needs skill only |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `workerSkillFactor` uses seam performance, skill bonus, fatigue debit | `src/farmbench/engine/workforce.ts:1114-1132` | source-verified |
-| `trainWorker` +0.1 skill, no certs | `src/farmbench/engine/labour-management.ts:514-540` | source-verified |
-| `CERT_EXAM_COST_CENTS=6000`, base pass 0.7, cap 12, cooldown 7d | `src/farmbench/engine/workforce.ts:48-51` | source-verified |
-| `CERT_EXAM_IDS` include sprayer_applicator/wps_handler/cdl etc. | `src/farmbench/engine/workforce.ts:1104-1111` | source-verified |
-| Field chores need no certification (only spray does) | `src/farmbench/engine/task-assignments.ts:55-135` | source-verified |
+| `FIELD_WORK_MIN_SKILL=0.5` shared by scheduler and chore gating | `src/farmbench/engine/labour-ramp.ts:13; src/farmbench/engine/scheduler/index.ts:231,328` | source-verified |
+| `ONBOARDING_RAMP_DAYS=14`, `ONBOARDING_HOURS_MULTIPLIER=1.25`, +2 in peak phases; skipped at skill>=0.8 | `src/farmbench/engine/labour-ramp.ts:5,20-30,54-95` | source-verified |
+| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `train_worker` in `laborTrainingToolEntries`; `manage_workforce` action `certify`. _[source-verified]_
-- **Handler.** `trainWorker` charges session cost and persists `training.daysCompleted`; `attemptCertification` posts exam fee and grants skill+cert on seeded pass. _[source-verified]_
-- **Engine mutation.** `WorkerState.skill` and `.certifications`, `.training` updated; seam `certAttempts`/`nextAttemptDay` persisted. _[source-verified]_
-- **Scheduler / Night.** `operatorQualifiedForOperation` reads `worker.skill` against `FIELD_WORK_MIN_SKILL` and specialty floors. _[source-verified]_
-- **Observation.** `manage_workforce` action `status` reports skill and `certAttempts`. _[source-verified]_
-- **Ledger / NAV.** Exam fee and training fee posted via `postLedgerEntry`. _[source-verified]_
-- **Exact symbols.** `trainWorker`, `workerSkillFactor`, `attemptCertification`, `CERT_EXAM_IDS`, `WORKER_SPECIALTIES`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `manage_workforce` (src/farmbench/tools/registry/workforce.ts:33-37); `trainWorker` (src/farmbench/engine/labour-management.ts:514). _[source-verified]_
+- **Handler.** Specialty assignment checks `WORKER_SPECIALTIES[].minSkill` and writes `src/farmbench/engine/workforce.ts:930-950`. _[source-verified]_
+- **Engine mutation.** Training skill gain/cost persisted (src/farmbench/engine/labour-management.ts:514+); `workerSkillFactor` (src/farmbench/engine/workforce.ts:1114). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Field skill and training are live; the prompt's implication that `WORKER_SPECIALTIES`/`CERT_EXAM_IDS` gate field work is only true for specialties' skill floor, not for any field-specific certification. See FW-03.
+Skill floor and paid training are live; no field chore consumes a specialty or certification (FW-03).

@@ -1,25 +1,27 @@
-# Stage 7 — Food safety and traceability
+# Stage 7 — Safety, food-safety and traceability
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `lotConsumptionBlock` | `src/farmbench/engine/food-safety.ts` | source-verified |
-| Specific refusal codes | `src/farmbench/engine/community.ts:310-316` | source-verified |
+| `lotConsumptionBlock` gate on donation lot | `src/farmbench/tools/registry/community.ts:1266-1279` | source-verified |
+| `neighbourSaleBlock` residue/trace gates | `src/farmbench/engine/community.ts:325-379` | source-verified |
+| `chainAuditReport` traceability | `src/farmbench/engine/chain-audit.ts` | source-verified |
+| Specific enabling tools on rejection | `src/farmbench/engine/food-safety.ts`, `community.ts:325-379` | source-verified |
 
 ## Complete trace
 
-- Hold, withdrawal, residue, traceability and soundness are read from the actual lot, not a caller label.
-- Violations return specific codes with enabling tools (`record_chain_audit`, `manage_storage`, withdrawal wait).
-- Lot status and donation records are observable through `get_community`/`buildObservation`.
+- Product donation requires sound, traceable, non-residue-held lot; honey/finished goods use withdrawal/traceability gates; rejection codes name the enabling tool (`record_chain_audit`, `dry_batch`, etc.).
+- Gates are evaluated from persisted state after lot resolution, so a caller cannot swap in a sound label.
+- Safety failure does not improve standing — `commitDonation` not reached.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- A residue-held or untraceable lot cannot be donated.
-- A violated gate is non-destructive with a recovery path.
+- Unsafe/untraceable lot cannot be donated — yes. Observable before donation — via `get_community`/lot status. Non-destructive rejection — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

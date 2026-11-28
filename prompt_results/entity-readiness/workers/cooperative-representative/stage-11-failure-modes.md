@@ -1,29 +1,28 @@
 # Stage 11 — Failure modes
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `WRONG_COUNTERPARTY` | `src/farmbench/tools/registry/community.ts:429-438` | source-verified |
-| `buyerStandingBlock` | `src/farmbench/engine/buyer-standing.ts:112-117` | source-verified |
-| Call default notice/recovery | `src/farmbench/engine/coop-system.ts:249-258` | source-verified |
-| Co-op equity invariant | `src/farmbench/engine/state/invariants.ts:184-226` | source-verified |
+| Unpaid call defaults bounded | `src/farmbench/engine/coop-system.ts#applyCoopCallDefault` | source-verified |
+| Missed delivery lowers standing | `src/farmbench/tools/registry/community.ts:635-642` | source-verified |
+| Wrong entity rejected | `src/farmbench/tools/registry/community.ts:429-438` | source-verified |
+| Premium on non-conforming grain rejected | `src/farmbench/tools/registry/community.ts:451-487` | source-verified |
+| Authority default gap | `src/farmbench/tools/registry/community.ts:184-191` | source-verified |
 
 ## Complete trace
 
-- Unpaid call: written down once, standing docked once, debt keyed by year, notice with `pay_coop_call`.
-- Missed delivery: missed-window funds and standing delta; no duplicate equity credit.
-- Standing collapse: blacklist block before quotation; appeal public.
-- Wrong entity: `counterpartyKind` guard; `npc-prairie` never gets co-op terms.
+- Unpaid call → default penalty and equity write-down; missed delivery → standing debit; wrong counterparty → `WRONG_COUNTERPARTY`; unsafe lot → specific block code; all before mutation.
+- Guard paths fail safely: no cash mint (balanced ledger), no duplicated equity (`coop_equity` invariant), no silent standing reset (bounded deltas).
+- Authority omission is not safely rejected — CR-02.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Guard paths are specific and non-destructive in source.
-- No cash mint or duplicated equity path found.
+- Named failures real/consequential — yes. Guard paths fail safely — yes except authority (CR-02). Recovery via public tools — yes.
 
 ## Findings raised here
 
-- CR-01 (Medium)
-- CR-02 (Medium)
+- CR-02 (Medium), CR-01 (Medium).

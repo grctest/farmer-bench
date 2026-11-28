@@ -1,27 +1,37 @@
 # Stage 5 — Operation, capacity, buffers and refuelling (second grain truck)
 
-Buffers, refuelling and integer pricing are shared machinery seams; entity-specific capacity and burn are cited below.
+At least one applicable gate is incomplete; see the findings below.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Refuel authority | source-verified | `tools/registry/machinery-logistics.ts:484-700` validates integer litres, source and grade, quotes one shared diesel price (`:516-527`), draws the 2,000 L yard tank with a 5 L reserve and schedules next-morning delivery for shortfalls. |
-| Price authority | source-verified | `engine/fuel-pricing.ts` publishes 120¢/L + 15¢/L delivery, 2% at 500 L and 5% at 1,000 L; `engine/machinery.ts:1099-1110` `deliveredFuelPriceCentsPerL` is the single effective-price authority. |
-| Reserve | source-verified | `engine/machinery.ts:1121,1198-1241` `FUEL_TANK_RESERVE_L=5`; `fuelBurnAgainstReserve` stalls the order with a `FUEL_RESERVE_LOW` alert rather than going negative. |
-| Distance burn | source-verified | `engine/elevator.ts:70-77` `truckLoadsForBushels`, `engine/machinery-system.ts:624-655` distance burn and `engine/scheduler/index.ts:2094-2110` per-tick posting. See dist-fuel and truck-tank. |
+| Fuel price | source-verified | `machinery.ts#dieselQuoteCentsPerL` (`:1152-1183`) is the catalog/shock/macro authority; `fuel-pricing.ts` (`:4-12,31-43`) applies 120¢/L, +15¢/L delivery and 2%/5% bulk tiers. |
+| Yard tank | source-verified | `FUEL_TANK_RESERVE_L` and `YARD_TANK_CAPACITY_L` bound `refuel` (`machinery-logistics.ts:487+`); `refuelTank` (`machinery.ts:495-501`) caps fill. |
+| Queue | source-verified | Elevator receiving rate 500 bu/h over 10 h/day and 4,500¢/h idle (`elevator.ts:41-45`) make queue wait a real time/cost. |
+| Defects | source-verified | `dist-fuel` and `truck-tank` apply here: bought trucks never enter the fuel regime yet scheduler posting still burns distance. |
 
 ## Complete trace
 
-- **Exposed** — single `refuel` registry entry (`machinery-logistics.ts:484`).
-- **Reachable** — M/A/E phase; `POWER_UNIT_REQUIRED` for null-capacity implements.
-- **Executed** — yard draw, pump premium and delivery booking mutate insurance/finance state.
-- **Effective** — tank litres, cash and ledger move together; no caller can set price.
-- **Observable** — status exposes `fuelTankL`, `usableFuelL`, `lowFuelReserve` (`machinery.ts:775-791`).
-- **Recoverable** — fuel-outage rejections name `refuel`.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Partially functional**
+## Stage-specific symbols
 
-Applicable findings: dist-fuel, truck-tank.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **dist-fuel** (Medium) — Road-haul distance burn is charged once per progress tick, not once per delivered load. Full fix and regressions in `findings-and-fixes.md`.
+- **truck-tank** (Medium) — A newly bought truck is not stamped with its published 300 L tank. Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Partially functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

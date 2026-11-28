@@ -1,13 +1,19 @@
 # Stage 3 — Artifact read
 
-**Verdict: FAIL.** The committed artifact is read, but not validated as a typed/hashed record.
+The committed artifact must be parsed and validated, not trusted.
 
-**Doc intent.** Prompt: "is the committed artifact parsed and validated rather than trusted?"
+## What works
 
-**Source-verified.** `readReferenceArtifact` (`scripts/reference-year-common.ts:62-67`) is exactly `JSON.parse(readFileSync(REFERENCE_OUTPUT, 'utf8')) as Record<string, unknown>` — a cast, no schema check, no hash check, no enum narrowing. `check-reference-year.ts:28` calls it and `:32-45` checks `kind`, `years`, and that `attempts` is an array of expected length. Downstream comparisons (`:74-95,122-218`) catch drift in consumed fields, but a field the checker never reads could be tampered with silently, and a wrong type produces a generic `"drift"` message rather than a typed validation error. The repository has a suitable validator (`decodeJsonArtifact` / `PersistedDataError` in `src/farmbench/persistence/persisted-json.ts`), but it is not used here.
+`readReferenceArtifact` (`reference-year-common.ts:62-67`) parses `docs/reference/scripted-year-baseline.json`; `check-reference-year.ts:28-45` validates `kind` and `years`, `:40-45` validates the attempt array, `:122-150` validates `scenarioSeed`/`mechanicBands`, `:152-193` validates `mechanicScenarios`, `:195-218` validates all 120 lens counterfactuals.
 
-**Runtime-probed.** Not run (bun absent). This finding is source-verified.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Trust boundary is weaker than documented: honesty relies on the checker's field coverage, not on artifact integrity.
+[runtime-probed] the check rejected stale values rather than trusting the file: it reported 5 concrete drift problems and exited 1. `PUBLISHED_PROFITABILITY_FLOOR_CENTS=1` (`:21`) is a flag-consistency rule, not an unprofitable-year rejection.
 
-**Fix.** Validate the parsed object (kind, attempts shape, numeric types, `profitable` boolean) and verify a canonical artifact hash before comparisons (F-03-03).
+## How to fix it
+
+Keep the validation. Add a schema-version check on the artifact so a shape change fails with a typed error instead of scattered missing-field messages.
+
+## Evidence
+
+[runtime-probed] reference check output. [source-verified] `check-reference-year.ts:28-218`.

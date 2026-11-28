@@ -1,29 +1,49 @@
-# Stage 5 — Management practices (cut_flowers)
+# Stage 5 — Management practices: best and worst
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify crop-scoped cutter enforcement and recoverable blocks.
 
-Scoped flower cutter, seedbed, calibration, recovery.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `start_work_order` → harvest |
+| Registration + availability predicate | work-order registry; machine capability |
+| Handler | scheduler/machine-capability.ts:652-690; application-constraints.ts#flowerHarvestHeaderAllowed:1300 |
+| Engine mutation | Field/work-order/machine state mutate |
+| Scheduler / Night caller | Scheduler binds flower cutter + crew or queues |
+| Persisted state + invariants | Machine inventory, labour hours |
+| Observation / alert | Rejection codes + enablingTool |
+| Ledger / NAV settlement | Labour/custom costs post |
+| Exact source symbols | machine-capability.ts:652-690; scheduler/capacity.ts:97-113 (hand-cut crew) |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Flower cutter scope | source-verified | catalog/data/equipment.json:741-759 crop_scope [cut_flowers, sunflower_flowers] | work-order activation | generic mower/combine rejected for flower cut |
-| Blocked work | source-verified | runner/dispatcher.ts#invokeTool enablingTool codes | tool handlers | non-destructive |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Flower cutter enforced as crop-scoped | machine-capability.ts:652-690 | source-verified | PASS |
+| 2 | Crew hours are a capacity input | scheduler/capacity.ts:97-113 | source-verified | PASS |
+| 3 | Blocked work stays recoverable | work-order queue paths | source-verified | PASS |
+| 4 | Immediate cooling required before booking | crop-completion.ts:1326-1385 | source-verified | GAP — CF-04 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No named `flower_cut` operation in WORK_ORDER_OPERATIONS; cuts use the harvest operation + crop-completion branch.
+- **CF-04 (Medium, open)** — Post-cut cooling is not a hard gate before the lot is booked
+
+## Stage verdict
+
+Stage 5 verdict: cutter/crew gates live; cooling gate missing (CF-04).

@@ -1,24 +1,17 @@
-# Stage 2 — Order placement
+# Stage 2 — Order placement — limit-order-price-provenance farmer
 
-WORKS as designed: intent only, no cash at placement..
+**Status: WORKS — intent is recorded; no cash at placement is correct.**
 
 ## What works
+- `place_limit_order` (`tools/registry/markets.ts:308-355`) validates bushel-only crops/lots, builds a `kind:'limit_order'` scheduled item with `amountCents` (the crossing threshold from `priceCents`), `expiresDay`, `productId`, `quantity`, `inventoryLotId`, and returns `status:'resting'`, `fillsAt:'night_close'`, `cashEffectCents:0`. The no-cash-at-placement behavior is deliberate because fill happens at the Night close. (**source-verified**)
+- Caller price is only a threshold; execution uses the engine quote (stage 6). (**source-verified**)
 
-- The handler validates bushel-only crop/lot, stores a `limit_order` scheduled item with `amountCents = priceCents`, due day and optional lot/product/quantity, and returns `status:"resting", fillSimulated:false, fillsAt:"night_close", cashEffectCents:0` (`tools/registry/markets.ts:308-354`).
+## Broken / missing
+- `expiresDay` defaults to `state.clock.day` (`:335`), so an omitted expiry produces an immediately-due order that can only fill on that evening's close. (**source-verified**)
+- No stop variant is accepted. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `priceCents` is caller-supplied; it is a threshold, not an execution price, but the schema does not say so.
-- `expiresDay` defaults to the current day (`markets.ts registry:335`), so an omitted expiry produces an immediately-due order rather than a durable resting order.
-
-## How to fix
-
-- Rename the field to `limitCents` in documentation and default expiry to a published horizon (e.g. +7 days).
+## Fix
+- Default expiry to a published multi-day horizon (e.g. 7 days) and add an explicit `orderType:'limit'|'stop'` with a documented trigger.
 
 ## Evidence
-
-- Source-verified: `tools/registry/markets.ts:308-354`.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `tools/registry/markets.ts#place_limit_order`; `engine/market-system.ts#settleLimitOrdersNight` due-day logic at `:1303-1307,1377-1401`.

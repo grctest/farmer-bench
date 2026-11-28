@@ -1,15 +1,11 @@
 # Stage 4 — Bounded recovery
 
-Intent: indemnity must be capped by the priced event magnitude rather than a caller loss figure (`lat.md/events-markets#Event magnitude and breadth`, `lat.md/enterprise-economics#Upkeep, insurance, and lending`).
+**Stage verdict: mint defect.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1` with a forged `lossCents` hint, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO`); no forged-loss payout claimed. Source-verified below.
+Intent: `lat.md/events-markets.md#Event magnitude and breadth`.
 
-**Source symbols inspected:** `resolveNonCropLoss` (`engine/non-crop-insurance.ts:608-637`), `deriveNonCropLossCents` (`:537-605`), `eventLossCents` (`engine/events-breadth.ts:121-142`), `eventMagnitude` (`:56-67`), claim tool loss resolution (`tools/registry/insurance.ts:1046-1054`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` filing a claim with a valid policy and no incident/event; fixed seed 1.
+- Observed ledger delta: no fresh probe (Bun absent). Source shows the `asset` fallback (`engine/non-crop-insurance.ts:598-603`) returns `min(asset.valueCents, sumInsuredCents)` with `source: 'asset'`; `tools/registry/insurance.ts:1051-1054,1106-1113` reports but does not reject that source. Event-magnitude bounding (`:583-595`) is bypassed.
+- Source symbols inspected: `engine/non-crop-insurance.ts#deriveNonCropLossCents` (`:537-605`), `#insuredAssetValueCents` (`:512-534`), `#resolveNonCropLoss` (`:608-637`); `engine/events-breadth.ts#eventLossCents` (`:121-142`), `#eventMagnitude` (`:56-67`); `tools/registry/insurance.ts:1079,1187`.
 
-- A caller hint is clamped: `lossCents = min(hint, evidence.lossCents)` and a hint above `sumInsuredCents` is rejected (`non-crop-insurance.ts:617-630`), so a forged figure cannot raise the payout above state-derived evidence.
-- The incident path bounds loss by `playbook.lossPerDayCents × elapsedDays` and asset/policy value (`:547-563`). The event path calls `eventLossCents({eventId, severity, exposureCents: asset.valueCents})` (`:584-592`), which is `exposure × min(1, eventMagnitude(...)) × compoundFactor` (`events-breadth.ts:137-141`) — the priced magnitude cap works for this branch.
-- **Hole:** when neither incident nor matching event is found, the `asset` fallback at `:598-603` returns `min(asset.valueCents, policy.sumInsuredCents)`. The claim tool does not check `resolved.evidence.source` (`insurance.ts:1051-1054,1106-1113`), so an undamaged insured asset can generate a full-value loss claim that bypasses `eventMagnitude` entirely (F-01, High, mint defect).
-
-**Verdict:** `mint defect` for bounded recovery; the event/incident branches themselves `work`.
-
-**Findings:** F-01.
+An agent can realize an indemnity up to the sum insured without a priced event (F-01) — this is the primary finding of the pack.

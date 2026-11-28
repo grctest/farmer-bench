@@ -1,21 +1,25 @@
 # Stage 04 — Nightly life and deadlines
 
-**Verdict: Functional.**
+Verify day-306 covenant check and guarantee fee accrual run at Night. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Covenant check day 306 | `lender.ts#COVENANT_CHECK_DAY = 306`, `checkLenderCovenants` consumer at `lender.ts:800` | Night `covenantsNight` skips days <306, evaluates `checkLenderCovenants`, applies remedy | S/CA |
-| Review window / due days | `lender.ts#REVIEW_WINDOW_OPEN_DAY/REVIEW_WINDOW_CLOSE_DAY` (1..30), `#OPERATING_LINE_DUE_DAY = 275`, `finance.ts:203-207` | `get_lender_status` publishes `reviewWindowOpen`; `namedDeadlines` adds `line_due`, `covenant_check`, `loan_due:<id>` | S |
-| Guarantee fee 150 bps | `lender.ts#GUARANTEE_FEE_BPS:983`, consumer `1026` | `feeCents = round(guaranteedCents * 150 / 10000)` | S |
-| Missed-deadline non-destructive path | `lender.ts#covenantRemedy`, `operatingLineRollover` | Breach marker + spread step-up; uncured default at day >306 (`lender.ts:882-910`) | S |
+| Covenant Night | lender.ts:788-910 evaluates from `COVENANT_CHECK_DAY=306`, cures/defaults | source-verified | live |
+| Guarantee fee | lender.ts:1026 `(guaranteedCents*150)/10000` | source-verified | published |
+| Notice | uncured breach past day 306 -> default notice | source-verified | specific |
 
-## Complete trace
+## End-to-end trace
 
-- **Scheduler / Night caller**: `engine/finance-system.ts#createFinanceSystem` → `finance/lending-night.ts#covenantsNight` (CA `finance-night.md#Lending and covenants`).
-- **Engine mutation**: breach markers on `programsState.applications`, line rollover, `credit.ts#applyOverdraftDistress`, failure candidate promotion.
-- **Persisted state / invariants**: `state.finance`, `programsState.applications`, `state.ledger`.
-- **Observation / alert**: `get_lender_status`, `get_upcoming_obligations` finance alerts (CA `finance.md#Obligations`).
-- **Ledger / NAV**: guarantee fee and spread changes post through the ledger; covenant breach affects debt cost, not a hidden cash mint.
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: Night system
+- **Reachable**: line present
+- **Executed**: Night mutates breach/default state
+- **Effective**: line spread and limit change
+- **Observable**: breach markers and notices
+- **Settled / durable**: survives tick
+- **Repeatable**: cure path works
+
+## Verdict
+
+Fully functional. Finding: none.

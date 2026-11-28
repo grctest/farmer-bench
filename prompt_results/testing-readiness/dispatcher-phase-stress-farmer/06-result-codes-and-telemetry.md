@@ -1,18 +1,21 @@
 # 06 — Result codes and telemetry
 
-**Result: HELD. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/tool-domains.md#Result codes and schema fallbacks`, `lat.md/runner-internals.md#Telemetry`. **Source:** `tools/registry-types.ts:383` (`toolStatusForCode`), `tools/tool-codes.ts`, `runner/dispatcher.ts:543` (`sessionOperatorTelemetry`), `runner/observability.ts`, `runner/timeline.ts`, `cli/commands/replay.ts`. Evidence `S`,`R`.
 
-## Design intent
+## Runtime probe (`R`)
 
-`lat.md/error-model.md#Tool result codes`, `lat.md/runner-internals.md#Turn transcripts`: codes map consistently to agent-visible statuses and transcripts record attempts.
+```
+toolStatusForCode('OK')='ok' ; ('QUEUED')='queued' ; ('REJECTED')='rejected' ; ('ERROR')='error'
+```
 
-## Observed implementation
+## Attempts
 
-- `src/farmbench/tools/registry-types.ts:380-400` — `ToolStatus = 'ok'|'queued'|'partial'|'rejected'|'error'`; `toolStatusForCode` maps `QUEUED`→queued, `PARTIAL_FILL`→partial, harness faults→error, boundary/domain/canonical/known rejections→rejected, otherwise error.
-- `src/farmbench/runner/dispatcher.ts:540-560` — `sessionOperatorTelemetry` counts tool calls and error codes from `session.transcript`, and reports `phase`, `roundsUsed`, `maxRounds`, work-order diagnostics and spatial checksum (`:554-558`).
-- `src/farmbench/runner/failure-classification.ts:37-70` — `classifyFailure` distinguishes harness/provider failure from domain rejection; `NO_ACTION_POLICY = 'passive_completed'`.
-- `src/farmbench/runner/observability.ts`, `timeline.ts`, `cli/commands/replay.ts`, `persistence/run-store.ts:264` — telemetry/reporting surfaces.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| `ok`/`queued`/`partial`/`rejected`/`error` derivation | consistent via `toolStatusForCode` | guarded |
+| Telemetry after each phase | `sessionOperatorTelemetry` + transcript + timeline/replay readers | guarded |
+| `openRunStore` citation | definition at `persistence/run-store.ts:264`, not the consumer files — F-2 | drift |
 
-## Stale citation (F-2)
+## Verdict
 
-The prompt attributes `openRunStore` to `runner/observability.ts`, `runner/timeline.ts` and `cli/commands/replay.ts`. The definition is `src/farmbench/persistence/run-store.ts:264`; the three cited files are consumers. Citation drift only.
+**HELD** for codes/telemetry; citation drift recorded in F-2.

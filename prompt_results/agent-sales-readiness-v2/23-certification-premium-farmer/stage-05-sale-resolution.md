@@ -1,24 +1,27 @@
-# Stage 5: Sale resolution
+# Stage — Sale resolution
 
-**Auditor question.** Trace resolveCertificationSale; is the premium actually paid through the public tool?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-A certified sale through `sell_spot`/`sell_product` should pay the premium.
+Is `resolveCertificationSale` wired to the public sale tool?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/certifications.ts#resolveCertificationSale` (`:884-1040`) filters active applications by crop and outlet, computes an eligible premium, then recomputes with `requireRecords:true`; `paidPct = fraudCaught ? 0 : premiumPct`. It also suspends the application, records a `certification_fraud` violation and posts a notice/fine when an audit fires and records are incomplete. Public tool mapping: `apply_certification`, `log_certification_record`, `sell_spot`, `sell_product` (`tools/registry.ts`).
+`src/farmbench/engine/certifications.ts#resolveCertificationSale:884`; `registry-livestock-sales.ts:716`, `registry/logistics.ts:1708`, `registry/market-channels.ts:916`, `registry/markets-specialty.ts:1710`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Committed `certification_welfare_sale` scenario shows `sell_spot` code `OK` and cash flow (artifact-backed); no independent dispatcher replay was performed here.
+## Verified result
 
-## Verdict
+WORKS — four outlets call it; caller prices are rejected.
 
-**WORKS — paid through public sale tools with a fail-closed premium when records fail.**
+## Findings
 
-## Fix
+Linked findings: [F-03](findings-and-fixes.md#f-03)
 
-None.
+## Fix pointer
 
+Pass an explicit product category instead of `cropId: productId`.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

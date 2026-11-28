@@ -1,22 +1,9 @@
-# Stage 2: Lines
+# Stage 2 — Lines
 
-Are `PROCESSING_LINES` the real published yields, costs, prices and shelf-life bands in use?
+**Works (source-verified + runtime-probed).** `PROCESSING_LINES` (`src/farmbench/engine/value-added-processing.ts:44`) is the single published register of yields, costs, prices and shelf-life bands. Live callers: `buildProcessingLine` (`:502-521`), `processValueAddedBatch` (`:587`), `finishedGoodPriceCentsPerKg` (`:195-205`), and the read tool (`tools/registry/value-added-processing.ts:104`, runtime-probed via `get_value_added_status`). `MAX_PROCESSING_LINES = 6` caps owned lines (`:277`, `:515`).
 
-## Design intent
+**Recently tightened behaviour (finding F-04, LOW).** `processValueAddedBatch` now rejects any second pass over a source lot: `duplicate = batches.some(batch => batch.sourceLotId === source.id)` → `DUPLICATE_BATCH` (`value-added-processing.ts:592-596`). The prior version allowed reprocessing once the first output lot was fully sold. Operationally a raw lot with a remainder can no longer be finished after the first batch sells, so capacity can be stranded even though the grain is still on hand.
 
-lat.md/crop-operations#Value-added processing: processing consumes a raw lot and mints a graded finished lot.
+**Fix.** Permit a new batch when the prior output lot for that source lineage has zero remaining quantity, while keeping the `DUPLICATE_BATCH` guard while output is still live; this restores the earlier intent without allowing double labour/energy posting.
 
-## Source-verified evidence
-
-- `PROCESSING_LINES` (`src/farmbench/engine/value-added-processing.ts:44-185`) defines capital, capacity, labour, energy, `yieldRatio`, `shelfLifeDays`, `grade`, `inputProductId` and `salePriceCentsPerKg` for cheese/butter/canning/freezing/curing/bouquet/wreath/dried flowers.
-- Live consumers: `:195-203` price lookup, `:507,515` line creation, `:587` batch processing. Prices are explicitly provisional (`estimate/low`, comment at `:37-42`).
-
-## Verdict
-
-WORKS — the published register is the live authority, but all price bands are provisional estimates.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/crops.md`, `lat.md/enterprise-economics.md`, `lat.md/finance.md`.

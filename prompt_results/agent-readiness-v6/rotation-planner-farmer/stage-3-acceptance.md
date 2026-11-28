@@ -6,20 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Acceptance evaluation | no dedicated tool | `rotationAcceptance` pure helper | Called only by crop-zones.ts (pure) | No settlement caller | no mutation | advisory readout | n/a | field-history.ts:107 | source-verified |
-| Live planting gate | plant_field / createPlantingWorkOrder | `createPlantingWorkOrder` validates field/seed/capacity only | No `rotationAcceptance` call in the create path | Activation binds machine/operator | inventory + order | rejection codes for seed/capacity | seed charged only when runnable | registry-work-order-planting.ts:494 | source-verified |
-| Caller-forged history | n/a | History written by `withFieldHistory` at settlement | `crop-completion.ts` and `crop-operations.ts` are the writers | Completion path | bounded four-season records | n/a | n/a | field-history.ts:17 | source-verified |
+| Acceptance computed per field and zone | `get_field_status`, `get_zone_detail` | `rotationAcceptance` called from read/zone helpers | n/a | n/a | n/a | reasons + penaltyFactor | n/a | field-history.ts#rotationAcceptance, crop-zones.ts:1113 | source-verified |
+| Stale history cannot be caller-forged | read tools | history derived from persisted records | n/a | n/a | four-season history | n/a | n/a | field-history.ts#yearsSinceHistoryCrop | source-verified |
+| No live planting path refuses on acceptance | `plant_field`, `createPlantingWorkOrder` | acceptance not consulted | planting books freely | scheduler | n/a | advisory reasons only | priced 0.7-floor quality penalty | R-01 | source-verified |
+| Quality penalty reaches daily quality | agronomy | `zonedRotationPenaltyFactor` live | quality factor applied | n/a | stand quality | n/a | graded lot value | agronomy.ts:1525 | source-verified |
 
 ## Complete source trace
 
-The prompt asks to distinguish advisory rejection reasons from an actual gate. Source confirms `rotationAcceptance` produces a `penaltyFactor` (0.7 floor) but is never consulted by `createPlantingWorkOrder` or `runScheduler`. History is engine-owned: `withFieldHistory` is called from crop-operations and crop-completion, so a caller cannot forge years-since directly through the public tool surface. Acceptance is therefore a read, not a gate (R-01).
+`rotationAcceptance` produces reasons and a bounded penalty factor but is consumed only by read/zone helpers; no public planting or agronomy path treats it as a refusal (R-01). `yearsSinceHistoryCrop` derives intervals from persisted four-season records, so stale history cannot be caller-forged. The live penalty reaches daily crop quality through `zonedRotationPenaltyFactor`, which is a price rather than a gate.
 
 ## Stage findings
 
-- R-01: no planting gate; R-05: related pure helpers are unreachable.
+- R-01: acceptance advisory, not a gate.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

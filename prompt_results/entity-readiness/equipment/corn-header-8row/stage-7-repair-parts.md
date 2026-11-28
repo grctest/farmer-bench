@@ -1,38 +1,28 @@
 # Stage 7 — Repair and parts
 
-**Entity:** `corn_header_8row` · **Verdict: Mostly functional**
+**Entity:** `corn_header_8row` · **Verdict: Mostly functional** (CH-05 documentation drift)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `repair_machine` (`machinery-repair.ts:41-295`) registered via `repairToolEntries` (`tools/registry/machinery.ts:1640`) | source-verified |
+| Handler | `repairDowntimeDays` (`machinery.ts:824`; callers `machinery-repair.ts:256`, `shop.ts:262`) | source-verified |
+| Engine mutation | condition restored via `withRecomputedResale:453`; grounded cleared; parts/labour debited once | source-verified |
+| Availability / recovery | broken header reaches repair; second claim fails safely | source-verified |
+| Observation / ledger | `observe-alerts.ts`; `ledger.ts#postLedgerEntry:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Repair reachable + repeat guard | `machinery.ts:1628`; `machinery-repair.ts:60-71` | source-verified | Executed | PASS |
-| Parts/labour once | single ledger post in `machinery-repair.ts` | source-verified | Settled | PASS |
+| Repair path for combine-mounted header | `repairToolEntries` → `repair_machine` (`machinery-repair.ts:41`) | source-verified | Exposed | PASS |
+| Downtime from persisted damage | `machinery.ts:824` | source-verified | Effective | PASS |
+| Parts + labour posted once | repair handler + `postLedgerEntry` | source-verified | Settled | PASS |
+| Cited `repairStructureToolEntries` is header path | `machinery-repair.ts:561` filter alias | source-verified | Exposed | FAIL (CH-05) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (CH-05).
+**Gates:** Exposed PARTIAL · Reachable/Executed/Effective/Observable/Settled/Repeatable PASS.
 
-## Findings
+**Findings:** CH-05 (Low).
 
-- **CH-05 (Low)** — `repairStructureToolEntries` is a filter alias, not the header repair path. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

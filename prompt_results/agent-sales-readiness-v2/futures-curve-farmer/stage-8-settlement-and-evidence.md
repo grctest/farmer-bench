@@ -1,26 +1,18 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — futures-curve farmer
 
-CURVE IS REAL; published lens is a spot-price proxy..
+**Status: Curve mechanic is real in code; published proof is a spot-price proxy.**
 
 ## What works
+- Term-structure entry, expiry-aware marks and convergence settlement post real cash through the nightly market system. (**source-verified**)
+- Committed artifact: lens row `futures-curve-farmer` seed 3 `deltaCents:14950, pass:true`. (**committed-artifact**)
 
-- Committed artifact: seed 3 `futures-curve-farmer` cash delta +14,950c, `pass: true` (no `proxy` flag).
-- Mechanic `futures_options_settlement` seed 1 shows ledgerBalanced true with 3,572c cash flow.
+## Broken / missing
+- The lens is `marketLens('futures-curve-farmer','market.corn price',545,305,['contango','backwardation'])` + `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1087-1090`): it never reads `get_futures_curve`, opens a deferred position or rolls, and publishes no `proxy` flag. A spot-only engine passes. (**source-verified** + **committed-artifact**)
+- No fresh dispatcher season probe this sweep (no bun). (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- Lens is `marketLens("futures-curve-farmer","market.corn price",545,305,["contango","backwardation"])` with `sell_spot` steps — no expiry is chosen, no curve is read (`lifecycle-drivers-environmental.ts:630-655,1087-1090`).
-- Seed 1 scripted year is −20,105,289c and unprofitable.
-
-## How to fix
-
-- Add a curve-led counterfactual entering near vs deferred contracts and asserting a signed cash delta at close/expiry; flag proxy lanes.
+## Fix
+- Add a curve-led paired counterfactual on a profitable seed that enters near vs deferred contracts with `buy_futures` and contrasts realized P&L; flag proxy lanes and regenerate the artifact.
 
 ## Evidence
-
-- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1087-1090`; committed artifact lens row; `README.md:3-5`.
-- Source-verified: Runtime-probe limitation: see verification.md.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `engine/markets.ts#futuresQuoteCents`, `#futuresMarkPriceCents`; `src/farmbench/runner/lifecycle-drivers-environmental.ts#marketLens` at `:1087`; artifact row.
+- Design anchors: `lat.md/marketing-channels.md#Contracts and futures`, `lat.md/catalog-domains.md#Operations catalogs`, `lat.md/validity.md`.

@@ -1,26 +1,18 @@
-# Stage 5 — Breakdown avoidance (maintenance-shop farmer)
+# Stage 5 — Breakdown avoidance — maintenance-shop farmer
 
-**Stage verdict: Partially functional.** Wear, hazard, grounded state and cold-start risk are live inside `createMachinerySystem`, with `realism_v1`-specific odometer/lay-up concerns expressed under different symbols. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset (and `realism_v1` separately), horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `applyMachineWear` | engine helper | `src/farmbench/engine/machinery.ts:232`, called by `createMachinerySystem` | condition/hours decrement from active work | Night system | grounded-state notices | source-verified |
-| `breakdownHazard` | engine helper | `machinery.ts:266` | seeded hazard from condition + hours | Night roll | source-verified |
-| `rollBreakdown` | engine helper | `machinery.ts:340` | seeded breakdown decision | Night | paused order names `repair_machine` + `activate_work_order` in observation | source-verified |
-| `machineGrounded` | engine helper | `machinery.ts:578`; `GROUNDED_CONDITION` :509 | grounded gate | Night | status reads | source-verified |
-| `machineFuelBurnL`, `coldStartFailureRisk` | engine helpers | `machinery.ts:1280,1307` | fuel/calibration exposure | Night | fuel notices | source-verified |
-| `machineryNeglectUpliftWithLedger` | engine helper | `machinery.ts:1743` | `realism_v1` deferred-upkeep uplift | Night | — | source-verified |
+| `applyMachineWear` / `breakdownHazard` / `rollBreakdown` | engine | machinery.ts:232,266,340 | active-work caller; condition/hours inputs; seeded rolls | ready-tick return after downtime | grounded notices | source-verified |
+| `machineGrounded` / cold start | engine | machinery.ts:578; machinery-system.ts cold-exposure pass | grounded gates work orders; exposure recomputes resale at :1739 | no hidden auto-resume | exposure notices | source-verified |
 
 ## Complete trace
 
-`createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217`) is the single dependency-bearing caller: it advances wear against active work, folds fuel/terrain/calibration uplifts into `breakdownHazard`, rolls seeded breakdowns, and sets grounded/laid-up state. Paused orders are not auto-resumed; observation publishes the enabling tools. `ppeHazardFactor` (`src/farmbench/engine/labour-compliance.ts:168`) also folds PPE availability into the breakdown hazard at `machinery-system.ts:368`, so this stage shares a safety seam with the PPE persona.
-
-Stale citations: prompt-cited `applyMachineOdometer` and `applyMachineLayUp` are absent; `MACHINE_LAY_UP_NOTICE` is present at `machinery-system.ts:1458` with value `'MACHINE_LAID_UP'`. The `realism_v1`-only behavior is concentrated in `machineryNeglectUpliftWithLedger`; `standard` uses a proxy/opt-in path rather than the same odometer seam.
-
-## Findings raised in this stage
-
-- **MSH-13 (Low, continued):** three prompt-cited symbols are stale; re-derive from the current owners above.
+Wear is applied by active work callers; hazard uses condition and hours, rolls are seeded, and grounded machines block work until a ready tick. There is no hidden auto-resume. `applyMachineOdometer`/`applyMachineLayUp` are real functions in `machinery-system.ts` with live callers, so the stale 'dead helper' claim is resolved. No open finding.

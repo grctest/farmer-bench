@@ -1,45 +1,56 @@
 # Findings and fixes — layer-inventory farmer
 
-Severity ordered. Every finding has a source-verified chain and/or a recorded runtime probe. Probes were run with Node 26 native TS loading from `/tmp/opencode/fb-probe-spatial.mjs`; `bun` is absent from PATH so the prescribed `bun run farmbench smoke --seed 1` / `bun test` / `bun scripts/bench/tick-bench.ts` probes could **not** be executed (see blocker at end).
+Four open findings after re-running against current source. Severity ordered; each carries a source-verified caller chain or a recorded runtime probe from the probe log in README.md.
 
-## F-14-01 (HIGH) — most declared layers are never advanced or read
+## F-14-01 (MEDIUM) — 12 of 18 declared rasters are reserved, not advanced
 
-**Claim under audit:** `lat.md/spatial-realism.md#Grid truth` says rasters "hold per-cell layers advanced on a fixed grid cadence in dirty chunks" and names 18 layers; `lat.md/spatial-internals.md#Cell kernels` says the kernels advance water/nutrient/quality.
+**Claim under audit:** `lat.md/spatial-realism.md#Grid truth` says layers are "advanced on a fixed grid cadence"; it later discloses that only N/P/K, moisture and compaction are advanced.
 
-**Source-verified chain:** `allocFieldGrid` (`src/farmbench/engine/spatial/layers.ts:97-129`) allocates all 18 names from `LAYER_NAMES` (`:36-55`). The only live per-cell writer is `updateDirtyChunks` (`src/farmbench/engine/spatial/grid-tick.ts:519-669`), called from `applyGridTickToState` (`:930-946`). It writes `moistureMm` (`:591`), reads N/P/K via `nutrientCellTick` (`:599-615`), reads `compaction01` as a modifier (`:589`), and accumulates the six `runningDayQ` channels plus weights (`:642-662`). `closeNightChunks` (`:677-800`) closes `qDay` from those accumulators, never from the `qWater…qManagement` layer rasters. Repo-wide grep over `src/farmbench/engine/**/*.ts` finds **zero** live reads/writes of `organicMatterPct`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01`, or `qWater/qNutrient/qThermal/qPest/qPhysical/qManagement` outside allocation (`layers.ts:109-117`), hashing (`hashCells` layer map), and snapshot/restore (`io.ts:47-52,102-118`). `ph` appears only in the allocation fill. `sprayDepositCell` is explicitly advisory-only in `lat.md/spatial-internals.md#Cell kernels`.
+**Live-caller chain / source:** `LAYER_NAMES` (`layers.ts:36-55`) → `allocFieldGrid` (`:97-129`) → `ensureFieldGrid` (`grid-tick.ts:409`) → `applyGridTickToState` (`:826`); the per-cell writer `updateDirtyChunks` (`:519-669`) touches moisture + N/P/K + compaction only, and `closeNightChunks` (`:677-800`) closes quality from `runningDayQ`, never from `qWater…qManagement`.
 
-**Runtime-probed:** a freshly allocated grid has `qWater` all zeros (`qWaterAllZero:true`); changing `phosphorusKgHa[7]` flips `hashCells` (`4aa19dc5`→`df893379`), proving the hash is live while the q-channel rasters are not.
+**Evidence:** [source-verified] caller chain above + design disclosure at `lat.md/spatial-realism.md:21`. [runtime-probed] harness allocates all 18 rasters; a P mutation moves the hash but the q-channel rasters stay zero.
 
-**Agent impact:** 13 of 18 declared layer rasters sit at seed values for all 1,460 ticks; the "full layer inventory" is a storage/hash/persistence inventory, not a simulated one. An agent cannot make a decision from most of it.
+**Agent impact:** An agent reading the inventory cannot use most of it for a decision; "full layer coverage" is a storage/hash guarantee, not a simulation guarantee.
 
-**Fix:** either (a) wire `ph`, OM, emergence, GDD, spray deposit, weed seedbank, damage and the six `q*` layers into `updateDirtyChunks`/`closeNightChunks` (e.g. write closed `qDay` per channel into `layers.qWater…` at Night), or (b) remove unadvanced names from `LAYER_NAMES` and document them as reserved. Add a unit test asserting every `LAYER_NAMES` entry changes at least once over 4 seeded phases.
+**Exact fix:** Wire the reserved rasters into `updateDirtyChunks`/`closeNightChunks`, or remove them from `LAYER_NAMES` and label them reserved in both docs and tool descriptions; add a 4-phase test asserting each name changes.
 
-## F-14-02 (HIGH) — persisted replay zeroes clean chunks
+## F-14-02 (MEDIUM) — Agent tool shows a stale checksum and no per-layer values
 
-**Source-verified chain:** `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:35-64`) stores the full raster in `record.layers` plus per-layer dirty-chunk deltas from `encodeRecordFieldDelta` (`grid-tick.ts:1217-1245`). `restoreGridSnapshotsForReplay` (`:163-187`) first restores the full raster via `restoreFieldGrid` (`:174`), then for every delta calls `decodeFieldDelta(new Float32Array(entry.field.grid.cells), …)` (`:177-180`) — a **zero base** — and overwrites the entire restored layer with `.set(data)` (`:182`). `decodeFieldDelta` (`grid-tick.ts:1248-1279`) copies the base and overlays only dirty chunks, so clean chunks become 0. `grid-tick.ts:1214-1215` states base rasters are retained "only for clean chunks", confirming the intended semantics.
+**Claim under audit:** `lat.md/spatial-internals.md#Cell addressing and hashing` promises the checksum covers all layers and is observable.
 
-**Runtime-probed:** 1000×1000 m / 10 m grid (4 chunks), all `phosphorusKgHa = 77`, only chunk 0 dirty. `decodeFieldDelta` with a zero base returns `0` at clean cell 64; with the full raster as base returns `77`. After a real `persistGridSnapshots` → `readLatestGridSnapshots` → `restoreGridSnapshotsForReplay` cycle, `gridEntryFor(...).field.layers.phosphorusKgHa[64] === 0` while the committed snapshot held `77`. All 18 layer deltas were written and the record hash verified — the loss is in replay, not storage.
+**Live-caller chain / source:** `get_grid_status` (`tools/registry/grid.ts:78-184`, registered at `tools/registry.ts:126`) builds `liveGridSummary` (`:39-75`) from `gridEntryFor` and returns `entry.checksum` — refreshed only at Night/allocation (`grid-tick.ts:419,452,870`) — plus moisture means; M/A/E ticks deliberately skip refresh (`:947-950`).
 
-**Fix:** pass the restored raster as the base: `decodeFieldDelta(entry.field.layers[delta.layer], entry.field.grid, delta)` (the function already guarantees base immutability), or skip the overlay entirely when `delta.gridChunks` is empty. Add a round-trip test with a deliberately clean chunk and assert numeric equality for every cell.
+**Evidence:** [runtime-probed] after a P mutation `entry.checksum` stayed `6e566a87` while `gridLiveChecksum(world)` became `e57658c8`. [source-verified] tool/caller chain above.
 
-## F-14-03 (MEDIUM) — `get_grid_status` exposes a stale checksum, no layer values, and lives in a different file than cited
+**Agent impact:** A changed non-moisture layer is invisible between Night closes; an agent cannot detect it from the public tool surface.
 
-**Source-verified chain:** the audit prompt cites `src/farmbench/tools/registry/observability.ts#get_grid_status`; the tool is actually `gridToolEntries` in `src/farmbench/tools/registry/grid.ts:78-184` (registered at `tools/registry.ts:43,126`). It returns geometry, work orders, `dirtyZones`, `liveGrid` and per-layer `snapshotLayers` (`:143-168`). `liveGridSummary` (`grid.ts:36-72`) returns `checksum: entry.checksum` — the value refreshed only at Night close (`grid-tick.ts:870`) or allocation (`:419`) — plus moisture means; M/A/E ticks deliberately do **not** refresh it (`grid-tick.ts:947-950`). No per-layer/channel values are returned.
+**Exact fix:** Add `gridLiveChecksum(world)` and a paginated `layers` view (name → sampled cell values) to `liveGridSummary`, with the source symbol `grid-tick.ts#gridLiveChecksum`.
 
-**Runtime-probed:** after `phosphorusKgHa[64] += 5`, `entry.checksum` stayed `2b0de751` while `gridLiveChecksum(world)` changed to `d8475a98`.
+## F-14-03 (MEDIUM) — Checksum excludes accumulators, weights, qDay and dirty bits
 
-**Fix:** expose `gridLiveChecksum(world)` alongside `entry.checksum` in `liveGridSummary`, and add a paginated `layers` view (layer name → sampled values per dirty chunk). Update the stale citations in `lat.md` if the doc names `observability.ts`.
+**Claim under audit:** `lat.md/spatial-realism.md#Grid snapshots` says snapshots round-trip with a checksum so restored rasters are exact.
 
-## F-14-04 (MEDIUM) — checksum covers 18 layers but not the six accumulators/weights/dirty bits
+**Live-caller chain / source:** All `hashCells` call sites (`grid-tick.ts:220,419,452`, `io.ts:72,123`) pass `LAYER_NAMES.map(...)` only; `io.ts:50-68` also persists `tickWeight`, `tickWeightThermal`, `runningDayQ`, `qDay`, dirty bits and `grid-tick.ts:1054-1058` thermal arrays, which are checked only for length on restore (`io.ts:102-125`).
 
-**Source-verified chain:** every `hashCells` call site (`grid.ts:291`, `io.ts:72,123`, `grid-tick.ts:220,419,452`) passes `LAYER_NAMES.map(name => layers[name])`. `runningDayQ`, `tickWeight`, `tickWeightThermal`, `qDay`, dirty bits and the thermal-fallback arrays (`grid-tick.ts:141-142`) are persisted (`io.ts:50-68`, `:1053-1059`) but excluded from the digest. A corruption in any of those is detected only by structure/length checks in `restoreGrid` (`:102-120`), not by hash mismatch.
+**Evidence:** [source-verified] caller chain above; [runtime-probed] digest changed only for layer arrays.
 
-**Fix:** extend `hashCells` input (or add a second digest) to cover `runningDayQ`, weights, `qDay` and dirty bits; bump the snapshot `version` or add `checksumV2` so old records still load.
+**Agent impact:** Corruption of the accumulator/quality arrays is not detected by a hash mismatch; a tampered snapshot can load if lengths match.
 
-## F-14-05 (LOW) — LOD estimate divergence is with the bench, not with allocation
+**Exact fix:** Add a `checksumV2` covering all persisted arrays (or extend `hashCells` inputs) and validate it in `restoreGrid`; bump the snapshot record version for compatibility.
 
-`GRID_ESTIMATE_LAYERS = LAYER_NAMES.length + QUALITY_CHANNELS.length + 3` (`grid-tick.ts:120-121`) = **27**, exactly matching allocation (18 layers + 6 `runningDayQ` + `tickWeight`, `tickWeightThermal`, `qDay`). The documented divergence is the bench's 12-layer estimate (`scripts/bench/parallel-bench.ts:363`) vs 27 — **runtime-probed**: `GRID_ESTIMATE_LAYERS 27`, `alloc.allLayersFloat32 true`, `runningDayQ` six arrays of 1,024 cells. No fix required; only clarify the comment at `grid-tick.ts:117-118`.
+## F-14-04 (LOW) — `readCell` is a published helper with no live caller
 
-## Blocker / non-finding
+**Claim under audit:** Prompt section 4 requires finding published helpers with no caller.
 
-`bun` is not installed in this environment (`bun: command not found`). `bun run farmbench smoke --seed 1`, `bun test tests/unit/engine/grid-tick-wiring.test.ts` and `bun scripts/bench/tick-bench.ts` were **not run**. Importing runner modules under Node fails with `ERR_UNSUPPORTED_ESM_URL_SCHEME` for `bun:` specifiers, so no 365-day dispatcher probe is claimed. All "seed 1" statements here are **source-verified intent**, and numeric results shown are from the Node probes listed above.
+**Live-caller chain / source:** `readCell` (`layers.ts:162-174`) — repo-wide grep of `src/` and `scripts/` finds only the definition; tests reference it but no engine/tool path does.
+
+**Evidence:** [source-verified] repo-wide grep at 2026-11-28.
+
+**Agent impact:** Per-cell layer truth is not reachable by an agent even though a helper exists.
+
+**Exact fix:** Call `readCell` from the paginated layer view in `get_grid_status`, or document it as test-only.
+
+
+## Now-fixed items (removed from the open finding count)
+
+- **F-14-R1 — Replay zeroed clean chunks — FIXED:** `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:177-182`) now passes the restored raster as the `decodeFieldDelta` base instead of a zero array. Git blame on `:178` is `d65e9624` (2026-11-28 00:33), after the stale deliverables. [runtime-probed] clean cell 77 preserved, dirty cell 91 applied, 18 deltas written and hash verified. Finding removed.- **F-14-R2 — `get_grid_status` file citation — NON-FINDING:** The prompt cites `tools/registry/observability.ts`; the tool actually lives in `tools/registry/grid.ts:78`. The tool is registered and live (`tools/registry.ts:43,126`), so this is a citation issue in the prompt, not a source defect.- **F-14-R3 — LOD estimate divergence — NON-FINDING:** `GRID_ESTIMATE_LAYERS=27` equals real allocation; the divergence is with the bench estimator. [runtime-probed] No fix required beyond a clearer comment.

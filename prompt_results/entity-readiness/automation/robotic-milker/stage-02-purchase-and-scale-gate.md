@@ -1,28 +1,29 @@
 # Stage 2 — Purchase and scale gate
 
-**Verdict: Fully functional.** Same gated purchase path as the feeder, with dairy-head scale. Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `buyAutomationAsset` rejects scale/cap/cash/duplicate | `src/farmbench/engine/automation-assets.ts:142-170` | source-verified |
-| `scaleForAsset` filters to `targetSpeciesIds=['dairy_cow']` | `automation-assets.ts:111-133`; `automation-profiles.ts:88` | source-verified |
-| Mint `AUTO-ASSET-<n>`, single equipment/cash posting | `automation-assets.ts:172`, `:179-195` | source-verified |
-| `installGenerator` only for generator kind | `automation-assets.ts:211-218` | source-verified |
+| `buyAutomationAsset` rejects `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | `automation-assets.ts`, `tools/registry/operations.ts#buyAutomationAsset` | source-verified |
+| Mints `AUTO-ASSET-<n>`, posts equipment/cash once | `automation-assets.ts` | source-verified |
+| Min 40 dairy head from persisted state; failed purchase posts nothing | `scaleFor` `automation-assets.ts`, profile `targetSpeciesIds` | source-verified |
+| `installGenerator` called where applicable | `automation-assets.ts` / `power-system.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `buy_automation(kind='robotic_milker', linkedId?)`.
-- **Handler.** A beef herd cannot satisfy the 40-head gate because `scaleForAsset` filters to dairy head; all checks precede ledger.
-- **Night caller.** None for purchase.
-- **State + invariants.** Fleet cap and asset id bound.
-- **Observation / alert.** Status tool reflects new asset.
-- **Ledger / NAV.** 18,000,000¢ debited once to equipment.
-- **Exact source symbols.** `buyAutomationAsset` `automation-assets.ts:142`; `scaleForAsset` `:111`; `buy_automation` tool `operations.ts:848`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_automation` (kind, linkedHerdId).
+- **Registration/availability:** provider-visible; requires cash + dairy scale.
+- **Handler:** checks scale/cap/funds, mints id, posts ledger, optional generator.
+- **Engine mutation:** asset record; cash debited once.
+- **Scheduler/Night:** eligible for Night rule execution after binding.
+- **Persisted state/invariants:** asset id uniqueness; `state/invariants.ts:104`.
+- **Observation/alert:** purchase result + enabling tool.
+- **Ledger/NAV:** single equipment/cash posting; capital in NAV once.
+- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`; `scaleFor` `automation-assets.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Failed purchase posts nothing. Pass.
-- Scale uses persisted dairy head, not caller label. Pass.
+Rejection codes specific/non-destructive (pass). Dairy-head scale filter live (pass). Id/ledger once (pass). Failed purchase posts nothing (pass).

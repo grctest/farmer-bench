@@ -1,30 +1,39 @@
-# Stage 07 — Observation and alerts (`pit` — manure pit facility (12,000 c overflow fine; 1.2 c/kg capacity))
-**Stage verdict:** Partially functional
+# Stage 07 — Observation and alerts (manure pit (`pit`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-manureAlerts, cadence, due dates, buildObservation.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `manure-storage.ts#manureAlerts` (919) is consumed by observe-views.ts:2889; `#mmpCadenceView` (1025) by manure-storage.ts:972 (source-verified).
-- `wasteCollectionDue` is live from tools/registry/operations.ts:114; deadStockDeadlineHours from livestock-husbandry.ts:1448 (source-verified).
+Verify capacity, due dates, fines and the next enabling tool are disclosed.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue` are live through `observe-alerts.ts`/`tools/registry/manure.ts`; `buildObservation` publishes notices with next-tool codes (`observe-alerts.ts:2242`) (source-verified).
+- `get_mmp_status`/`get_waste_status` publish capacity and fine bands from state (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Alerts | engine/manure-storage.ts:919; observe-views.ts:2889 | source-verified | yes |
+| Alerts + due dates | engine/observe-alerts.ts#manureAlerts; tools/registry/manure.ts | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: manureAlerts, cadence, due dates, buildObservation.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify capacity, due dates, fines and the next enabling tool are disclosed.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-09: Nightly manure fill reads the reconciliation helper rather than dailyManureKg; two helpers are in fact live
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-`pit` — manure pit facility (12,000 c overflow fine; 1.2 c/kg capacity): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+manure pit (`pit`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

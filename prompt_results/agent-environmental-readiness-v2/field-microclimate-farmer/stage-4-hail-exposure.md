@@ -1,18 +1,28 @@
-# Stage 4 — Hail exposure
+# Stage 4 — Hail exposure: does the hail multiplier change damage from the same swath?
 
-**Question:** does a field's hail risk multiplier change damage from the same swath?
+Purpose: verify per-field hail risk is applied. **Verdict: working.**
 
-## Source-verified caller chain
+## Design intent
 
-`agronomy.ts:1219` → `hailDamageForField({ regionalIntensity, swathIntensity, hailRiskMultiplier })` (`src/farmbench/engine/weather.ts:1318-1327`) → `region * swath * max(0, multiplier)` clamped to [0,1].
+`lat.md/weather.md#Field weather`:19-24; `lat.md/spatial-realism.md#Grid truth`:15.
 
-- `hailSwathIntensity` (`weather.ts:1273-1315`) is a seeded band: perpendicular offset ±3,000 m, along-track ±10,000 m, default 600 m width (min 50 m), returning 0 outside the band and 0–1 inside.
-- `fieldLocationFromId` (`:1253-1265`) supplies the field centroid, so two fields kilometres apart can take different swath intensities from the same storm day.
-- `observe-alerts.ts:1028-1038` publishes a hail-damage alert with `enablingTool: 'get_field_microclimate'`, and `FieldObservation.hailDamagePct` exposes realized damage (`observe-views.ts:2017-2019`).
+## Source verification
 
-## Gaps / broken
+- `weather.ts:1318` `hailDamageForField` prices a swath for a field; the profile's `hailRiskMultiplier` is applied through `fieldWeatherProfileForField`/`microclimateForIdentity` (`weather.ts:630,641,650,659,668,677,687`) `[source-verified]`.
+- `hailSwathIntensity` is resolved per field location (`weather.ts:19-24` docs) `[source-verified]`.
 
-- The hail multiplier is consumed by `hailDamageForField`, but `standardCellWeatherFor` (`spatial/weather-field.ts:193-251`) does not read it, so grid-level hail exposure is not multiplier-adjusted.
-- `hailDamageForField` clamps the final product to [0,1] but does not validate the multiplier's provenance; a caller-set multiplier of 0 via `set_field_microclimate` (bounded 0..3, `quotes.ts:988-996`) can zero hail damage entirely at a price. That is an intentional priced lever, but it is not calibration-constrained.
+## What works
 
-**Verdict:** works for field-level damage. **Runtime-probed: none.**
+An identical regional hail swath produces different damage on fields with different `hailRiskMultiplier` values — the differential hail outcome is real.
+
+## What is broken or missing for an AI agent
+
+- **M3 (adjacent):** the grid/cell weather path does not carry `hailRiskMultiplier` into its swath factor, so cell-level simulation can miss the differentiation `[source-verified]`.
+
+## How to fix
+
+Add the profile to `StandardCellWeatherInput` and scale the swath factor by `hailRiskMultiplier`. See `findings-and-fixes.md` M3.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

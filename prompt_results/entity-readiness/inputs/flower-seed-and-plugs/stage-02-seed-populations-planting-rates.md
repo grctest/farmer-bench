@@ -1,33 +1,38 @@
-# Stage 2 — Seed populations and planting rates — `flower_seed_and_plugs`
+# Stage — Seed populations and planting rates (flower_seed_and_plugs)
 
-Population bands and seeds/ac rates exist for both flower crops and resolve to a real number, but the population does not reach `createCropStand`.
+Population rows and per-unit rates are **now present** and resolve, but no flower variety rows exist and the population is not persisted into `createCropStand`.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Bands for cut_flowers (30k–80k) and sunflower_flowers (12k–35k) | source-verified | PASS | seed-populations.ts:168-177 |
-| seeds/ac rates 45,000 and 18,000 resolve directly | source-verified | PASS | cut_flowers.json / sunflower_flowers.json planting.seed_rates; seed-populations.ts:207 |
-| `seedPopulationForCrop` live caller only for canola | source-verified | FINDING | crop-completion.ts:943 |
-| `createCropStand` has no population argument | source-verified | FINDING | phenology.ts:352-390 |
+| Population bands | seed-populations.ts:168-177 (cut 30k–80k; sun-flower 12k–35k) | source-verified | present (fixed) |
+| Per-unit rates | cut_flowers.json 45,000 seeds/ac; sunflower_flowers.json 18,000 seeds/ac | source-verified | present |
+| Resolves | seedPopulationForCrop (224) returns planted/final (36,900 / 15,480) | source-verified | present |
+| Stand consumer | createCropStand (phenology.ts:352) has no population input | source-verified | absent |
+| Varieties | varieties.json 9 rows / 7 crops; engine 13 rows; flowers absent | source-verified | absent |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
-- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
-- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `get_seed_population` read tool (w3-read-tools.ts:380).
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** `seedRateSeedsPerAcre` returns seeds/ac directly; band check at plant order (:796-806).
+- **Engine mutation:** No generic population persists into stand; canola-only `targetPlantsPerAcre`.
+- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** Stand `populationFactor` only.
+- **Observation:** Read tool discloses band/planted/final.
+- **Ledger/NAV:** Seed expense once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PARTIAL. Effective PARTIAL. Observable PARTIAL. Settled PASS. Repeatable PASS.
+- F-02 (no flower varieties); F-03 (population has no stand consumer).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Partially functional** — real population numbers exist but are catalog claims without a stand consumer (F-03).
+**Resolved / now-fixed (source-verified):** (1) flower **seed** SKUs exist — `seed-cut_flowers` and `seed-sunflower_flowers` (seed.json, counted this re-run) — so the prompt's premise 'no flower seed SKUs' is stale; (2) flower **population rows now exist** — `SEED_POPULATION_BANDS.cut_flowers` (30k–80k) and `.sunflower_flowers` (12k–35k) at seed-populations.ts:168-177, and both crop JSONs publish `seeds/ac` rates with final-stand fractions, so `seedPopulationForCrop` resolves for both. The 'no population rows' portion of stale F-03 is closed; the stand-consumer portion remains open. (3) Flower crops are admitted by `CROP_IDS`/`FLOWER_CROP_IDS` (schemas.ts:68). Plug SKUs and flower varieties are still absent.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

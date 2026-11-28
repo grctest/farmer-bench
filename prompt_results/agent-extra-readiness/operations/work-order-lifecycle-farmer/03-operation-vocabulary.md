@@ -1,21 +1,24 @@
 # 3. Operation vocabulary
 
-**Verdict: PARTIAL**
+**Verdict: PARTIAL (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Work orders` — supported operations; `lat.md/tool-domains.md#Work-order tools` — tools that create/activate orders.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:16-48` — `WORK_ORDER_OPERATIONS` with 26 values.
-- `tools/registry-work-order-planting.ts`, `-harvest.ts`, `-lime.ts`, `-zones.ts` and `registry-work-orders.ts` implement the live operations.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts:16-45` exports `WORK_ORDER_OPERATIONS` (24 values including `store_grain` and `draw_grain`).
+- **source-verified** — the comment at lines 40-42 marks `store_grain`/`draw_grain` as reserved for a future queue-backed path; today synchronous storage tools reject capacity failures directly instead of minting orders.
 
 ## What works
 
-- Most published operations have live tool paths.
+The operation set is a single exported authority consumed by work-order builders.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- `store_grain`/`draw_grain` are reserved and never work-order-backed (WO-03).
+Two advertised operations have no work-order path (WO-03, Low): an agent reading the vocabulary may expect them to be schedulable.
 
 ## Fix
 
-- Apply WO-03.
-
+Mark reserved operations in the published schema/view or remove them from the advertised set.

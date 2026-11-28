@@ -1,30 +1,50 @@
-# Stage 10 — Sale economics by quality grade (sugar_beet)
+# Stage 10 — Sale economics by quality grade
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify GRADE_DISCOUNTS, settledLotPriceCents and buildSettlementTicket at every outlet.
 
-Coop contract, grade discounts, no caller price, fallback without minting.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_spot`, `sell_direct`, `sell_product`, contract outlets |
+| Registration + availability predicate | market registry; caller args normalized, price args ignored |
+| Handler | market-sale-paths.ts#settledLotPriceCents:205; elevator.ts#buildSettlementTicket:871 |
+| Engine mutation | Cash, receivables, inventory decrement |
+| Scheduler / Night caller | Night settlement runs sale postings |
+| Persisted state + invariants | Ledger postings; lot removed from inventory |
+| Observation / alert | Sale result reports price and grade |
+| Ledger / NAV settlement | postLedgerEntry cash/receivable; NAV cash rises once |
+| Exact source symbols | market-sale-paths.ts:128-129,205-290; grade-discounts.ts:21-65; timing-curves.ts#contractSettlementMode:1027 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Grade discounts at every outlet | source-verified | engine/grade-discounts.ts#GRADE_DISCOUNTS:21-65; market-sale-paths.ts#settledLotPriceCents:205-290 | sell_spot, sell_direct, sell_product, specialty outlets | one table, no caller override |
-| Contract fallback | source-verified | timing-curves.ts#CONTRACT_GATED_CROPS:991-1016 / #contractSettlementMode:1027 / #CONTRACT_FALLBACK_FACTOR:1036 | sale decision | 0.8 spot fallback, not a hard gate |
-| Value factor upsides | source-verified | crop-quality.ts#sugarBeetValueFactorForMeasuredQuality:284-296 | lot valueCentsPerUnit | capped at market quote - SB-01 |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Every outlet reads settledLotPriceCents | market sale registry / elevator.ts:871 | source-verified | PASS |
+| 2 | Caller price cannot override | settledLotPriceCents uses market + lot truth only | source-verified | PASS |
+| 3 | US No.2/sample earn strictly less | GRADE_DISCOUNTS US No.1=0, US No.2=0.02, sample=0.15 | source-verified | PASS |
+| 4 | Value factor 1.15 moves cash | market-sale-paths.ts:274 min() cap | source-verified | GAP — SB-01 |
+| 5 | Unsigned coop lot gets 0.8 fallback not a mint | contractSettlementMode:1027; CONTRACT_FALLBACK_FACTOR:1036 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | SB-01 |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-SB-01 is the material economic gap: factor >1 cannot lift cash above the reference quote.
+- **SB-01 (High, open)** — Value-factor upside above the graded coop quote cannot reach cash
+
+## Stage verdict
+
+Stage 10 verdict: gate integrity is good; upside transmission is broken (SB-01).

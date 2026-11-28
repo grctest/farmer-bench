@@ -1,10 +1,11 @@
 # Stage 4 — Stone damage and bruise dockage at harvest
 
-**Verdict: FUNCTIONAL — stones damage work and dock quality at settlement.**
+Stones must damage work and dock harvest quality.
 
-- Observation gives an actionable comparison: `stoneLoad`, `stoneCeiling` (`src/farmbench/engine/soil-grading.ts#stoneCeilingByCrop:274`, e.g. potato/sugar_beet/dry_bean = 0), `stoneBruiseRiskPct` and the after-pick values (`src/farmbench/engine/observe-views.ts:1692-1707`). `stone_pick` is a real work order operation (`src/farmbench/engine/crop-operations.ts:1517`, `tools/registry-work-orders.ts:351`) available through the generic `start_work_order` tool.
-- Bruise dockage: `src/farmbench/engine/crop-completion.ts:1735-1740` computes `stoneBruiseDockagePct(stoneLoad) × stoneDockageSensitivityForCrop` and `soilGradingQualityFactor` (`:1742`, using `stoneQualityFactor`) multiplies it into settled value at `:2162`. Root crops take the 1.5× sensitivity (`soil-grading.ts:228-236`).
-- Harvester damage: `crop-completion.ts:2447-2460` rolls `stoneDamageProbability(field.stoneLoad)` (`soil-grading.ts:246-249`, load × 0.1 capped 0.3) on a seeded RNG and posts an 8,500 × load cents repair ledger debit when it hits.
-- **Caveat:** `stoneCeilingByCrop` is used for observation/order gating; the dockage itself uses generic sensitivity sets, so a "below ceiling" stone load can still carry nonzero dockage for some crops. Source-verified, not necessarily a defect.
+**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` lists stones as a grading drag; `lat.md/tool-catalog.md#Field and animals` lists work orders.
 
-Design intent: `lat.md/crops.md#Soil` (stones), `lat.md/enterprise-economics.md#Varieties and soil grading`.
+**What works (source-verified):** `stoneDamageProbability` and `stoneQualityFactor` (`soil-grading.ts`) are applied through `soilGradingQualityFactor` (`:459`), which reaches harvest settlement at `crop-completion.ts:1742`; `field.stoneLoad` is read in observation (`observe.ts:2389`), and `stone_pick` is a work-order operation that reduces it (`registry-work-orders.ts:351`).
+
+**What is broken (source-verified, Low):** there is no dedicated `pick_stones`/`stone_pick` tool — only the generic work-order operation (`registry-work-orders.ts:351`). The old L-1 observation/ceiling part is resolved; the tool-alias part is not (F-4). **Fix:** add a `pick_stones` alias tool or document `start_work_order{operation:'stone_pick'}` in `lat.md/tool-catalog.md`.
+
+**Verdict:** stone damage and dockage are real; picking is reachable only generically.

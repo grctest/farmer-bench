@@ -1,36 +1,28 @@
-# Stage 3: Living with contracts
+# Stage 3 — Living with contracts (contract and derivatives marketer)
 
-Trace roll/cancel repricing, fee overrides inside bands, shortfall buyback, status/notices persistence and force-majeure evidence requirements.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure` in advanced-systems.ts (`markets/*`); `contractRollOutcome` (:1397), `contractCancelOutcome` (:1463), `appealEvidenceSatisfied` (marketing-contracts.ts:168).
+`roll_forward_contract`, `cancel_forward_contract` and `claim_force_majeure` reprice from engine marks, keep fee overrides inside published bands, post shortfall buyback once and persist status/notices with evidence requirements.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | advanced-systems.ts#advancedSystemsToolEntries roll/cancel/force | source-verified | Pass |
-| Executed | advanced-systems.ts:1046/1186 | source-verified | Pass |
-| Effective | DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU:4; CONTRACT_FEE_BANDS | source-verified | Pass |
-| Effective | appealEvidenceSatisfied→market-channels.ts:168 | source-verified | Pass |
-| Settled/durable | status/notices persisted | source-verified | Pass |
-| Observable | get_options / get_notices | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `roll_forward_contract` / `cancel_forward_contract` (`*`) | `advanced-systems.ts:1000` / `:1147` | source-verified |
+| `claim_force_majeure` (`*`) | `advanced-systems.ts:1292` | source-verified |
+| Roll/cancel outcomes | `marketing-contracts.ts#contractRollOutcome:1397` / `#contractCancelOutcome:1463` | source-verified |
+| Fee bands / evidence | `calibrated-finance.ts#CONTRACT_FEE_BANDS`; `marketing-contracts.ts#appealEvidenceSatisfied:168` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `roll_forward_contract` (`*`), `cancel_forward_contract` (`*`), `claim_force_majeure` (`*`)
-- **Registration and availability predicate:** Registration phase `*`; dispatcher phase rules apply; contract must exist.
-- **Handler / dispatcher validation & normalization:** Handlers call `contractRollOutcome`/`contractCancelOutcome` with the engine mark and clamped fee bands.
-- **Engine mutation:** Fee overrides stay inside published bands; shortfall buyback posts once.
-- **Scheduler / Night caller:** Night collection/settlement consumes persisted status.
-- **Persisted state and invariants:** Contract status and notices persisted.
-- **Observation / alert / recovery:** Relief requires recorded evidence; enabling tools returned.
-- **Ledger / NAV settlement:** Fees and buyback post once to ledger.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** three tools registered `*` (subject to dispatcher phase rules).
+- **Registration & availability:** `advanced-systems.ts#advancedSystemsToolEntries`; gated by open contract.
+- **Handler:** reprices from engine mark; fee overrides clamped; relief requires recorded evidence.
+- **Engine mutation:** contract status/notices updated; shortfall buyback posts once.
+- **Scheduler/Night caller:** settlement helpers consume updated contract state.
+- **Persisted state/invariants:** unique IDs; status persists.
+- **Observation/alert:** notices disclose enabling tools.
+- **Ledger/NAV settlement:** fees/shortfall post once.
+- **Exact source symbols:** `marketing-contracts.ts#contractRollOutcome/#contractCancelOutcome`, `advanced-systems.ts`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.**

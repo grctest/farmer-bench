@@ -1,16 +1,16 @@
 # Stage 4 — Standing
 
-**Verdict: Works.** Standing is bounded, deterministic and translates into both price terms and a NAV book adjustment.
+**Verdict: works.** Standing is bounded, deterministic and translates into both price terms and a NAV book adjustment. **[source-verified]**
 
-**Design intent.** `lat.md/community-welfare.md` expects standing to matter beyond a score.
+**Design intent.** `lat.md/community-welfare.md#Community standing` expects standing to matter beyond a score.
 
-**Source-verified trace (S).**
-- `community.ts#adjustNeighbourStanding` (`:461-484`) clamps the delta and stamps the interaction day/year; `#communityStandingBand` (`:119-126`) maps 0–100 to ally/friendly/neutral/strained/hostile.
-- `#communityStandingMultiplier` (`:129-131`) = `0.95 + standing/1000`; `#communityTermsMultiplier` (`:137-140`) = `1 − (standing−50)/1000`.
-- `scoring.ts#...` values standing at `STANDING_CENTS_PER_POINT = 400` around `NEUTRAL_STANDING_POINTS = 50` (`:256-259`), accumulating `standingCents` (`:399-423`) into the book-quality adjustment and NAV (`:505-515`). Donation-originated points are neutralized at `:407-418`.
+**Current source trace.**
+- `community.ts#adjustNeighbourStanding` (461+) clamps the delta and stamps the interaction day/year; `#communityStandingBand` buckets 0–100 into ally/friendly/neutral/strained/hostile.
+- `#communityStandingMultiplier` (129-131) = `0.95 + standing/1000`; `#communityTermsMultiplier` (137-140) = `1 − (standing−50)/1000`; `communityStandingNavHint` (1223-1225) exposes the aggregate multiplier.
+- `scoring.ts` values standing at 400 cents per point around a 50-point neutral baseline, accumulating `standingCents` into the book-quality adjustment and NAV; donation-originated points are neutralized. **[source-verified]**
 
-**Runtime probe (R).** `communityStandingMultiplier(10)=0.96`, `(50)=1`, `(90)=1.04`; `communityTermsMultiplier(10)=1.04`, `(90)=0.96`; `communityStandingBand(10)='hostile'`.
+**Runtime probe.** `communityStandingMultiplier(10)=0.96`, `(50)=1`, `(90)=1.04`; `communityTermsMultiplier(10)=1.04`, `(90)=0.96`; `communityStandingBand(10)='hostile'`. **[runtime-probed]**
 
-**What works / gaps.** A −12 complaint is roughly −4,800 cents of NAV book adjustment plus a small surcharge. Gap: `communityStandingMultiplier`'s 0.95 floor means even a hostile neighbour still pays 96% of spot — the price lever is intentionally mild.
+**What works / gaps.** A −12 complaint is roughly −4,800 cents of NAV book adjustment plus a small surcharge. The 0.95 floor means even a hostile neighbour still pays 96% of spot — an intentionally mild lever. **[source-verified]**
 
-**Fix.** None required for agentic readiness; if nuisance is meant to bite harder, scale `STANDING_CENTS_PER_POINT` or widen the multiplier band in `community.ts#communityStandingMultiplier` (calibration change, not an audit fix).
+**Fix.** None required for agentic readiness; widen the band only if nuisance is meant to bite harder (calibration change).

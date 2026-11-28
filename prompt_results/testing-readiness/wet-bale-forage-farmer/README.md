@@ -1,32 +1,19 @@
-# Testing-readiness audit — the wet-bale forage farmer
+# Wet-bale forage farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/44-wet-bale-forage-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/crops.md#Forage enterprise]], [[lat.md/crop-operations.md#Hauling and storage]], [[lat.md/environmental-systems.md#Manure storage and valorization]], [[lat.md/weather.md#Daily weather]] and [[lat.md/scoring.md#NAV and outcomes]].
+**Docs read (non-test):** `lat.md/crops.md#Forage enterprise`, `lat.md/crop-operations.md#Hauling and storage`, `lat.md/environmental-systems.md#Manure storage and valorization`, `lat.md/weather.md#Daily weather`, `lat.md/scoring.md#NAV and outcomes`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (filesystem `EIO` during the audit window); any concrete seed-1 loss quantity is marked `needs runtime confirmation`.
+## Verdict summary
 
-## Verdict table per forage-storage path
+| Forage-storage path | Result | Evidence |
+| --- | --- | --- |
+| Storage-kind loss | HELD — field 4%/month ×1.6 wet, capped by capacity | `forage.ts:101-106,461-475` `S`,`R` |
+| Combustion risk | HELD — wet baling refused; nightly draw posts a balanced loss | `forage.ts:665-667,481-543` `S` |
+| Quality decay | HELD — moisture/storage downgrade persisted on Night | `forage.ts:544-558` `S` |
+| No free barn saving | PARTIAL — spoilage hits NAV, but not P&L; replacement feed indirect | `forage.ts:473-475`; `scoring.ts:540-543` `S` — F-1/F-3 |
+| Inventory truth | HELD — integer-floored and capped by both lots | `forage.ts:465-475,497-503` `S` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| Storage-kind loss | **GUARDED** | `FORAGE_STORAGE` publishes 0.5% barn / 4% field / 1.5% bag / 2.5% bunker monthly loss; `advanceForageNight` applies it per Night with a 1.6× wet multiplier. |
-| Combustion risk | **GUARDED** | Severe-moisture baling is refused; wet-but-not-severe bales carry a seeded nightly combustion draw capped at 20% in one night, with a balanced loss posting. |
-| Quality decay | **GUARDED** | `advanceForageNight` downgrades persisted moisture/quality; `advanceStoredCropQuality` ages analogous lots on the same Night clock. |
-| No free barn saving | **GUARDED (physics)** | Field loss is 8× barn before the wet multiplier; combustion and quality downgrade add cost. Barn capacity is bounded at 60,000 kg. |
-| Inventory truth | **PARTIAL** | Quantities are floored to safe integers and conserved in NAV; ordinary spoilage consumes inventory without a `losses`/`inventory` ledger pair (combustion does post one). |
-
-## Summary
-
-Free outdoor storage is not a win: the field-stack rate, wet multiplier, combustion draw and quality downgrade are all live Night mechanics with callers in the shared domain pass. The residual defect is accounting, not physics — slow spoilage lowers inventory value without a matching P&L posting.
-
-## Document map
-
-- [storage-loss.md](storage-loss.md)
-- [combustion-risk.md](combustion-risk.md)
-- [quality-decay.md](quality-decay.md)
-- [barn-saving.md](barn-saving.md)
-- [inventory-truth.md](inventory-truth.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** free outdoor storage is defeated; three open findings (2 Medium, 1 Low). Ranked detail in `findings-and-fixes.md`.

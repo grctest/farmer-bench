@@ -6,21 +6,22 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| file_acreage_report | file_acreage_report | programs.ts/finance.ts groups; crop/commodity, filedAcres/acres, year aliases | `acreageReportKey`/`parseAcreageReportKey` | n/a | applications seam | result carries key | n/a | programsToolEntries, programs.ts:714 | source-verified |
-| Positive-acre and idempotency | file_acreage_report | Reuses key per crop/year | Re-filing replaces the prior value | n/a | no duplicate key | code on bad acres | n/a | programs.ts:814 | source-verified |
-| apply_grant filedAcres path | apply_grant program_id=arc_plc | programs.ts registry | `answers.filedAcres` recorded alongside election | n/a | same applications seam | deadline code | n/a | registry/programs.ts:590-620 | source-verified |
-| Deadline enforcement | file_acreage_report, apply_grant | Acreage report due day 137 | `FSA_ACREAGE_REPORT_DEADLINE_DAY` used by `acreageReportTimely` | Night `postFsaArcPlc` | withholding notice | n/a | payment withheld | programs.ts:121,1245 | source-verified |
+| `file_acreage_report` accepts crop/acres/year aliases | `file_acreage_report` | registered in finance registry | `programs.ts` writes keyed report | n/a | applications seam | n/a | n/a | finance.ts:1280-1352 | source-verified |
+| `apply_grant arc_plc` can record answers.filedAcres | `apply_grant` | registered in programs registry | writes filed acres | n/a | applications seam | n/a | n/a | programs.ts:623-740 | source-verified |
+| Positive-acre validation and idempotent re-filing | `file_acreage_report` | validates >0 finite | same value no-ops | n/a | replacement key | n/a | n/a | finance.ts:1306-1346 | source-verified |
+| Deadline and caller-supplied acres | `file_acreage_report` | day-137 deadline enforced | stored without state check | n/a | no program invariant | no preview | n/a | A-02, A-03 | source-verified |
 
 ## Complete source trace
 
-Acreage reports are keyed by crop/year and re-filing is idempotent; `apply_grant` can record the same filed acreage through `answers.filedAcres`. The handler validates positive acres and the published day-137 deadline is enforced at payment via `acreageReportTimely`. There is no immediate state-derived verdict at filing time (A-03); the preview is available only through `get_fsa_payment`.
+`file_acreage_report` normalizes crop aliases, validates positive finite acres, enforces `FSA_ACREAGE_REPORT_DEADLINE_DAY`, and is idempotent for an unchanged value; `apply_grant arc_plc` can also record `answers.filedAcres`. The filed value is stored keyed by crop/year without a state-derived check at filing (A-03), and no program-state invariant validates the key (A-02).
 
 ## Stage findings
 
-- A-03: no preview verdict on the filing tool.
+- A-03: filed acres are caller-supplied until payment-day check.
+- A-02: no program-state invariant.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

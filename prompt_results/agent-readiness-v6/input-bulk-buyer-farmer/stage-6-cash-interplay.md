@@ -1,47 +1,44 @@
-# Stage 6: Cash interplay — input-bulk-buyer-farmer
+# Stage 6: Cash interplay — input bulk-buyer farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with High IB-02 and Medium IB-05.
 
 ## Scope
 
-Prepaid inputs, payable-wall visibility, operating-line interest and any actual inventory carrying cost; modeled credit cost distinguished from narrative.
+Prepaid inputs, payable-wall visibility, operating-line interest and any actual inventory carrying cost; distinguish modeled credit cost from narrative.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Prepaid posting | `placeInputOrder` debits input/cash once at order time | source-verified |
-| In-transit read | `inputOrdersInTransitCents` derives prepaid exposure from scheduled orders | source-verified |
-| Payable wall | `upcomingObligationItems` filters by `PAYABLE_SCHEDULED_KINDS` | source-verified |
-| Exclusion | `input_delivery` is not in that set, so prepaid bulk buys never appear on the wall | source-verified |
-| Interest | `accrueInterest`, `creditDecision` and `creditRatePct` are live for debts/line | source-verified |
-| Carrying cost | No per-lot per-day inventory carrying charge exists in finance Night passes | source-verified |
-| Terminal basis | `FORCED_LIQUIDATION_HAIRCUTS` discounts stock only at liquidation | source-verified |
-| Ledger / NAV | Posting is single-writer and reconciles cash | source-verified |
+| Exposed | Payable-wall and finance reads published | source-verified |
+| Reachable | Finance/credit seams live | source-verified |
+| Executed | `accrueInterest`/`creditDecision` run | source-verified |
+| Effective | No per-lot carry charge; `input_delivery` not in payable kinds | source-verified |
+| Observable | `get_upcoming_obligations` omits prepaid deliveries | source-verified |
+| Settled | Prepaid cash posts once | source-verified |
+| Repeatable | No carry cycle | source-verified |
 
 ## Positive path
 
-An agent sees operating-line interest and in-transit totals; credit cost is real for borrowed money.
+An operating line accrues interest; contractor/lease payables appear with due days.
 
 ## Negative / guard path
 
-**IB-05:** prepaid bulk inputs are invisible on the payable wall. **IB-02:** holding a full shed is free until the terminal haircut, so the "carry cost" story is narrative rather than modeled.
+**IB-02:** holding stock incurs no carrying cost. **IB-05:** prepaid input deliveries never appear on the payable wall.
 
 ## Exact source citations
 
-- src/farmbench/engine/input-market.ts#placeInputOrder#inputOrdersInTransitCents
 - src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS#upcomingObligationItems
-- src/farmbench/engine/finance.ts#accrueInterest
-- src/farmbench/engine/credit.ts#creditDecision#creditRatePct
+- src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/finance.ts#accrueInterest; src/farmbench/engine/credit.ts#creditDecision#creditRatePct
 - src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
 ## Stage-specific findings
 
 - **IB-02 (High):** no inventory carrying cost.
-- **IB-05 (Medium):** prepaid deliveries excluded from payable wall.
+- **IB-05 (Medium):** input deliveries absent from payable wall.

@@ -1,24 +1,17 @@
-# Stage 7 — Settlement
+# Stage 7 — Settlement — limit-order-price-provenance farmer
 
-WORKS: fills post cash and buyer standing, not just a notice..
+**Status: WORKS — fills post real cash or a refusal with an enabling tool.**
 
 ## What works
+- On a crossing close, `settleLimitOrdersNight` calls `sellSpotLot(..., quoteCents, ..., 'Limit order fill: ...', 'cash')`, which posts cash through the normal sale ledger path, then calls `recordBuyerSale(next,'elevator',sold.revenueCents)` for standing. (**source-verified**)
+- Blocked orders emit `NOTICE-LIMIT-REJECTED` with a specific `enablingTool` (e.g. `release_lien`, `manage_storage:action=dry_batch`, `sell_direct`) and are removed; unfilled due orders emit `LIMIT_ORDER_EXPIRED`. (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Elevator and freight` (lien, grade, moisture gates share sale rules). (**source-verified**)
 
-- `sellSpotLot` posts the sale to `cash`, decrements inventory, and the fill path calls `recordBuyerSale(next, "elevator", sold.revenueCents)` (`market-system.ts:1346-1376`); grade/friction handling runs through the same helper.
-- Rejected/expired paths are notices only, which is correct because no fill occurred.
+## Broken / missing
+- The cash amount inherits the raw-close price issue (stage 3): no grade discount or buyer-standing adjustment is applied to a limit fill. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Because the fill uses raw `marketPrice` instead of `spotQuoteForLot`, a fill can bypass the grade floor that a direct `sell_spot` applies — the two paths can pay different amounts for the same lot.
-
-## How to fix
-
-- Route the fill through the authoritative `spotQuoteForLot`/`sellSpotLot` chain.
+## Fix
+- Pass `spotQuoteForLot`'s `priceCentsPerUnit` into `sellSpotLot` so a fill posts the same cash a same-day `sell_spot` would.
 
 ## Evidence
-
-- Source-verified: `market-system.ts:1346-1376`; `markets.ts:721-791`.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `engine/market-system.ts#settleLimitOrdersNight` fill branch at `:1346-1376`; `engine/markets.ts#sellSpotLot`, `#spotQuoteForLot`.

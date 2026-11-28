@@ -1,31 +1,30 @@
 # Stage 3 — Ration and nutrition (the missing soy trap)
 
-**Verdict: Mostly functional.** Four components, missing-soy penalty, colostrum and heat intake are live. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SW-05 (wean-weight figure drift).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `SPECIES_RATIONS.swine.required = cattle-grain, soy-meal, fodder-roots, mineral-mix`; substitute silage | `src/farmbench/engine/livestock-ration.ts:84-88` | source-verified |
-| Missing component cuts gain/health via `outputMultiplier` (0.75 substitute-only, 0.5 none) | `livestock-ration.ts:271-282` | source-verified |
-| 2.5 kg feed, 0.85 kg/day gain, FCR 3 | `animals.json:103`; `livestock-growth.ts:75-86`; `livestock-health.ts:166-193` | source-verified |
-| `COLOSTRUM_WINDOW_DAYS = 2` and colostrum evaluation | `src/farmbench/engine/livestock-nutrition.ts:26-28`, `:440-474` | source-verified |
-| `feedHazardHealthFactor` (DON refusal) live at tick | `livestock-health.ts:149-163`; `livestock-tick.ts:1097` | source-verified |
+| Four required components incl. soy-meal; silage substitute only | `engine/livestock-ration.ts:84-87` | source-verified |
+| Missing component cuts completeness/multiplier | `evaluateRation` `livestock-ration.ts:194`, `:271-282` | source-verified |
+| `heatIntakeFactor` depresses intake | `livestock-ration.ts:800`, caller `livestock-tick.ts:236` | source-verified |
+| 2.5 kg feed / 0.85 kg gain / FCR 3.0 arithmetic | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:75-86` | source-verified |
+| `COLOSTRUM_WINDOW_DAYS` gates piglet survival | `engine/livestock-nutrition.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Ration/feed tools pass persisted fed SKUs to `evaluateRation`; caller cannot pass a ration-completeness label.
-- **Registration / availability.** Provider-visible livestock nutrition tools.
-- **Handler / engine mutation.** `evaluateRation('swine', fed)` → `missing`, `completeness`, `outputMultiplier`; tick consumes multiplier for gain/health; `feedConversionGainKg`/`feedConversionAtWeight` convert feed to weight.
-- **Scheduler/Night caller.** `advanceHerdForTick` applies ration quality; `livestock-detail-tick.ts` handles per-head feed share and EPD growth.
-- **Persisted state + invariants.** `feedLot`/`feedReserveKg`, `waterReserveL`, `avgWeightKg`, `conditionScore`; invariants bound non-negative reserves.
-- **Observation / alert.** `herdRationStatus` (`livestock-ration.ts:1321-1352`) publishes completeness, feed/water days and gain/kg feed.
-- **Ledger / NAV.** Feed lots debited at purchase, value consumed into herd reserves.
-- **Exact source symbols.** `SPECIES_RATIONS` `livestock-ration.ts:57`; `evaluateRation` `:194`; `COLOSTRUM_WINDOW_DAYS` `livestock-nutrition.ts:28`; `feedHazardHealthFactor` `livestock-health.ts:149`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_livestock action=feed` with component lots; `get_livestock_guide`.
+- **Registration/availability:** feed tools require owned herd + inventory lots.
+- **Handler:** `evaluateRation` (`:194`) flags missing protein/mineral; `assessFeedHazard` handles stale mineral/mycotoxin (`livestock-ration.ts:313`).
+- **Engine mutation:** intake multiplier → gain and health at tick; colostrum stamp → piglet survival.
+- **Scheduler/Night:** nightly intake via `advanceHerdForTick` (`runTick`, `engine/tick.ts:80`).
+- **Persisted state/invariants:** feed reserves, ration stamps, piglet health; `state/invariants.ts:104`.
+- **Observation/alert:** feed-gap and heat alerts in `engine/observe-alerts.ts`.
+- **Ledger/NAV:** purchased soy-meal debits cash; gain raises herd value in `scoring.ts`.
+- **Exact symbols:** `SPECIES_RATIONS` `livestock-ration.ts:57/:84`; `evaluateRation` `:194`; `COLOSTRUM_WINDOW_DAYS` `livestock-nutrition.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- "Grew corn, forgot soy": missing `soy-meal` leaves `complete:false`; `substituteOnly` false if no substitute → multiplier 0.5, so gain/health fall at settlement. Pass.
-- Silage-only protein is not adequate: silage is a substitute that reduces output, not a protein replacement. Pass.
-- Colostrum: window and litres are live (`COLOSTRUM_LITRES_PER_CALF=2`); the exact "7 kg wean" gate is `WEAN_MIN_AGE_DAYS.swine=21` with `WEAN_MIN_WEIGHT_SHARE=0.35` → 2.45 kg minimum, so 7 kg is the curve's wean weight, not the gate — SW-05 (Medium, figure drift).
+"Corn without soy" penalty live (pass). Heat intake consumed (pass). Water matters (pass). 7 kg is a curve weight while the enforced wean gate is 2.45 kg (SW-05); silage-only protein flagged (pass).

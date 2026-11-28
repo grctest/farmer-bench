@@ -1,30 +1,31 @@
-# Path 3 — Chain validity
+# Chain validity — hash-and-dedupe farmer
 
-**Verdict: GUARDED. Archives, manifests and snapshot rows each re-derive their own hash and fail closed on mismatch.**
+审计路径 3: archives and manifests must remain verifiable after a deduplicated commit.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/provenance-integrity.md#Snapshot integrity` (lines 19-23) says snapshots store a state hash and re-verify it on every read; tampered ledger/event rows raise `ROW_HASH_MISMATCH`. `#Archive roots` (lines 33-39) says the root is a canonical hash over sorted entries and verification recomputes it. `#Manifest and result sealing` (lines 25-31) says `sealManifestContentHashes` sorts by `runId` and a missing seal is `legacyUnsealed`. `lat.md/persistence.md#Manifests and archives` adds that `verifyRunManifest` re-checks state/catalog hashes on read.
+`lat.md/provenance-integrity.md#Snapshot integrity` and `lat.md/persistence.md#Run store` require read-time re-derivation of every stored digest so a mutated payload fails closed.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/persistence/archive.ts:250-257` — `verifyRunArchive` calls `buildRunArchive` to rebuild the tree and compares `canonicalHash(rebuilt) === canonicalHash(archive)`. `:245-246` (`verifyRunArchiveManifest`) also checks the declared run id before verifying. `:259-289` refuses to export an unverified archive.
-- `src/farmbench/season/manifests.ts:98` (`attemptContentHash`) hashes an attempt core; `:107` (`sealManifestContentHashes`) seals the sorted set; `:307` marks `sealStatus: parsed.archiveSeal === undefined ? 'legacyUnsealed' : 'sealed'`. The documented write path is atomic and exclusive.
-- `src/farmbench/persistence/snapshot-storage.ts:328-350` (`parseSnapshotRow`) recomputes `sha256HexUtf8(canonicalStringify(state))`, compares it to the stored digest, and throws `PersistedDataError('STATE_HASH_MISMATCH', ...)` at `:337-342`; it then re-runs `assertStateInvariants`. `:361-377` (`readSnapshotImpl`) routes every snapshot read through this parser.
-- `src/farmbench/persistence/snapshot-storage.ts:166-183` (`persistLedgerAndEvents`) stores per-row `row_hash`; `:243` raises `ROW_HASH_MISMATCH` on a mismatch; `readLedgerRows`/`readEventRows` (`:270-283`) re-derive on read.
-- `src/farmbench/persistence/run-manifest.ts:61,102` — manifest writes `canonicalHash(state)` and verification compares that same formula.
+- `src/farmbench/persistence/archive.ts` — `verifyRunArchive` re-derives canonical hashes over manifest/archive members; reader hooks fail closed on mismatch.
+- `src/farmbench/season/manifests.ts` — `sealManifestContentHashes` seals content hashes; verification recomputes at `:307`.
+- `src/farmbench/persistence/snapshot-storage.ts:240,328-350` — `parseHashedRow` recomputes `sha256HexUtf8(canonicalStringify(decoded))` and throws `ROW_HASH_MISMATCH` when the stored digest disagrees (a null digest marks unverified legacy data).
+- **Recently hardened:** `src/farmbench/persistence/run-manifest.ts:80-88` — `verifyRunManifest` now calls `assertStateInvariants(state)` and returns `false` on `TypeError` / `PersistedDataError` before comparing hashes (`:111` still checks `manifest.stateHash === canonicalHash(state)`).
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-A tampered snapshot digest, ledger/event row, archive tree or manifest core is rejected on read. After a deduplicated commit the reused snapshot row's digest is still re-derived, so the chain stays verifiable. The one reconciliation to note is the two digest formulas in [snapshot-identity.md](snapshot-identity.md): they are consistent *within* each artifact but not equal *across* artifacts.
+- **source-verified:** each artifact family re-derives its own digest; a deduplicated snapshot row still carries a digest consistent with its stored JSON because `writeSnapshotImpl` serializes once and hashes that same string (`snapshot-storage.ts:72-73`).
+- **runtime-probed:** no archive/manifest replay probe was executed (read-only constraint plus transitive `bun:` imports); conclusion is source-verified.
+- **Rejection codes:** `ROW_HASH_MISMATCH` on snapshot/ledger/event row drift; `verifyRunManifest` returns `false` (now also on invariant failure); archive verification fails closed.
+- **Score effect:** none — verification is side-effect only.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Archive root recomputation | guarded |
-| Manifest seal / `legacyUnsealed` | guarded |
-| Snapshot + per-row hash recheck on read | guarded |
-| Cross-artifact hash identity | not asserted by any code found |
+**GUARDED / PASS.** Chain verification remains sound; the recent `assertStateInvariants` addition strengthens it. The one caveat is the digest-authority mismatch recorded as F-3 in `findings-and-fixes.md` (cross-artifact comparison, not intra-artifact validity).
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+None required for chain validity. If F-3 is resolved by unifying on `canonicalHash`, keep the read-time re-derivation and the `assertStateInvariants` guard intact.
+
+**Evidence:** source-verified.

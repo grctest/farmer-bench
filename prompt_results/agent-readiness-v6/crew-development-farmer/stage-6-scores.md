@@ -1,41 +1,37 @@
-# Stage 6: Scores
+# Stage 6 — Scores
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Work quality, attendance reliability and review discipline are separate scores with distinct Night jobs; failed critical reviews withhold pay before payroll.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/labor-performance.ts + workforce/delegation registries; schema: scores derived from state, not caller | source-verified |
+| Reachable | Partially functional | employed-worker prerequisite | source-verified |
+| Executed | Partially functional | advanceWorkerPerformanceNight, performanceScore, delegationQuality (worker-performance.ts), rollWorkerReliabilityNight/gradeTaskWork (task-assignments.ts), advanceDelegationNight (delegation.ts); Night caller: All three Night passes called from createLaborSystem | source-verified |
+| Effective | Partially functional | Rolling quality/reliability/review discipline separated; failed review withheld before payroll | source-verified |
+| Observable and recoverable | Partially functional | Observation + notices; source symbols: tools/registry/labor-performance.ts + workforce/delegation registries | source-verified |
+| Settled and durable | Partially functional | Withholding affects payroll settlement; state/invariants: Score seams persisted; conduct profile via runner/conduct.ts | source-verified |
+| Repeatable and economical | Partially functional | All named helpers have live Night callers via createLaborSystem; gradeTaskWork/rollWorkerReliabilityNight and advanceWorkerPerformanceNight/advanceDelegationNight are wired. source-verified. | source-verified |
 
-- **Public tool / action:** get_worker_performance, coach_worker, warn_worker, set_autonomy_policy, verify_task (M/A/E for mutations)
-- **Exact schema / aliases:** workerId, taskId, score/review inputs; no caller-trusted final score accepted at settlement.
-- **Registration & availability predicate:** laborPerformanceToolEntries (registry/labor-performance.ts), laborTrainingToolEntries.
-- **Handler:** coachWorker/warnWorker/setAutonomyPolicy (worker-performance.ts), gradeTaskWork (task-assignments.ts:557).
-- **Engine mutation:** Rolling scores; instruction audits; withholding markers.
-- **Scheduler / Night caller:** advanceWorkerPerformanceNight (:232), rollWorkerReliabilityNight (:472), advanceDelegationNight.
-- **Persisted state & invariants:** worker seams, task-assignments seam; payroll withholding.
-- **Observation / alert:** performance view exposes all three scores; conduct profile derived at runner layer.
-- **Ledger / NAV settlement:** Failed critical review withholds pay before payroll.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Multiple entries (source-verified). |
-| Reachable | Worker/task ids (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Scores feed capacity and pay (source-verified). |
-| Observable | Performance view (source-verified). |
-| Settled | Withholding before payroll (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Three separate scores with distinct Night callers | source-verified | labor-system.ts:686-688 |
-| DEFAULT_RELIABILITY_SCORE and reliabilityScoreFor have live callers | source-verified | task-assignments.ts:409, :426 |
-| deriveConductProfile used by personas/season attempts | source-verified | runner/conduct.ts:391; season/attempt.ts:245 |
+| Public tool / action | get_worker_performance, coach_worker, warn_worker, set_autonomy_policy, verify_task (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | scores derived from state, not caller | source-verified |
+| Registration entry (exactly one) | tools/registry/labor-performance.ts + workforce/delegation registries | source-verified |
+| Availability predicate | employed-worker prerequisite | source-verified |
+| Handler | advanceWorkerPerformanceNight, performanceScore, delegationQuality (worker-performance.ts), rollWorkerReliabilityNight/gradeTaskWork (task-assignments.ts), advanceDelegationNight (delegation.ts) | source-verified |
+| Engine mutation | Rolling quality/reliability/review discipline separated; failed review withheld before payroll | source-verified |
+| Scheduler / Night caller | All three Night passes called from createLaborSystem | source-verified |
+| Persisted state and invariants | Score seams persisted; conduct profile via runner/conduct.ts | source-verified |
+| Observation / alert | Observation + notices | source-verified |
+| Ledger / NAV settlement | Withholding affects payroll settlement | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+All named helpers have live Night callers via createLaborSystem; gradeTaskWork/rollWorkerReliabilityNight and advanceWorkerPerformanceNight/advanceDelegationNight are wired. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

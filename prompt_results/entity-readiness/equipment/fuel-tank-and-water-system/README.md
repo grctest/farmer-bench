@@ -1,46 +1,40 @@
-# Fuel tank and water system — individual-entity readiness audit
+# Fuel tank and water system — individual-entity readiness audit (re-run vs current source)
 
-Entity: `fuel_tank / water_system` — a 2000 L tank at cond 80 / 300000¢ and one farmstead water system at cond 70 / 500000¢ (`engine/scenario.ts:109-123`); diesel priced by `machinery.ts#dieselQuoteCentsPerL`.
+Entity: `fuel_tank` (2000 L, condition 80, 300000¢ resale) and `water_system` (one farmstead, condition 70, 500000¢ resale) fixed utilities (`engine/scenario.ts:109-123`). Re-audited against current `src/` on 2026-11-28; all claims re-derived from source.
 
 ## Verdicts
-
-- **Overall: Partially functional.** utility loops are live; two prompt-cited symbol locations are stale and one readout is livestock-owned.
-
-- **Technical support: Partial — identity, quote tiers, reserve gating, next-morning delivery, freeze refusal, storm/flood, repair and sale are live; tool-name/symbol-location drift remains.**
-
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
-
+- **Overall: Partially functional.** Diesel pricing tiers, dated delivery, tank burn with reserve, water status/freeze refusal and condition-driven sale are live, but the freeze authority lives in a livestock-owned helper, the water status lacks a dedicated farmstead action, and the published resale anchor is a cash-basis mismatch.
+- **Technical support: Partial** — 120¢/L + 15¢/L, 2%/5% bulk tiers, +20¢/L elevator premium, next-morning scheduling, 5 L reserve, freeze refusal and storm/flood/repair are live. Residual gaps: FW-02 (water status read), FW-03 (freeze authority location), FW-05 (cash basis), FW-04 (repair slice alias).
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized.
 
 ## Persona / evidence basis (all stages)
 | Item | Value |
 |---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+| Seed | None executed. Runtime **not re-probed**. Reference seeds are committed artifacts only. |
+| Ruleset | `standard` (default); `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard`. |
+| Horizon | 365 days, 4 phases, 1460 ticks. |
+| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
 
 ## Stage documents
-
 | Stage | File | Bottom line |
 |---|---|---|
-| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Tank and water system are distinct persisted assets. |
-| Capability and compatibility | `stage-2-capability-compatibility.md` | Fuel authority live; water readout not surfaced as its own action. |
-| Best and worst conditions | `stage-3-best-worst-conditions.md` | Prices, delivery and freeze live; cited symbols stale. |
-| Settings and calibration | `stage-4-settings-calibration.md` | Published price tiers and reserve enforced by live code. |
-| Operation and capacity | `stage-5-operation-capacity.md` | Litres conserved and deliveries dated. |
-| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Failure effects live; cited repair slice is doc-only. |
-| Repair and parts | `stage-7-repair-parts.md` | Repair live with repeat guard. |
-| Winter, cold, storm | `stage-8-winter-storm.md` | Winter freeze and flood/storm paths live. |
-| Crops, livestock, storage | `stage-9-crops-storage.md` | Fuel/water effects reach work and herd; readout stale. |
-| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Sale source-truth; catalog anchors are book values. |
-| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific rejections and conservation live. |
-| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
+| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct persisted tank/water assets with capacity/condition/resale. |
+| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | Tank-burn from persisted tank; water status real; cross-use gated. |
+| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Quote/burn/freeze live; observation note. |
+| 4 Settings, calibration | `stage-4-settings-calibration.md` | Price tiers and 5 L reserve enforced by live quote/delivery. |
+| 5 Operation, capacity | `stage-5-operation-capacity.md` | Dated next-morning delivery via `scheduleFuelDelivery`; reserve honoured. |
+| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Condition decay and failed-water stops supply. |
+| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_structure` reachable; slice alias (FW-04). |
+| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Freeze live; authority in livestock-reserves (FW-03). |
+| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | Dry tank throttles work; frozen water refuses stock; no litre double-count. |
+| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; anchor overstates cash (FW-05). |
+| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections and recovery paths live. |
+| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; profitability not verifiable from source-only. |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- `verification.md` — what was checked, evidence classes and explicit non-probes.
-
+- `findings-and-fixes.md` — ranked findings with fixes and regression scenarios.
+- `verification.md` — checks, evidence classes, non-probes and now-fixed items.
 
 ## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.
+No source, test, catalog, config or `lat.md/` file was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe was run. Prior reports consulted only after source findings were formed.

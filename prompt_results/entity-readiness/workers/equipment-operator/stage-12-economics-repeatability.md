@@ -2,44 +2,41 @@
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-operator` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus hired operators as default capacity, horizon 365 days / M-A-E-N. Operator is working capacity only; no off-duty simulation.
-
-**Stage verdict: Not verified economically.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-operator` (analysis only), ruleset `standard`, 365 days, second season for persistence. **Stage verdict: Not verified economically.** Evidence: source-verified mechanics plus fix commits; no runtime run for this entity.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Wage economics | ROLE_WAGE_BAND machinery 1800-3200 (labour-management.ts:139); overtime 1.5x (labor-system.ts:897) | source-verified | band and multiplier are state-derived |
-| Persistence | certs/skill/performance on WorkerState and workerSeams | source-verified | state fields persist in cited code |
-| Profit | no fixed-seed 365-day operator run executed | not probed | entity profitability not established |
+| Wages and overtime | `ROLE_WAGE_BAND.operator` → machinery (`labour-management.ts:139-145`), `updateWorkerDay` (`labor.ts:112-132`), three fixed call sites (OPE-03) | source-verified + committed-artifact | 1800–3200¢, 1.5x overtime once |
+| Penalties/comp/no-show | `payrollPenaltyCents`, `workersCompPremiumCents`, `noShowProbFor` | source-verified | priced losses applied |
+| Losses against work done | `OPERATOR_EXHAUSTED`/injury gates, cold-start & calibration penalties (`machinery-system.ts`) | source-verified | blocked/delayed work has economic effect |
+| Ledger/NAV | `postLedgerEntry`/`scoreFarmRun` | source-verified | wages post once; NAV includes cash |
+| Invariants | `assertStateInvariants` (`state/invariants.ts`) | source-verified | seam validation; no runtime check |
+| Reference profitability | `README.md:3-5`, `CHANGELOG.md:5` | committed-artifact | scripted seeds 1–3 unprofitable; not operator profitability |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
+| Exposed | Payroll, workforce, scheduling and work-order tools registered once. |
+| Reachable | Operators hired as default capacity; certs/skill earned over the season. |
+| Executed | Night settles wages with the catalog multiplier on all paths after OPE-03 fix. |
+| Effective | Wage bounds prevent cash manipulation; penalties/comp/overtime change cash and NAV. |
+| Observable/recoverable | Status/observation disclose wage, fatigue, certs and blocked work. |
+| Settled/durable | Seams persist in source; durability not runtime-probed. |
+| Repeatable/economical | Technical support source-verified; **economic viability not established** for the operator entity. |
 
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
+## Stage-specific accounting (source-derived, not a run)
 
-
-## Stage-specific trace
-
-Technical support is source-verified with one overtime inconsistency; economic viability must be established by a fixed-seed run, not the scripted reference.
+An operator hired at the machinery band (1800–3200¢/hr) accrues regular pay plus 1.5x for hours above shift on all three mutation paths (`labor-system.ts:894`, `machinery-configure.ts:632`, `field-work.ts:826` after commit `b22a8a34`). `payrollPenaltyCents` compounds on late payroll and `workersCompPremiumCents` adds cover; no-show/injury remove capacity without pay. Whether completed work revenue exceeds these costs was not run.
 
 ## Stage findings and fixes
 
-- OPE-03 (Medium): overtime inconsistency at field-work.ts:738-742.
+OPE-01 (Low), generic-reference caveat. OPE-02/OPE-03 resolved. See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive (authorized operator): fixed-seed 365-day run pays operator wages once per night with correct overtime and stable NAV across the year boundary.
+- Negative: uncertified spray or over-cap hours leave cash unchanged; a missing cert does not mint or siphon cash.
+- Probe status: **not run**; no profitability claim.

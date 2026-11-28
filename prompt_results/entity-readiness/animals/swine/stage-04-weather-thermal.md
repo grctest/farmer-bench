@@ -1,29 +1,29 @@
-# Stage 4 — Weather and thermal
+# Stage 4 — Weather and thermal conditions
 
-**Verdict: Mostly functional.** Persisted temperature/ventilation/density/water drive intake and welfare; notices published. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No current finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `heatIntakeFactor` uses tMax, humidity, airflow, density, water | `src/farmbench/engine/livestock-ration.ts:795-845` | source-verified |
-| Thermal bands + humid uplift | `livestock-ration.ts:905-946` | source-verified |
-| Shelter relief and density penalty | `livestock-ration.ts:861-889`, `:838-841` | source-verified |
-| Weather required input at tick | `livestock-ration.ts:912-914` | source-verified |
+| `heatIntakeFactor` consumes persisted temp/ventilation/density | `engine/livestock-ration.ts:800`, `livestock-tick.ts:236-237` | source-verified |
+| Reduced intake flows into gain and `herdWelfare` | `livestock-tick.ts`, `livestock-welfare.ts:88-133` | source-verified |
+| Heat event published in observation | `engine/observe-alerts.ts` | source-verified |
+| Ventilation/water intervention mutates state next tick | `livestock-tick.ts:236`, `livestock-ration.ts:800` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Persisted ventilation/water seams set by tools; no caller thermal label accepted by the tick.
-- **Registration / availability.** Water/ventilation tools provider-visible.
-- **Handler / engine mutation.** Hot conditions reduce intake factor, which flows to gain and health through `advanceHerdForTick`.
-- **Scheduler/Night caller.** Night tick evaluates `thermalBandsForDay` and mitigation.
-- **Persisted state + invariants.** Herd health/condition; environmental weather from `dailyWeather(seed, day)`.
-- **Observation / alert.** `buildObservation` and `observe-alerts.ts` publish heat warnings with next enabling tools.
-- **Ledger / NAV.** No direct cash; health/weight change flows to NAV.
-- **Exact source symbols.** `heatIntakeFactor` `livestock-ration.ts:800`; `thermalBandsForDay` `:905`; `shelterThermalRelief` `:963`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** forecast tools + `husbandry_task` ventilation/water levers.
+- **Registration/availability:** weather provider-visible; levers require owned herd.
+- **Handler:** `heatIntakeFactor` reads seeded weather and persisted ventilation/density; tick applies intake.
+- **Engine mutation:** gain/reserves/health and welfare change with thermal state.
+- **Scheduler/Night:** nightly via `runTick` (`engine/tick.ts:80`).
+- **Persisted state/invariants:** thermal state, health, condition; `state/invariants.ts:104`.
+- **Observation/alert:** heat warning with next enabling tool in `observe-alerts.ts`.
+- **Ledger/NAV:** effect via herd value only; no cash post.
+- **Exact symbols:** `heatIntakeFactor` `livestock-ration.ts:800`; `advanceHerdForTick` `livestock-tick.ts`; `herdWelfare` `livestock-welfare.ts:88`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Ventilation/water intervention mutates persisted state and changes next-tick intake (source-verified).
-- "Cold drafts on young pigs" is modelled via `assessCreepZone` (`livestock-ration.ts:620-636`) and `assessColdWetNewborn` (`:1063-1118`). Pass.
+Heat wave depresses intake/gain and is observable (pass at source). Intervention changes persisted thermal state on next tick (pass). No caller label accepted for weather (pass).

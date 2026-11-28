@@ -1,23 +1,27 @@
-# NAV, value and removal — Apple orchard block (`apple`)
+# Stage 9 — NAV, value and removal — Apple orchard block
 
-Evidence matrix (stage 9 of 12). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `apple`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| NAV basis | :184-197; scoring.ts:559 | source-verified | structures bucket |
-| Salvage basis | :668, :706 | source-verified | structure resale; no age term |
-| Age-based salvage claim | prompt premise | historical | stale — current docs agree |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
-- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
-- **Engine mutation:** `PERENNIAL_PROFILES.apple` (`perennial-blocks.ts:37-52`): chillHours 900, dormant 350-70 (wrap), thin 100-160, bearingAgeYears **4**, biennialStrength **0.18**, targetCropLoadPct 65, establishment 1,800,000¢/acre, prune 24,000¢/acre, thin 32,000¢/acre, 20,000 lb/acre at bearing, 45¢/lb.
-- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
-- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
-- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
-- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
-- **Evidence class:** source-verified; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Value | `perennialBlockValueCents = max(1, round(acres × 1,800,000 × costFactor))` (`engine/perennial-blocks.ts:184-197`). | source-verified |
+| NAV | The `PERENNIAL-<fieldId>` structure is added at establishment (`condition: 100`, `resaleValueCents` = value) and contributes to `computeNav` (`scoring.ts:757`). It is **not** exempt from wear: `structuresWearNight` (`finance/household-night.ts:14-27`) decrements condition every 30 days through `applyStructureConditionWrite` (`machinery.ts:433-440`), which recomputes resale from the stamped basis, so NAV and salvage decline. The prompt's 'undepreciated' premise is stale. | source-verified |
+| Removal | `removeBlock` (`:648-710`) deletes exactly that structure, credits `salvageValueCents = structure.resaleValueCents` once with `salvageBasis: 'structure-resale'`, and has no age term (P-06). | source-verified |
+| Gate | 3 owner hours only when the `wellbeing` seam exists (P-04). | source-verified |
 
-## Stage-specific — NAV/removal
-- `perennialBlockValueCents = max(1, round(acres × establishmentCostCentsPerAcre × costFactor))` (`:184-197`). The `PERENNIAL-<fieldId>` structure enters `computeNav` through the `structures` bucket using `structureNavBasisCents` (`scoring.ts:559-565`, `:276-282`); `structuresWearNight` can write down its resale value, so "undepreciated" is not strictly true once wear runs.
-- `removeBlock` (`:648-710`) removes exactly that structure id and credits `structure?.resaleValueCents ?? 0` once, returning `salvageBasis: 'structure-resale'`. There is **no age term** in salvage; the prompt's "documented-but-false age-based salvage" premise is **stale** — current code and `tools/registry/perennial-blocks.ts:410` both say "no age adjustment" (committed-artifact/historical).
+## Findings touching this stage
+
+- **P-06 (Low, open)** — Prompt's 'age-based salvage' premise is stale. Fix: Update the audit prompt to cite the current structure-resale basis; no code change needed.
+- **P-04 (Medium, open)** — Owner-hour gate is a no-op without the `wellbeing` seam. Fix: Use a default owner-hour budget from `OWNER_OPERATOR_BANDS` when the wellbeing seam is absent, or document the seam as a prerequisite in `get_perennial_profiles`.
+- **P-08 (Low, open)** — Prompt's 'undepreciated block NAV' premise is stale. Fix: Update the audit prompt and `lat.md/crops.md` to describe the wear-adjusted block NAV; no code change needed.
+
+## Source anchors
+
+- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (`apple`)
+- `src/farmbench/engine/perennial-blocks.ts#establishBlock` / `#pruneBlock` / `#thinFruit` / `#harvestBlock` / `#perennialBlockFactor` / `#sellPerennialFruitLot` / `#removeBlock` / `#perennialBlockAlerts`
+- `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`
+- `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (empty field selected for a priced perennial block, optional `wellbeing` seam absent unless stated), horizon one 365-day crop year with a second-year replay for state persistence. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs, not to establish current status. Success at runtime is never claimed from source alone.

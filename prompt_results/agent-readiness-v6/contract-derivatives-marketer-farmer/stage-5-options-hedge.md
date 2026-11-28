@@ -1,42 +1,29 @@
-# Stage 5: Options hedge
+# Stage 5 — Options hedge (contract and derivatives marketer)
 
-Trace catalog contract/side/quantity/strike validation, premium, short margin, engine-marked value, exercise/expiry, margin release and Night mark/margin calls.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`open_option`/`settle_option`/`get_options` in advanced-systems.ts (`options/*`); `openOptionPosition` (options.ts:201), `settleOptionPosition` (:390), `optionSettlementCashFlowCents` (:469).
+Catalog contract/side/quantity/strike validation, premium/margin, engine-marked intrinsic/time value, exercise/expiry, margin release and Night mark/margin calls are source-present — but a caller-reachable money mint at settlement (V35-01, Critical) and the unenforced hedge constraint (V35-02, Medium) make this stage non-functional.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | advanced-systems.ts#advancedSystemsToolEntries options tools | source-verified | Pass |
-| Executed | advanced-systems.ts:725/898 | source-verified | Pass |
-| Caller-price integrity | advanced-systems.ts:883-897 caller mark ignored | source-verified | Pass |
-| Effective | options.ts#optionPremiumCentsPerUnit:136/#optionMarginCents:186 | source-verified | Pass |
-| Night | market-system.ts:330/331 mark + margin calls | source-verified | Pass |
-| Double-settle guard | settle_option:872-898 has no status check | source-verified | Fail — V35-01 |
-| Physical hedge gate | open_option:685-745 has no inventory gate | source-verified | Fail — V35-02 |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `open_option` (`*`) / `settle_option` (`*`) | `advanced-systems.ts:673` / `:860-988` | source-verified |
+| Position open / premium / margin | `options.ts#openOptionPosition:201` / `#optionPremiumCentsPerUnit:136` / `#optionMarginCents:186` | source-verified |
+| Settlement cash path | `options.ts#settleOptionPosition:390-405` / `#optionSettlementCashFlowCents:469-487` | source-verified |
+| Night mark/margin | `market-system.ts#markOptionsToMarket:1540` / `#postOptionMarginCalls:1575` / `#futuresSettlementEntries:918` | source-verified |
+| Hedge gate | absent (`advanced-systems.ts:685-745`) | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `open_option` (`*`), `settle_option` (`*`), `get_options` (`*`)
-- **Registration and availability predicate:** Catalog contract, side, quantity, strike; no physical-grain prerequisite.
-- **Handler / dispatcher validation & normalization:** `settle_option` finds a position by id only (advanced-systems.ts:876-881); caller underlying price and exercise flag are ignored (:883-897).
-- **Engine mutation:** `settleOptionPosition` returns zero cash when `status !== "open"` (options.ts:398-405), but `optionSettlementCashFlowCents` still returns margin release for shorts (:480-481).
-- **Scheduler / Night caller:** `markOptionsToMarket`/`postOptionMarginCalls` run in market-system Night (:330-331).
-- **Persisted state and invariants:** Position status and margin persisted; repeated settlement is not guarded at the tool layer.
-- **Observation / alert / recovery:** Positions and margin obligations visible in `get_options`/notices.
-- **Ledger / NAV settlement:** Repeated `settle_option` can post margin release again — see V35-01 (source-derived, not runtime-probed).
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `open_option`/`settle_option` with input schemas; caller underlying price/exercise ignored via `ignoredArgs` (`:868,888-897`) — that guard works.
+- **Registration & availability:** `advanced-systems.ts#advancedSystemsToolEntries`, `phase:'*'`.
+- **Handler:** `settle_option` resolves `positionId` only (`:876-881`), does not check `status !== 'open'`, then posts `marginReleaseCents` (`:946-964`) even for non-open shorts. **V35-01.**
+- **Engine mutation:** settled record replaces position but retains `marginCents` (`options.ts:418-435`), enabling repeat posting.
+- **Scheduler/Night caller:** `markOptionsToMarket`/`postOptionMarginCalls` operate on open positions.
+- **Persisted state/invariants:** ledger posting count grows on each repeat call; state corruption.
+- **Observation/alert:** `get_options` discloses positions but no hedge-exposure field. **V35-02.**
+- **Ledger/NAV settlement:** second settlement posts cash and margin release without a corresponding position change — money mint.
+- **Exact source symbols:** `advanced-systems.ts#settleOptionTool`, `options.ts#settleOptionPosition/#optionSettlementCashFlowCents`, `options.ts#openOptionPosition`.
 
-## Findings raised here
-
-- V35-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-- V35-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Findings:** V35-01 (Critical, money mint/state corruption), V35-02 (Medium, hedge constraint unenforced). This stage cannot be called functional in current source.

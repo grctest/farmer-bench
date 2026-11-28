@@ -1,13 +1,19 @@
 # Stage 3 — Field delta encode
 
-**Verdict: PASS for deterministic packing; the exported `encodeFieldDelta` is unwired.**
+The live codec must pack sorted dirty chunks with per-chunk lengths and a deterministic payload.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid snapshots`: the tick produces `grid-chunk-delta-v1` with explicit `chunkLens` so short edge chunks restore correctly; `lat.md/spatial-internals.md#Delta encoding`: sorted chunks, little-endian Float32, base64, FNV-1a.
+## What works
 
-**Source-verified.** `encodeFieldDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1186-1210`) resolves the live world entry, takes `entry.dirty.dirtyList()` (sorted by `DirtyChunks.dirtyList`, `grid.ts:257-263`), and delegates to `encodeChunkSlices` (`:1160-1183`). That helper computes `chunkLens` from `chunkCellRange` (`:1168-1171`), packs cells in sorted chunk order (`:1175-1179`) and calls the shared `encodeDelta(packed, [0], total)` (`:1181`). `encodeRecordFieldDelta` (`:1217-1245`) applies the same helper to a persisted `GridSnapshot`. Persistence calls the latter (`grid-snapshots.ts:73`); `encodeFieldDelta` appears only in tests.
+`encodeFieldDelta` (`grid-tick.ts:1186-1210`) packs dirty 2D chunk slices via `encodeChunkSlices` (`:1160-1183`), uses explicit `chunkLens` for short edge chunks, and delegates to `encodeDelta` for the little-endian/base64/FNV payload. The persisted sibling `encodeRecordFieldDelta` (`:1217-1245`) produces the identical `grid-chunk-delta-v1` shape from a snapshot record.
 
-**Runtime-probed.** `encodeFieldDelta` record: `kind:'grid-chunk-delta-v1'`, `layer:'phosphorusKgHa'`, `gridChunks:[0]`, `chunkLens:[1024]`, inner `delta.kind:'grid-delta-v1'`. Encoding the same record twice is deterministic (sorted ids, no timestamps/wall-clock in `snapshot-delta.ts:48-91`).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The wire record is correct and deterministic; the risk is maintenance — a change to the live-world helper would never reach persisted data (F-15-02).
+[runtime-probed] `encodeFieldDelta("probe-022-seed-1","F-PROBE","phosphorusKgHa",world)` → `{kind:"grid-chunk-delta-v1", dirty:[0], chunkLens:[4096], deltaKind:"grid-delta-v1"}`; `decodeFieldDelta` round-tripped it byte-identically. `[source-verified]` `encodeFieldDelta` has no live caller in `src/` or `scripts/` — only tests reference it.
 
-**Fix.** Unify the two encoders behind one exported entry point used by both the live world and persistence.
+## How to fix it
+
+Publish one canonical encoder and make both entry points thin aliases, or mark `encodeFieldDelta` test-only in the docs; add a caller assertion to `check-unused-exports` for the codec family.
+
+## Evidence
+
+[runtime-probed] harness `fieldDelta` block. [source-verified] repo-wide grep: `encodeFieldDelta` only at its definition and in tests.

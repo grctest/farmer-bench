@@ -1,28 +1,29 @@
 # Stage 3 — Rule setup and enabling tools
 
-**Verdict: Fully functional.** `auto_feeder` is a schedulable rule kind; unbound rules are reported as intents. Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `AUTOMATION_RULE_KINDS` includes `auto_feeder` | `src/farmbench/engine/state/advanced-systems-state.ts:370-377` | source-verified |
-| `set_automation` tool validates rule kinds | `tools/registry/operations.ts:365`; `advanced-systems-state.ts:392` | source-verified |
-| `assetForRule` binds ruleKind to asset | `src/farmbench/engine/automation-assets.ts:294-309` | source-verified |
-| Unbound rule → `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | `src/farmbench/engine/automation.ts:529-543` | source-verified |
+| `AUTOMATION_RULE_KINDS` includes `auto_feeder` | `engine/state/advanced-systems-state.ts:370-379` (`:373`) | source-verified |
+| `set_automation` validates against this list | `tools/registry/operations.ts:365` | source-verified |
+| `assetForRule` binds `auto_feeder` to matching asset | `automation-assets.ts`, `automation.ts:525-530` | source-verified |
+| Unbound rule reported as advisory with enabling tool | `automation.ts:531-545` (`no_execution_seam` + `AUTOMATION_RULE_ADVISORY`) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `set_automation(kind, herdId/fieldId, assetId?)`; `kind` validated against `AUTOMATION_RULE_KINDS`.
-- **Handler.** Persists `AutomationRuleState` with exact `assetId` binding; invariants validate rule list (`invariants-advanced-systems.ts:180`).
-- **Night caller.** `runNightAutomations` iterates enabled rules.
-- **State + invariants.** `state.automation.rules` bounded; unique asset bindings.
-- **Observation / alert.** Advisory notice names `buy_automation` as enabling tool.
-- **Ledger / NAV.** No posting for rule setup.
-- **Exact source symbols.** `AUTOMATION_RULE_KINDS` `advanced-systems-state.ts:370`; `assetForRule` `automation-assets.ts:294`; `set_automation` `operations.ts:365`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `set_automation` (kind, herdId, assetId?) with `kind='auto_feeder'`.
+- **Registration/availability:** rule tools require an owned asset for execution; unbound is advisory only.
+- **Handler:** `set_automation` validates kind against `AUTOMATION_RULE_KINDS` (`operations.ts:365`); `assetForRule` selects the asset (`automation.ts:525`).
+- **Engine mutation:** rule record with binding; no state change when advisory.
+- **Scheduler/Night:** Night pass reads bound rules (`automation.ts`).
+- **Persisted state/invariants:** rule records; `state/invariants.ts:104`.
+- **Observation/alert:** enabling tool named in advisory notice (`buy_automation`/`service_automation`).
+- **Ledger/NAV:** no cash post at rule setup.
+- **Exact symbols:** `AUTOMATION_RULE_KINDS` `advanced-systems-state.ts:370/:373`; `assetForRule` `automation.ts:525`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Agent is told the exact enabling tool: `AUTOMATION_RULE_ADVISORY` notice says "Buy and service the matching asset with buy_automation" (`automation.ts:540`). Pass.
-- No shadow registration for auto_feeder; one rule kind, one profile ruleKind. Pass.
+`auto_feeder` reachable through `set_automation` (pass). Unbound rule honestly advisory (pass). Enabling tool disclosed (pass).

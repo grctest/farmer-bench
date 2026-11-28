@@ -1,20 +1,21 @@
 # Findings and fixes — land-auction farmer
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Evidence legend.** `[SV]` source-verified. `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`, advanced to day 250 for auction windows). `[CA]` committed reference artifact. No live provider invoked.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+## F-01 — MEDIUM (open): neighbour bids not observable before bidding
+`[SV][RP]` `neighbourAuctionBids` (`engine/lease-engine.ts:743-792`) has only settlement callers (`settleLeaseAuction:823`; `land-auctions.ts:361` via settle). `get_land_auctions` publishes reserve guidance but no competitor bid; seed-1 agents learn the 9,072c top bid only after an `AUCTION_OUTBID`.
+**Fix:** publish `expectedTopNeighbourBidCentsPerAcre` in `get_land_auctions` and the observation lot rows using `neighbourAuctionBids` as the read authority.
 
-## F-01 — HIGH: soil/cycle reserve not applied to sale lots
-`leaseAuctionReserveCentsPerAcre` (`src/farmbench/engine/lease-engine.ts:691-713`) is soil/cycle aware and called at `land-auctions.ts:298-304`, but `reserveCents` uses it only for rent/renewal; sale lots take `definition.reserve_price_cents ?? opening_bid_cents` (`:305-307`). **Fix:** apply the engine reserve to sale lots or correct the advertised mechanic.
+## F-02 — LOW (open): auction window not in the observation lot row
+`[SV][RP]` `get_land_auctions` publishes `daysUntilClose` but day-1 probes still required a call to learn `opensDay`/`closesDay` (`AUCTION_NOT_OPEN` data). 
+**Fix:** include `opensDay`/`closesDay` in the observation lot slice.
 
-## F-02 — MEDIUM: neighbour bids are identity-hash deterministic and not observable
-`neighbourAuctionBids` (`lease-engine.ts:742-791`, hash at `:730-736`) has no seed input and is computed only at clearing (`land-auctions.ts:361-373`); `slices.auctions.land` (`observe-views.ts:825-845`) omits it. **Fix:** publish bids in observation and either derive appetite from the run seed or document seed independence.
-
-## F-03 — LOW: failed bids still write auction timestamps
-`rejectedState` at `land-auctions.ts:336-343` mutates `lastAuctionYearIndex`/`lastAuctionDay` on below-reserve and outbid paths. **Fix:** keep bookkeeping in result data if strict no-mutation is expected.
-
-## Verified working (not findings)
-Both auction tools registered; caller price overrides ignored; clearing changes lease/parcel/cash; reserve and outbid failures explicit; neighbour bids consumed by settlement.
+## Now fixed (not counted as open)
+- `bid_on_land_auction` is exposed and settles; stale "read tool only / no live settle route" finding is **fixed** (`tools/registry/land-auctions.ts:234`, `tools/registry.ts:59,198`).
+- `leaseAuctionReserveCentsPerAcre` is a live reserve gate (seed-1 below-reserve rejection).
+- `neighbourAuctionBids` feeds `settleLeaseAuction` and is deterministic (seed-1 outbid at 9,072c).
+- Caller price keys ignored and echoed (`ignoredArgs:['priceCents']`).
+- Reserve failure and outbid are explicit with no state mutation.
 
 ## Runtime status
-`[RP]` No probe executed; see Verification boundary. All findings `[SV]`.
+F-01/F-02 `[RP]` executed with local Bun 1.4.5 on `seed:'1'` (clock advanced to day 250); `[CA]` lens delta is a proxy transform (stage 8).

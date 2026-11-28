@@ -1,27 +1,28 @@
-# Stage 6 — Equity, patronage and settlement
+# Stage 6 — Payroll analogue: equity, patronage and settlement
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `PATRONAGE_CASH_PCT=0.5`, 5c/bu | `src/farmbench/engine/coop.ts:14,23` | source-verified |
-| `patronageSplitCents` cash/equity | `src/farmbench/engine/coop.ts:70-86` | source-verified |
-| Delivery posts both legs | `src/farmbench/tools/registry/community.ts:593-634` | source-verified |
-| NAV haircut and once-year invariant | `src/farmbench/engine/coop.ts:145-161; src/farmbench/engine/state/invariants.ts:213-226` | source-verified |
+| `PATRONAGE_CASH_PCT=50%`, 5¢/bu | `src/farmbench/engine/coop.ts:14,23` | source-verified |
+| `coopEquityValueCents` 15% haircut | `src/farmbench/engine/coop.ts:17,131-161` | source-verified |
+| Patronage posted via `postLedgerEntry` | `src/farmbench/tools/registry/community.ts:593-634` | source-verified |
+| Equity in NAV / invariant | `src/farmbench/engine/coop.ts#coopEquityFromState`; `lat.md/community-welfare.md:31` | source-verified |
+| Patronage once per year | `lat.md/community-welfare.md:31` | source-verified |
 
 ## Complete trace
 
-- Cash patronage debits cash/credits coop_patronage; equity patronage debits coop_equity/credits coop_patronage; sale cash posts via `sellSpotLot`.
-- `coop.equityCents`, `cashPatronageCents`, `deliveredBushels`, `patronizedBushels` advance only on conforming bushels.
-- Invariant requires ledger `coop_equity` balance to equal persisted equity and caps patronage once/year.
+- `deliver_to_coop` splits conforming-bushel patronage into cash/equity (`patronageSplitCents`) and posts two balanced ledger entries; equity increments persisted `coop.equityCents` (`:660-669`).
+- `coopEquityFromState` provides haircut-valued holdings for NAV/observation.
+- Invariants require `coop_equity` ledger to match persisted equity (`lat.md/community-welfare.md:31`).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Equity cannot be minted twice; patronage matches conforming delivered volume at 5c/bu with a 50% cash split.
-- NAV carries equity at the published 15% haircut.
+- Equity valued into NAV — yes. Patronage at published pct — yes. No double-mint — replay/dedup paths present.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

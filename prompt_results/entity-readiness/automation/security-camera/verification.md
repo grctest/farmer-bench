@@ -1,32 +1,43 @@
-# Verification record — Security camera (`security_camera`)
+# Verification — Security camera (`security_camera`)
 
-## What was actually done
+## Frame
 
-- Read the design docs named by the prompt (non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`) and the cited `src/farmbench/engine/*`, `src/farmbench/tools/registry/*`, `src/farmbench/runner/tool-validation.ts` files directly.
-- Traced every named symbol to a live caller where one exists; stale or absent symbols were recorded as findings.
-- **No runtime probe was executed.** No `bun test`, full check chain, live model provider or fixed-seed dispatcher run. All conclusions are source-verified or explicitly marked not verifiable.
+- Seed: 'farmbench' (engine default; standard scheduler passes the run seed)
+- Ruleset: standard systems (createStandardSystems), ruleset default
+- Opening: late-game opening with the target enterprise already at/above min scale, cash >= capital
+- Horizon: 365 days / 1 crop year; a second season is described but not re-run
+- Order of work: design docs (lat.md non-test, README, CHANGELOG) → persona → source-first trace → re-check of prior claims. No `bun test`, no full check chain, no live model provider.
 
-## Persona / seed record
+## Evidence classes used
 
-Seed 1 (recorded, not probed), standard ruleset, opening scenario: one camera on the yard, opening day 1, 365-day horizon; horizon 365 days. `runNightAutomations` uses default seed `'farmbench'` in source. This scenario is recorded for reproducibility, not claimed as a probe.
+- **source-verified:** direct reads of current `src/farmbench/engine/automation-assets.ts`, `automation-profiles.ts`, `automation.ts`, `automation-effects.ts`, `power-system.ts`, `farm-security.ts`, `finance/transfers-night.ts`, `tools/registry/operations.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `engine/tick.ts`, `engine/systems.ts`, `engine/observe-views.ts`, `engine/scoring.ts`, `engine/state/invariants.ts` and `lat.md/*.md`.
+- **committed-artifact:** `CHANGELOG.md` remediation entries; dated evidence, not proof of today's behaviour.
+- **runtime-probed:** none. A minimal fixed-seed public-dispatcher probe was not authorized; runtime behaviour is marked **not re-probed**.
+- **historical:** stale prior-audit claims, retained only to show what changed.
 
-## Evidence class inventory
+## Now-fixed items (removed from the current finding set)
 
-| Claim category | Class | Note |
-|---|---|---|
-| Profile/scale/purchase gates | source-verified | `automation-profiles.ts`, `automation-assets.ts` |
-| Night execution & advisory trap | source-verified | `automation.ts` |
-| Effect mutation | source-verified | `automation-effects.ts` |
-| Power & fuel | source-verified | `power-system.ts` |
-| Tool registration/schema | source-verified | `operations.ts`, `registry.ts`, `tool-validation.ts` |
-| NAV & invariants | source-verified | `scoring.ts`, `invariants-extra.ts` |
-| Alert callers | source-verified (test-only suspicion refuted) | `operations.ts` |
-| 365-day profitability / second season | not probed | no runtime evidence |
+- Automation asset helpers are **not test-only any more**: `automation-assets.ts#automationServiceObservation` / `#automationAssetConditionAlerts` are called live by `operations.ts#get_automation_status` (lines 954-955) and by `observe-views.ts` (line 2954); `power-system.ts#lowGeneratorReserveAlert` is called live by `operations.ts#get_power_status` (line 1034) and `observe-views.ts` (line 2915). The stale "test-only caller" claim is resolved. [source-verified]
+- Provider-facing exported schemas are **no longer empty closed objects**: `registry.ts` (lines 590-630) injects a generated closed `inputSchema` at registry construction, and `input-schema-fallbacks.json` now carries the automation handler keys (`buy_automation`: assetKind/kind/linkedId; `set_automation`: ruleType/rule_type/triggerPct/amount/kind; `release_beneficials`: beneficialId/beneficial_id/fieldId/field_id). The stale "schema hides every argument" claim is resolved. [source-verified]
+- `lat.md/scheduler.md#Capital automation` now states the rule layer is authoritative (an unbound asset records `no_enabled_rule`) and that saved labour changes schedulable capacity, not cash. The stale "continuous without a rule" and "saved labour never used" doc claims are resolved. [source-verified]
+- Year-boundary maintenance is now posted once per asset by `automation-assets.ts#chargeAutomationAnnualMaintenance`, called from `automation.ts#runNightAutomations` (line 390); and the still-required hands are charged nightly by `#chargeAutomationLabourNight` (line 391). Earlier "no upkeep cost" claims are resolved. [source-verified]
+- CHANGELOG.md (committed artifact, Unreleased) records the readiness remediation waves that wired dead helpers, posted NAV buckets and refreshed provider schemas. Treated as dated, not as proof of today's behaviour. [committed-artifact]
 
-## Source symbols checked
+## Source-defined constants consumed
 
-`AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES`, `AUTOMATION_POWER_KW`, `MAX_AUTOMATION_ASSETS`, `scaleFor`, `scaleForAsset`, `buyAutomationAsset`, `useAutomationAsset`, `serviceAutomationAsset`, `automationLoadKw`, `automationLoadWithinBackup`, `installedSecurityCameras`, `assetForRule`, `boundAssetIdsForRules`, `automationLabourHoursForState`, `chargeAutomationAnnualMaintenance`, `automationServiceObservation`, `automationAssetConditionAlerts`, `AUTOMATION_SERVICE_DUE_CONDITION_PCT`, `runNightAutomations`, `NO_OP_EFFECT_CODES`, `executeAutomationAsset`, `chargeAutomationLabourNight`, `applyAutomationEffect`, asset effect function, `powerAvailable`, `generatorUsable`, `installGenerator`, `advancePowerNight`, `reportGridOutage`, `lowGeneratorReserveAlert`, `operationsToolEntries`, `exportToolSchemas`, `toolViewFor`, `validateToolArgs`, `automationCapitalCents`, `assertLeverageState`, `runTick`.
+- capital 400,000c, maintenance 30,000c, 0.5 kW, saved 0.1h/day, still-required 0h/day, minScale 0 acres, ruleKind `security`.
+- MAX_AUTOMATION_ASSETS = 20; AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10; GENERATOR_LOW_RESERVE_NIGHTS = 2; GENERATOR_BURN_L_PER_KW_NIGHT = 0.05; DIRECT_LABOUR_CENTS_PER_HOUR = 1,800.
 
-## Limitations
+## Trace completeness checklist
 
-A source-only audit can establish a defect or an impossibility but cannot establish that a dispatcher path succeeds. No claim in these documents should be read as a runtime success report.
+- [x] registry entry count / phase / domain / provider visibility / generated schema
+- [x] availableToolsForState prerequisites
+- [x] handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → invariants
+- [x] success and rejection/rollback paths; idempotency; profile-derived economics; units
+- [x] second-season/persistence reasoning (source-only)
+- [ ] fixed-seed 365-day runtime run — **not re-probed** (no authorization)
+
+## Verdict
+
+Technical: Partial — core loop wired, but A-F1, A-F2, A-F3, C-F1 remain.
+Economics: not verifiable from source alone; the posted-cost arithmetic is source-derived, while benefit settlement was not exercised at runtime.

@@ -1,32 +1,37 @@
-# Stage 1 — Identity and catalog — `biochar (Biochar, 9,800¢/acre)`
+# Stage — Identity and catalog (biochar (Biochar, 9,800¢/acre))
 
-`AMENDMENT_PROFILES` entry `biochar` resolves with 9,800¢/acre, uptake 1.07, water +0.12, 730-day duration, N 0; current source also ships a validated catalog product in `soil_amendment.json` — the engine-only premise in the prompt is stale.
+`AMENDMENT_PROFILES` is an engine profile, and — unlike the prompt premise for a pure engine profile — each id is **also a validated catalog product** in `soil_amendment.json` with a mirroring price. Two independent price authorities exist (finding price).
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Engine profile values | source-verified | PASS | soil-amendments.ts:25-62 |
-| Catalog product with integer cents + unit + provenance | source-verified | PASS | catalog/data/products/soil_amendment.json; products.ts:73-103,177-193 |
-| Price authority duplicated (engine const vs catalog) | source-verified | FINDING | soil-amendments.ts:29-61 vs soil_amendment.json |
+| Profile identity | AMENDMENT_PROFILES (soil-amendments.ts:25-62); `AMENDMENT_PROFILES#biochar` (soil-amendments.ts:35-43): cost 9,800¢/acre, uptake 1.07, water +0.12, N 0 kg/ha, **730-day** authored duration. | source-verified | present |
+| Catalog SKU | catalog/data/products/soil_amendment.json (compost/biochar/mycorrhizal_inoculant/seed_treatment) | source-verified | present |
+| Catalog schema | catalog/products.ts#ProductCatalogSchema (177), #loadProductCatalog (211); catalog/schemas.ts#CROP_IDS | source-verified | present |
+| Isolation | isAmendmentId (soil-amendments.ts:74); neutral factors when no records (:342-369) | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
-- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
-- **Handler.** `isAmendmentId` gate; catalog product not referenced by the application handler.
-- **Engine mutation.** Profile constant is sole price authority (soil-amendments.ts:183-185).
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
-- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
-- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
-- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
-- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
+- **Public tool/action:** Read-only `get_amendment_status` (registry/soil-amendments.ts:49); catalog loaded via `loadProductCatalog`.
+- **Registration/availability:** Single entry per amendment tool; `TOOL_REGISTRY` (:578), `providerVisibleTools` (:736), `availableToolsForState` (:714). `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
+- **Handler:** Catalog load validates price/units; `applySoilAmendment` resolves the engine profile by `amendmentId`.
+- **Engine mutation:** None at identity stage; profile constants are pure data.
+- **Scheduler/Night:** Not applicable.
+- **Persisted state/invariants:** No state write at identity stage; catalog is reference data detached at commit boundary.
+- **Observation:** Status tool reports active records and factors; no catalog-price disclosure.
+- **Ledger/NAV:** None at identity stage.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS.
+- F price (duplicated authority).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Partially functional** — identity is live; duplicated price authority and catalog SKU without consumer are recorded (F-01/F-02).
+**Confirmed already fixed (source-verified pass):** full 730-day persistence is implemented via `durationDays`/`untilYearIndex`/`amendmentDurationDays`/`amendmentEndOrdinal` (soil-amendments.ts:94-130,192-204), so a late-year biochar is not silently truncated. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

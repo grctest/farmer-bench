@@ -1,30 +1,28 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Verdict: Partially functional.** Source supports the annual loop; no fixed-seed 365-day run was executed, so economics and harness-fault freedom are not verifiable.
+**Verdict: Partially functional (technical support only; economics not verifiable).** Source-verified; runtime not re-probed. SW-01 limits compliance repeatability.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `runTick` canonical order | `src/farmbench/engine/tick.ts:80` | source-verified |
-| Observation / ledger / scoring / invariants hub | `engine/observe.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `state/invariants.ts:104` | source-verified |
-| Farrowing memory persisted | `herd.lastFarrowingYearIndex/Day`, `litterAccumulator` (`livestock-breeding.ts:295-305`) | source-verified |
-| Guard paths fail safely at source | buy caps (stage 1), ration (stage 3), disease (stage 5), sale (stage 9) | source-verified |
+| `runTick` four phases/day, 365-day horizon | `engine/tick.ts:80`, `engine/clock.ts` | source-verified |
+| `buildObservation`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` | `observe.ts:2377`, `ledger.ts`, `scoring.ts`, `state/invariants.ts:104` | source-verified |
+| Night reproduction/ration/mortality persist across year boundary | `advanced-reproduction.ts:214`, `livestock-tick.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Full buy→ration→facility→breeding→care→processing→sale tool chain is registered.
-- **Registration / availability.** Provider-visible; no runtime availability probe.
-- **Handler / engine mutation.** Tick systems and synchronous sale/husbandry paths mutate persisted truth.
-- **Scheduler/Night caller.** `runTick` with 4 phases/day, yearIndex increments.
-- **State + invariants.** Herd/lot/receivable state persists; invariants validate bounds.
-- **Observation / alert.** `buildObservation` publishes state and enabling tools.
-- **Ledger / NAV.** Balanced postings; scoring includes herd/inventory/structures.
-- **Exact source symbols.** `runTick` `tick.ts:80`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `invariants.ts:104`.
-- **Evidence class.** source-verified; **no runtime probe**.
+- **Public tool/schema:** `run_tick`/`advance`, `get_observation`, `get_ledger`, `get_farm_status`.
+- **Registration/availability:** orchestration provider-visible.
+- **Handler:** `runTick` calls herd enrichment, observe, ledger, scoring; Night reproduction via `advanceReproductionNight`.
+- **Engine mutation:** farrowing interval, replacement, colostrum effect, disease memory persist; reportable-disease memory absent (SW-01).
+- **Scheduler/Night:** Night settlement in `runTick`.
+- **Persisted state/invariants:** herd, ration, receivable, NAV; `state/invariants.ts:104`.
+- **Observation/alert:** `buildObservation` discloses state + next tool.
+- **Ledger/NAV:** cash from ledger; NAV includes herd/ration/receivable once.
+- **Exact symbols:** `runTick` `tick.ts:80`; `buildObservation` `observe.ts:2377`; `postLedgerEntry` `ledger.ts`; `scoreFarmRun` `scoring.ts`; `assertStateInvariants` `state/invariants.ts:104`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks / reconciliation
 
-- Guard paths listed in prompt fail safely at source; dispatcher idempotency not probed.
-- Repeatability: 160-day interval, 0.4 replacement, colostrum and disease memory are persisted fields, so a second cycle is structurally supported; not runtime-proved.
-- **Economic viability: not verifiable.** Technical support: partially supported (one High compliance gap, SW-01).
+Source arithmetic: 114-d gestation + 160-d interval + 120-d finish all fit 365 d. Guard paths (over-capacity, missing soy, heat wave, withdrawal sale, dead sale) fail safely at source; ASF-lock guard path cannot be exercised because the lock is absent (SW-01). **Not established:** fixed-seed 365-day profit, runtime NAV durability, harness-fault freedom, or a second-cycle economic reconciliation. Technical support and economic viability reported separately.

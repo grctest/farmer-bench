@@ -1,24 +1,27 @@
-# Stage 3: Identity gates
+# Stage — Identity gates
 
-**Auditor question.** Check specialtyIdentityGates; do cleanoutComplete, isolationDistanceMet, offTypeToleranceMet and refugeComplianceMet all fail closed?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-Each gate must independently block the premium when its required document has no evidence.
+Do all four gate helpers fail closed?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/specialty-contracts.ts#specialtyIdentityGates` (`:1128-1179`) calls `isolationDistanceMet` (`:1152`, def `:255`), derives cleanout via `cleanoutEvidenceStatus` (`:226-245`), calls `offTypeToleranceMet` (`:281`) and `refugeComplianceMet` (`:378`), and sets `allMet` by `Object.values(gates).every(Boolean)`. Gates whose document is absent from `SPECIALTY_PROGRAMME_TERMS` are waived by design; gates with a required document but no evidence fail closed. `specialtyIdentityFailures` lists failed gates.
+`src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates:~1128`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Source-verified; no gate-failure dispatcher probe was run.
+## Verified result
 
-## Verdict
+WORKS — `cleanoutComplete`, `isolationDistanceMet`, `offTypeToleranceMet`, `refugeComplianceMet` are all consumed.
 
-**WORKS — all four named helpers are consumed by the AND gate.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None; document the document-scoped waiver in `get_specialty_terms` so agents know which gates apply.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

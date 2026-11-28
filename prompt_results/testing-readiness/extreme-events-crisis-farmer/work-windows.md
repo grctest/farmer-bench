@@ -1,10 +1,20 @@
 # Work windows
 
-Smoke/lightning flags are computed and observable, but they do not gate field work.
+Checks that smoke/lightning work-window flags gate spray/harvest/outdoor work.
 
-- **S** `src/farmbench/engine/work-windows.ts#workWindowForDay` (`:50`) produces `smokeIndex`, `lightningWindow` and `restartDelayHours`; `#enableWorkWindows(state, seed)` (`:83`) now accepts the run seed — the earlier "literal 'farmbench' seed" sub-claim is **STALE**. `#assessWorkWindow` (`:122`) returns spray/harvest/outdoor assessments with codes and enabling tools.
-- **S** grep over `src/` finds `assessWorkWindow` callers only in `observe-views.ts:309,1435,1911` and `observability.ts:138,2154,2508`, plus its own module; no spray/harvest tool or scheduler caller. Finding EF-2 (High): the prompt's "work-window flags gate field work" is unimplemented. **Fix:** call `assessWorkWindow` in `tools/registry/field-work.ts` creation paths and `engine/scheduler/index.ts#runScheduler`, returning `WORK_WINDOW_CLOSED` with an `activate_work_order` resume path for closed windows.
-- **R** opening seed-1 `assessWorkWindow(state, true)` → spray/harvest/outdoor all `open`, `code:'OK'`, `enablingTool:'manage_work_windows'`; no closed-window gating was probed.
-- **S** `lat.md/weather.md#Work windows` documents the status vocabulary; no constant changed during this audit.
+## Documented intent
+- `lat.md/weather.md#Work windows`, `lat.md/runner-scripts.md`: work windows gate field work.
 
-Verdict: work windows are advisory observability, not a hard field-work gate.
+## Current source
+- `workWindowForDay` / `assessWorkWindow` exist (`engine/work-windows.ts:122,193`). `[source-verified]`.
+- `assessWorkWindow` is referenced only by observation/observability views (`observe-views.ts:1465,1955`, `tools/registry/observability.ts:2160,2537`, `tools/registry/work-windows.ts:48`); no spray/harvest creation path consumes it. `[source-verified]`.
+- `enableWorkWindows` now accepts a `seed` argument (no literal `'farmbench'`). `[source-verified]`.
+
+## Finding
+- **EF-2 still open (High):** work windows are advisory, not a field-work gate. `[source-verified]`.
+
+## Resolved
+- Earlier literal-seed issue: **fixed**. `[source-verified]`.
+
+## Verdict
+Advisory: **pass**. Gate: **gap**.

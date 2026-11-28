@@ -1,28 +1,50 @@
-# Stage 1 — Identity, catalog and discovery (sugar_beet)
+# Stage 1 — Identity, catalog and discovery
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify `loadCropCatalog`/`findCropDefinition`, CROP_IDS membership, published window/stages/forecast, root flag, contract gating and specialty terms.
 
-Verify catalog identity, seed/population, GDD and coop flags for sugar_beet.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_crop_guide` / `get_field_status` (observability.ts:1480, :441); no crop-id arg at sale |
+| Registration + availability predicate | TOOL_REGISTRY tools/registry.ts:578; providerVisibleTools :736; exportToolSchemas :802; get_crop_guide/field_status published as read-only info tools |
+| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition; catalog loader.ts:120 ROOT_CROPS = {potato, sugar_beet} |
+| Engine mutation | Catalog row loaded into `CropCatalog`; no mutation in the read tools |
+| Scheduler / Night caller | None (discovery reads are phase-free) |
+| Persisted state + invariants | Catalog `sugar_beet` row; invariants do not pin catalog text |
+| Observation / alert | get_crop_guide/get_field_status expose window, stages and forecast |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | src/farmbench/catalog/{schemas.ts:43-61, data/crops/sugar_beet.json:1-104, crops.ts, seed-populations.ts:83,158}; engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Catalog ID/name resolves | source-verified | catalog/crops.ts#loadCropCatalog; catalog/data/crops/sugar_beet.json:2-3 | parseCropCatalog at load | 'sugar_beet' / 'Sugar beets' load |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | CROP_IDS contains sugar_beet | schemas.ts:56 | source-verified | PASS |
+| 2 | 55,000 seeds/ac, 0.65 stand, 34 L/ha | sugar_beet.json:33-43; seed-populations.ts:83 | source-verified | PASS |
+| 3 | 1,550 GDD, 4.4/30 °C, season basis | sugar_beet.json:4-10 | source-verified | PASS |
+| 4 | root_crop flag and coop contract basis | sugar_beet.json:64-72; loader.ts:120 | source-verified | PASS |
+| 5 | contract-gated membership live | timing-curves.ts:991-1016 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | single info-tool registry entries, provider-visible. |
+| Reachable | PASS | discovery tools are phase-free and need no hidden state. |
+| Executed | PASS | dispatcher + schema path exists (runner/dispatcher.ts:835). |
+| Effective | PASS | catalog truth consumed by planning/stand creation. |
+| Observable and recoverable | PASS | get_crop_guide/get_field_status publish the window. |
+| Settled and durable | PASS | (n/a) — no cash effect at discovery. |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-SB-02: the two cited storability helpers exist but are module-private. Catalog provenance is estimate/low throughout.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 1 verdict: catalog identity is fully resolvable from current source; no gap.

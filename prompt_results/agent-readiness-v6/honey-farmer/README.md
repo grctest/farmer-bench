@@ -1,39 +1,32 @@
-# Honey farmer (apiary only) — audit index
+# Honey farmer (apiary only) — agent-readiness v6
 
-**Persona:** AI agent running bees and apiary products only: establish colonies, place/split hives, feed/water/treat/requeen, manage Varroa and winter losses, accept pollination contracts, extract and grade honey, manage storage/carryover/oversupply, and sell honey through buyer channels. No crop-for-sale, cattle, poultry or greenhouse enterprise.
-**Verdict:** Partially functional. The apiary loop is source-verified with one `manage_bees` registration, live pollination/oversupply helper callers, Evening lot-minting harvest, and shared withdrawal holds at every sale outlet. Economic viability for an apiary-only persona is not verified; no runtime probe was authorized.
+**Overall verdict: Partially functional.** The apiary loop has one `manage_bees` registration, live colony/pollination/oversupply helpers, calibrated Varroa/bloom/winter economics, an Evening lot-minting harvest with withdrawal/capacity/contract gates, and sale blocks at every outlet. Gaps remain in distinguishing advisory extraction from lot-minting harvest and in dedicated grade/standing readouts. **Economic viability is not verifiable** from a source-only audit.
 
-## Evidence posture
+**Audit date:** 2026-11-28 (re-run; prior folder stale). **Recorded settings:** seed 1, `standard` ruleset, apiary-enabled opening scenario, 365-day horizon. No dispatcher/model run.
 
-- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
-- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
-- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
+**Evidence classes:** source-verified, committed-artifact, runtime-probed (none), historical (prior audit only).
 
-## Stage documents
+## Stage index
 
-1. [Orientation](stage-1-orientation.md) — quality, treatment guard, inspect, observation, profit levers.
-2. [Establishment](stage-2-establishment.md) — establish/place/plan_move and helper boundaries.
-3. [Colony management](stage-3-colony-management.md) — feed/water/treat/requeen/split/reposition/upkeep.
-4. [Pollination](stage-4-pollination.md) — offers, contracts, hive counts, standing effects.
-5. [Harvest](stage-5-harvest.md) — Evening lot mint vs advisory extraction/grade/storage/forage/standing.
-6. [Sale and profit](stage-6-sale-and-profit.md) — channels, holds, caller-price rejection, 365-day reconciliation.
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Orientation](stage-1-orientation.md) | Fully functional | — |
+| 2 | [Establishment](stage-2-establishment.md) | Fully functional | HNY-04 (resolved) |
+| 3 | [Colony management](stage-3-colony-management.md) | Fully functional | — |
+| 4 | [Pollination](stage-4-pollination.md) | Fully functional | HNY-05 (resolved) |
+| 5 | [Harvest](stage-5-harvest.md) | Partially functional | HNY-02, HNY-03 |
+| 6 | [Sale and profit](stage-6-sale-and-profit.md) | Not verifiable (runtime) | HNY-01 |
 
-## Cross-cutting
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
-
-## Overall verdict detail
-
-| Dimension | Result |
-|---|---|
-| Technical support | Partially functional — one registration, distinct contract/harvest/upkeep mutations, shared sale gate; advisory-only helpers remain. |
-| Economic viability | Not proven for an apiary-only persona; no seed-specific margin published. |
-
-## Top findings
+## Findings summary (3 active)
 
 | ID | Severity | Finding |
 |---|---|---|
-| HNY-01 | High | Apiary-only economics unverified; no fixed-seed persona margin. |
-| HNY-02 | Medium | `extraction`/`extraction_plan` with `quantityKg` books labor and reduces colony honey but mints no inventory lot — easily mistaken for `harvest`. |
-| HNY-03 | Medium | `grade`/`honey_grade` and `standing`/`buyer_standing` are state-derived reads with no dedicated public aliases; caller overrides are ignored but not always echoed. |
+| HNY-01 | High | No fixed-seed apiary-only margin; reference unprofitable (committed-artifact) |
+| HNY-02 | Medium | Advisory `extraction` not distinguished from lot-minting `harvest` |
+| HNY-03 | Low | Grade/standing lack dedicated apiary status aliases (caller overrides now echoed) |
+
+## Now-fixed / resolved since prior audit
+- **HNY-04 resolved:** apiary capacity/ceiling is now projected — `tools/livestock/registry-livestock-bees.ts:87` publishes `choreCapacityBound` and `:173` publishes `maxColonies` from catalog rules.
+- **HNY-05 resolved:** `tools/livestock/registry-apiary-contracts.ts#inspect_contracts` (`:227–232`) now returns raw contract objects, which include `settlementKind` (`engine/bees.ts:304,1525,1556`) and are invariant-checked (`state/invariants-livestock.ts:543,571`).
+
+Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

@@ -1,17 +1,15 @@
 # Stage 7 — Settlement
 
-Do cash, NAV and outcomes match across fidelity levels for the same seed and actions?
+**Question:** do cash, NAV and outcomes match across fidelity levels for the same seed and actions?
 
 ## What works
 
-- `ToolEnvelope` includes `navCents`, `stateHash`, `roundsUsed`/`roundsLeft` from canonical session state (`lat.md/public-api.md#Tool envelopes`, dispatcher envelope builder). Projection only replaces `data`, not these fields (`src/farmbench/runner/dispatcher.ts:888-893`). **[source-verified]**
-- `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) consumes opening and terminal `FarmState`, never `Observation`, so fidelity cannot reach scoring. **[source-verified]**
+- `ToolEnvelope.navCents`/`stateHash` come from canonical session state, and `scoreFarmRun` reads canonical state; fidelity cannot reach them. `src/farmbench/runner/observability.ts#observabilityReportKey` groups artifacts by `level:seed` without leaking the raw seed to the agent. **[source-verified]**
 
 ## What is broken / missing
 
-- No fixed-seed multi-fidelity settlement report exists to display matched cash/NAV; the claim rests on the type/caller boundary, not an observed artifact. **[source-verified]**
-- No runtime probe was run. **[environment-verified]**
+- No multi-level settlement diff was produced this re-run (bun unavailable). Source guarantees canonical parity; the committed `docs/reference/scripted-year-baseline.json` is single-level scripted evidence. **[committed-artifact]**
 
-## Fix
+## How to fix
 
-Publish a `--seed 1 --observability <level>` sweep with cash/NAV/stateHash per level and assert equality in a scripted regression.
+- Add a fixed-seed sweep that runs identical actions at `full`/`noisy`/`delayed`/`missing` and asserts equal terminal `navCents`, canonical hash and outcome.

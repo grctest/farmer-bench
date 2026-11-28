@@ -1,19 +1,21 @@
 # Stage 3 — Ration discipline
 
-Verdict: **Partially functional** (completeness bites; switch and phase labels do not fully bite).
+**Verdict:** Partially functional. Ration completeness is state-derived and bites, but the switch penalty is health-only and a caller-supplied `phase` label can avoid the age-derived gain discount (F103-02/F103-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `manage_livestock action=feed` writes `feedLot.components`, `phase`, `lastRationChange*`, `bunkCmPerHead` (`registry-livestock.ts:696-715`) (source-verified) |
-| Reachable | Pass | Ration is built from catalog product ids (`livestock-ration.ts#SPECIES_RATIONS`) (source-verified) |
-| Executed | Pass | `herdDiscipline` (`livestock-husbandry.ts:156`) has a live Night caller at `livestock-tick.ts:722` (source-verified) |
-| Effective | Partial | Completeness multiplies `gainMultiplier` (`livestock-husbandry.ts:302`); switch penalty only adds `healthPenaltyPerDay` (`:373-378`) and phase uses caller-supplied `feedLot.phase` (`:356`) (source-verified) |
-| Observable/recoverable | Pass | `HUSBANDRY_DISCIPLINE` notices with specific messages are published each Night (source-verified) |
-| Settled/durable | Pass | `healthPenalty` feeds mortality/health; `gainMultiplier` feeds weight (source-verified) |
-| Repeatable/economical | Partial | A switch penalty does not directly reduce sale weight; a convenient phase label avoids the cattle phase discount |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Ration completeness | `src/farmbench/engine/livestock-ration.ts#evaluateRation`; `herdDiscipline:290-302` multiplies `gainMultiplier` by `rationOutput` | source-verified | pass |
+| Switch penalty / transition days | `livestock-ration.ts#RATION_TRANSITION_DAYS:374` (7), `#rationSwitchPenalty:380-391` (0.6/day) | source-verified | **F103-02** |
+| Caller phase persisted | `src/farmbench/tools/livestock/registry-livestock.ts:533-538` accepts `phase` from input; `:770` writes `feedPhase: phase ?? expectedCattlePhase` | source-verified | **F103-03** |
+| Phase graded by label | `herdDiscipline:348-361` grades `feedLot.phase` against `cattlePhaseForAgeDays` | source-verified | **F103-03** |
 
-## Trace
+## Complete trace
 
-`evaluateRation('feedlot', components)` requires `cattle-grain` + `hay` (substitute `silage`) and returns `outputMultiplier` (0.5 on substitute-only/forbidden). `herdDiscipline` computes `rationOutput = completeness.outputMultiplier * (1 - rationDebit)` and multiplies `gainMultiplier` (`:302`), so missing lines check growth. `rationSwitchPenalty` uses `RATION_TRANSITION_DAYS = 7` (`livestock-ration.ts:374`) and returns `healthPenaltyPerDay: 0.6`; `herdDiscipline:373-378` adds it to `healthPenalty`, never to `gainMultiplier`. Cattle phase discipline at `:356` grades the caller-supplied `feedLot.phase` (from `registry-livestock.ts:534-537`) against `cattlePhaseForAgeDays`, so the declared label controls the penalty — contradicting the in-source comment that a caller cannot restore gain by choosing a convenient phase. Findings **F103-02 (Medium)** and **F103-03 (Medium)** are recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed / reachable / executed:** `manage_livestock action=feed` is registered once; components, phase and bunk are persisted.
+- **Effective:** missing ration lines cut gain through `evaluateRation`. Two defects remain: (1) the 7-day acidosis penalty is added to `healthPenalty` only, not `gainMultiplier` (`herdDiscipline:372-378`); (2) the feed handler persists a caller `phase`, and the grader trusts that label rather than re-deriving it from `herd.daysSinceBirth`, so a convenient label avoids the phase discount.
+- **Observable/recoverable:** notices disclose switch/phase; both failures are economically exploitable and non-crashing.
+- **Settled/durable:** feed state persists; bounded ration records.
+- **Repeatable/economical:** second cycle works; switch loss and phase discount are under-enforced.
+- **Finding links:** F103-02, F103-03.

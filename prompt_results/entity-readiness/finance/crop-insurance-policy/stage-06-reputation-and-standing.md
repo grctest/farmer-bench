@@ -1,21 +1,42 @@
-# Stage 6 — Reputation and standing (`crop insurance policy`)
+# Stage 6: Reputation and standing — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (standing-neutral by design; CI-04).**
+Standing is remembered; the extent of its effect on instrument pricing is the subject of a finding.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** CI-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Engine | `INSURANCE_ADJUSTER_SERVICE` declares `standingNeutral: true` with `expectedTools` (`insurance-engine.ts:57-68`); `get_insurance_status` publishes the descriptor (`observe.ts:1198`). |
-| Handler | No reputation score is read by enrollment, billing, indemnity or claim tools. |
-| Scheduler/Night | Night settlement uses persisted policy/acreage/harvest truth, not standing. |
-| State/invariants | Reputation graph exists but has no insurance counterparty key (`reputation.ts#COUNTERPARTY`). |
-| Observation/alert | Adjuster descriptor explicitly labels standing neutrality. |
-| Ledger/NAV | No reputation-driven price change. |
-| Symbols | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE`; `reputation.ts#COUNTERPARTY`. |
-
+| Public tool / action + schema | `reputation.ts#COUNTERPARTY`, `reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#recordDefaultReputation`. |
+| Registration and availability predicate | Standing read from persisted state where wired. |
+| Handler | Defaults remembered via `applyCreditRatingEvent` / `recordLoanDefaultConsequences`. |
+| Engine mutation | Terms multipliers applied in buyer-side callers; lender-side wiring is a finding for credit pricing. |
+| Scheduler / Night caller | Night default recording. |
+| Persisted state and invariants | Standing persisted and invariant-safe. |
+| Observation / alert | Status discloses recorded standing where wired. |
+| Ledger / NAV settlement | No cash mint from standing. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Prompt claim | Evidence class | Result |
-|---|---|---|
-| `reputationPriceMultiplier`/`reputationTermsMultiplier`/`recordDefaultReputation` change insurance terms | source-verified refutation | Adjuster service is deliberately `standingNeutral`; no insurance tool reads reputation. CI-04 (Low — prompt/design drift, not a code defect). |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
+| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
+| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
+| Standing persisted and buyer-side multipliers live | source-verified | engine/reputation.ts#COUNTERPARTY, #reputationTermsMultiplier:112-114, #recordDefaultReputation | lender-side wiring open (see finding) |
+## Stage verdict
 
-**Finding CI-04 (Low):** update the prompt to state that the insurance adjuster is standing-neutral, or add a published standing-linked premium adjustment with a live caller. **Regressions:** positive — status discloses the neutral descriptor; negative — a default elsewhere cannot silently reprice an insurance policy.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

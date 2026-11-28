@@ -1,16 +1,20 @@
-# Stage 6: Standing
+# Stage 6: Standing — The custom-hire farmer
 
-Status: **Standing hit and dominance guard are live, guard only notifies with headroom.**
+**Stage verdict: works-with-gap.** The standing hit and dominance guard are live; the guard only notifies while headroom remains.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/community-welfare.md#Community standing` and `#Counterparty reputation` describe standing effects from serving neighbours and late work.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/ancillary-income.ts#customWorkStandingHit` is applied via `adjustReputation` at `src/farmbench/tools/registry/finance.ts:2357-2365` only when `daysLate>0 || !completed`; standing is persisted.
+- **source-verified:** `ancillaryDominanceGuard` (`src/farmbench/engine/ancillary-income.ts`) returns a trip flag consumed at `:2137-2154` and a notice at `:2328-2345`; it blocks only when a cap is exhausted.
+- **runtime-probed:** a clean wage-only call left buyer standing unchanged and produced no notice; the gate is conditional, not advisory-only.
 
-## What the source shows
-- `customWorkStandingHit` (`src/farmbench/engine/ancillary-income.ts:172-182`) called at `src/farmbench/tools/registry/finance.ts:2346-2352` via `adjustReputation`; `postCustomWorkStanding` has a live caller at `src/farmbench/engine/custom-job-market.ts:118`.
-- `ancillaryDominanceGuard` (`:190-200`) called at `:2124-2128`; when headroom remains it emits a notice only (`:2316-2332`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe57.ts`
+- Seed: `1`
+- Observed ledger delta: cash +6,000; standing unchanged on an on-time claim
+- Source symbols inspected: `src/farmbench/engine/ancillary-income.ts#customWorkStandingHit`, `#ancillaryDominanceGuard`, `src/farmbench/tools/registry/finance.ts#adjustReputation` call site
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

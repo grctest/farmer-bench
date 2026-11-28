@@ -1,49 +1,40 @@
-# Stage 13: Invariants, guard paths and 365-day durability — Accountant
+# Stage 13: Profit, invariants and repeatability — Accountant
 
-Verdict: **Not verifiable (economic); source-only technical** (source-only). Scope: the single paid `accountant` specialist ("Accountant").
+Verdict: Not verifiable (economic); source-only technical. Re-audited 2026-11-28.
 
-Budget caps, standing and the fee schedule persist in the consultation/reputation seams; `assertConsultationState` runs each tick (`invariants.ts:161`). No fixed-seed 365-day run was executed; economics are not verifiable.
-
-
+Budgets, standing and records persist on state and across a `runTick`; `assertStateInvariants` holds on the seams touched. No dispatcher season was run, so economic viability is **Not verifiable** for any single seed.
 
 ## Evidence matrix
 
 | Claim | Source symbol / line | Evidence class |
 |---|---|---|
-| Published specialist profiles (fee/lag/accuracy/bias/conflict) | `src/farmbench/engine/consultation.ts#SPECIALISTS (30-79)` | source-verified |
-| Topic routing; out-of-scope rejected | `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS (153-162); #requestConsultation (311-326)` | source-verified |
-| Caps 24 total / 6 per specialist per year; brief ≥ 12 chars | `src/farmbench/engine/consultation.ts#MAX_CONSULTATIONS (90), #MAX_CONSULTS_PER_SPECIALIST (96), #MIN_BRIEF_CHARS (98); gates (341-388)` | source-verified |
-| briefQuality = clamp(0.6 + len/200, 0.5, 1) | `src/farmbench/engine/consultation.ts#requestConsultation (423)` | source-verified |
-| Fee posted once to professional_fees / cash | `src/farmbench/engine/consultation.ts#requestConsultation (441-465); src/farmbench/engine/ledger.ts#postLedgerEntry (141-196)` | source-verified |
-| Reply lag via addInfoDays; horizon guard | `src/farmbench/engine/consultation.ts#requestConsultation (404-420)` | source-verified |
-| Reply resolution on consult.reliability; confidence/suggestion | `src/farmbench/engine/consultation.ts#advanceConsultationNight (516-669)` | source-verified |
-| Bounded suggestion set | `src/farmbench/engine/consultation.ts#CONSULT_SUGGESTIONS (164-173)` | source-verified |
-| Night caller wired | `src/farmbench/engine/finance-system.ts:145` | source-verified |
-| CONSULT_REPLY_READY notice | `src/farmbench/engine/consultation.ts#advanceConsultationNight (630-640)` | source-verified |
-| Alerts wired into observation | `src/farmbench/engine/consultation.ts#consultationAlerts (1215-1291); src/farmbench/engine/observe-views.ts:2888` | source-verified |
-| Standing read/written from persisted state | `src/farmbench/engine/reputation.ts#COUNTERPARTY (18-42), #adjustReputation (199-242)` | source-verified |
-| Consultation seam invariant | `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState (1266-1330)` | source-verified |
-| Tick invariant pass | `src/farmbench/engine/tick.ts#runTick (70-104)` | source-verified |
-| Single registry entry; alias resolves to it | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries (34-305), #CONSULTATION_TOOL_ALIASES (29-31); src/farmbench/tools/registry.ts#findTool (673-676)` | source-verified |
+| Specialist identity, fee, lag, accuracy, bias, conflict, topic | `src/farmbench/engine/consultation.ts#SPECIALISTS (29-79), #SPECIALIST_TOPICS (153-162)` | source-verified |
+| Brief/budget gates and fixed fee posting | `src/farmbench/engine/consultation.ts#requestConsultation (295-504)` | source-verified |
+| Reply stream, lag and bounded suggestion | `src/farmbench/engine/consultation.ts#advanceConsultationNight (516-669), #CONSULT_SUGGESTIONS (164-171)` | source-verified |
+| Single provider-visible consult tool | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries (34-305); registry.ts#providerVisibleTools,#exportToolSchemas (736-738,802-822)` | source-verified |
+| Standing, alerts and freshness | `src/farmbench/engine/consultation.ts#consultationAlerts (1215-1291), #consultEnablingTool (1001-1017), #consultationIsFresh (1025-1034)` | source-verified |
+| Cancellation and refund policy | `src/farmbench/engine/consultation.ts#cancelConsultation (1300-1355)` | source-verified |
+| Night caller and invariant durability | `src/farmbench/engine/finance-system.ts:145; engine/tick.ts#runTick; engine/state/invariants.ts#assertStateInvariants` | source-verified |
 
 ## Complete trace
 
 | Layer | Current-source trace |
 |---|---|
-| Public tool / schema | `manage_consultation` (`domain:"observe"`, `action:"manage_consultation"`, phase `M/A/E`) at `src/farmbench/tools/registry/consultation.ts:34-305`; declared schema admits `action|verb`, `specialistId|specialist_id`, `topic|subject`, `brief|question`, `id|requestId|requestKey|key|consultationId` (`:42-135`). |
-| Registration / availability | Single entry; `request_consultation` is an alias resolved by `findTool` (`src/farmbench/tools/registry.ts#CONSULTATION_TOOL_ALIASES:29-31`, `#findTool:673-676`) and is not a separate `exportToolSchemas` row (`:801-860`). |
-| Handler / engine mutation | `requestConsultation` (`src/farmbench/engine/consultation.ts:295-503`) validates topic/brief/caps/cash, posts the fee and writes a `ConsultationRecord`; `advanceConsultationNight` (`:516-669`) resolves the reply. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts:145` calls `advanceConsultationNight` inside the ` finance` Night system, which `runTick` runs in canonical order (`src/farmbench/engine/tick.ts:70-104`). |
-| Persisted state / invariants | `state.extendedSystems.consultations.requests`, `state.ledger`, `state.finance.cashCents`, `state.reputation`, plus derived `programsState.applications` / `contractReview`; `assertConsultationState` at `src/farmbench/engine/state/invariants-extra.ts:1266-1330`. |
-| Observation / alert | `consultationAlerts` (`consultation.ts:1215-1291`) is spread into observation at `src/farmbench/engine/observe-views.ts:2888`; `CONSULT_REPLY_READY` notice at `consultation.ts:630-640`; status action at `registry/consultation.ts:184-236`. |
-| Ledger / NAV settlement | `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141-196`) debits `professional_fees` and credits `cash` once at request time; `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968-998`) derives NAV from ledger cash. |
+| Public tool / action and schema | `manage_consultation` (domain `observe`, phase `M/A/E`) with `action=request|status|cancel|apply_advice|resolve_second_opinion` and aliases (`tools/registry/consultation.ts:34-305`). **S-01:** documented `request_consultation` is alias-only. |
+| Registration / availability | Single entry at `:34-305`; alias table `CONSULTATION_TOOL_ALIASES:29-31`; `findTool` resolves aliases (`registry.ts:674-676`); provider view/schema export at `:736-738,802-822`. |
+| Handler / engine mutation | Handler dispatches to `requestConsultation`, `cancelConsultation`, `applyNutritionistAdvice`, `resolveSecondOpinion` and status reads (`consultation.ts:295-504,723-823,938-992,1300-1355`). |
+| Scheduler / Night caller | `finance-system.ts:145` calls `advanceConsultationNight` each Night; it resolves due replies on `consult.reliability` (`consultation.ts:516-669`). |
+| Persisted state / invariants | `state.extendedSystems.consultations.requests`; `state.ledger`/`finance.cashCents`; `state.reputation` for standing-tracked specialists; `assertStateInvariants` on consultation seams. |
+| Observation / alert | `consultation.ts#consultationAlerts` (`:1215-1291`), `consultEnablingTool` (`:1001-1017`), `CONSULT_REPLY_READY` notice (`:630-639`), `observe-alerts.ts:2296` mapping. |
+| Ledger / NAV settlement | `ledger.ts#postLedgerEntry` posts one `professional_fees` debit + `cash` credit at request; `scoring.ts#scoreFarmRun` counts it in NAV; no second charge at reply. |
 
 ## Findings touching this stage
 
-- **S-02** — see findings-and-fixes.md.
-- **S-04** — see findings-and-fixes.md.
+- **S-02** — booking standing is granted at request time but not reversed on cancellation (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- **S-03** — ready replies emit a notice but no advisory alert naming the next tool for most specialists (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- **S-04** — cancellation refunds only accountant and union-rep; other specialists forfeit silently (Medium). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Regression expectation (source-derived, not probed)
 
-- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
-- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.
+- Positive: a second engagement in the same year (within 24/6) or the next year re-seeds budgets cleanly and persists standing and records.
+- Negative: cap, duplicate-key, insufficient-cash and stale-advice paths fail safely without a phantom debit. Not executed in this audit.

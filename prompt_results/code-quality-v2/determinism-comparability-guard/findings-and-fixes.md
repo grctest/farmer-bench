@@ -1,27 +1,41 @@
-# Findings and fixes — determinism and comparability guard
+# Findings and fixes — determinism and comparability guard (current source)
 
-Severity-ranked, proposals only. No repository file was changed.
+Severity-ranked proposals only. No repository file was changed. Resolved items are listed at the end.
 
-## F1 — MEDIUM — locale-dependent tie-break in `rankVarietiesCanonical`
+## D3 — HIGH — reference-year check drifts on seed 2
 
-**Evidence (source-verified):** `src/farmbench/engine/varieties.ts:320-326` sorts with `left.id.localeCompare(right.id)` inside the function named `rankVarietiesCanonical`. `src/farmbench/core/canonical.ts:170-181` (`compareCodeUnits`) explicitly says never to use `localeCompare` for anything reaching hashes, prompts, transcripts, bundles or leaderboards, because ICU/locale configuration varies by host. The helper is used at `src/farmbench/tools/registry-work-order-planting.ts:1297` to build `data.rankedVarieties` in a planting tool result; tool payloads are bounded/digested by `dispatcher.ts#boundToolResultData` (`:887`) and recorded in the transcript (`:894-900`). Ties on `expectedYieldFactor` therefore produce host-dependent ordering in an agent-visible payload and its digest. Whole-run `canonicalHash(state)` and golden hashes are unaffected — `bun run golden` EXIT=0 (runtime-probed).
+**Evidence (runtime-probed):** `bun run reference:check` EXIT=1:
+```
+finalHash drift for seed 2
+terminalNavCents drift for seed 2: 8632619 != 8626432
+profitCents drift for seed 2: -26548381 != -26554568
+README.md profit figures drift from the committed artifact
+lat.md/validity-evidence.md profit figures drift from the committed artifact
+```
+The scripted 365-day reference is therefore not bit-identical to the committed baseline.
 
-**Exact fix:** in `src/farmbench/engine/varieties.ts`, import `compareCodeUnits` from `../core/canonical.ts` and replace the tie-break with `compareCodeUnits(left.id, right.id)`. Add a fixed-seed unit assertion (two varieties with identical `expectedYieldFactor`, ids `a-10`/`a-2`) to `tests/unit/entity-readiness/crops-corn-early.test.ts` (already imports `rankVarietiesCanonical` at line 33) checking `id` order is `a-10` before `a-2` under UTF-16 code units. Do not change any calibrated yield factor.
+**Exact fix:** review the physics/config change that moved seed 2 before touching the artifact. If intended, regenerate with `bun run reference:year` and update the README/`lat.md/validity-evidence.md` figures in the same change; if unintended, fix the source regression. Do not update the baseline merely to silence the gate.
 
-## F2 — MEDIUM — default CLI seed is non-deterministic
+## D4 — HIGH — golden no-op fixture is stale against current catalog hash
 
-**Evidence (source-verified):** `src/farmbench/settings.ts:76-81` returns `randomUUID()` unless `seedMode === 'fixed'` (fallback `'1'`). `lat.md/code-quality-improvements.md:50` records deterministic-by-default seeding as not applied and links this exact function. A run given `--seed 1` is reproducible (the runtime probes used it), but an operator who omits the seed cannot compare two runs.
+**Evidence (runtime-probed + committed-artifact):** `bun run golden` EXIT=1. `tests/golden/noop-run.test.ts:53` expects catalog hash `e0adb84bb32dc1f…`; current `bun run catalog` reports `408500d47430f6e1…`, which `createRun` returns. Only the catalog assertion fails before the 1,460 hash comparison runs.
 
-**Exact fix:** change `resolveSeed`'s default path to return the `fallback` (i.e. seed `1`) and require an explicit `seedMode: 'random'` for `randomUUID()`. Update `src/farmbench/settings.ts` tests and `lat.md/code-quality-improvements.md:50` to record the change. This alters CLI defaults, so it needs an explicit operator decision before implementation — flagged here rather than assumed.
+**Exact fix:** determine whether the catalog change is calibrated/intended. If so, regenerate via `bun run golden:update` with the required `Golden-Update: true` trailer, a `CHANGELOG.md` edit and a comparability note (`scripts/check-golden-updates.ts#validateGoldenUpdate`); otherwise fix the catalog loader. Do not hand-edit the fixture.
 
-## F3 — LOW — sampled event dates did not trigger under realistic annual probabilities
+## D1 — MEDIUM — locale-dependent tie-break in `rankVarietiesCanonical`
 
-**Evidence (runtime-probed):** at `pYear = 0.999`, `rollEvents('1', d, 'evening', pYear, 0)` triggered no events on days 1/30/90/180/270/365 in either run, because `pTick = 1-(1-pYear)^(1/1460)` (`events.ts:136`) is ~0.0047 per tick and the sampled dates are sparse. The per-date event stream draws were nonetheless byte-identical across runs.
+**Evidence (source-verified):** `src/farmbench/engine/varieties.ts:324` sorts with `left.id.localeCompare(right.id)`. It is the only real `localeCompare` in `src/`; `src/farmbench/core/canonical.ts:176-181` says never to use it for anything reaching hashes, prompts, transcripts, bundles or leaderboards. The result is used at `src/farmbench/tools/registry-work-order-planting.ts` in `data.rankedVarieties`, bounded/digested and recorded in the transcript. **Runtime-probed:** two equal-factor ids (`a-2`, `a-10`) returned `a-10, a-2` on this host under both input orders, so no divergence was observed locally; the risk is host ICU variation.
 
-**Exact fix:** none required — this is a probe-design limitation, not a code defect. For a future comparability check, sample `rollEvents` across all 1,460 ticks with the calendar probability from `catalog/data/events/events.json` rather than six dates, and compare the resulting `(day, eventId)` series. No fixture or calibrated probability should be changed to make events fire.
+**Exact fix:** import `compareCodeUnits` from `../core/canonical.ts` and replace the tie-break with `compareCodeUnits(left.id, right.id)`. Add a fixed-seed unit assertion for equal-factor ids `a-10`/`a-2` verifying code-unit order. Do not change any calibrated yield factor.
 
-## F4 — MEDIUM — aggregate gate is red, so comparability is not machine-enforced end to end
+## D2 — MEDIUM — default CLI seed is non-deterministic
 
-**Evidence (runtime-probed):** `bun run check` EXIT=1 at `file-size` (stale baselines `scripts/file-size-baseline.json:301-302`), and `bun run cycles` EXIT=1 (71-module engine SCC). Golden and reference checks are green individually. `lat.md/code-quality-improvements.md:33` claims all gates green.
+**Evidence (source-verified):** `src/farmbench/settings.ts:80` returns `randomUUID()` unless `seedMode === 'fixed'` (fallback `'1'`); line 150 defaults `seedMode` to `'random'`. `lat.md/code-quality-improvements.md:50` records deterministic-by-default seeding as not applied and links this exact function. Explicit `--seed 1` runs are reproducible (the probe used one), but an operator who omits the seed cannot compare two runs.
 
-**Exact fix:** refresh the two file-size baselines and repair the runtime cycle per architecture audit F1/F2, then re-run the full chain. Do not update `tests/golden/**` or the reference-year baseline to work around an unrelated red gate.
+**Exact fix:** return the `fallback` ('1') by default and require an explicit `seedMode: 'random'` for `randomUUID()`; update settings tests and `lat.md/code-quality-improvements.md:50`. This changes CLI defaults and needs explicit operator authorization before implementation.
+
+## Resolved since the previous audit
+
+- **"Aggregate gate red but docs claim all gates green":** **resolved**. `lat.md/code-quality-improvements.md:33` now records `file-size` and `cycles` failures explicitly. The gates are still red, but the documentation defect is gone.
+- **Sampled event dates did not trigger:** **resolved as a probe-design limitation**, not a code defect. For a future comparability check, sample all 1,460 ticks and compare the `(day, eventId)` series; do not change a calibrated event probability.
+- **Replay/stream integrity:** confirmed healthy — 13/13 dated rows matched across two seed-1 runs; `UNIFORM_SAME`, `UNIFORM_DAY_DIFF`, `UNIFORM_STREAM_DIFF` all true; RNG-isolation and parallel-determinism suites green.

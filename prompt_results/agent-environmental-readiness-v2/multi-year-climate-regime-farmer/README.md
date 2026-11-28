@@ -1,29 +1,32 @@
-# Audit: The multi-year-climate-regime farmer
+# Multi-year climate-regime farmer — audit index
 
-## Verdict
+**Lens:** catalog-backed wet/dry/heat/cool regimes and whiplash suppression shifting the season baseline across a 365-day run. **Verdict: regime state, catalog loading and daily application are live, but the named APIs are split and several advertised surfaces are stale — 8 findings (2 high, 4 medium, 2 low), none resolved since the prior audit.**
 
-**Partially ready.** Climate regimes are genuinely catalog-backed, seeded, persistent across years, whiplash-suppressed in the live climate system, and they shift daily weather and thermal time. The weak points are API coherence and agent control: `weatherYear()` ignores regimes entirely, the prompt-cited `climateRegimeSequence()` has **no live caller**, the public surface exposes only a read tool (`get_climate`) with a stale "neutral year zero" description, and the published profit evidence is a declarative yield patch rather than a season played under regimes.
+Re-run against current `src/` (working tree `b22a8a34`). Every claim was re-checked by direct source reads; findings that no longer reproduce would be listed in `findings-and-fixes.md` (there are none for this lens).
 
-- **Lens:** catalog-backed multi-year wet/dry/heat/cool regimes and whiplash suppression shifting the season baseline.
-- **Method:** source-first. Read root `README.md` and the non-test `lat.md/` docs, then traced every cited symbol in `src/`. **Runtime-probed: none** (`bun` not installed). All claims are **source-verified** code traces.
-- **Scope:** regime baselines and sequence generation; individual extremes, irrigation hardware and marketing excluded except where a regime changes them.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — read directly from the cited current source file/symbol.
+- `[runtime-probed]` — not used (no `bun` runner in this environment).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (with stale description) |
-| 2. Regime selection | [stage-2-regime-selection.md](stage-2-regime-selection.md) | Works |
-| 3. Persistence | [stage-3-persistence.md](stage-3-persistence.md) | Works (with dead helper) |
-| 4. Weather application | [stage-4-weather-application.md](stage-4-weather-application.md) | Works (`weatherYear` exception) |
-| 5. Advanced tools | [stage-5-advanced-tools.md](stage-5-advanced-tools.md) | Partial |
-| 6. Planning response | [stage-6-planning-response.md](stage-6-planning-response.md) | Weak |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Partial | `get_climate` publishes regime/history/definition but its description is stale (M4) |
+| 2 Regime selection | Works | Year 0 is catalog-backed; whiplash-suppressed successors persist in state |
+| 3 Persistence | Partial | Coherent sequence exists but the named `climateRegimeSequence` API is dead; heat/cool not whiplash-checked (H2, M3) |
+| 4 Weather application | Works-with-gap | `weatherForRunDay` applies the regime daily; `weatherYear` is regime-blind (H1) |
+| 5 Advanced tools | Partial | Read-only `get_climate` is exposed; no planning/regime-control tool (L8) |
+| 6 Planning response | Partial | Regime affects crop planning via `growingSeasonShiftDays`, but `advanceStandDay` drops it (M6) |
+| 7 Profit | Works-with-caveat | Regime is consequential through live weather and planning; dead APIs can drift the visible contract |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/weather#Climate regimes`, `lat.md/catalog-domains`, `lat.md/information-programs`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/weather.ts#climateRegimeForYear` (:837), `#advanceClimateState` (:1011), `#createClimateSystem` (:1065), `#applyClimateRegime` (:1104), `#weatherForRunDay` (:1586); `src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence` (:112), `#WET_DRY_MARKOV` (:139); `src/farmbench/catalog/climate.ts#loadClimateCatalog` (:9).
-- Tools: `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (:1918) and `climateTool` (:1791-1822).
+`lat.md/weather.md#Weather and climate#Climate regimes` (37–41), `lat.md/catalog-domains.md#Registers and realism data` (15), `lat.md/information-programs.md#Advice and rumours` (9) and `#Information dating` (47), `lat.md/tool-domains.md#Registry groups`/`#Schema fallbacks`, `lat.md/tool-catalog.md#Info, compliance, and systems` (49), plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-regime-selection.md`, `stage-3-persistence.md`, `stage-4-weather-application.md`, `stage-5-advanced-tools.md`, `stage-6-planning-response.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes.

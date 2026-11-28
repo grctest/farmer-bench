@@ -1,46 +1,40 @@
-# Stage 1: Orientation — food-safety traceability farmer
+# Stage 1 — Orientation
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Withdrawal countdowns, lot holds, lineage, holds and enabling tools visible before sale, without previewing a seeded buyer-test outcome.
+`get_food_safety_status`, `get_herd_status`, `get_observation`; withdrawal countdowns, lineage, holds, enabling tools without seeding a buyer-test outcome.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_food_safety_status` in `tools/registry/w3-read-tools.ts#w3ReadToolEntries`; `get_herd_status` in `tools/registry/foundation.ts#herdStatus`; `get_observation` in `observe.ts` — all phase `'*'` reads | source-verified |
-| Provider schema / fallback | Read tools take `fieldId`/`herdId` only; no result-code mutation | source-verified |
-| Dispatcher validation | Reads pass phase/schema gates; no state mutation | source-verified |
-| Handler | `foodSafetyStatusTool` derives from `engine/food-safety.ts#withdrawalTicksRemaining`, `#apiaryWithdrawalActive`, `RESIDUE_TEST_FINE_CENTS` | source-verified |
-| Engine mutation | None on reads | source-verified |
-| Scheduler / Night caller | Night treatment-tick advances withdrawal counters consumed by the status read | source-verified |
-| Persisted state / invariants | Treatment ticks and lot holds persisted on herd/lot state; `assertStateInvariants` checks lot integrity | source-verified |
-| Observation / alert | `buildObservation` publishes holds, alert enabling tools and deadlines | source-verified |
-| Ledger / NAV / scoring | No posting on reads | source-verified |
+| Exposed | status tools registered once; `get_food_safety_status` in `w3-read-tools.ts`. | source-verified |
+| Reachable | phase `'*'` reads. | source-verified |
+| Executed | read-only projection; `basis` field discloses estimate source. | source-verified |
+| Effective | withdrawal/hold flags derived from persisted treatments. | source-verified |
+| Observable/recoverable | alerts name enabling tools; no seeded outcome leaked. | source-verified |
+| Settled/durable | no cash effect. | source-verified |
+| Repeatable/economical | repeated reads stable. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `get_food_safety_status`, `get_herd_status`, `get_observation`.
+- **Handler:** `w3-read-tools.ts#foodSafetyStatusTool:402`, `foundation.ts#herdStatus`.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** treatment clocks from `livestock-health.ts`.
+- **Observation/alert:** `buildObservation` surfaces holds.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool:402; src/farmbench/tools/registry/foundation.ts#herdStatus; src/farmbench/engine/observe.ts#buildObservation.
 
 ## Positive path
-
-An agent reads herd withdrawal countdowns and any lot holds before attempting a sale; `get_food_safety_status` reports `RESIDUE_TEST_FINE_CENTS` basis without exposing the buyer's seeded draw.
+Read safety/herd status before sale; see withdrawal countdown and lineage holds.
 
 ## Negative / guard path
+Read status with no treatments; assert clean estimate and no seeded buyer result.
 
-A lot with an active `lotHoldUntilTick` is shown as held; the read is a catalog/state-derived estimate, not a previewed test outcome.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool`
-- `src/farmbench/tools/registry/foundation.ts#herdStatus`
-- `src/farmbench/engine/food-safety.ts#withdrawalTicksRemaining`, `#apiaryWithdrawalActive`, `#lotHoldActive`
-- `src/farmbench/engine/observe.ts#buildObservation`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; the read surface is honest about being an estimate.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,33 +1,28 @@
-# Stage 5: Economic threshold and treatment — waterhemp
+# Stage 05 — Economic threshold and treatment — `waterhemp`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+`economicThresholdPressure` is live as the vertebrate pressure floor; treatment charges come from work-order/label paths, not directly from the profile cost. 
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `economicThresholdPressure = clamp(cost/(cropValue*maxLoss*efficacy))` | `src/farmbench/engine/pests.ts#economicThresholdPressure:642-679` | source-verified | — |
-| Live as vertebrate pressure floor | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor:450-456` | source-verified | — |
-| Profile cost is advisory in pestTreatmentDecision; live weed ladder uses different costs | `src/farmbench/tools/registry/field-work-advisory.ts:163; application-constraints.ts#WEED_TOOL_ECONOMICS:1428` | source-verified | PF7 |
-| `spray_field` enforces label/PHI/REI/buffer/calibration; efficacy not caller-set | `src/farmbench/tools/registry/field-work.ts#spray_field:142-189; application-constraints.ts#checkApplicationLabel:343` | source-verified | — |
+| economicThresholdPressure | `engine/wildlife.ts:332,450` | source-verified | PASS — sets vertebrate pressure floor; clamped cost/(value×loss×efficacy). |
+| Profile cost in decision | `engine/pests.ts#pestTreatmentDecision:601-637` | source-verified | PASS for advisory — uses profile cost/efficacy; optional caller overrides are advisory only. |
+| Applied charge | `engine/agronomy.ts#weedCompletionCharges:412-439 / crop-protection work orders` | source-verified | PARTIAL — spray/weed charges come from label and weed ladders, not the profile band. |
+| Label/REI/buffer/calibration | `engine/application-constraints.ts / engine/crop-interventions.ts` | source-verified | PASS — `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `REI` gates on the spray path. |
 
 ## Complete trace
 
-- **Public tool / schema:** `spray_field` (field-work.ts:142) requires product_id + rate_l_ac; price/efficacy are not caller arguments.
-- **Handler:** Book work order; gate via `checkApplicationLabel`, `harvestAllowed`, `reentryAllowed`, `bufferMet`, `rateWithinLabel`.
-- **Engine mutation:** Work order queued/complete; `fieldMoaResistance` and `sprayEfficacyForField` read completed sprays.
-- **Persisted state:** Work orders with `effectData.kind='spray_field'`; no entity-specific cost posted for the audited profile.
-- **Ledger / NAV:** Chemical purchase charges inventory/cash through the spray handler, not the PEST_PROFILES cost.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `waterhemp`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF7
-
-## Regression proposals
-
-- **Positive:** A label-compliant spray at threshold books the published control cost and the persisted efficacy floor.
-- **Negative:** A caller-supplied `efficacy` or `costCentsPerAcre` key is ignored; a sprayed but unselected profile leaves state unchanged (current defect).
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

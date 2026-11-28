@@ -1,10 +1,20 @@
-# 8 — Evidence and settlement
+# Stage 8 — Evidence and settlement
 
-A seeded probe verifies snapshot/commit/replay fidelity; a full-season resumed-run equality proof is not available through the public surface.
+A fixed-seed year produces strong raster evidence but incomplete agentic evidence. `[SOURCE][RUNTIME]`
 
-- `[PROBE]` Evidence collected today: (a) in-memory restore bit-identical with tamper rejection; (b) real `commitPhase` wrote a grid row bound to `snapshotId 2` with 18 layers; (c) persisted read verified SHA-256 and rejected a tampered row; (d) `restoreGridSnapshotsForReplay` returned a checksum equal to the live world. `bun test tests/unit/engine/grid-tick-wiring.test.ts` also passed (17 tests, 8,246 expects).
-- `[PROBE]` Not run: a 365-day `--seed 1` season stopped mid-way and replayed to compare final `stateHash` with an uninterrupted run — the public replay path does not resume simulation (stage 7), so this lens reports the checksum-level proof only.
-- `[SOURCE]` `lat.md/spatial-realism.md#Grid snapshots:33-37` and `lat.md/persistence-formats.md#Grid snapshots:49-55` promise replay restores exact truth; the source supports raster fidelity but not full-season resumed-state equality.
-- `[SOURCE]` `src/farmbench/engine/observe.ts#buildObservation` includes notices and field data but no `gridSnapshot` section; the agent cannot see that a commit occurred or that a replay was verified.
+## Observable now
 
-**Works:** persisted replay fidelity is real and observable via `farmbench replay` checksum. **Broken for an agent:** no tool-driven snapshot/restore loop and no resumed-season stateHash equality evidence. **Fix:** add the replay-with-resume CLI path and a `grid_replay_status` tool exposing `{snapshotId, recordHash, liveChecksum, restoredFields, resumedStateHash, uninterruptedStateHash, equal}`.
+- Snapshot capture with checksum (stage 2), in-memory tamper rejection (stage 3), deterministic delta codec (stage 4).
+- Real SQLite commit with 18 layer rows and 18 deltas (stage 5), newest-record verified read (stage 6).
+- Fresh-world replay restoring the exact per-field checksum, including a forced coarsened field (stage 7).
+
+## Not observable
+
+- `get_grid_status` has no live checksum in its top-level payload, no `lastNightClosed`, no cache version/bumps (F2).
+- No dispatcher `snapshot_grid`/`replay_grid` tool (F4); the prompt's `observability.ts` citation is stale (F5).
+- Replay cannot resume a season, so final-`stateHash` equivalence is unmeasured (F1).
+- `encodeFieldDelta`/`computeDirtyChunks` are bench/test-only (F3); duplicate-state commits skip grid re-persistence by design (F6).
+
+## Fix order
+
+F1 (resume path) → F2 (telemetry in `get_grid_status`) → F3 (codec helper wiring) → F4/F5/F6 (tool surface, citation, doc rule). See [findings-and-fixes.md](findings-and-fixes.md).

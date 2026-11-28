@@ -1,11 +1,21 @@
 # Stage 5 — Delayed fidelity
 
-**Claim under test:** confirm delayed views never surface a record dated later than the simulated current day.
+**Lens audit stage** of the fidelity-level-farmer operational loop. Verdict: PASS with one LOW year-blind edge case..
 
-**Source-verified.** `src/farmbench/runner/observability.ts#applyObservability` lines 213–238: `notices` filtered to `notice.day < observation.date.runDay`, `activity.postings = []`, `activity.events = []`, alerts kept only when `expiresAtTick === undefined || <= observation.tick`. **`activity.transcript` is not cleared** — the spread at lines 219–223 preserves it. For `applyAgentObservability`, `#withoutCurrentDay` (lines 424–442) filters current-day records only under keys in `CURRENT_DAY_KEYS` (which includes `activity` and `transcript`, lines 280–286), so the *read-tool* path is stricter than the *observation* path.
+## What works
+- `delayed` filters notices to `notice.day < observation.date.runDay`, empties current-day postings/events and filters alerts with `expiresAtTick <= tick` (`observability.ts` 213–238).
+- Runtime probe: notices 100 -> 100 (all dated ≤359 vs runDay 360), postings 0 -> 0, max delayed notice day 359 < 360 — no current-day leak.
+- `applyAgentObservability` uses `withoutCurrentDay` (425–443) with `isCurrentDayRecord` (445–460) for arbitrary read data.
 
-**Runtime-probed.** `--seed 1`: with a synthetic current-day transcript entry injected into `activity.transcript`, `applyObservability(..., {level:'delayed'})` returned `activity.postings: []`, `activity.events: []` but **retained the transcript entry unchanged**. No postings/notices were present in the opening, so their filtering was source-verified only. The probe demonstrates a current-day record surviving the delayed observation view.
+## What is broken / missing for an AI agent
+- `applyObservability` delayed notices are filtered by `notice.day < runDay` without checking `yearIndex` (216–218). A future-year notice dated earlier in its year could leak, though none did on seed 1.
 
-**Caveat on "later than current day":** future-dated `deadlines`, `pendingInputs.dueDay` and named contract dates remain by design (they are forecasts, not leaked records). The defect here is the current-day transcript, not those.
+## How to fix
+- Make the notice filter year-aware, mirroring `isCurrentDayRecord`: include only notices with absolute ordinal `< currentYearIndex*365 + runDay`.
 
-**Verdict:** FAIL — delayed observation leaks a current-day record. Finding F2 (Medium).
+## Evidence
+- source-verified: `runner/observability.ts#applyObservability` (213–238), `#isCurrentDayRecord`.
+- runtime-probed: max delayed notice day 359 vs runDay 360; no leak observed.
+
+## Stage verdict
+PASS with one LOW year-blind edge case.

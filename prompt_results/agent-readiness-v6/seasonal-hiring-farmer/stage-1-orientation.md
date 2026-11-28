@@ -6,21 +6,20 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Market reads | get_hire_market | labor.ts:887; M/A/E; single registration | `hireMarketCandidate` over seeded week/phase | n/a | no mutation | pool depth, wage ask | n/a | laborToolEntries | source-verified |
-| Crew and capacity reads | get_worker_performance, get_action_capacity | labor-performance.ts, scheduler.ts:176 | `workerPerformanceReport`, `capacityResourcesForState` | n/a | derived from payroll state | crewHint when no hands | n/a | laborPerformanceToolEntries, schedulerToolEntries | source-verified |
-| Payroll and obligation reads | get_upcoming_obligations | finance.ts:805 | `upcomingObligationItems` | Night finance | payable wall | high-severity alert if payables > cash | n/a | financeToolEntries | source-verified |
-| Owner availability | get_observation | observe.ts:0 | `ownerExposureHazard`, `isOwnerUnavailable` | Night labour pass | blockedCapabilities | owner view with alternatives | n/a | buildObservation, isOwnerUnavailable | source-verified |
+| Hire pool, worker performance, capacity, payroll due state are readable | `get_hire_market`, `get_worker_performance`, `get_action_capacity`, `get_upcoming_obligations`, `get_observation` | Published in labor/observability registries | n/a (read-only) | n/a | pool + payroll seam | notices | n/a | labor-performance.ts, observe.ts | source-verified |
+| Candidate facts are partly caller-authored | `hire_worker` | reliability/no-show from caller | applied on hire | n/a | worker seam | n/a | hiring cost premium | labor.ts:501-534 | source-verified |
+| Ramp remaining days are visible (resolved) | `get_worker_performance`, observation | `rampDaysRemaining` published | n/a | n/a | ramp seam | observe-alerts | n/a | labour-ramp.ts#onboardingRampDaysRemaining | source-verified |
 
 ## Complete source trace
 
-`get_hire_market` is a single labor entry that exposes the seeded pool; `get_worker_performance` and `get_action_capacity` share the same payroll/crew derivation through `capacityResourcesForState`. `get_upcoming_obligations` publishes the seven-day payable wall and `buildObservation` repeats it, so payroll due state is visible without a hidden tool. Owner unavailability is published with `assign_task`/`delegate_work_order`/`hire_worker` alternatives (`lat.md/community-welfare.md`).
+Orientation reads expose pool depth, candidate skill/reliability/wage asks, crew slots, fatigue, morale and payroll due state. The onboarding remaining-days readout is now published (H-03 resolved), so the agent can see ramp completion. Reliability and no-show, however, are caller-authored rather than candidate-bound (H-02), so the "market facts" read is partly an agent assertion.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- H-02: reliability/no-show facts are caller-authored.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

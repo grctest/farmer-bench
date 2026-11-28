@@ -1,18 +1,16 @@
 # Stage 7 — Settlement diff
 
-Does the changed decision land in cash, NAV or a different lot, yielding measurable ROI?
+**Question:** does that changed decision land in cash, NAV or a different lot, yielding measurable ROI rather than net cost?
 
 ## What works
 
-- The scouting path has a settlement consequence: `scoutingEfficacyFactor` multiplies spray efficacy in `src/farmbench/engine/crop-operations.ts:672`, which changes crop quality/yield and therefore sale value; the visit itself debits `scoutingCostCents` (`info-economy.ts:569,615`). A differential NAV is plausible by construction. **[source-verified]**
-- `testForageLot`-style revaluation (`forage.ts:568-589`) shows how a paid info result can reprice an inventory lot, but that is the letters seam, not this A/B. **[source-verified]**
+- Purchase tools debit real cash and sensor residual value is capped at or below catalog cost (`src/farmbench/engine/info-sensors.ts#sensorResidualCents`, `lat.md/information-programs.md#Sensors and subscriptions`), so purchases do not mint NAV. **[source-verified]**
 
 ## What is broken / missing
 
-- The A/B cannot be completed through the public surface because two purchase tools are schema-blocked and the trial output is inert; therefore no settled ROI number is published by the benchmark for paid information. **[source-verified]**
-- `get_value_of_information` reports no realized ROI, only inputs and estimates (`info-value.ts:91-120`). **[source-verified]**
-- No runtime probe was run, so no cash/NAV diff is claimed. **[environment-verified]**
+- Without an executed A/B, no cash/NAV/lot delta is demonstrated. The committed `docs/reference/scripted-year-baseline.json` is a scripted-driver reproducibility artifact, not a paid-information A/B, so it cannot evidence ROI for this lens. **[committed-artifact]**
+- Since the trial result never reaches a decision (F1), the trial fee (`5,000¢ + 40¢/acre/replicate`, `lat.md/precision-agronomy.md#Strip trials`) is pure cost on the current live path. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add a `paidInformationRoi` evidence field computed by a scripted A/B (`--seed 1` with and without `scout_field_visit`), comparing cash, NAV and lot choice at settlement; require it in the validity evidence bundle if the docs promise ROI.
+- Implement the Stage 6 A/B probe and assert a positive or at least non-negative `NAV(paid) − NAV(baseline)` once a decision consumer exists; publish the diff as a committed artifact.

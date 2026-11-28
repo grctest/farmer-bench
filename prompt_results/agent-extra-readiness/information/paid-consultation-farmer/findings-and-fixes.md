@@ -1,29 +1,36 @@
-# Findings and fixes — paid consultation
+# Findings and fixes — paid consultation (current source)
 
-All findings are **source-verified**; no runtime probe was executed (`bun` unavailable).
+Severity-ranked. `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
 
-## MEDIUM-1 — Most resolved replies are not surfaced in the observation tail
+## F1 — MEDIUM: global 24-consult cap with no pruning defeats second-year headroom
 
-`src/farmbench/engine/consultation.ts#consultationAlerts` emits "advice" alerts only for `specialistId === 'agronomist' && topic === 'crop'` with a fresh suggestion (lines 1270-1287) and "expired" alerts only for `union_rep`/`labour`. A resolved vet, nutritionist, accountant or lawyer reply — fee paid, latency honoured, scope respected — never appears in `buildObservation`; the agent must call `manage_consultation status` to discover it. This weakens the "observable" part of the contract.
+`consultationsFor` returns all stored requests across years; `MAX_CONSULTATIONS = 24` counts them all. Six specialists × 6/year already reaches 24 in a single year, so a full first season exhausts the global cap and no consultation can be booked in year 2, despite the per-specialist cap comment promising headroom. [source-verified]
 
-**Fix:** generalize the `advice` branch to all `request.suggestion !== undefined && consultationIsFresh(...)` records, publishing `suggestion`, `confidence`, `conflictOfInterest` and `consultEnablingTool(request)` (the same field the pending branch already uses).
+- Evidence: `src/farmbench/engine/consultation.ts:90,92-96,276-281,377-388`; probe `MAX_CONSULTS_PER_SPECIALIST = 6`. [runtime-probed]
+- Fix: filter `requests` in `requestConsultation` to the current crop year (or prune replies older than `STALE_ADVICE_DAYS`) before applying `MAX_CONSULTATIONS`, and align the invariant check `assertConsultationState` (`consultation.ts:1229`) to the same scope.
+- Verified fixed? No.
 
-## LOW-2 — `deadlineDay` in consultation alerts is actually the arrival day
+## F2 — LOW: late-season bookings are refused by the 365-day horizon check
 
-`consultationAlerts.shared()` (`consultation.ts:1228-1238`) sets `deadlineDay: request.arrivalDay` even though `arrivalDay` is already published. The real usability deadline is `expiresYearIndex`/`expiresDay` (requested arrival + `STALE_ADVICE_DAYS = 90`, set in `requestConsultation` line 424). An agent reading `deadlineDay` will misjudge when advice goes stale.
+`requestConsultation` rejects any request whose `arrival = addInfoDays(requestDate, lagDays)` crosses into the next year (`arrival.yearIndex > clock.yearIndex`). For the lawyer (lag 6) that means days 360–365 are unbookable, and no queued reply can arrive in the following season. [source-verified]
 
-**Fix:** remove `deadlineDay` (or set it from `expiresYearIndex`/`expiresDay`) and keep `arrivalDay` as the reply date.
+- Evidence: `src/farmbench/engine/consultation.ts:404-419`; `SPECIALISTS.lawyer.lagDays = 6` at `:63-70`. [runtime-probed]
+- Fix: allow cross-year arrival by recording `arrivalYearIndex` and letting `advanceConsultationNight` compare absolute days (`now >= arrivalYearIndex*365 + arrivalDay`), which the reply gate already does (`:531`); the horizon guard is redundant.
+- Verified fixed? No.
 
-## LOW-3 — `health` consult refusal names no enabling tool
+## F3 — LOW: global cap is not disclosed in orientation/status
 
-`requestConsultation` refuses `topic: 'health'` when `state.livestock.length === 0` (`consultation.ts:327-339`) with a `VALIDATION_ERROR` that carries no `enablingTool`. An agent cannot tell how to make the consult possible.
+`consultationAlerts` publishes the per-specialist `max` (`consultation.ts:1229`) but the status surface does not expose remaining global capacity, so an agent cannot see that year-2 bookings will be blocked until the request fails with `RECORD_CAP_EXCEEDED`. [source-verified]
 
-**Fix:** include `enablingTool: 'buy_livestock'` (or the herd-acquisition tool actually registered) in that rejection's `data`.
+- Evidence: `consultation.ts:1220-1235` (alerts data) vs `:377-379` (global cap branch). [source-verified]
+- Fix: publish `{globalUsed, globalMax, perSpecialistUsed, perSpecialistMax}` in `get_consultation_status`/alerts so the cap is observable before the failed call.
+- Verified fixed? No.
 
-## Verified working (no fix needed)
+## Now-fixed items (previous suspected seams resolved against current source)
 
-- `requestConsultation` debits the published fee through `professional_fees`/`cash` and uses persisted reputation, never a caller fee.
-- `advanceConsultationNight` resolves only on/after the `addInfoDays`-derived arrival date, on the isolated `consult.reliability` stream, wired into the night sweep.
-- Each specialist is limited to one published topic; out-of-scope requests are rejected before charging.
-- Suggestions come from the closed `CONSULT_SUGGESTIONS` vocabulary; no free-form or hidden-truth text is returned.
-- `MAX_CONSULTATIONS = 24` and `MAX_CONSULTS_PER_SPECIALIST = 6`/year, duplicate-brief window and `assertConsultationState` all enforce the cap.
+- **Fee is real:** `requestConsultation` posts `professional_fees`/`cash` ledger entries and recomputes cash (`consultation.ts:441-458`); vet fee is state-derived via reputation (`:390-400`). [source-verified]
+- **Latency is real:** arrival stamped with `addInfoDays`, night gate `now < arrival` (`consultation.ts:404-434,528-535`), live Night caller `finance-system.ts:145`. [source-verified]
+- **Scope is enforced:** `SPECIALIST_TOPICS` rejection branch (`consultation.ts:311-326`); probe vet = health. [runtime-probed]
+- **Confidence is bounded/noisy and conflict-scoped:** `(skill - bias + draw noise) * terms`, clamp 0.3..1, `conflictNoted` (`consultation.ts:544-554,595`). [source-verified]
+- **Suggestions are closed-vocabulary:** `CONSULT_SUGGESTIONS`/`CONFIDENT_CONSULT_SUGGESTIONS` typed subset (`consultation.ts:164-185,558-589`); probe matched. [runtime-probed]
+- **Per-specialist spam is blocked:** `MAX_CONSULTS_PER_SPECIALIST = 6` per year (`consultation.ts:380-388`). [source-verified]

@@ -1,11 +1,20 @@
-# Contractor-only capacity-guard farmer — testing readiness
+# Contractor-only capacity-guard farmer — re-audit (current tree)
 
-Persona: zero owned machines; all field work must be bought through the regional contractor market. Seed `1`, provider-free. This is a capacity-guard test, not a production strategy; no machinery was bought to work around a dead end.
+Re-run of testing prompt 09 against the current `src/` and non-test `lat.md/` docs. Provider-free, fixed seed `1`; no live model provider, no source/test/config/golden/`lat.md` edits. This is analysis only.
 
-Design docs consulted: `lat.md/machinery-labor.md#Contractor capacity`, `lat.md/scheduler.md#Capacity`, `lat.md/scheduler.md#Scheduling loop`, `lat.md/scheduler.md#Work orders`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/events-markets.md#Market report rhythm`, `lat.md/finance.md#Night settlement`, `lat.md/tool-catalog.md#Machinery and labor`, plus the root `README.md` and the other non-test `lat.md/*.md` files (headings/index pass).
+## Bottom line
+A zero-owned-machine farm can still transact: seeded pools/quotes, 25% cancellation, standing writes, Night booking settlement and truck-slot bounds all hold. Three gaps remain — capacity readout is owned-fleet only, the two contractor quote tools disagree about agent-adjusted rates, and the new overlap guard returns an **unregistered** result code (a harness fault). The earlier "overlapping windows accepted / only start week charged" finding is **fixed in this tree** (commit `d65e9624`).
 
-Evidence labels used throughout: **S** = source-verified by direct read; **R** = runtime-probed on seed 1 against a byte-copy of the workspace tree taken during this audit (Bun 1.4.5, no live provider); **STALE** = a claim in the earlier audit set that no longer matches current source.
+## Evidence legend
+Every claim below is tagged `[source-verified]` (direct current-source read), `[runtime-probed]` (executed against the current tree), or `[committed-artifact]` (checked-in reference fixture). No runtime result is carried over from the earlier pass.
 
-Area documents: `quote-and-book.md`, `capacity.md`, `cancellation.md`, `reputation.md`, `work-order-completion.md`, `dead-end-check.md`, `profit.md`. Overall ranking: `findings-and-fixes.md`. Probe log: `verification.md`.
-
-Headline verdict: the alternate contractor path is substantially implemented and bookable, but it is not a complete substitute for owned machinery: scheduler capacity stays owned-fleet-only, booking windows can overlap, and the two contractor read tools disagree after a booking. No provider was invoked; no source, test, fixture, golden artifact or `lat.md/` file was modified.
+## Areas
+- [Quote and book](quote-and-book.md)
+- [Capacity](capacity.md)
+- [Cancellation](cancellation.md)
+- [Reputation](reputation.md)
+- [Work-order completion](work-order-completion.md)
+- [Dead-end check](dead-end-check.md)
+- [Profit](profit.md)
+- [Verification](verification.md)
+- [Findings and fixes](findings-and-fixes.md)

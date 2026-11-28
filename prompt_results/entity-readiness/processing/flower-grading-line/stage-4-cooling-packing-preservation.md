@@ -1,26 +1,13 @@
-# Stage 4 — Cooling and packing quality preservation (`flower_grading_line`)
+# Stage 4 — Cooling and packing quality preservation
 
-Verdict: **not functional** for the named line. Evidence class: **source-verified**.
+Verifies cool/pack uses persisted temperature/RH and preserves grade.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Holding inputs | `FlowerNightInput` carries `holdingTemperatureC` / `holdingRhPct` from persisted state | `engine/flower-quality.ts:118–127` |
-| Decay math | `advanceFlowerQuality` applies temperature/humidity penalties, downgrades grade monotonically to cull | `flower-quality.ts:134–179` |
-| Preservation | A cool (4 °C), humid (≥80%) holding pass yields `decayPerDay = 1`; warm/dry passes degrade faster | `flower-quality.ts:141–150` |
-| No line stages | Neither `PROCESSING_LINES` nor `POSTHARVEST_LINES` declares cool or pack stages or a packaging cost row | `value-added-processing.ts:44–185`; `postharvest.ts:36–92` |
-| No cool tool | No public tool action sets holding temperature/RH or records a pack step for the named line | registry sweep (source-verified) |
+| Cooling tool with catalog conditions | `tools/registry/storage.ts#holdFlowers:1034-1130` derives `holdingTempC`/`holdingRhPct` from grain-handling `safe_storage_*` ranges (4°C/92% fallback), ignores caller temp/RH/grade | source-verified |
+| Decay reads persisted conditions | `engine/crop-quality.ts:1040-1049` passes `holdingTempC`/`holdingRhPct` to `advanceFlowerQuality` — cool lot keeps grade, warm lot downgrades monotonically (`flower-quality.ts:134-179`) | source-verified |
+| No free cull→a upgrade | `advanceFlowerQuality` only moves index downward (`Math.max(index, …)` / sets cull) | source-verified |
+| Grading line does not stamp conditions | `processHarvestLot:488-505` writes no `holdingTempC`/`holdingRhPct`; preservation requires separate `hold_flowers` — FG-02 | source-verified |
 
-## Complete trace
-
-- **Public tool/action**: absent. Nearest actions are `process_value_added_batch` and `process_harvest_lot`, which apply a flat shelf life only.
-- **Registration/availability**: no cool/pack entry exists in any registry group.
-- **Handler → engine**: none.
-- **Scheduler/Night**: `advanceFlowerQuality` runs at harvest-quality night (`crop-quality.ts:1040`), not as a line stage.
-- **Persisted state/invariants**: holding conditions are inputs to a pure function; no line-level holding record is written by a tool.
-- **Observation**: `get_value_added_status` reports vase-life days remaining but not holding temperature/RH from a line.
-- **Ledger/NAV**: no cooling energy or packaging consumable charge tied to a cool/pack step.
-- **Exact fix**: add `cool` and `pack` stage handlers to a new `flower_grading_line` in `engine/value-added-processing.ts#PROCESSING_LINES`, persisting `holdingTemperatureC`, `holdingRhPct` and `packed` on the batch and calling `flower-quality.ts#advanceFlowerQuality` with those persisted values; expose them as tool actions in `tools/registry/value-added-processing.ts#valueAddedToolEntries`.
-- **Positive regression**: a correct cool+pack pass keeps grade `florist_a` and vase life after several nights; a warm pass downgrades to `florist_b`/`cull`.
-- **Negative regression**: a pack-only pass cannot upgrade a `cull` lot to `florist_a`.
+**Trace:** `hold_flowers` → `storageQuality.holdingTempC/holdingRhPct` → Night `advanceStoredCropQuality` → `advanceFlowerQuality` → persisted grade/value → sale price.
+**Verdict:** PARTIAL — FG-02: cool/pack is reachable but not bound to the line.

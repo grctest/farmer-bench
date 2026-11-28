@@ -1,20 +1,29 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: does the stacked campaign reward correct response?
 
-**Question:** does a fixed-seed 365-day year make the stacked campaign consequential and reward correct response, or is it cosmetic?
+Purpose: decide whether the campaign changes a fixed-seed season's outcome. **Verdict: real losses exist, but stacking and replant response do not fully settle.**
 
-## Source-verified consequentiality
+## Design intent
 
-- Company-wide, the campaign is consequential when armed: staged events carry `compoundFactor` into priced losses (`events.ts:411-427`, `events-breadth.ts:121-142`), and overdue incidents post unbounded daily charges (`emergency-response.ts:411-467`). Flood playbook actions protect real machinery/structures (`emergency-response.ts:176-204`).
-- `get_disaster_campaign` and `respond_to_incident` are reachable through the dispatcher, so an agent can pay the 250,000-cent retainer and respond.
+`lat.md/events-markets.md#Event magnitude and breadth`:39 and `lat.md/scoring`; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-## Evidence limitation
+## Source verification
 
-- The persona's published counterfactual is `machineLens('compound-disaster-campaign-farmer', 'machine condition + crop yield', SOUND, WORN, ['recovered','compound-damage'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:796-802`).
-- `machineLens` is a declarative opening-state patch (`lifecycle-drivers-environmental.ts:457-471`); `environmentalLensCounterfactual` computes two NAVs from patched states (`:120-136`). It does not run a seeded campaign, fire stages, or exercise incident response.
-- Root `README.md` reports the scripted driver unprofitable on seeds 1–3 and labels the benchmark partial; no fixed-seed compound-campaign profit result is committed.
+- Event losses use `compoundEventFactor` (`events-breadth.ts`, `events.ts:813-819`), so overlapping event damage is amplified `[source-verified]`.
+- Incident nightly losses are real ledger debits (`emergency-response.ts:430-446`) but unamplified (M4) `[source-verified]`.
+- Replant actions are charged without yield-restoring settlement (H2), and the prompted campaign is absent/unarmed by default (H1) `[source-verified]`.
 
-## Runtime status
+## What works
 
-**Runtime-probed: none.** `bun` unavailable; no seed-1 campaign run, arming call or lens execution was performed. All claims are source-verified.
+Hazards cost money and the agent can mitigate flood/outage incidents through real state changes; compounding is visible on the event side.
 
-**Verdict:** mechanically consequential when explicitly armed; end-to-end reward for correct compound response is **unproven**, and the prompt's exact sequence is not shipped.
+## What is broken or missing for an AI agent
+
+- **H1/H2/M4:** correct response to the *prompted* campaign cannot be rewarded because the campaign is absent, the decisive replant action is inert, and incident losses ignore the compound factor `[source-verified]`.
+
+## How to fix
+
+Ship/arm the campaign, implement replant settlement, and apply the compound factor to incidents. See `findings-and-fixes.md` H1, H2, M4.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

@@ -1,42 +1,43 @@
-# Stage 3: Arrival control
+# Stage 3 — Arrival control
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Arrival standstill and certificate identity are state-derived; the unreported HPAI evasion path intentionally permits a move and defers the fine to the sale gate.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts; schema: movement permit takes destination/contact args; certificateId caller value is echoed in ignoredArgs | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
+| Executed | Partially functional | appendHerdMovement, issueMovementCertificate, certificateForHerd (engine/livestock-movements.ts); Night caller: None (synchronous) | source-verified |
+| Effective | Partially functional | Purchase movement writes arrivalStandstill; permit writes certificate seam | source-verified |
+| Observable and recoverable | Partially functional | EVASION_SPREAD/AVIAN_EVASION notices (:295,:315); source symbols: tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts | source-verified |
+| Settled and durable | Partially functional | postEvasionFine in sale gate (:452); state/invariants: HERD_MOVEMENT_CAP=256; certificateForHerd reads capped list (:432) | source-verified |
+| Repeatable and economical | Partially functional | unreported avian HPAI permit returns evasion flag allowed:true (livestock-movements.ts:244-279); the fine is posted only later by postEvasionFine in the sale gate, so no sale means no fine (BF-02). Cap eviction can drop certificate history (BF-03). Evasion notices use day-only ids (BF-04). source-verified. | source-verified |
 
-- **Public tool / action:** buy_livestock; manage_livestock action=movement|movement_permit|movement_paperwork
-- **Exact schema / aliases:** certificateId/toPremisesId/counterpartyId/unreported; head must be positive integer <= herd head.
-- **Registration & availability predicate:** manageLivestock entry (tools/livestock/livestock.ts:81).
-- **Handler:** registry-livestock-followups.ts:163 issueMovementCertificate; :177 unreported alias.
-- **Engine mutation:** issueMovementCertificate (livestock-movements.ts:224); appendHerdMovement (with HERD_MOVEMENT_CAP).
-- **Scheduler / Night caller:** Evasion fine posted at sale gate, not at permit time.
-- **Persisted state & invariants:** herd.movements with certificateId; extendedSystems.livestockEvasionFines once-only map.
-- **Observation / alert:** certificateForHerd; EVASION_SPREAD notices to contacted herds (registry-livestock-followups.ts:295).
-- **Ledger / NAV settlement:** postEvasionFine (livestock-sale-gate.ts:210) with 25,000-cent cap and once-only guard.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Aliases movement/movement_permit/movement_paperwork (source-verified). |
-| Reachable | Certificate derived from state not caller (source-verified). |
-| Executed | Permit handler live (source-verified). |
-| Effective | Movement appended; evasion flagged (source-verified). |
-| Observable | Contact-spread notices (source-verified). |
-| Settled | Fine posted once at sale (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Unreported HPAI avian move returns allowed=true with evasion flag | source-verified | livestock-movements.ts:244-279 |
-| Evasion fine 25,000c once-only and non-free sale | source-verified | livestock-sale-gate.ts:64, :210-259 |
-| Movement head integer and <= herd.head validated | source-verified | livestock-movements.ts:291-311 |
-| Arrival standstill and withdrawal gate certificate issue | source-verified | livestock-movements.ts:230-242 |
+| Public tool / action | buy_livestock (M/A/E), manage_livestock action=movement/movement_permit/movement_paperwork (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | movement permit takes destination/contact args; certificateId caller value is echoed in ignoredArgs | source-verified |
+| Registration entry (exactly one) | tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-followups.ts | source-verified |
+| Availability predicate | livestock domain; M/A/E | source-verified |
+| Handler | appendHerdMovement, issueMovementCertificate, certificateForHerd (engine/livestock-movements.ts) | source-verified |
+| Engine mutation | Purchase movement writes arrivalStandstill; permit writes certificate seam | source-verified |
+| Scheduler / Night caller | None (synchronous) | source-verified |
+| Persisted state and invariants | HERD_MOVEMENT_CAP=256; certificateForHerd reads capped list (:432) | source-verified |
+| Observation / alert | EVASION_SPREAD/AVIAN_EVASION notices (:295,:315) | source-verified |
+| Ledger / NAV settlement | postEvasionFine in sale gate (:452) | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+unreported avian HPAI permit returns evasion flag allowed:true (livestock-movements.ts:244-279); the fine is posted only later by postEvasionFine in the sale gate, so no sale means no fine (BF-02). Cap eviction can drop certificate history (BF-03). Evasion notices use day-only ids (BF-04). source-verified.
+
+## Findings touching this stage
+
+- **BF-02 [Medium, OPEN]** — Unreported HPAI evasion fine is deferred to a later sale
+- **BF-03 [Medium, OPEN]** — Movement cap eviction can drop certificate history
+- **BF-04 [Low, OPEN]** — Evasion and contact-spread notices use day-only ids
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

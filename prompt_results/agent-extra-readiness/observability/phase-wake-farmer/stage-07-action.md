@@ -1,9 +1,20 @@
-# Stage 7 — Action
+# Stage 7 — Action after early wake
 
-**Claim under test:** after an early wake, can the agent resolve the alert through a real tool and settle it?
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS — real tools resolve wake-worthy alerts..
 
-**Source-verified.** The wake path records ids and a `critical_alert` reason (`src/farmbench/runner/phase-controller.ts#SleepWakeReason` lines 42–45; `phase-advance.ts` lines 290/332). But the *alerts themselves* are not actionable: `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` lines 37–47 emits no `enablingTool`/`requires`, and the fan-in's inference (`src/farmbench/engine/observe-views.ts#buildObservationTail` lines 2916–2927) cannot derive one from the message. The observation therefore lists a critical zone/pen alert with no next tool. Domain tools do exist elsewhere (e.g. scouting/treatment and herd work are registered), but readiness does not point to them.
+## What works
+- After an early wake, the agent can act on the triggering alert through registered tools: zone alerts carry `enablingTool: scout_field` (`zone-observability.ts#zoneAlertGuidance`), withdrawal alerts name treatment/sale gating tools.
+- The wake outcome is merged into the tool envelope with `wakeReason` and a full day_log/snapshot trail for skipped days (`phase-advance.ts` 270–274).
 
-**Runtime-probed.** Realism-style `--seed 1` observation: `ZONE_STRESS_ALERT:F-001:Z1` and `PEN_HEALTH_ALERT:H-001:C1` had `severity:'high'` but no `enablingTool`. No resolution action was invoked; settlement is **source-verified only**.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** FAIL — early wake can happen, but the woken agent is given no tool pointer for the cause. Finding F1 (High).
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/zone-observability.ts#zoneAlertGuidance` (515–521), `runner/phase-advance.ts#advanceSleepDays`.
+- runtime-probed: stressed zone alert carried `enablingTool: scout_field`.
+
+## Stage verdict
+PASS — real tools resolve wake-worthy alerts.

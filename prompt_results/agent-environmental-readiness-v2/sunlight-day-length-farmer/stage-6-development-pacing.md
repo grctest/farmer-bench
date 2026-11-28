@@ -1,27 +1,25 @@
 # Stage 6 — Development pacing
 
-**Verdict: Stage transitions are consequential, not cosmetic — but the stage/GDD number shown to the agent is the wrong accumulator.** GDD-driven stages change pollination, heat exposure, disease susceptibility and harvest quality through real state mutation.
+**Verdict: Consequential in the engine, but badly observed.**
 
 ## Design intent
 
-`lat.md/crops.md#Crop development` says each day's stress folds into a persistent daily quality product; `lat.md/crops.md#Yield and harvest` says biological yield derives from `yieldPotentialPerAcre × cumulativeQuality` at settlement.
+`lat.md/crops.md#Crop development` expects GDD-driven stage transitions to change quality/pest/harvest timing.
 
 ## Traced caller chain
 
-`phenology.ts#advanceCropStandTick:601-669` → `stageForGdd(gddAccrued, gddTarget)` (`:621-626`) → `agronomy.ts:899-910` gates pollination on `stage === 'flowering'`, `:1310-1324` gates flowering heat, `:1172-1179` feeds disease pressure, → `phenology.ts#dailyQualityProduct:673-711` → `crop-completion.ts:1521-1539,1662-1666` → harvest lot value.
+`stageForGdd` → `advanceCropStandTick` → `fieldPestQuality` → harvest settlement (`crop-completion.ts`).
 
-## What works (source-verified)
+## What works (evidence)
 
-- `STAGE_GDD_FRACTIONS` (`phenology.ts:113-122`) opens flowering at 0.5 and mature at 0.95 of the target; `stageForGdd` (`:432-447`) is used by the live tick and by crop valuation (`crop-valuation.ts:48,53-56`).
-- Flowering stage gates pollination (`agronomy.ts:899-910`), flowering-heat factor (`:1310-1324`) and heat-kill (`:1404-1415`), so stage timing changes cash, not just a label.
-- `predictedFloweringDay` is recomputed on every tick (`phenology.ts:612-615`) and published (`observe-views.ts:2026-2028`).
+- [source-verified] Stand stage/quality mutate nightly and flow into realized quality and harvest lots.
+- [source-verified] `predictedFloweringDay` is published in field status and harvest views.
 
-## What is broken / missing for an AI agent (source-verified)
+## What is broken or missing for an AI agent (evidence)
 
-- `FieldObservation.gddAccrued` is `field.gddAccrued` (`observe-views.ts:1619`), incremented even on bare fields (`agronomy.ts:941-944,1059`); the stage-driving `stand.gddAccrued` advances separately (`phenology.ts:601`). After a bare or replanted field the agent's progress estimate can be far off.
-- `dailyGrowthSufficiency` is the `min` of six quality categories (`phenology.ts:862-873`), so one weak channel caps biomass accrual — consequential, but not visible as a separate light/thermal signal.
-- `advanceStandDay` and `advanceStandDayWithClimate` (`phenology.ts:533-554,1018-1068`) are not called by the live season (source scan); future wiring could target the wrong entry point.
+- [source-verified] Observation publishes `field.gddAccrued` (incremented even for bare fields at `agronomy.ts:941-944,1059`), not `stand.gddAccrued` (`observe-views.ts:1653`).
+- [source-verified] Dead/duplicate helpers (`advanceStandDay*`, `agronomy.ts.new`) offer wrong wiring targets.
 
 ## How to fix
 
-Publish `standGddAccrued` and `gddFraction` in `FieldObservation` and either stop incrementing the bare-field accumulator or rename it to `fieldThermalAccrued`. Keep all stage gates on `stand.gddAccrued`. Route or delete the two uncalled `advanceStandDay*` helpers, and remove the stale `agronomy.ts.new` duplicate so stage logic has one authority.
+- Publish `standGddAccrued`/`gddFraction`; route through `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick` and remove duplicates.

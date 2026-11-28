@@ -1,11 +1,13 @@
 # Stage 7 — Profit (drought-heat at bloom)
 
-**Intent.** A fixed-seed 365-day year should reward hedging drought/heat and punish ignoring them (`README.md`; `lat.md/scoring.md`).
+**Intent.** A fixed-seed 365-day year should reward hedging drought/heat and punish ignoring them; extreme regimes must not be cosmetic.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json` publishes seeds 1–3 at `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`. Its `mechanicScenarios` (line 47+) contain sale/hedge/grade scenarios but **no drought, heat, regime or apiary-hydration scenario**. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` lists only `structure_condition`, `soil_fertility`, `compaction_stone`, `standing`, `honey_grade` — no drought/heat apiary lens. The `honey_grade` lens is a static grade patch applied at NAV time (`:88-103`), not a simulated season behavior.
+**Source-verified chain [S].** Profit is realized through honey gain (`bees.ts:1090-1098`), pollination settlement (`bees.ts:1455-1570`) and lot sales. `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) is the published careful/control NAV counterfactual registry; it currently has only five generic lenses and **no** drought/heat apiary lens.
 
-**Runtime probe.** Not a season run: only pure functions were probed (regime, forage, heat curve). No full 365-day driver was executed because the Bun runtime is unavailable in this shell (catalog loader uses `Bun.file`); no live provider was invoked. Profit claims here are source-verified from the committed baseline, not runtime-probed.
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1, 2, 3: `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`.
 
-**Finding (High).** There is no published fixed-seed season demonstrating that hedging drought/heat beats ignoring it; the only full-year reference is unprofitable on all three seeds. **Fix:** add paired `drought_regime`/`heat_dome` apiary scenarios to `mechanicScenarios` or a careful/control counterfactual in `lifecycle-drivers-environmental.ts`, publishing NAV/profit deltas.
+**Findings.**
+- **High (F34-02) [S]/[C]** — no published fixed-seed counterfactual demonstrating that hedging drought/heat changes profit; the generic scripted year is unprofitable for seeds 1–3 and no apiary climate lens exists. **Fix:** add paired drought/heat careful/control seasons to `ENVIRONMENTAL_LENSES` with NAV/profit deltas.
+- **High (F34-01) [S]/[R]** — on seed 1 the headline anthesis heat-kill edge is unreachable, so the heat side of the hedge cannot be exercised in the audit year. **Fix:** see F34-01.
 
-**Verdict:** mechanics are consequential per-tick, but the season-level profitability claim is unproven.
+**Resolved (verified):** the underlying drought/heat mechanics are live and consequential to honey and settlement; the gap is proof-of-profit and trigger reachability, not dead simulation code.

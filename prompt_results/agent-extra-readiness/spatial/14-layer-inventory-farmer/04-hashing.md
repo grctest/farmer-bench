@@ -1,13 +1,19 @@
 # Stage 4 — Hashing
 
-**Verdict: PASS for the 18 layer rasters; the checksum exposed to the agent is stale and the digest excludes accumulators.**
+Changing one non-moisture layer must change the cell checksum.
 
-**Doc intent.** `lat.md/spatial-internals.md#Cell addressing and hashing`: `hashCells` folds chunk-ordered cells into a parity digest, FNV-1a over little-endian Float32 bits; `lat.md/spatial-realism.md#Parallel determinism and caching` relies on it for bit-identical sharding.
+## What works
 
-**Source-verified chain.** `hashCells` (`src/farmbench/engine/spatial/grid.ts:291-333`) hashes only the supplied layer arrays. All call sites pass `LAYER_NAMES.map(name => layers[name])`: allocation (`grid-tick.ts:419-422`), Night refresh (`refreshChecksum`, `:451-458`), live checksum (`gridLiveChecksum`, `:209-230`), snapshot (`io.ts:72-75`) and restore (`:123-126`). A non-moisture layer change therefore flips the digest. `runningDayQ`, `tickWeight`, `tickWeightThermal`, `qDay`, dirty bits and thermal fallback arrays are excluded. M/A/E ticks intentionally do **not** refresh `entry.checksum` (`grid-tick.ts:947-950`) for performance; `gridLiveChecksum` is the live alternative.
+`hashCells` (`src/farmbench/engine/spatial/grid.ts:291`) is FNV-1a over little-endian Float32 bits of the layers handed to it. Every call site passes `LAYER_NAMES.map(name => layers[name])`: `grid-tick.ts:220` (live checksum), `:419` (alloc), `:452` (Night refresh), `io.ts:72,123` (snapshot/restore). `gridLiveChecksum` (`grid-tick.ts:209-230`) hashes live bytes across all fields in a world, deliberately bypassing the cached nightly checksum.
 
-**Runtime-probed.** On a 320 m/10 m grid: `hashCells` before `4aa19dc5`, after `phosphorusKgHa[7] += 13` → `df893379` (changed: true). After mutating `phosphorusKgHa[64] += 5` on an allocated entry, `entry.checksum` remained `2b0de751` while `gridLiveChecksum(world)` became `d8475a98`. `snapshotGrid` checksum equalled a fresh `hashCells` of the mutated raster (`checksumEqual: true`).
+## What is broken or missing for an AI agent
 
-**Agent impact.** A seed-1 agent watching `get_grid_status` sees the nightly cached checksum, so a mid-phase layer change is invisible there. The live digest exists but is not exposed by any public tool.
+[runtime-probed] mutating `phosphorusKgHa[7]` changed `hashCells` and `gridLiveChecksum` (`ad65e233→e57658c8`) while `entry.checksum` stayed at the alloc value — confirming full layer coverage of the digest but a stale cached value exposed by tools. `[source-verified]` the digest excludes `runningDayQ`, `tickWeight`, `tickWeightThermal`, `qDay`, dirty bits and thermal arrays, all of which are persisted.
 
-**Fix.** Surface `gridLiveChecksum` in `get_grid_status` (see F-14-03) and extend the stored digest to cover accumulators/weights/dirty bits (F-14-04). Keep `hashCells` as the stable layer-digest primitive for shard parity.
+## How to fix it
+
+Extend the digest (or add a second `checksumV2`) over the accumulator/weight/quality/dirty arrays and bump the snapshot record version so legacy records still load; expose `gridLiveChecksum` through `get_grid_status`.
+
+## Evidence
+
+[runtime-probed] harness hashing block above. [source-verified] `grid.ts:291`, `grid-tick.ts:209-230,419,452`, `io.ts:47-74,102-125`.

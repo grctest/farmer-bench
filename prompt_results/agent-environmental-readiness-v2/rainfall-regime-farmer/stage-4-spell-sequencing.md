@@ -1,10 +1,13 @@
 # Stage 4 — Spell sequencing
 
-**Verdict: FUNCTIONAL for persistence; "whiplash suppression" is annual-regime only, not a daily-rain guarantee.**
+Wet and dry runs must be coherent, without day-to-day whiplash, and the Markov structure must hold in play.
 
-- `dailyWetStatesForSeed` (`src/farmbench/engine/weather.ts:228-260`) walks days 1-365 using a dedicated splitmix32 keystream (`wetChainUniforms`, `:207-220`) and `wetProbability(season, previousDayWet)` from `WET_DRY_MARKOV` (`calibrated-weather.ts:139-161`). It records `wetStreakDays`, `dryStreakDays`, `pWetTomorrow` and `meteorologicalSeason` (`:239-251`), which `dailyWeather` publishes (`:394-400`). Wet and dry runs are therefore real, seeded and coherent by construction — a two-state Markov chain cannot produce isolated day-to-day flips without a transition.
-- `coherentRegimeSequence` (`calibrated-weather.ts:112-128`) rejects wet→dry→wet / dry→wet→dry **across adjacent years**; it is called by `climateRegimeSequence` (`weather.ts:893`) and, via `isWhiplashSequence`, by `advanceClimateState` (`weather.ts:1033-1045`). It does **not** operate on daily rain.
-- **Finding (source-verified):** the Markov convention is explicitly provisional — `WET_DRY_MARKOV`'s comment says the wetAfterWet/wetAfterDry pairs are "flagged for source confirmation" (`calibrated-weather.ts:132-138`). Spell lengths are internally consistent but their calibration provenance is unresolved.
-- **Finding:** the chain is seeded only by `(seed, month/season)` (`weather.ts:231-237`); a `wet` regime multiplies precipitation *after* the chain is drawn (`applyClimateRegimeState`, `:1534-1559`, and `applyClimateRegime`, `:1115-1130`). A "wet" year therefore has heavier rain days, not more/longer wet spells.
+**Design intent:** `lat.md/weather.md#Daily weather` documents seasonal `wetAfterWet`/`wetAfterDry` pairs and whiplash suppression via `coherentRegimeSequence`; `lat.md/design-decisions.md#Determinism first` requires seed-stable chains.
 
-Design intent: `lat.md/weather.md#Daily weather` and `#Climate regimes`; `lat.md/design-decisions.md#Determinism first`.
+**What works (source-verified):** `dailyWetStatesForSeed` (`weather.ts:228-260`) builds a memoized two-state chain using `wetProbability` (`calibrated-weather.ts:152-161`) with seasonal transition tables (`:139-149`) and streak counters (`:242-248`). `coherentRegimeSequence` and `isWhiplashSequence` (`calibrated-weather.ts:95-127`) reject multi-year drought-flood-drought flips, and regime selection is catalog-backed (`weather.ts:37-41`).
+
+**What is broken (source-verified, High-Medium):** the chain is seeded on `(seed, season)` only — `dailyWetStatesForSeed(seed)` has no regime argument, and `pWet = wetProbability(season, previousDayWet)` (`weather.ts:236`). Regime multipliers are applied *after* the chain in `applyClimateRegimeState` (`weather.ts:1534-1564`) and `applyClimateRegime`, scaling `precipMm` but leaving `isWetDay`, `wetStreakDays` and `dryStreakDays` unchanged. A wet/dry regime therefore cannot shift realized wet-day frequency or spell length; only rain amounts change. This is the still-open F-1.
+
+**Fix:** derive `pWet` from `wetProbability(season, previousDayWet, regime)` and key the wet-state cache on `(seed, regime)`; add a metamorphic test that a wet regime raises realized wet-day fraction toward `wetDayStationaryProbability` (`calibrated-weather.ts:168`).
+
+**Verdict:** spells are coherent and reproducible but regime-independent.

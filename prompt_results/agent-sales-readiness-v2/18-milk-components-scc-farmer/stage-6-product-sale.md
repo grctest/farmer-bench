@@ -1,19 +1,7 @@
 # Stage 6 — Product sale
 
-Check: Call `sellLivestockProduct`; confirm the engine-derived milk quote is used and caller prices rejected.
+Design intent: the public tool must use the engine-derived milk quote and reject caller prices/quality values.
 
-## What works
+Current source: the dispatcher tool is `sell_product` (`tools/registry/markets.ts:654`); `sellLivestockProduct` is the internal helper (`tools/livestock/registry-livestock-sales.ts:356`) — F18-03 (Low). Caller quality/tank arguments are ignored and echoed in `ignoredArgs` (`:365-380`). Revenue is composed from catalog base price × certification/welfare/honey/product-quality/egg-housing multipliers (`:975-982`) and the persisted milk components/SCC (`:942-972`), with no caller-supplied price.
 
-The public dispatcher tool is `sell_product` (`src/farmbench/tools/registry/markets.ts:654-659`); it normalizes aliases and calls `sellLivestockProduct` (`:771-777`), defined at `src/farmbench/tools/livestock/registry-livestock-sales.ts:356` and re-exported via `registry-livestock.ts:2511`. Catalog base price drives `baseRevenueCents` (`:975-982`); caller-supplied quality/tank/grade fields are collected as `ignoredArgs` (`:363-380`). [[lat.md/tool-plumbing#Livestock sales and processing]]
-
-## What is broken or missing for an AI agent
-
-A doc naming `registry-livestock-sales.ts#sellLivestockProduct` as a public tool is citing an internal entry point; the agent invokes `sell_product`. `priceCents` is not an accepted quality override, but the tool returns `priceCentsPerUnit: product.base_price.amount_cents` (`:1218`), which is not the effective component-adjusted unit price.
-
-## How to fix
-
-Cite `sell_product` in agent-facing docs and add `effectiveUnitPriceCents = revenueCents / quantity` to the sale result.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Fix F18-03: cite `sell_product` in agent docs and report effective unit price in its result. [source-verified]

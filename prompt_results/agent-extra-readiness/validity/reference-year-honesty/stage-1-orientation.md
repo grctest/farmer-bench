@@ -1,13 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: PASS.** The docs name exactly the artifact fields that must be recomputed.
+List every artifact field that must be recomputed: finalHash, outcome, NAV, profit, harvested-lot counts.
 
-**Doc intent.** `lat.md/validity-evidence.md#Baselines`: `scripts/check-reference-year.ts` "verifies the committed opening/terminal NAVs, profit cents, harvested-lot counts and hashes against a fresh dispatcher run"; `lat.md/validity.md#Publication gates`: V5 checks the reference horizon and deliberate absence of a profitability floor; `lat.md/scripts-and-tooling.md#Calibration and release`: drift check and release workflow run as scripts. `README.md:3-5` says `bun run reference:check` re-verifies NAVs, lot counts, profitability flags and hashes on every `check`.
+## What works
 
-**Source-verified.** `check-reference-year.ts:74-95` compares `finalHash`, `profitable`, `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots`. `computeReferenceAttempts` (`reference-year-common.ts:22-59`) returns exactly those fields. `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` (`check-reference-year.ts:21`). `package.json:15,31-32` wires `reference:check`.
+`lat.md/validity-evidence.md:11` documents the committed baseline and the fields checked. `scripts/check-reference-year.ts:74-95` compares `finalHash`, `profitable`, `outcome` and four numeric fields (`openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots`). `scripts/reference-year-common.ts:22-59` defines the recomputed attempt shape with exactly those fields.
 
-**Runtime-probed.** None: `node scripts/check-reference-year.ts` failed on a `bun:` specifier; bun absent.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The field inventory is clear, but the agent has no tool to request the drift verdict — it is script output only.
+The reference check is a script, not a public tool; an agent inside a season cannot see reference-year drift or pin it in an observation.
 
-**Fix.** Expose a status artifact/tool for the drift verdict (F-03-01).
+## How to fix it
+
+Expose the drift verdict as a `referenceYear` section in the automated validity evidence and a read-only operator tool.
+
+## Evidence
+
+[source-verified] `check-reference-year.ts:74-95`; `reference-year-common.ts:21-59`; `lat.md/validity-evidence.md:7-11`.

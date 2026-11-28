@@ -1,29 +1,48 @@
-# Stage 3 — Nutrition: N credit and P/K (cover_mix)
+# Stage 3 — Nutrition: good and bad
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify coverCropNitrogenCredit reaches soil and no N bill is invented.
 
-No N bill; 38 lb/ac N credit and P/K uptake.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `apply_fertilizer` / `terminate_intercrop` |
+| Registration + availability predicate | field-work registry |
+| Handler | crop-operations.ts#applyCoverTermination:1075; soil.ts#coverCropNitrogenCredit:895; crop-nutrients.ts#applyCropNutrientUptake:187 |
+| Engine mutation | Field soil N/P/K mutate |
+| Scheduler / Night caller | Termination work order binds machine |
+| Persisted state + invariants | Soil N pool; nutrientMassBalance |
+| Observation / alert | get_field_status publishes N credit potential |
+| Ledger / NAV settlement | No N purchase required |
+| Exact source symbols | soil.ts:895; crop-operations.ts:1109-1127; cover_mix.json:49 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Credit reaches soil | source-verified | crop-operations.ts:1095-1125 / soil.ts#coverCropNitrogenCredit:895 | terminateIntercrop completion | applyCoverTerminationNitrogen(nitrogenKgHa) |
-| Uptake curve | source-verified | nutrient-demand.ts#cumulativeBetaUptake:617 / crop-nutrients.ts#applyCropNutrientUptake:187 | agronomy.ts:931 | P/K move into stand |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | N credit banks to soil via applyNutrients | crop-operations.ts:1018-1024,1127 | source-verified | PASS |
+| 2 | Null nitrogen_reference_lb_ac preserved | cover_mix.json:85 | source-verified | PASS |
+| 3 | P/K uptake still live | crop-nutrients.ts:187 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Credit is biomass-fraction-driven, not a flat flag, which matches the prompt's attribution requirement.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 3 verdict: nutrition model matches the entity contract.

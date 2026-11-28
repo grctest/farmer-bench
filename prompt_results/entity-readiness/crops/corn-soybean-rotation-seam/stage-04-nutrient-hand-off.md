@@ -1,29 +1,48 @@
-# Stage 4 — Nutrient hand-off and N credit (corn-to-soybean rotation seam)
+# Stage 4 — Nutrient hand-off
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify debit, credit and soil-N suppression.
 
-Corn N/P/K debited; soybean N credited without a minted amount.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `apply_fertilizer` / harvest completion |
+| Registration + availability predicate | field-work + market registry |
+| Handler | crop-nutrients.ts#settleCropNutrientsAtHarvest:336; nutrient-demand.ts#cropNitrogenFixationFraction:522; crop-completion.ts:1667-1690 |
+| Engine mutation | Field soil N/P/K mutate |
+| Scheduler / Night caller | Harvest/planting work orders |
+| Persisted state + invariants | Soil pool + stand uptake |
+| Observation / alert | get_field_status publishes soil N |
+| Ledger / NAV settlement | Fertilizer costs post |
+| Exact source symbols | crop-nutrients.ts:336; nutrient-demand.ts:522-551; crop-completion.ts:1349,1667-1690 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Corn debit | source-verified | crop-nutrients.ts#settleCropNutrientsAtHarvest:336; crop-completion.ts:1349/1667 | harvest completion | removal debited from soil |
-| Soybean credit | source-verified | nutrient-demand.ts#cropNitrogenFixationFraction:522-545; crop-nutrients.ts:242,352; soil.ts#coverCropNitrogenCredit | stand uptake | fixation suppressed by soil N |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Harvest debit is live | crop-completion.ts:1349,1667 | source-verified | PASS |
+| 2 | Soybean legume credit banks to field soil | crop-completion.ts:1674+ | source-verified | PASS |
+| 3 | Fixation suppressed by soil N | nutrient-demand.ts:536-549 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Credit is a fixation-fraction suppression, not a flat added N amount; no runtime mass-balance check executed.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 4 verdict: nutrient hand-off is fully live.

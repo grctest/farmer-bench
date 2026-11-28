@@ -1,23 +1,11 @@
-# Stage 6: Certification gates
+# Stage 6 — Certification gates
 
-Does a missing certification block the channel through the dispatcher?
+**Works (source-verified + runtime-probed).** A channel with `requires_certification` is checked against `activeCertifications` before quantity/price/lot work (`src/farmbench/tools/registry/market-channels.ts:425-447`). If the certification is not active the tool returns `CERTIFICATION_REQUIRED` with no state mutation. `get_market_channels` at seed 1 showed `food_hub` with `requires_certification: local_csa` and `gateSatisfied:false`, while ungated channels showed `true`, proving the gate reads real catalog/state.
 
-## Design intent
+The certification authority is `lat.md/compliance-trade.md`; `apply_certification` is the enabling tool listed in the dispatcher tool set.
 
-lat.md/compliance-trade#Certifications: active certifications gate premium channels.
+**Broken / missing (finding F-02, LOW).** The rejection data at `:439-446` contains only `channel` and `required`. Other gate rejections in the same tool include an `enablingTool` (e.g. `:730-744` for honey withdrawal/residue). An agent told "CERTIFICATION_REQUIRED / local_csa" has no machine-readable next action in the response.
 
-## Source-verified evidence
+**Fix.** Add `enablingTool: 'apply_certification'` and `certificationId: channel.requires_certification` to the `CERTIFICATION_REQUIRED` data block at `market-channels.ts:442-445`.
 
-- `sell_direct` resolves `activeCertifications` from state and catalog definitions (`market-channels.ts:425-432`) and rejects with `CERTIFICATION_REQUIRED` (`:433-447`).
-- Only `food_hub` declares `requires_certification` (`markets.json:160`); other direct channels have no gate by design.
-- Certification premium withholding is separately posted/warned with `enablingTool: log_certification_record` (`:1047-1057`).
-
-## Verdict
-
-WORKS (gate) / GAP (diagnostic) — blocked, but the rejection lacks the enabling tool.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md#Enabling tools`.

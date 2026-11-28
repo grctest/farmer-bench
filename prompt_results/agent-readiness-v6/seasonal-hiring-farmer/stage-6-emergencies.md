@@ -6,21 +6,22 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| set_labour_reserve | set_labour_reserve / manage labour | labor.ts tool path | `setLabourReserve` (labour-management.ts:204) | No Night caller for resolver | reserve bond seam | result only | bond isolated | labor.ts:1521 | source-verified |
-| resolve_night_emergency | resolve_night_emergency action | Public tool in labor.ts:1608 | `resolveNightEmergency` + `reserveDrawCostCents` | None at Night (H-01) | bond/wage outcome in result | n/a | loss/wage cash | labour-management.ts:273,283 | source-verified |
-| Caller-trusted wage/hours | resolve_night_emergency | M/A/E phase action | Published emergency kinds/hours/wage in handler | n/a | n/a | n/a | caller values flow to cost | labour-management.ts:273 | source-verified |
-| Owner-unavailable alternatives | assign_task, delegate_work_order, rest_until_fit | Registered in labor/delegation groups | `isOwnerUnavailable`, `ownerRecoveryGuidance` | Dispatcher capability gate | worker/task seams | enabling tools in blocked-capability response | urgency premium on short-notice hire | wellbeing-system.ts:418,494 | source-verified |
+| Reserve and resolver are public M/A/E actions | `set_labour_reserve`, `resolve_night_emergency` | registered in labor registry | `setLabourReserve`/`resolveNightEmergency` mutate state | no Night caller (H-01) | reserve bond seam | public result only | reserve draw cost | labour-management.ts:273, labor.ts:1608 | source-verified |
+| Emergency kinds/hours/wage are published | resolver schema | published in tool description | caller-invoked | n/a | n/a | n/a | caller-trusted wage/hours | labor registry | source-verified |
+| Owner-unavailable alternatives exist | `assign_task`, `delegate_work_order`, `rest_until_fit`, urgent hire | registered with urgency premium | real labour cover | scheduler | task/worker seams | enabling tools | premiums | labor.ts#URGENCY_HIRE_PREMIUM_CENTS | source-verified |
+| Bond isolation and durability | `setLabourReserve` | dedup/replace on set | reserve bond isolated | n/a | reserve seam | n/a | ledger once | labour-management.ts#reserveDrawCostCents | source-verified |
 
 ## Complete source trace
 
-`isOwnerUnavailable` and `ownerRecoveryGuidance` are live in the dispatcher and observation layers, and blocked owner-only capabilities offer the three alternatives with an urgency premium (`URGENCY_HIRE_PREMIUM_CENTS` = 5,000 in the labor registry). The emergency resolver itself is only reachable by an explicit tool call (H-01); no Night system invokes it, so "after-hours cover" is a Manual Evening decision rather than an automatic Night pass.
+`set_labour_reserve` and `resolve_night_emergency` are live public actions with a published bond and urgency premium; the resolver's covered/uncovered loss and reserve-draw cost are persisted. Owner-unavailable cover is also reachable through task delegation, rest and urgent hiring with premiums. However, `resolveNightEmergency` has no Night caller (H-01): the farm will not auto-resolve overnight exposure unless the agent invokes the tool before the phase ends.
 
 ## Stage findings
 
-- H-01: no Night trigger for the emergency resolver.
+- H-01: resolver has no Night trigger.
+- H-04: reserve numbers are only visible in tool results (Low).
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

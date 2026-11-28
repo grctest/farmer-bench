@@ -1,18 +1,7 @@
-# Stage 5 — Health and biosecurity (beef cow-calf)
+# Stage 5 — Health and biosecurity
 
-Intent: treatments, withdrawal, disease, dystocia assistance and 2-day/2 L colostrum are live.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+`recordTreatment`/`withdrawalTicksRemaining` (`livestock-health.ts:35,66`) block calf or cull-cow sale via `livestockSaleGate:274-411`; `advanceHerdDisease:151` progresses disease and quarantines; `herdWelfare:88` reflects condition. `callVetLivestock` is reachable and posts fees through the ledger (`tools/livestock/registry-livestock-husbandry.ts`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Treatment/withdrawal | source-verified | `livestock-health.ts#recordTreatment:35`, `#withdrawalTicksRemaining:66`; sale gate `livestock-sale-gate.ts:360-376`. |
-| Disease/welfare | source-verified | `advanceHerdDisease:151`, `herdWelfare:88`. |
-| Colostrum window | runtime-probed + source-verified | `COLOSTRUM_WINDOW_DAYS=2` (`livestock-nutrition.ts:28`), `COLOSTRUM_LITRES_PER_CALF=2` (`:26`); `colostrumStatus:326-345` sets `windowOpen = ageDays<=2`; `giveColostrum:406+` live via `registry-livestock-followups.ts:845`; missed calves tracked in state. |
-| Dystocia/vet | source-verified | `manage_livestock microclimate/parturition(assist)` schema (`tools/livestock/livestock.ts:90`); `callVetLivestock:924`; `parturition` handling. |
-
-## Works / gaps
-Colostrum is a real timed action with state consequences; missed window reduces calf health via `colostrumMortalityInputs`. Dispatcher probe not run.
-
-## Fix / regression
-Expose `colostrumWindowDaysLeft` and `newbornsUnfed` in observation. +: 2 L within 2 d → calf health; −: missed window → higher calf mortality.
+Dystocia: `livestock-husbandry.ts#dystociaAtCalving` and `manage_livestock action:parturition(assist)` (`tools/livestock/livestock.ts:90`) are live, and `giveColostrum` (`livestock-nutrition.ts:406`) with `COLOSTRUM_WINDOW_DAYS = 2` (`:28`) gives 2 L per calf inside the window; a missed window reduces calf health. Consequences were not runtime-probed (C-F3).

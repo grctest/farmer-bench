@@ -1,23 +1,22 @@
-# Stage 7 — Profit (maintenance-shop farmer)
+# Stage 7 — Profit — maintenance-shop farmer
 
-**Stage verdict: Not verifiable.** Technical support for parts, scheduling, repair and wear is source-verified. Uptime-per-dollar economics are not: no runtime probe and no shop-specific counterfactual lane exist.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` and `realism_v1`, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Do parts/service/repair post real cash? | `orderParts`, `openRepairJob`, `completeRepairJob`, `postLedgerEntry` | source-verified | Yes |
-| Does breakdown avoidance change production? | `createMachinerySystem` → `applyMachineWear`/`rollBreakdown` → paused orders | source-verified | Yes |
-| Does condition reach NAV? | `machinery.ts#withRecomputedResale` (one caller), `events.ts:507` (bypass) | source-verified | Partially; event damage stale (MSH-12) |
-| Is there a preventive-vs-reactive counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) has no shop lane | source-verified + committed-artifact | No |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not shop-specific |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `scoreFarmRun` / NAV | read-only scoring | scoring.ts:968 | NAV over cash, receivables, inventory and machinery | year-boundary snapshots | nav breakdown tool | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no shop counterfactual | committed baseline | no evidence of uptime-per-dollar edge | committed-artifact |
 
 ## Complete trace
 
-`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) reads machinery resale/condition through its NAV buckets; because event damage leaves resale stale, the score overstates terminal asset value after a breakdown event. Cash parts/service/repair debits post once through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) with balanced ledgers. No careful-vs-reactive control was run, and no published lane prices a shop mechanic, so uptime economics cannot be asserted.
+Parts, service, repair, fuel, labour and avoided breakdown loss can be reconciled in principle, but no fixed-seed lane varies maintenance discipline. Technical shop support does not establish this persona's economics. MSH-10 is raised here.
 
 ## Findings raised in this stage
 
-- **MSH-10 (High, design):** missing shop-specific counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).
+- **MSH-10 (High, design) — no persona counterfactual.**

@@ -1,18 +1,16 @@
-# 04 — Drainage, infrastructure, and power
+# 04 — Drainage and utilities
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/land-water.md#Tile drainage and farm utilities`. **Source:** `engine/tile-drainage.ts`, `engine/infrastructure-assets.ts#infrastructureBlocksField`, `engine/power-system.ts`, `tools/registry/infrastructure.ts`, `tools/registry/field-work.ts:971-973` (`install_tile`), `tools/registry/water-operations.ts:152` (`setDrainageOutlet`). Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/land-water.md#Drainage`, `#Farm utilities`: tile drainage changes waterlogging/trafficability; failed well or pump blocks irrigation; power/generator availability matters.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| `install_tile` | registered in `registry/field-work.ts:971`, **not** `registry/infrastructure.ts` (F-3) | reachable |
+| `setDrainageOutlet` | reachable via `manage_water_ops` (`water-operations.ts:152`) | guarded |
+| Failed well / pump blocking | `infrastructureBlocksField` gates field work | guarded |
+| Power / generator availability | `power-system.ts` present and consulted | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/engine/tile-drainage.ts` — present (tile install/outlet behaviour).
-- `src/farmbench/engine/infrastructure-assets.ts:735` — `infrastructureBlocksField` cited correctly.
-- `src/farmbench/engine/power-system.ts` — present; `src/farmbench/tools/registry/infrastructure.ts` — present.
-- `src/farmbench/engine/water-rights.ts:373-388` — `checkIrrigationFeasibility` checks the burst-pipe gate before any accounting, so a failed pipe blocks the call with `enablingTool: 'repair_burst_pipe'`.
-
-## Assessment
-
-All cited modules/symbols are present. No runtime probe of a failed-well or failed-pump scenario was executed.
+**HELD** functionally. `install_tile` citation drift is recorded in F-3; the tool is reachable.

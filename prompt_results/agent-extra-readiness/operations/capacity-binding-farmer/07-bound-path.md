@@ -1,22 +1,24 @@
 # 7. Bound path — seed deducted exactly once
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Capacity` — crop-work tools bind a runnable machine/operator or queue work rather than charging a `proposed` order that never runs.
 
 ## Evidence
 
-- `planting.ts:1257-1267` — `consumeSeedInventoryForPlantOrder` runs once when bound.
-- `planting.ts:1275-1288` — `postPlantingSeedExpense` posts one balanced ledger entry; `isBoundWorkOrder` gate prevents a second posting on a queued result.
-- `work-orders.ts:610-623, 625-644` — reserve/activate edges are guarded by `assertTransition`.
+- **source-verified** — `src/farmbench/tools/registry-work-order-planting.ts:1245-1284` (whole-field) and `:1545-1574` (zoned) gate inventory consumption and cash posting on `isBoundWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts:1135-1149` commits an `OK` active order only after binding.
+- **source-verified** — `src/farmbench/engine/scheduler/index.ts` dispatches queued work only when resources and qualification gates pass.
 
 ## What works
 
-- Seed and cash move once on binding, not at creation or in the queue.
+Seed is deducted at activation/binding, not at creation or queueing; the scheduler owns later progress.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No double-charge path found on the bound branch.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

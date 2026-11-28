@@ -1,28 +1,28 @@
 # Verification log — Price-forecast farmer
 
-## Probe method
-
-- Probe method: isolated engine functions imported with a Node 26 ESM loader that transpiles TypeScript via typescript.transpileModule; calls made with the fixed seed `1` where the function is seeded. These are runtime-probed pure-function calls, NOT dispatcher or full-season probes.
-- Full `farmbench run --driver ... --seed 1` dispatcher probe NOT run: bun is not installed in this environment and `node src/farmbench/cli.ts` fails with ERR_UNSUPPORTED_ESM_URL_SCHEME on `bun:` imports. The Node loader covers pure engine functions only. No live model provider was invoked.
-- Fixed seed: `1` wherever a function accepts a seed; the committed lens rows use seed `3` as the documented fallback.
+## Method and boundaries
+- Full dispatcher probe **not run**: bun absent, `node src/farmbench/cli.ts` fails on `bun:` imports. Runtime probes use a Node 26 ESM loader with `typescript.transpileModule`; pure-function calls only.
+- Fixed seed `1` where accepted. No model provider invoked. No source/test/config/`lat.md`/artifact modified.
+- Evidence classes: **source-verified**, **runtime-probed**, **committed-artifact**.
 
 ## Probe inventory
-
 | Probe / symbol | Observed result | Evidence class |
 |---|---|---|
-| createForecastSubmission(price,corn,target day 20,value 480) | record persisted without interval bounds (engine form) | runtime-probed pure function |
-| forecastCalibrationReport(forecast 480, resolver close 460) | verified 1, MAE/RMSE/bias 20 | runtime-probed pure function |
-| forecastIntervalCoverage(price band 400-600, seed 1) | verifiedIntervals 1, insideCount 0, coverage 0 (weather truth) | runtime-probed pure function |
-| commodity close replay stepMarketPrices(seed 1, day 1, evening) | corn 462 | runtime-probed pure function |
-| scripted year seed 1 / lens price-forecast | −20,105,289c unprofitable / +15,453c pass (proxy) | source-verified committed artifact |
+| `forecastCalibrationReport([price 520 @ day60], clock day 100, seed '1')` | `verified:1, MAE 50, RMSE 50, bias 50, actual 470` | runtime-probed |
+| `ForecastVariable` union | includes `price` | source-verified |
+| `ForecastSubmission` shape | has `p10`/`p90` | source-verified |
+| `marketClosesForDay` implementation | replays `stepMarketPrices(...,'evening',...)` | source-verified |
+| `submit_forecast` coverage scope | `intervalCoverageScope:'weather'` | source-verified |
+| `fallbackArgKeysFor('sell_spot')` price keys | `priceCents` absent | runtime-probed |
 
-## Artifact evidence (source-verified, not re-run here)
+## Committed artifact (not re-run here)
+- `docs/reference/scripted-year-baseline.json`: seeds 1/2/3 `profitable:false`.
+- Lens row `price-forecast-farmer`: seed 3, cash, `deltaCents:15453`, `pass:true`, no proxy flag; spec is `marketLens` with no forecast submission.
 
-- `docs/reference/scripted-year-baseline.json` attempts: seeds 1/2/3 all `outcome:"completed"` and `profitable:false`, profit −20,105,289 / −26,548,381 / −13,077,812 cents.
-- Lens row `price-forecast-farmer`: cash delta and `pass:true` are recorded in the artifact; its spec is a `marketLens` spot-price proxy (`src/farmbench/runner/lifecycle-drivers-environmental.ts`).
+## Now-fixed items confirmed this sweep
+- Named seam resolved: `price` forecast variable and replayed-close scoring are live (prior weather-only finding removed).
+- `submit_forecast` / `get_forecast_calibration` have registered tool callers.
 
-## Boundaries of this audit
-
-- No full 365-day dispatcher run, no model-provider call and no golden/reference artifact regeneration.
-- Pure-function results are real runtime observations of current source, but they do not prove an end-to-end dispatched season.
-- Every finding cites either a file/symbol chain with live callers or the probe/artifact row above; no unrun probe is claimed.
+## Boundaries
+- Pure-function replay proves the scoring path, not a dispatched sale; no forecast-driven sale tool exists (F-01).
+- Every finding cites a live-caller chain, a named probe, or the artifact row.

@@ -1,13 +1,9 @@
 # Stage 3 — Book value
 
-**Question.** Is `resaleValueCents` a live state field the sale debits, or display-only? **Verdict: LIVE FIELD.**
+`resaleValueCents` is a live scored field; the sale debits book value through a separate authority and books the difference.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `collectRawSums` (`engine/scoring.ts:549-552`) sums `machine.resaleValueCents` into the machinery NAV bucket. `sell_machine` computes `bookValue = machineBookValueCents(machine, accountBalanceCents(ledger,'equipment'))` (`tools/registry/machinery.ts:1558-1561`), credits `equipment` by that amount (`:1574-1582`) and calls `sellMachine` to remove the asset (`:1613-1615`). Seed-1 probe: `planter_8row` book 1,538,462, proceeds 712,500, loss 825,962.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Nuance `[SV]`.** `machineBookValueCents` (`engine/machinery.ts:1524-1539`) uses recorded `purchaseCostCents` for in-run buys but falls back to stable full-condition value for opening-fleet machines, so the gain/loss line is not purely a "resale minus book" display number.
 
-- `[SV]` `resaleValueCents` is declared on machine state (`src/farmbench/engine/machinery.ts:380`; persisted in `src/farmbench/engine/state/land-state.ts:39`) and rewritten by `withRecomputedResale` (`machinery.ts:453-466`) and `applyStructureConditionWrite` for fixed assets (`:433-445`).
-- `[SV]` Scoring sums `machine.resaleValueCents` into the machinery NAV bucket (`src/farmbench/engine/scoring.ts:549-552`), so it is not display-only.
-- `[SV]` `sell_machine` computes `bookValueCents = machineBookValueCents(machine, equipment ledger balance)` (`registry/machinery.ts:1546-1549`; helper at `machinery.ts:1524-1539`) and credits `equipment` at `:1562-1570` before removing the machine.
-
-No defect. This refutes the "display-only book value" suspicion.
+**Fix.** None for this stage; the NAV mismatch is stage 7 / F-01.

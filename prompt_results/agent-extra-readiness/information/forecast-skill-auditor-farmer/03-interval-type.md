@@ -1,16 +1,15 @@
 # Stage 3 — Interval type
 
-Does `ForecastInterval` carry the documented confidence bounds and variable identity?
+**Question:** does `ForecastInterval` carry the documented confidence bounds and variable identity?
 
 ## What works
 
-- `ForecastInterval` (`src/farmbench/engine/weather.ts:132-136`) is exactly `{ p10, p50, p90 }` — the documented bounds. `WeatherForecast.confidence` labels each band by variable name (`tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct`, lines 139-152). **[source-verified]**
-- `ForecastSubmission` carries a separate `variable: ForecastVariable` and optional `p10`/`p90` (`src/farmbench/engine/info-state.ts:136-148`) for the scoring path. **[source-verified]**
+- `src/farmbench/engine/weather.ts#ForecastInterval:132-136` carries `p10`, `p50`, `p90` — the documented 80% bounds promised by `lat.md/weather.md#Forecasts`. `WeatherForecast.confidence:143-151` keys each interval by variable name (including `tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct`). **[source-verified]**
 
 ## What is broken / missing
 
-- `ForecastInterval` itself has **no variable identity field**. Variable identity lives either in the parent object's key name or in `ForecastSubmission.variable`. A generic consumer holding a bare `ForecastInterval` cannot tell which variable it describes, contrary to the stage-3 requirement as phrased. **[source-verified]**
+- **F2 (MEDIUM, residual):** the bare `ForecastInterval` type is only `{p10,p50,p90}`; it has no `variable` discriminant. Identity is encoded structurally in the containing object's key or in `ForecastSubmission.variable` (`src/farmbench/engine/info-state.ts`), never in the interval itself. A standalone interval cannot be attributed to a variable — relevant when an agent submits `p10`/`p90` for a price forecast and the coverage scorer must know which variable it describes. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add `readonly variable?: 'tMinC'|'tMaxC'|...` to `ForecastInterval` and populate it in `forecastInterval` call sites (or document that identity is only structural via `WeatherForecast.confidence` keys).
+- Add `readonly variable?: ForecastVariable` to `src/farmbench/engine/weather.ts#ForecastInterval` and set it at each `forecastInterval(...)` call site in `forecastWeatherWithConfidence`.

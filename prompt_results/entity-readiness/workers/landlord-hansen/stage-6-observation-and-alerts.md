@@ -1,25 +1,26 @@
 # Stage 6 — Observation and alerts
 
-**Verdict: Mostly functional.** Runtime not re-probed.
+**Verdict: Mostly functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `communityReport` band/distance/bearing/flags | `src/farmbench/engine/community.ts:382-458` | source-verified |
-| `buildObservation` notices/reputation | `src/farmbench/engine/observe.ts:1246-1257,1820-1824,2449-2451` | source-verified |
+| `get_reputation` reports named key | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
+| Lease status/notice tools | `src/farmbench/tools/registry/leases.ts:1413,1463` | source-verified |
+| Negotiation status publishes score | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-43` | source-verified |
+| NAV standing split undisclosed | `community.ts:357-368`; `scoring.ts:400-428` | source-verified |
 
 ## Complete trace
 
-- Neighbour band, distance/bearing where relevant, and notices with enabling tools are published.
-- The dual-write seam avoids a hidden standing change; the priced-vs-donated split is not disclosed (NB-03).
-- Neighbour interactions are synchronous, so tools publish post-trade state.
+- Agent can see named-lessor reputation, lease status/notices and negotiation status.
+- Negotiation's published `relationshipScore` reflects the generic key, not the named lessor (LH-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Standing band and spatial attributes are observable.
-- Next enabling action is published for donation/landscape tools, less so for generic trade.
+- Standing/lease/next action visible — yes. Correct standing in negotiation — LH-01.
 
 ## Findings raised here
 
-- NB-03 (Low)
+- LH-01 (High), NB-03 (Low).

@@ -1,13 +1,19 @@
-# Stage 1 — Orientation (seed 1)
+# Stage 1 — Orientation
 
-**Verdict: PARTIAL.** An agent can discover a field's grid geometry, cached checksum and dirty-zone hints, but not the declared layer/channel inventory or its live values.
+Under a fixed seed the agent must see the declared layer/channel inventory before acting.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid truth` declares "18 SoA float layers … plus per-tick weights and six running-day accumulators closed to `q_day` at Night only", and `lat.md/spatial-internals.md#Cell addressing and hashing` says `hashCells` covers the tracked fields. `README.md:14` gates these structures behind `--ruleset realism_v1`; standard runs allocate no rasters.
+## What works
 
-**Source-verified.** The public tool is `get_grid_status` in `src/farmbench/tools/registry/grid.ts:78-184` (registered at `tools/registry.ts:43,126`), **not** `tools/registry/observability.ts` as the prompt cites. Its `data` shape (`:171-180`) contains `grids`, `total`, `nextCursor`, `snapshotId`. Each row (`:143-168`) contains `fieldId`, `grid`, `liveGrid`, `activeOrders`, `dirtyZones`, `snapshotLayers`. `snapshotLayers` exposes only `layer` + `dirtyChunkIds` (`:160-167`); no values. `liveGridSummary` (`:36-72`) returns `checksum`, `moistureMm` and per-zone moisture. The tool is `phase: '*'`, `readOnly: true`, paged at 25 (`grid.ts:80-92`). `input-schema-fallbacks.json` lists `get_grid_status` as an accepted tool key, so the dispatcher can name it.
+Docs enumerate the inventory: `lat.md/spatial-realism.md#Grid truth` names 18 SoA layers plus six running-day accumulators, and states that only N/P/K, moisture and compaction are advanced while the rest are "reserved storage". `LAYER_NAMES` (`src/farmbench/engine/spatial/layers.ts:36`) and `QUALITY_CHANNELS` (`:23`) are the authoritative lists; `[runtime-probed]` a live world allocates all 18 + 6 arrays.
 
-**Runtime-probed.** Calling `gridSnapshotStatus` on an in-memory store returned `snapshotId: 1` and 18 per-layer entries for one field, each with `dirtyChunkIds: [0]` — snapshot ids and layer names are visible, values are not. `bun run farmbench smoke --seed 1` was **not** run (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** Under seed 1 the agent cannot answer "what is field N/P/K/pH/OM/spray deposit right now?" through tools; only moisture and a nightly checksum are readable. The declared inventory is effectively hidden.
+The in-run tool surface does not project the inventory: `get_grid_status` (`src/farmbench/tools/registry/grid.ts:78`, registered at `tools/registry.ts:126`) returns geometry, work orders, a moisture-only `liveGrid` and per-layer persisted `snapshotLayers`; no layer/channel list is offered to the agent. The prompt cites `tools/registry/observability.ts` for this tool, but the live definition is in `tools/registry/grid.ts`.
 
-**Fix.** Add a paginated `layerValues` block to `gridToolEntries[0].tool.invoke` (cursor over `LAYER_NAMES` × dirty chunks), and add `liveChecksum: gridLiveChecksum(context.gridWorld)` next to `checksum`.
+## How to fix it
+
+Add an `inventory: LAYER_NAMES` and `qualityChannels: QUALITY_CHANNELS` field to the `get_grid_status` data row (paginated), sourced from the two constants; keep the existing `liveGrid` summary for compactness.
+
+## Evidence
+
+[source-verified] `lat.md/spatial-realism.md:15-21`; `src/farmbench/engine/spatial/layers.ts:23-58`; `src/farmbench/tools/registry/grid.ts:78-184`. [runtime-probed] harness `allLayersAllocated=true`, `allRunningChannelsAllocated=true`, `layerCount=18`, `qualityChannelCount=6`.

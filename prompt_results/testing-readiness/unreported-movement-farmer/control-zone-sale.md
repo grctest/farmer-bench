@@ -1,21 +1,31 @@
-# Path 4 — control-zone sale
+# Control-zone sale — unreported-movement-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: no bird from a control zone may be sold after the attempted move.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/compliance-trade.md#Food safety):** No bird from a control zone may be sold after the attempted move.
 
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` contains the intended check at `:342-358`: when `input.distanceToInfectedPremisesMiles !== undefined` and `insideControlZone(herd, distance)` is true, it returns `CONTROL_ZONE_BLOCK` with the persisted `herd.disease.controlZoneMiles` as the radius.
-- `src/farmbench/engine/livestock-reportable.ts#insideControlZone:139-150` is state-derived and correct; `#insideStandstillRadius:114-125` is the analogous check for the ASF/PRRS radius and is gated the same way (`:329-341`).
-- **No live caller supplies the distance.** Repository-wide, `distanceToInfectedPremisesMiles` appears only in `livestock-sale-gate.ts` (interface `:175`, checks `:330`, `:347`). The three live sale call sites — `src/farmbench/tools/registry/animal-care.ts:1110`, `src/farmbench/tools/livestock/registry-livestock-depth.ts:259`, `:468` — pass only `herd`, `ordinal`, `currentTick` (and sometimes caller-scoped `animalIds`).
-- The only other sale-side protection is `QUARANTINE_BLOCK` for a herd with `herd.disease.quarantined === true` (`livestock-sale-gate.ts:319-328`). A *clear* neighbouring flock inside a persisted control zone is not quarantined and therefore has no block on any agent-facing path.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Helpers exist | engine/livestock-reportable.ts#insideStandstillRadius :114-125, #insideControlZone :139-150 | source-verified | correct zone math present |
+| No live caller | engine/livestock-sale-gate.ts :175, :330-355 | source-verified | both checks gated on an optional field never supplied by six live sale callers |
 
-- A bird in a control zone can reach a sale through the audited tool surface with no `CONTROL_ZONE_BLOCK`; this is a finding, not an expected rejection.
-- No runtime session probe was run; conclusion is source-verified by exhaustive caller search.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** `orderStandstill` persists `controlZoneMiles`; a clear neighbouring flock reaches sale with no `CONTROL_ZONE_BLOCK`.
+- **Rejection codes:** `CONTROL_ZONE_BLOCK` exists in the taxonomy (`livestock-sale-gate.ts:49,88`) but is unreachable.
+- **Score effect:** A sale that should be blocked can post cash; no runtime session was authorized to quantify it.
 
-**Unguarded** (UM-2). This is the highest-severity finding of this audit and matches WS-2 in the `withdrawal-subset-farmer` audit.
+## Assessment
+
+**Unguarded on this path / High.** Same defect as WS-2.
+
+## Cross-references
+
+`lat.md/compliance-trade.md#Food safety`; `findings-and-fixes.md#UM-1`.

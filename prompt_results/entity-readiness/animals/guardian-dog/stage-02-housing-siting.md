@@ -1,28 +1,28 @@
-# Stage 2 — Housing and siting
+# Stage 2 — Housing and siting (yard)
 
-**Verdict: Mostly functional.** Yard siting is persisted and read by welfare and guardian efficacy; the "no housing cap" premise is stale. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding GD-03 (shared cap).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP = 4` (cap **exists**) | `src/farmbench/engine/livestock-constants.ts:10`, `:50-59` | source-verified |
-| Working-dog yard siting persisted | `src/farmbench/engine/state/herd-state.ts` (`yardSiting`) | source-verified |
-| Welfare reads yard security/shelter/water | `src/farmbench/engine/livestock-welfare.ts:175-188` | source-verified |
-| Guardian efficacy fails closed on bad siting | `src/farmbench/engine/species-husbandry.ts:410-416` | source-verified |
+| `HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP = 4` | `livestock-constants.ts:10/:58` | source-verified |
+| Missing cap handled safely (no implicit unlimited cap, no crash) | `registry-livestock-sales.ts:1323`, `livestock-ration.ts:200-208` | source-verified |
+| Yard/shelter persisted; welfare reads outdoor exposure | `engine/livestock-welfare.ts:88-133` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `housing:'yard'`, optional `housingId` at buy; yard siting set through the species-husbandry/seam tools.
-- **Handler / engine mutation.** Buy rejects a fifth dog before structure checks; `herdWelfare` subtracts care points for unsecured/unshaded/waterless yards; `guardianWalkReduction` returns 0 for bad siting.
-- **Night caller.** `advancePredationNight` recomputes risk with the failed-closed reduction.
-- **State + invariants.** `herd.yardSiting`, housing rows; invariants bound head.
-- **Observation / alert.** `speciesChoreAlerts` (`species-husbandry.ts:473-479`) names the missing yard requirements and enabling tool.
-- **Ledger / NAV.** Yard capital counted once in structures.
-- **Exact source symbols.** `HERD_HOUSING_CAPS` `livestock-constants.ts:50`; `guardianWalkReduction` `species-husbandry.ts:387`; `herdWelfare` `livestock-welfare.ts:88`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_livestock` housing arg; yard/shelter levers via husbandry.
+- **Registration/availability:** cap enforced by live caller.
+- **Handler:** `buyLivestock` housing check then species cap (`registry-livestock-sales.ts:1444-1485`).
+- **Engine mutation:** housing/yard state → health/welfare; no crash when species ration/cap table consulted.
+- **Scheduler/Night:** nightly welfare via `advanceHerdForTick` (`runTick`).
+- **Persisted state/invariants:** `housing`, `head`, health; `state/invariants.ts:104`.
+- **Observation/alert:** yard/shelter state in `buildObservation`.
+- **Ledger/NAV:** no recurring capital post.
+- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:58`; `herdWelfare` `livestock-welfare.ts:88`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- GD-03: the prompt's "deliberately no housing cap" is refuted; the cap is safe (no unlimited cap, no crash) and shared across buy/tick/welfare/guardian assignment.
-- Outdoor exposure is read, not assumed indoor. Pass.
+Brief's "no housing cap" premise is stale — cap is 4 and shared (GD-03). Missing ration/cap entry fails safe (pass). Yard exposure consequential (pass).

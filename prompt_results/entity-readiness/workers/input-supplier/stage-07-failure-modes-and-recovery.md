@@ -1,37 +1,38 @@
-# Stage 7: Failure modes and recovery
+# Stage 7 — Failure modes and recovery
 
 ## Claim under audit
 
-Enumerate missing key, out-of-range standing, blocked purchase on low standing, missed notice and caller-forged band.
+Are missing-key, out-of-range standing, blocked purchase, missed notice and caller-forged-band rejections specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `adjustReputation` validates ids/deltas and clamps; `assertReputation` validates persisted records. | source-verified | Fail-closed on malformed input. |
-| `placeInputOrder` returns `STOCK_OUT` with `rationingPct`/`strike` reasons and moves no cash when nothing is fulfillable (`input-market.ts:630-685`). | source-verified | Specific, non-destructive rejection. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `reputation.ts#getCounterpartyReputation:141-149` | source-verified | missing key → neutral record, non-destructive |
+| `reputation.ts#clampScore:393-400` | source-verified | out-of-range/non-finite → 0..100 / 50 |
+| `reputation.ts#adjustReputation:206-211` | source-verified | empty id → `TypeError`; non-finite delta → `RangeError` |
+| `input-market.ts:630-638` | source-verified | `STOCK_OUT` with reason, no mutation |
+| `input-market.ts:640-660` | source-verified | seeded supplier strike with actionable context |
+| `input-market.ts:618-619` | source-verified | caller `supplierStockUnits` ignored |
+| `input-supplier-standing.ts:31` | source-verified | duplicate marker → zero delta, non-destructive |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Missing key | `get_reputation` unknown id | phase `*` | neutral fallback | none | state untouched | score 50 | none | `reputation.ts#getCounterpartyReputation` | source-verified |
-| Low standing | purchase availability gate | n/a | `inputAvailability` may return zero → `STOCK_OUT` | none | no ledger post on zero fill | reason + rationing pct | none | `input-market.ts:626-685` | source-verified |
-| Forged band | no band argument | n/a | score from state | n/a | state untouched | n/a | none | `input-market.ts:622` | source-verified |
+| Guard | validation + clamp + stock/strike checks | n/a | returns unchanged state on rejection | n/a | invariants hold | specific `code` + reason | no ledger/score mutation | `input-market.ts:630-660`, `reputation.ts:206-211` | source-verified |
+
+Caller-forged band is impossible: score/band/factors come from persisted state; no purchase tool accepts a score. Missed lease notice is a landlord concern (`landlordReputationKey`), out of supplier scope. All observed guards are specific and non-destructive.
 
 ## Verdict
 
-**Fully functional (recovery).** Source-verified specific, non-destructive rejections. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for specific, non-destructive recovery. Runtime not re-probed. No new finding.
 
 ## Regression scenarios
 
-Positive: suppressed supply yields `STOCK_OUT` with next enabling tool. Negative: forged price/band never changes the quote.
+Positive: a `STOCK_OUT` order leaves ledger and standing unchanged. Negative: a forged `supplierStockUnits` changes fill; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

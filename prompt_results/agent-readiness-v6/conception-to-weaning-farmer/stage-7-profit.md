@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Service/assist/neonatal costs | manage_livestock actions | vet/cash ledger postings | `postLedgerEntry` | n/a | balanced ledger | n/a | cash once | ledger.ts:141 | source-verified |
-| Surviving head to NAV | sell_product, herd reads | `livestockNavValueCents` | `scoreFarmRun` | n/a | herd value bucket | n/a | dual-basis NAV | zone-observability.ts:304, scoring.ts:968 | source-verified |
-| Second cycle and year boundary | end_day / year rollover | clock tools | `assertLivestock`, `assertStateInvariants` | fixed system order | births/pedigree survive | n/a | scoreFarmRun | invariants-livestock.ts:299 | source-verified |
-| Persona A/B | n/a | No managed-vs-neglected reproduction A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
+| Service/assist/neonatal costs reach cash | breeding/neonatal tools | live | ledger post once | Night | herd seam | n/a | dual-basis NAV | ledger.ts, scoring.ts#scoreFarmRun | source-verified |
+| Surviving head, growth and sale receipts drive herd NAV | sale tools, growth | live | herd value + cash | Night | herd/cohort seams | n/a | NAV once | livestock-growth.ts, zone-observability.ts#livestockNavValueCents | source-verified |
+| Year-boundary births and cohort consistency persist | full season | invariants validate | n/a | Night | herd seam | n/a | n/a | invariants-livestock.ts#assertLivestock | source-verified |
+| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
 
 ## Complete source trace
 
-Managed reproduction changes head count, herd value and vet/cash postings, and a second cycle is possible when the species window fits inside 365 days (e.g. ewe 147 days). Year-boundary births are structurally checked. No managed-versus-neglected A/B is published, so profitability for this narrow chain is not verifiable from source.
+Breeding, assist and neonatal costs post through the ledger; surviving head count, growth and sale receipts feed herd NAV and forced-liquidation value, reconciled once by scoring. Herd/cohort seams survive ticks, phases and year boundaries under livestock invariants. No fixed-seed managed-versus-neglected A/B isolates reproductive outcome, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
 
 ## Stage findings
 
-- No finding ID: persona profitability unproven.
+- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

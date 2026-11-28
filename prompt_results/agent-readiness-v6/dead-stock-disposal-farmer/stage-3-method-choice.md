@@ -1,31 +1,25 @@
-# Stage 3 — Method choice (partially functional)
+# Stage 3 — Method choice (Partially functional)
 
-Two real disposal handlers exist with different method vocabularies; both record state and price a method, but only the care-ledger path clears the clock that compounding reads.
+Both public paths are priced and clear the clock, but vocabularies and completion records differ.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `husbandry_task` (`animal-care.ts:300`) accepts `task=dispose` with `renderer|compost` (:584-595); `manage_predation action=dispose` accepts `render|compost|bury` (`predation.ts:98-108`) |
-| Reachable | Pass | source-verified | `husbandry_task` requires `state.livestock.length > 0` + livestock prerequisite; `manage_predation` requires predation registration for the herd |
-| Executed | Pass | source-verified | `chooseDisposalMethod` `src/farmbench/engine/predation.ts:519`; care handler writes `task:'dispose'` to `herd.care.recentTasks` |
-| Effective | Pass | source-verified | `DISPOSAL_METHODS` `predation.ts:130`: render 1800c / 0.85 predation / 0.75 disease; compost 400c / 0.9 / 0.85; bury cost 0 / 1 / 1 (lat.md) |
-| Observable | Partial | source-verified | handler returns `costCents` and `economics` table; method not projected into observation |
-| Settled | Pass | source-verified | method costs posted through each handler's ledger path |
-| Repeatable | Pass | source-verified | deterministic method table |
+| Exposed | Pass | source-verified | `husbandry_task task=dispose` accepts `renderer|compost` (`animal-care.ts:584-595`); `manage_predation action=dispose` accepts `render|compost|bury` (`predation.ts:98-108`) |
+| Executed | Pass | source-verified | compost requires fresh bedding within 30 days (`animal-care.ts:623-642`); `chooseDisposalMethod` debits `DISPOSAL_METHODS[method].costCents` (`predation.ts:529-540`) |
+| Effective | Pass | source-verified | both write a `dispose` care duty that clears the compounding clock (`care.ts#recordDisposalCareTask:583`, `predation.ts:542`) |
+| Consistency | Fail | source-verified | `renderer` vs `render`, different codes (`COMPOST_COLD` vs `INSUFFICIENT_FUNDS`), different result payloads |
 
 ## Trace
 
-`husbandry_task` dispose validates `method ∈ {renderer, compost}`; it computes `deathOrdinals` and prior `disposeOrdinals`, calls `disposalClock`, and stamps the current task as the disposal (the comment at `animal-care.ts:601` notes "Prior disposals only: the current task is the disposal itself"). `manage_predation` dispose validates `method ∈ {render, compost, bury}` and calls `chooseDisposalMethod(state, herdId, method)`, returning `costCents` and the full `DISPOSAL_METHODS` row. `predationIntroductionMultiplier` (`predation.ts:718`) reads the persisted method to scale disease exposure.
-
-**Parity gap:** the two vocabularies (`renderer` vs `render`) and the two completion records (care task vs predation disposal) are not unified. A `manage_predation` disposal does not write a `dispose` care task, so `staleDisposalClock` will not see it.
+`DISPOSAL_METHODS` in `engine/predation.ts:130` is the single economics table for `render|compost|bury`; the care path hard-codes 1500/5000 cents instead of importing it. Despite the vocabulary drift, completion now converges: both add a `dispose` task, and `pairedDisposalClear` pairs it to the death. DS-01 downgraded to Low.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Two vocabularies | source-verified | `animal-care.ts:584-595`; `predation.ts:98-108` |
-| Method cost/risk table | source-verified | `predation.ts#DISPOSAL_METHODS` :130 |
-| Only care task clears the clock | source-verified | `livestock-husbandry.ts#staleDisposalClock` filters `care.recentTasks` task `dispose` |
+| Two vocabularies | source-verified | `animal-care.ts:589`; `predation.ts:101-105` |
+| Shared clock-clearing duty | source-verified | `care.ts:583`; `predation.ts:542` |
 
-Finding: DS-01. No runtime probe.
+Finding DS-01 (low). No runtime probe.

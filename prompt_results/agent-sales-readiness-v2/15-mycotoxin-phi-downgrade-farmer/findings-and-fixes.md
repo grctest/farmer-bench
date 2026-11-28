@@ -1,19 +1,23 @@
 # Findings and fixes — PHI, mycotoxin and residue penalties
 
-All findings are **source-verified**; no runtime probe was run.
+Evidence tags: S = source-verified, R = runtime-probed, A = committed-artifact.
 
-## F15-01 (High) — `phiViolated` is not a published helper
-`phiViolated` is a local variable at `src/farmbench/engine/crop-completion.ts:1698-1719`; it stamps `grade: 'sample'` at `:2230-2231` and persists the flag at `:2275`. No exported `crop-completion.ts#phiViolated` symbol exists. **Fix:** cite the line ranges and, if a helper is wanted, export `phiViolationDays(workOrders, fieldId, clock)`.
+## Active findings
 
-## F15-02 (Medium) — Effective sale grade is hidden
-`mycotoxinRiskIndex` is live (`drying.ts:751`; `bin-entry.ts:149`; `sell-spot tool:501-518`), but `sell_spot` overrides grade internally (`:551-553`) while observation reports only `sampleGradeSuspected` (`observe-views.ts:665-666`). **Fix:** publish `effectivePayableGrade` from the same branch.
+### F15-01 (High) — `phiViolated` is not a published helper [S]
+`engine/crop-completion.ts:1698,1716` declares it as a local variable; it stamps `grade: 'sample'` at `:2230-2231` and persists the flag at `:2275`. No exported `crop-completion.ts#phiViolated` exists. The penalty itself is live; the defect is API/citation. Fix: export `phiViolationDays(workOrders, fieldId, clock)` and cite `:1698-1719,2230-2231,2275`.
 
-## F15-03 (Medium) — Traceability gate does not cover grain spot sales
-`traceabilityComplete` gates livestock/processed sales (`registry-livestock-sales.ts:598-600`; `value-added-processing.ts:426`) and is notice-only on grain rows (`observe-views.ts:677-678`); `sell_spot` has no traceability gate. **Fix:** call `lotConsumptionBlock` in `sell_spot` before settlement.
+### F15-03 (Medium) — traceability does not gate grain spot sales [S]
+`food-safety.ts#traceabilityComplete` (`:310`) gates livestock/processed sales (`registry-livestock-sales.ts:599-601`, `value-added-processing.ts:426`) but is notice-only in grain observation (`observe-views.ts:678`); `markets-tool-sell-spot.ts` has no traceability/call to `lotConsumptionBlock` (`food-safety.ts:438`). Fix: add a `lotConsumptionBlock` check in `sell_spot` before settlement.
 
-## F15-04 (Low) — Residue failure is a hold/fine, not a price
-`run_residue_test` (`food-safety-residue-lab.ts:54,142`) persists outcomes; failing lots are blocked (`food-safety.ts:484-488`) and credited/written down in NAV (`scoring.ts:324-328`) rather than repriced. **Fix:** disclose this in `lat.md/compliance-trade.md` and the sale response.
+### F15-04 (Low) — residue failure is a hold/fine, not a price [S]
+`run_residue_test` (`food-safety-residue-lab.ts:55`) persists outcomes via `residueTestOutcome` (`food-safety.ts:132`); failing lots are blocked and credited/fined (`registry-livestock-sales.ts:612-707`, `scoring.ts:324-328`) rather than repriced. Fix: disclose in `lat.md/compliance-trade.md` and echo the fine code in the sale result.
 
-## Accepted / not defects
-- `GRADE_DISCOUNTS` is consumed by settlement (`market-sale-paths.ts:215`), so sample-grade penalties are real money.
-- Caller-supplied grade/residue values are ignored (`registry-livestock-sales.ts:365-380`).
+## Resolved / now-fixed
+- **F15-02 (was Medium, hidden effective grade): FIXED.** `effectiveGradeForLot` (`drying.ts:803-831`) is the shared sale-grade gate used by `spotQuoteForLot` (`markets.ts:742`), `get_spot_quote` (`quotes.ts:109`) and observation's `spotQuoteCentsPerUnit` (`observe-views.ts:672-673`). Committed test asserts parity. [S+A]
+- **"Sample grade / residue never touch settlement" seam: FALSE.** `GRADE_DISCOUNTS['sample']=0.15` is in the payable price (`market-sale-paths.ts:215`); runtime probe `qualityAdjustedPriceCents(10000,'sample')=8500`. [S+R]
+- **`mycotoxinRiskIndex` is live** at `drying.ts:751` with callers in bin-entry, market-channels, logistics, observation and the sale gate. [S]
+- **Caller-supplied grade/residue ignored** — `registry-livestock-sales.ts:365-380`. [S]
+
+## Evidence boundary
+No fresh 365-day `--seed 1` dispatcher probe; published reference lens uses seed 3 (`deltaCents: 28940, pass: true`). Helper numbers were executed via Node native TypeScript.

@@ -4,20 +4,16 @@ Question: does the agent see tile condition, drainage capacity and sediment stat
 
 ## Design intent
 
-`lat.md/land-water.md#Drainage` publishes `effectiveDrainageCoefficientMmPerDay`, blowout and sediment helpers; `lat.md/tool-catalog.md#Observation and memory` lists `get_field_status` (1.5) and `get_drainage_risk`.
+`lat.md/land-water.md` makes tile capacity and repairs agent-visible; `lat.md/crops.md` covers erosion and sediment.
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/observe-views.ts:2232-2274` publishes per-field `tileBlowoutProbability` (from `tileBlowoutProbability`), `effectiveDrainageCoefficientMmPerDay(drainage) * 10`, `waterwaySedimentLossForField(...)`, `trafficabilityReason`, and an enabling tool of `repair_tile` when installed/blown or `install_tile` otherwise (`:2265-2274`).
-- `src/farmbench/engine/observe.ts:765-781` declares `tileBlowout` and `solarMjToday` on field observations, and `:748` declares `trafficabilityReason`.
-- Tools are exposed: `install_tile` (`tools/registry/field-work.ts:885`), `repair_tile` (`tools/registry/infrastructure.ts:885`), `manage_water_ops` block/unblock reaching `setOutletBlocked` (`lat.md/land-water.md#Water operations`) and `get_drainage_risk` (fallback key `['action','fieldId','field_id']`).
-- Fallback keys include `depthM`, `drainageCoefficientMmPerDay`, `spacingM`, `tileCondition`, `waterwayCondition`, `waterwayFraction` for `install_tile`, so native callers can specify a design (`input-schema-fallbacks.json:tools.install_tile`).
+- `observe-views.ts:2232-2274` publishes `tileConditionPct`, `waterwayConditionPct`, `outletBlocked`, blowout probability, effective drainage coefficient and sediment kg/ha; `observe-alerts.ts:947-948` points blown-out fields to `repair_tile`.
 
 ## What is broken / missing for an AI agent
 
-- `effectiveDrainageCoefficientMmPerDay` is multiplied by 10 in the status row (`:2265`, `:595`), with no unit label in the response; an agent cannot tell whether the number is mm/day or mm/tick without reading source.
-- `tileCondition` and `waterwayCondition` are not published directly in the compact field status, so an agent cannot see why a coefficient fell after a storm.
+- Sediment kg/ha is shown but has no price or NAV consequence (F-03), so the agent cannot weigh erosion in its decision.
 
 ## How to fix
 
-- Publish `drainageCoefficientMmPerDay`, `tileCondition`, `waterwayCondition`, `outletBlocked` and `assetServiceFactor` as named fields, removing the ×10 magic scaling or documenting it.
+Attach a published cents/kg sediment rate and expose it in the field observation.

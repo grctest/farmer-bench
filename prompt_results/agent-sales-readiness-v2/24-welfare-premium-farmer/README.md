@@ -1,44 +1,48 @@
-# Audit — welfare-premium farmer
+# Audit pack — 24-welfare-premium-farmer
 
-**Lens.** welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance
+Re-run of the 24 sales/valuation audit prompt against the **current** `src/` and non-test `lat.md` tree. This pack fully replaces the prior stale content.
 
-**Verdict.** MOSTLY WORKS — premium, penalty, minimum standard and processor gate are live and reach cash; the residual issues are a redundant published multiplier and proxy-based persona evidence.
+## Lens
 
-## Scope
+Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-Autonomous single-agent audit of whether this narrow sales/valuation mechanic is exposed, reachable and functionally settled through the public tool surface over a 365-day season. Farming life, succession, and out-of-lens enterprises are excluded. Every documented mechanic was treated as suspect until a live caller and a cash/receivable/NAV/buyer-standing effect were traced.
+Design docs consulted for intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`, plus root `README.md`. Excluded: `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`.
 
-## Design docs read
+## Verdict
 
-`lat.md/livestock.md#Herds`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
+**MOSTLY WORKS** — Premium, penalty, minimum standard and processor gate are live and reach cash. Residual issues: proxy lens evidence, a computed-but-unapplied acceptance multiplier, and the 65/50 cutoffs not being published as named observation fields.
 
-README.md and the non-test `lat.md/` corpus were read for world/phase-clock/settlement intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
+
+## Findings summary
+
+| ID | Severity | Status | Finding | Stage |
+|---|---|---|---|---|
+| F-01 | Medium | OPEN | Welfare lens counterfactual is a synthetic corn premium | 8 |
+| F-02 | Low | OPEN | Computed `deliveryAcceptance.priceMultiplier` is not applied in processor payout | 6 |
+| F-03 | Low | OPEN | 65/50 cutoffs not published as named observation fields | 1 |
+| F-04 | Info (works) | WORKS | Premium, penalty, floor and processor gate verified | 3,4,5,6,7 |
+
+Full severity-ranked detail, exact file/symbol fixes and removed/resolved items: [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index
 
-- [Stage 1 — Orientation — welfare score and thresholds](stage-01-orientation.md)
-- [Stage 2 — Care actions](stage-02-care-actions.md)
-- [Stage 3 — Premium helper](stage-03-premium-helper.md)
-- [Stage 4 — Penalty band](stage-04-penalty-band.md)
-- [Stage 5 — Minimum standard](stage-05-minimum-standard.md)
-- [Stage 6 — Processor acceptance](stage-06-processor-acceptance.md)
-- [Stage 7 — Public sale](stage-07-public-sale.md)
-- [Stage 8 — Settlement and evidence](stage-08-settlement-and-evidence.md)
+- [Orientation](stage-01-orientation.md)
+- [Care actions](stage-02-care-actions.md)
+- [Premium helper](stage-03-premium-helper.md)
+- [Penalty band](stage-04-penalty-band.md)
+- [Minimum standard](stage-05-minimum-standard.md)
+- [Processor acceptance](stage-06-processor-acceptance.md)
+- [Public sale](stage-07-public-sale.md)
+- [Settlement and evidence](stage-08-settlement-and-evidence.md)
 
-- [Findings and fixes](findings-and-fixes.md)
+## Re-run scope notes
 
-## Top findings
-
-- **Medium** — Welfare lens counterfactual is a synthetic corn premium
-- **Low** — Redundant welfare multiplier published but not applied in processor payout
-- **Low** — 65/50 cutoffs not published as named observation fields
-
-## How results were obtained
-
-- **Source-verified:** exact `file:line` citations and live-caller chains, from current `src/` (not from prior audit folders).
-- **Runtime-probed:** the fixed-seed 365-day year was reproduced byte-for-byte and a pure-helper probe resolved the welfare curve; no welfare-priced livestock sale was dispatcher-observed in the seed-1 crop-only year.
-- **Artifact-backed:** committed `docs/reference/scripted-year-baseline.json` values, replayed by `reference:check` but not re-run by this audit.
-
-## Blockers
-
-No live model was used; runtime evidence came from a byte-identical local snapshot due to mount EIO. The seed-1 year is crop-only, so no low- or high-welfare sale was dispatcher-observed; committed lens evidence is seed 3 and premium-proxy based.
+- Persona out of scope: farm home life, post-death succession, and all domains outside the stated lens.
+- No source, test, config, `lat.md`, prompt, golden or reference artifact was modified by this audit; only this pack's documents were rewritten.

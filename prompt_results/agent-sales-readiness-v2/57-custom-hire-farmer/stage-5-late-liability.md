@@ -1,16 +1,20 @@
-# Stage 5: Late liability
+# Stage 5: Late liability — The custom-hire farmer
 
-Status: **Liability posts to losses, but lateness is caller-asserted.**
+**Stage verdict: works-with-gap.** The liability posts to losses, but lateness is still asserted by the caller rather than derived from the work order deadline.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/community-welfare.md#Community standing` describes late-work standing hits; the prompt asks whether `customWorkLateLiabilityCents` debits cash or standing.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents` is called at `src/farmbench/tools/registry/finance.ts:2207-2210`; `liabilityCents` is capped to recorded income and posted to `losses` at `:2305-2313`.
+- **runtime-probed:** the same tool reads `daysLate` and `completed` from the call (`src/farmbench/tools/registry/finance.ts:2179-2183`); a late/failed claim now also requires a real neighbour id (`UNKNOWN_NEIGHBOUR` otherwise, `:2189-2206`).
+- **source-verified:** by contrast `src/farmbench/engine/custom-job-market.ts#acceptCustomJob` derives liability from state at `:418`. The legacy finance tool remains the weaker authority (F-01).
 
-## What the source shows
-- `customWorkLateLiabilityCents` (`src/farmbench/engine/ancillary-income.ts:155-169`) called at `src/farmbench/tools/registry/finance.ts:2196`; posted to `losses` (`:2292-2300`).
-- Defect: `daysLate` and `completed` come from the caller (`:2166-2170`), so a late job can be reported on time; by contrast `src/farmbench/engine/custom-job-market.ts:418` derives liability from state. Verdict: **partial** (F-01).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe57.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0 in probe (no late flag supplied); liability path source-verified
+- Source symbols inspected: `src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents`, `#customWorkStandingHit`, `src/farmbench/tools/registry/finance.ts:2179-2219`, `src/farmbench/engine/custom-job-market.ts#acceptCustomJob`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

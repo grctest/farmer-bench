@@ -1,39 +1,31 @@
 # Stage 4 — Settings and calibration
 
-**Entity:** `grain_header_20ft` · **Verdict: Partial**
+**Entity:** `grain_header_20ft` · **Verdict: Mostly functional** (GH-01)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified**.
 
 ## Full trace
 
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `configure_machine` (settings), `harvest_field` (`groundSpeedKph`, concave/fan fields) | source-verified |
+| Handler / gate | `harvest.ts#combineSettingsInBounds:309` called at `registry-work-order-harvest.ts:340` and `registry-work-order-activation.ts:923` | source-verified |
+| Engine mutation | `machinery.ts#combineRotorLossPct:1374`; `machinery-system.ts#applyCombineLoss:1205` (single lot debit) | source-verified |
+| Persisted config | `COMBINE_SETTING_WINDOWS` is a constant (`machinery.ts:1353-1359`), not persisted | source-verified |
+| Observation | settings observable via `tools/registry/machinery.ts` status view | source-verified |
+| Invariant / ledger | `assertStateInvariants` (`tick.ts:103`); `ledger.ts#postLedgerEntry:141` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Published windows persisted | `COMBINE_SETTING_WINDOWS` constant `machinery.ts:1353-1359` | source-verified | Reachable | FAIL |
-| Out-of-window settings debit once | `crop-completion.ts:1873-1890` + `machinery-system.ts:1231-1248` | source-verified | Settled | PASS |
-| Settings observable | `tools/registry/machinery.ts:762` | source-verified | Observable | PASS |
+| Out-of-window concave/fan/speed increases loss | `machinery.ts:1374-1398` | source-verified | Effective | PASS |
+| Non-combine mount rejected | `machinery.ts#checkMachineConfigure:701` | source-verified | Reachable | PASS |
+| One loss debit per lot | `machinery-system.ts:1205,1247` | source-verified | Settled | PASS |
+| Published window = live gate | constant `4-20 / 600-1200 / ≤8` vs gate `0-30 / 400-1500 / 2-12` | source-verified | Observable | FAIL (GH-01) |
 
-## Gate summary
-Exposed PASS · Reachable PARTIAL (GH-01) · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PARTIAL · Settled PASS · Repeatable PARTIAL (GH-01).
 
-## Findings
+**Findings:** GH-01 (Medium) — persist one window shared by the gate and the loss curve.
 
-- **GH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

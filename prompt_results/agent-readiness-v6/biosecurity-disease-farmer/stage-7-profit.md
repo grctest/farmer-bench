@@ -1,40 +1,37 @@
-# Stage 7: Profit
+# Stage 7 — Profit
 
-## Verdict
+**Stage verdict:** Not verifiable. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Not verifiable.** Indemnity, prevention cost and blocked-sale effects are source-verified but no season run establishes persona profitability.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Not verifiable | observe registry; schema: read-only | source-verified |
+| Reachable | Not verifiable | * | source-verified |
+| Executed | Not verifiable | no single profit tool; Night caller: Night disease passes + sale settlement | source-verified |
+| Effective | Not verifiable | Prevention/movement/treatment/mortality/indemnity effects | source-verified |
+| Observable and recoverable | Not verifiable | Observation only; source symbols: observe registry | source-verified |
+| Settled and durable | Not verifiable | postLedgerEntry + computeNav; state/invariants: Cash/receivables/NAV | source-verified |
+| Repeatable and economical | Not verifiable | Prevention, movement, treatment, blocked-sale, mortality and indemnity effects are modeled and settle to cash through the gated outlets, but no fixed-seed season was run and seed-1/reference profitability does not prove this persona. Technical support and economic viability separated; runtime not re-probed. source-verified. | source-verified |
 
-- **Public tool / action:** Aggregate of prior stages
-- **Exact schema / aliases:** Read-only aggregation.
-- **Registration & availability predicate:** N/A
-- **Handler:** computeNav (scoring.ts:757).
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** All listed Night passes.
-- **Persisted state & invariants:** ledger, herd state, receivables.
-- **Observation / alert:** computeNav, herd status.
-- **Ledger / NAV settlement:** postLedgerEntry.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | N/A. |
-| Reachable | N/A. |
-| Executed | N/A. |
-| Effective | Source-verified. |
-| Observable | Source-verified. |
-| Settled | Source-verified. |
-| Repeatable | Not probed. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Indemnity and mortality affect ledger/NAV | source-verified | livestock-reportable.ts:377; scoring.ts:757 |
-| No fixed-seed profit result available | source-verified | no probe executed |
+| Public tool / action | terminal NAV reads | source-verified |
+| Exact schema (aliases / required / alternatives) | read-only | source-verified |
+| Registration entry (exactly one) | observe registry | source-verified |
+| Availability predicate | * | source-verified |
+| Handler | no single profit tool | source-verified |
+| Engine mutation | Prevention/movement/treatment/mortality/indemnity effects | source-verified |
+| Scheduler / Night caller | Night disease passes + sale settlement | source-verified |
+| Persisted state and invariants | Cash/receivables/NAV | source-verified |
+| Observation / alert | Observation only | source-verified |
+| Ledger / NAV settlement | postLedgerEntry + computeNav | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Prevention, movement, treatment, blocked-sale, mortality and indemnity effects are modeled and settle to cash through the gated outlets, but no fixed-seed season was run and seed-1/reference profitability does not prove this persona. Technical support and economic viability separated; runtime not re-probed. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

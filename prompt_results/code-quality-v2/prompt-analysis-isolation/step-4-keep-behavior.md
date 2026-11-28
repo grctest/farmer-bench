@@ -1,14 +1,9 @@
 # Step 4 — Keep behavior
 
-**Source-verified**: none of the references found are executable conditions except the gate exclusion list. No tool result, `ToolEnvelope` message, or simulation value currently contains an audit folder path.
+Evidence: **[SRC]** + **[RT]**.
 
-- `FLOWER_SALES_LENSES` ids are data used by the counterfactual harness; the comment names the origin folder but the ids themselves are stable. Rewording the comment cannot change a hash.
-- `scripts/check-file-length.ts` only decides which tracked files are counted; changing its exclusion root changes gate coverage, not runtime behavior.
+The only runtime-code change proposed is a comment at `lifecycle-drivers-environmental.ts:1462`; comments are erased at compile time, so the emitted program is unchanged. All lens ids (`59-*`) remain byte-identical, therefore no catalog hash, canonical hash, golden hash, or transcript changes.
 
-## User-facing messages
+`createSession` now clones `run`/`state` before defaulting (`dispatcher.ts:369-389`) and `stateHash` uses the identity-keyed cache (`facade.ts:398-399`), so comment-only edits cannot interact with hash caching. [SRC]
 
-No user-facing string in `src/farmbench/**` was found to contain `prompts/`, `agent-readiness/`, `testing-readiness/`, or `prompt_results`. Therefore no message rewrites are required to preserve codes or control flow. If a future message is found to embed an audit path, replace it with system-level wording (e.g. "counterfactual scenario lens") while keeping the same `ToolResultCode` and branch structure.
-
-## Guardrail confirmation
-
-The proposed changes do not remove or rewrite working simulation code, do not alter any prompt folder or existing audit output, and do not touch `plans/`, `deferred/`, or generated instruction files. The only behavioral effect is that the file-length gate stops misclassifying `prompt_results/**` artifacts as source — an intended correction.
+Runtime checks after implementation: `node_modules/.bin/lat check` (currently **All checks passed in 23.6s** on the final re-run [RT]) and `bun test tests/unit/wire-canonical-helpers.test.ts` (8/8 pass, cached-hash wiring). `zz-todo-v3-contracts.test.ts` currently has 37 pass / 1 unrelated CLI-leaderboard fail at `:793` [RT], so it is not a green gate today. No control flow, status code, value, or system order is altered by any proposed edit.

@@ -1,15 +1,7 @@
-# Stage 10 — Byproducts and manure (broiler)
+# Stage 10 — Byproducts and manure
 
-Intent: 0.03 kg/head/day manure via tick, distinct from bedding, persists across phase boundary.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+Catalog `daily_manure_kg_per_head = 0.03` for broiler; `calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES.broiler:64-69` and `manureForDays:117-127` agree. `advanceHerdForTick` (`livestock-tick.ts:663` → `livestock.ts:519`) accumulates manure; `grazing.ts#manureHandlingEconomics` prices handling and `nutrient-herd-detail.ts` enforces setback/capacity on application (per `lat.md/nutrient-herd-detail.md`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| 0.03 kg/head/day | source-verified | `animals.json broiler.daily_manure_kg_per_head=0.03`; `calibrated-livestock.ts:68` same. |
-| Tick accumulation | source-verified | `advanceHerdForTick:663` updates manure; nutrient accounting in `nutrient-herd-detail` consumers. |
-| Distinct from bedding | source-verified | bedding is care-ledger state; manure is a quantity flow. |
-| Cross-phase persistence | not re-probed | no dispatcher run. |
-
-## Fix / regression
-Add seeded tick assertion of `head × 0.03` per day and `endPhase` persistence; stale bedding must not convert to saleable manure.
+Bedding/litter is a distinct species-chore state (`manage_litter`), not silently converted to saleable manure. Cross-phase persistence is source-derived only; no fixed-seed tick was re-probed.

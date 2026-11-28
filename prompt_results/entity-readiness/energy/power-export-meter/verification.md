@@ -1,29 +1,32 @@
 # Verification — power export meter
 
-## Scope and labels
+## Method and labels
 
-Direct reads of all non-test `lat.md/*.md`, root `README.md`/`CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or model provider. Labels: source-verified, committed-artifact (dated repo/design artifact), historical (prior packs), runtime-probed (none). No runtime success claimed.
+Source-only audit against current `src/` and `lat.md/`; no `bun test`, full check chain, live provider or dispatcher probe. Evidence classes: **source-verified** (direct reads), **committed-artifact** (dated CHANGELOG), **runtime-probed** (none), **historical** (prior packs, non-authoritative). Source arithmetic can prove an impossibility, not a successful dispatcher path.
 
-## Symbol verification
+Persona: ruleset `standard`, horizon 365 days, existing solar/wind site with metered surplus; seed not probed.
 
-**Present (source-verified):** POWER_EXPORT_CENTS_PER_KWH, POWER_BUY_CENTS_PER_KWH, ENERGY_GRID_EXPORT_SHARE, ENERGY_CONTRACTED_FLOOR_SHARE, creditPowerExportMeter, powerExportQuoteCents, settlePowerExport, reportGridOutage, powerAvailable, advancePowerNight, stormOutageDays, settleEnergyContracts, lienSaleGuard, get_power_status, sell_power_export, settle_power_export, settle_energy_contracts, buildObservation, runTick, postLedgerEntry, computeNav, assertStateInvariants.
+## Claims verified
 
-**Absent or not reproduced (verified absences and stale prior claims):** a purchasable `power export` site (ENERGY_TECHNOLOGIES is only solar/wind — verified absent by design), caller-supplied kWh or price reaching `settlePowerExport` (both tools echo ignored args and pass no price), unwired lien guard (both export tools call `powerExportLienBlock` before settlement), grid-down export cash (`settlePowerExport` gates on `powerAvailable`).
+| Claim | Current source | Label |
+|---|---|---|
+| Constants 8¢ export / 8¢ buy; only `solar`,`wind` technologies | `engine/power-system.ts:48,51`; `engine/diversified-enterprises.ts:77` | source-verified |
+| 50% grid-export share; 40% contracted floor; metered kWh from settlement | `engine/diversified-enterprises.ts:105,280,795-818,882` | source-verified |
+| `creditPowerExportMeter` adds integer kWh and increments credit sequence | `engine/power-system.ts:369-410` | source-verified |
+| Quote from state meter at catalog-backed tariff, no caller price | `engine/power-system.ts:441-461`; `diversification.ts:253,317` | source-verified |
+| Once-only settlement with `ALREADY_SETTLED`, `NO_POWER_EXPORT`, `GRID_DOWN`; ledger posts once | `engine/power-system.ts:464-585` | source-verified |
+| Lien guard `SALE_REQUIRES_LIEN_RELEASE` before both settlement names | `tools/registry/diversification.ts:259-271,323-330` | source-verified |
+| Outage/storm path changes `powerAvailable` and gates settlement | `engine/power-system.ts:155-164,167-196,232,293-318`; `tools/registry/operations.ts:979-986` | source-verified |
+| `get_power_status` omits tariff/share/due day | `tools/registry/operations.ts:996-1045` | source-verified |
+| Observation mislabels NAV delta | `engine/observe-views.ts:1064-1071` | source-verified |
+| Prior remediation passes exist | `CHANGELOG.md:3-13` | committed-artifact |
 
-## Cross-checks
+## Not verified / explicitly not claimed
 
-- `settleEnergyContracts` credits the meter with `round(generated × 0.5)` and stamps site `lastSettledYearIndex`.
+- No fixed-seed 365-day dispatcher run; no runtime success, terminal-state or seed-profitability claim.
+- `extendedSystems.power.availabilityFactor` NAV bucket is treated as neutral with no producer (`engine/scoring.ts:913` uses `powerAvailable` only as a bounded factor); no export cash is credited from it.
+- Economics are source-derived only: `metered kWh × 0.5 × 8¢`, not an observed season total.
 
-- `creditPowerExportMeter` increments integer kWh and a monotonic `exportCreditSequence`; settlement zeroes the meter and accumulates `exportedKwh`.
+## Scope guardrails
 
-- `powerExportQuoteCents` prices from state/catalog tariff with integer kWh and cents; tools pass no caller price.
-
-- `settlePowerExport` posts cash once per credit sequence and refuses duplicates with `ALREADY_SETTLED`.
-
-- Storm outages gate export through `powerAvailable`; `GRID_DOWN` is mapped to `PRECONDITION_FAILED` at the tool boundary.
-
-- The optional power-availability NAV bucket is documented as neutral with no producer and is not credited.
-
-## Not established
-
-No fixed-seed dispatcher run, no second-year measurement, no probe of a metered export settlement path, and no entity-specific profit figure. `lat check` was not run: the `lat` CLI is not on PATH here; no `lat.md/` file was modified. Committed artifacts are dated evidence, not proof of today's runtime behavior.
+Audit stayed on the meter and its cash flow; energy sites, storms and the grid were touched only as upstream sources or gates. No field-conversion audit performed. No file outside the 8 assigned `prompt_results/entity-readiness/{energy,equipment}/...` folders was modified.

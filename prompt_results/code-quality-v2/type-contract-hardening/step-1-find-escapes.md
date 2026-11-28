@@ -1,26 +1,21 @@
 # Step 1 — Find escapes
 
-Scan `src/` and `tests/` for `any`, non-null assertions, `as` casts, and `@ts-ignore`/`@ts-expect-error`.
+The escape scan is nearly clean: one non-null assertion survives, and there are no `any` type declarations, `@ts-ignore`, or `@ts-expect-error` comments in `src/`.
 
-## Runtime-probed counts (source-verified by grep)
+## Evidence
 
-- Explicit `any` types (`:\s*any`, `<any>`, `as any`, `any[]`) in `src/`: **0**. The four grep hits are English prose (`src/farmbench/engine/grazing.ts:11`, `postharvest.ts:259`, `tools/registry-work-order-activation.ts:373`, `validity/calibration.ts:41`). In `tests/`: **0** type uses; one prose hit (`tests/property/engine/transaction-friction.test.ts:33`).
-- `@ts-ignore` in `src`/`tests`/`scripts`: **0**. `@ts-expect-error`: **1**, `tests/unit/core/ids.test.ts:33` — deliberate negative type test ("A field ID cannot be used where a machine ID is required"), not an escape hatch.
-- Non-null assertions: `)!` → **1** (`src/farmbench/tools/registry/quotes.ts:569`); `]!` → 0; `word!.` → 0.
+- **source-verified:** `src/farmbench/tools/registry/quotes.ts:566-569` contains the only non-null assertion found in `src/`:
+  ```
+  const lots =
+    lotFor(state, input) === undefined
+      ? state.inventory
+      : [lotFor(state, input)!];
+  ```
+  `lotFor` returns `{…} | undefined`, so the assertion is unnecessary and the helper is called twice.
+- **runtime-probed:** grep over `src/**/*.ts` for `)!`, `]!`, `word!.` found 1 match; grep for `(: any\b|as any\b|<any>)` found 0 type-level `any` (only prose in comments); grep for `@ts-ignore|@ts-expect-error` in `src/` found 0. The only `@ts-expect-error` in the repo is a deliberate one in `tests/unit/core/ids.test.ts:33`.
+- **source-verified:** `tsconfig.json` enables `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`, `erasableSyntaxOnly`.
+- **runtime-probed:** `bun run types` (`tsc --noEmit`) EXIT=0.
 
-## Source-verified detail
+## Proposed work
 
-`src/farmbench/tools/registry/quotes.ts:99-104`: `lotFor(state, input)` returns `undefined` or a found lot. At line 565-568 the handler calls it twice and asserts the second call non-null:
-
-```
-const lots =
-  lotFor(state, input) === undefined
-    ? state.inventory
-    : [lotFor(state, input)!];
-```
-
-No `any` widening was needed anywhere in `src/`, so the project's `strict: true` + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` configuration (`tsconfig.json:8-16`) is doing its job.
-
-## Proposed fixes
-
-F1 (single non-null assertion) in [findings-and-fixes.md](findings-and-fixes.md). No `as` cast was found that needs replacement on the strength of evidence alone.
+Narrow the single assertion into a local variable (Y1 in [findings-and-fixes.md](findings-and-fixes.md)).

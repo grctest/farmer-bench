@@ -1,39 +1,28 @@
 # Stage 6 — Wear, service and breakdown
 
-**Entity:** `barn / machine_shed` · **Verdict: Partial**
+**Entity:** `barn` / `machine_shed` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage`/`lay_up_machine` (`tools/registry/machinery-logistics.ts:1117`), `draw_machine_from_layup` (`:1474`), `sell_structure`/`repair_structure` (`structures.ts:135`, `machinery-repair.ts:297`); keys `structureId`, `machineId`, `capacity` in fallbacks | source-verified |
-| Handler | `tools/registry/housing.ts#invoke` stocking gate (`:326-332`); `tools/registry/machinery-logistics.ts:1117-1180` lay-up; `structures.ts:135-260` sale; `machinery-repair.ts:297-395` repair | source-verified |
-| Engine mutation | `engine/infrastructure-assets.ts#barnCapacityLossHead` (`:675`), `#FAILED_BARN_CAPACITY_LOSS_HEAD=20` (`:665`), `#applyStructureWeatherDamage` (`:751`), `#protectAssetsFromFlood` (`:1070`), `#applyMachineStormDamage` (`:870`); `engine/machinery.ts#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#machineGrounded`; `events.ts:611,638` | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `service_machine`, structure status, `repair_structure` | source-verified |
+| Handler / Night | `machinery-system.ts:373-421`; `infrastructure-assets.ts:822`; `events.ts:623` | source-verified |
+| Engine mutation | `machinery.ts#applyMachineWear:232`, `#breakdownHazard:266`, `#machineGrounded:578`; structure condition decay `infrastructure-assets.ts:822` | source-verified |
+| Capacity removal | `scheduler/capacity.ts:149,216,257`; `scheduler/index.ts:1437` | source-verified |
+| Observation / ledger | `observe-alerts.ts` failure codes; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Structure condition decays | `machinery.ts:433`; `events.ts:611` | source-verified | Effective | PASS |
-| Machine wear/hazard after draw | `machinery.ts:232,266`; `scheduler/capacity.ts:149` | source-verified | Effective | PASS |
-| Failed structure observable | `observe-views.ts` | source-verified | Observable | PASS |
+| Both structures age from weather/use | `infrastructure-assets.ts:822`; `events.ts:623` | source-verified | Effective | PASS |
+| Stored machine condition governed by shelter | `machinery-system.ts:1548,1688`; `infrastructure-assets.ts:870+` | source-verified | Effective | PARTIAL (BS-01 storm) |
+| Drawn-out machine follows wear/hazard/grounding | `machinery.ts:232,266,578` | source-verified | Effective | PASS |
+| Failed structure observable with code | `observe-alerts.ts` | source-verified | Observable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (BS-01).
+**Gates:** Exposed/Reachable/Executed PASS · Effective PARTIAL · Observable/Settled/Repeatable PASS.
 
-## Findings
+**Findings:** BS-01 (carries).
 
-- **BS-01 (Medium)** — Lay-up protection is a `laidUp` stamp, not a live shed-condition check. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

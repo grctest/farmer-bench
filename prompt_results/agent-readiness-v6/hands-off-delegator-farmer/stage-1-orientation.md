@@ -6,20 +6,20 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Hierarchy and review reads | get_org_chart, get_task_queue, get_delegation_status, get_worker_performance, get_action_capacity, get_observation | Each registered once: delegation.ts:120,136,330; labor-performance.ts; scheduler.ts:176; observe.ts:0 | `orgChart`/`delegationView` shared producers; `buildObservation` live in 3 modules | Night `advanceDelegationNight` | worker/task seams | readiness view publishes role, skill, fatigue | n/a | delegationToolEntries, laborPerformanceToolEntries | source-verified |
-| Write tools gated on a hire | assign_report, set_autonomy_policy | Delegation/labor-performance groups; `availableToolsForState` prereq | `canSupervise`, `setAutonomyPolicy` | n/a | worker employment checked | hint on rejection | n/a | canSupervise, setAutonomyPolicy | source-verified |
-| Spend authority visible | manage_workforce action=spend_limit | workforce.ts registry | `setSpendLimit`, `withinSpendAuthority` | scheduler/index.ts | worker seam | status readout | n/a | workforce.ts:825,917 | source-verified |
+| Org chart, task queue, delegation status, performance and capacity are readable | `get_org_chart`, `get_task_queue`, `get_delegation_status`, `get_worker_performance`, `get_action_capacity`, `get_observation` | Published in delegation/labor registries | n/a (read-only) | n/a | hierarchy + task seams | `buildObservation` | n/a | delegation.ts, labor-performance.ts | source-verified |
+| Write-side tools unlock after a real hire | `promote_worker`, `assign_report` | gated on employment/foreman role | hierarchy mutated | n/a | org seam | enabling hints | n/a | delegation.ts#canSupervise | source-verified |
+| Rankability reads do not reflect delegated reviews | n/a (read-only telemetry) | telemetry producer is verify checks | n/a | n/a | verification seam | n/a | ranking gate | rankability.ts#verificationRankabilityConsequence | source-verified |
 
 ## Complete source trace
 
-The six read tools are single registrations. `get_delegation_status` and `get_task_queue` both derive supervisors from `delegationView`, so they cannot disagree; `get_org_chart` uses `orgChart` which reads standing reports. Write-side tools are gated by the registry availability predicate on an employed worker. The `TOOL_REGISTRY` filter at registry.ts:200 is vestigial (D-03).
+Orientation reads expose supervisors, direct reports, review backlog, quality/reliability, spend authority and owner capacity; write-side delegation tools unlock only after a real hire and foreman role. However, the review telemetry that feeds rankability comes only from behind-the-machine checks (D-01), so the reads do not show a ranking consequence for delegated-task quality.
 
 ## Stage findings
 
-- D-03: vestigial filter implies a shadow registration that no longer exists.
+- D-01: delegated review outcomes absent from rankability telemetry.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

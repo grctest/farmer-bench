@@ -1,9 +1,19 @@
 # Stage 2 — Alert sources
 
-**Claim under test:** enumerate every `*Alerts` feed pulled into the observation.
+**Lens audit stage** of the cross-domain-alert-farmer operational loop. Verdict: PASS — all named feeds are pulled into the observation..
 
-**Source-verified.** `src/farmbench/engine/observe-views.ts#buildObservationTail` lines 2867–2915 spreads roughly 35 feeds: base `alerts`, `reviewBacklogAlert`, `foremanBlockedAlert`, `zoneAlerts` (`zoneBriefingAlerts`), `wildlifeAlerts`, `operationsLogAlerts`, `herdHealthAlerts`, `incidentAlerts`, `perennialBlockAlerts`, `perennialPaybackAlerts`, `securityAlerts`, `intercropAlerts`, `speciesChoreAlerts`, `imageryAlerts`, `advancedReproductionAlerts`, `landEnterpriseAlerts`, `lettersAlerts`, `sprayerHygieneAlerts`, `standingDutyAlerts`, `forageAlerts`, `consultationAlerts`, `manureAlerts`, `poultryAlerts`, `apiaryAlerts`, `predationAlerts`, `workWindowAlerts`, `greenhouseAlerts`, `waterOpsAlerts`, `shopAlerts`, `marketRhythmAlerts`, `harvestLogisticsAlerts`, `herdWorkAlerts`, `valueAddedAlerts`, `postharvestAlerts`, `weedManagementAlerts`, `pestObservationAlerts`, `soilAmendmentAlerts`, `automationAssetConditionAlerts`, `generatorReserveAlert`, `enterpriseAlerts`, `communityAlerts`, `environmentalReadinessAlerts`. Plus `cashFlowAlerts` appended in `buildObservation` at observe.ts lines 2655–2659. `lat.md/engine-support.md#Zones and spatial readers` names the zone reads specifically.
+## What works
+- `observe-views.ts#buildObservationTail` (2916–2964) enumerates ~40 `*Alerts` feeds: `zoneBriefingAlerts`, `wildlifeAlerts`, `herdHealthAlerts`, `incidentAlerts`, `imageryAlerts`, `lettersAlerts`, `standingDutyAlerts`, `weedManagementAlerts`, `enterpriseAlerts`, `environmentalReadinessAlerts`, etc.
+- `observe.ts#buildObservation` tail (2762–2767) adds `cashFlowAlerts`, `domainObservationAlerts`, `copperRiskAlerts`.
 
-**Runtime-probed.** Day 1 produced 16 alerts; zone/pen/withdrawal feeds contributed 0 in standard (no zones/cohorts), consistent with the additive contract.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — feed list is exhaustive and all are spread into one array.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/observe-views.ts#buildObservationTail` (2916–2964), `engine/observe.ts` (2762–2767).
+
+## Stage verdict
+PASS — all named feeds are pulled into the observation.

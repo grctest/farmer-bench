@@ -1,40 +1,40 @@
-# Stage 07: Power and load
+# Stage 7 — Power and load (`auto_scraper`)
 
-Entity: `auto_scraper` (Auto scraper). Verify the published kW draw is gated against grid/generator and that an outage with insufficient backup reports `power_unavailable`.
-
-Overall verdict for this audit: **Partially functional** (technical support partial; economics not verifiable by source-only audit). Runtime probes: **none executed** — all claims below are source-verified from the current tree.
+**Stage verdict:** partial — see findings. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Load from profile, not caller | source-verified | `automation-assets.ts#automationLoadKw`, `automation-profiles.ts#AUTOMATION_POWER_KW` | PASS — derived from profile row |
-| Backup sizing gate | source-verified | `automation-assets.ts#automationLoadWithinBackup` | PASS — `generatorKw >= automationLoadKw` when grid down |
-| Grid/generator availability | source-verified | `power-system.ts#powerAvailable`, `#generatorUsable` | PASS — no seam/grid up = true; outage needs usable generator with capacity |
-| Outage entry & fuel | source-verified | `power-system.ts#reportGridOutage`, `#advancePowerNight`, `#generatorNightFuelLitres` | PASS — bounded days, 0.05 L/kW-night with 1 L floor, charged to `utilities`/`cash` |
-| Agent can see load and next tool | source-verified | `operations.ts#get_automation_status`, `#get_power_status` | PASS — `totalLoadKw`, `lowReserveAlert`, enabling tools |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| Rated load 2 kW from profile | automation-profiles.ts#AUTOMATION_ASSET_PROFILES | source-verified | pass |
+| powerAvailable gates rule execution | automation.ts#runNightAutomations (lines 547, 601) | source-verified | pass |
+| automationLoadWithinBackup checks generatorKw >= load when grid down | automation-assets.ts#automationLoadWithinBackup | source-verified | pass |
+| outage response tool and low-reserve alert | operations.ts#report_grid_outage / #get_power_status | source-verified | pass |
 
-## Complete trace (public surface → persisted truth)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, all in the `operations` domain, phase `M/A/E` (reads `*`). Schema status: see F-01 — exported schemas are empty closed objects though handlers read named keys.
-- **Registration & availability:** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles `operationsToolEntries` once; `providerVisibleTools()` includes them (`placeholder` is not set); `availableToolsForState` applies phase, `available`/`prerequisite` and the livestock-only set. No duplicate registration was found for any of these names.
-- **Handler:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`buy_automation` at order 76, `service_automation` 77, `get_automation_status` 78, `report_grid_outage` 79, `get_power_status` 80, `set_automation` 59.5).
-- **Scheduler/Night caller:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` calls `src/farmbench/engine/automation.ts#runNightAutomations` at Night, which calls `executeAutomationAsset` → `applyAutomationEffect` and `advancePowerNight`.
-- **Persisted state & invariants:** `ExtendedSystemsState.automationAssets` (`automation-assets.ts#AutomationAssetStateCollection`); `assertLeverageState` in `src/farmbench/engine/state/invariants-extra.ts` caps the collection at `MAX_AUTOMATION_ASSETS = 20` and validates `conditionPct ∈ [0,100]`. `runTick` (`src/farmbench/engine/tick.ts#runTick`) carries the state forward to the next phase/year.
-- **Ledger/NAV settlement:** capital debits `equipment`/credits `cash` once (`buyAutomationAsset`); annual maintenance debits `utilities`/credits `cash` once per year (`chargeAutomationAnnualMaintenance`); service debits `equipment`/credits `cash` (`serviceAutomationAsset`); `src/farmbench/engine/scoring.ts#automationCapitalCents` marks capital to condition in the separate `automationAssets` NAV bucket.
+- **Load:** `automationLoadKw` sums `powerKw` of serviced assets; this one contributes 2 kW. `automationLoadWithinBackup` returns true on grid, else `generatorKw >= automationLoadKw`. [source-verified]
+- **Power gate:** `powerAvailable` returns true when the power seam is absent or grid is up; on outage it needs `generatorUsable` and generator capacity >= `installedAutomationLoadKw`. `runNightAutomations` records `power_unavailable` and names `buy_automation` / refuel. [source-verified]
+- **Outage:** `report_grid_outage` validates 1..30 days (`MAX_OUTAGE_DAYS`), sets `gridUp:false`; `advancePowerNight` burns `generatorNightFuelLitres` and posts fuel on carried nights. [source-verified]
+- **Observation:** `get_power_status` exposes grid, kW, fuel, autoTransfer, switch condition, `lowReserveAlert` (`GENERATOR_LOW_RESERVE_NIGHTS = 2`, `lowGeneratorReserveAlert` now has live callers) and a surplus preview. [source-verified]
+- **Schema note:** `generatedKwh` is read by the handler but absent from the generated provider schema (finding A-F1). [source-verified]
 
-## Asset-specific mutation
+## Findings on this stage
 
-multiplies every targeted herd's `manureKg` by 0.6 (floored at 0). Note code: `AUTOMATION_SCRAPING_DONE`. 
+**A-F1 — [Low] get_power_status exported schema omits generatedKwh**
 
-## Economics reconciliation
+**Evidence (source-verified).** `operations.ts#get_power_status` reads `generatedKwh` (line 1004); the generated closed schema comes from `TOOL_ARG_KEYS_BY_NAME["get_power_status"]` = `["action"]` plus `COMMON_TOOL_ARG_KEYS`, neither of which contains `generatedKwh` (it is only in `ALL_TOOL_ARG_KEYS`, line 662). A schema-following provider cannot pass the surplus-preview argument although dispatch validation accepts it.
 
-4,000,000c capital + 240,000c/yr service + power vs 1 h/day saved (booked only as 0.25 h/day still-required cost; net 0.75 h/day feeds capacity reserve, not cash) and a 40% manure removal.
+**Exact fix.** Add `generatedKwh` to the `get_power_status` row of `input-schema-fallbacks.json` (or call `schemaWithExtraArgs("get_power_status","operations",{generatedKwh:{type:"number",minimum:0}})` in `operations.ts`).
 
-## Findings referenced
+**Regression — positive.** A provider calls `get_power_status` with `{generatedKwh:100}` and receives a `standaloneSurplus` quote backed by `standalonePowerSurplusKwh`.
 
-F-01,F-02,F-03,F-04. See `findings-and-fixes.md` for exact fix and regression scenarios.
+**Regression — negative.** An unknown key such as `generatedKwhbogus` is rejected at the closed-schema boundary with VALIDATION_ERROR.
 
-## Conclusion
 
-Power gating is live and consistent between the rule loop and the status tools.
+## Evidence accounting
+
+- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
+- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.

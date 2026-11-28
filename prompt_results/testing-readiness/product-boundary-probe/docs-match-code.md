@@ -1,37 +1,31 @@
-# Path 5 — Docs match code
+# Docs match code — product-boundary probe
 
-**Verdict: CONTRADICTION. Two product-decision seams described as open in the docs are implemented (and disclosed) in source.**
+审计路径 5: a documented product decision must not be described as an implemented mechanic in the design docs.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/design-decisions.md#Evidence over claims:51-57` says "a plausible number is not an implementation" and publication requires executable evidence. The prompt's check 5 requires that a documented product decision not be described as an implemented mechanic in the design docs — and, symmetrically for this audit, that an implemented mechanic not be documented as an unimplemented product decision.
+`lat.md/v6-remediation.md#Product-decision boundaries`, `lat.md/agent-readiness.md#Final remediation pass (current implemented state)`, `lat.md/design-decisions.md#Evidence over claims`, `lat.md/crops.md#Orchard and perennial husbandry` and `lat.md/scoring.md#NAV and outcomes` are the reconciliation targets.
 
-## Conflicting pairs
+## Current source (post-fix reads)
 
-| Doc claim | Source reality |
-|---|---|
-| `lat.md/agent-readiness.md#Final remediation pass:35` — "Only items requiring external economic data or product decisions remain open: … perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented … rather than implemented with arbitrary constants." | `engine/perennial-blocks.ts:101-136` implements `bearingAgeYears: 1` for strawberry with a registered provisional binding; `engine/animal-enterprises.ts:72-99` resolves the fish price from a registered catalog row (`catalog/provisional.ts:838`). |
-| `lat.md/remediation-state.md:27` — "Still requiring external economic data: … perennial years-to-bearing versus the 365-day horizon" | Same as above; the one-year profile is live and disclosed. |
-| `lat.md/v6-remediation.md#Fish price catalog authority:21-23` — "The fish price now has one catalog-backed authority, so the engine fallback is never used in a normal run." | **Correct** — matches `fishProvisionalPrice()` source. This doc and `agent-readiness.md:35` contradict each other. |
-| `lat.md/crops.md#Orchard and perennial husbandry:75-77` — `PERENNIAL_PROFILES` "publishes … bearing ages" and `get_perennial_status` "reports years-to-bearing and flags blocks whose payback exceeds the 365-day scored horizon" | **Correct** — matches `perennial-blocks.ts` and `observe-alerts.ts:897-911`. The profile-level bearing ages are implemented; only their *sourcing* is provisional. |
-| `lat.md/v6-remediation.md#Product-decision boundaries:43-47` — refuge has no planted-acre helper; land-enterprise opportunity is advisory | **Correct** — matches `input-market.ts:1178-1204` and `land-enterprises.ts:655`. |
+- `lat.md/agent-readiness.md:35` — "Only items requiring external economic data or product decisions remain open: higher fixed-cost/yield calibration and perennial years-to-bearing versus the 365-day horizon. **Fish price is no longer one of them** … resolves the catalog entry … `source: 'catalog'`." `:47` and `:79` repeat the corrected fish-price statement.
+- `lat.md/v6-remediation.md:3,21-23` — fish price catalog authority documented; no engine fallback in normal runs; fallback tagged `provisional`.
+- `lat.md/crops.md:77,79` — the one-year strawberry profile is disclosed as a **tagged estimate** with `FAST_BEARING_PERENNIAL_PROVISIONAL` registered in `PROVISIONAL_REGISTER` / `SOURCE_REGISTER` and `provisionalConstantId` on harvested lots. Multi-year orchard bearing remains the open calibration.
+- `lat.md/remediation-state.md` — no longer lists perennial bearing / fish price as blanket open items; remains accurate on fixed-cost/yield calibration.
+- `lat.md/design-decisions.md#Evidence over claims` — supports the disclosed-provisional approach.
 
-## Reconciliation
+## Observed state / rejection codes / score effect
 
-The implementation status is mixed, not simply "open" or "closed":
+- **source-verified:** all previously-wrong doc statements in the read-set now match code. The prior audit's F-1 (perennial) and F-2 (fish price) are resolved. No product decision is described as an implemented, calibrated mechanic.
+- **committed-artifact:** none needed for this reconciliation.
+- No rejection codes or score effects — documentation-only path.
 
-- **Bearing age:** one disclosed provisional value is implemented and reaches a saleable lot; the multi-year profiles remain unaccelerated. The accurate doc statement is "a provisional one-year profile is published; multi-year bearing still needs sourced trial data".
-- **Fish price:** a catalog-backed resolver is implemented; the provisional disclosure remains until a sourced value replaces the placeholder row.
-- **Refuge / opportunity:** genuinely advisory, no invented helper — docs and code agree.
+## Verdict
 
-No doc in the read set describes a product-decision constant as an *implemented, sourced mechanic*; the error is the reverse direction (documenting an implemented, disclosed seam as entirely absent). That is still a docs-match-code finding because an auditor following `agent-readiness.md#Final remediation pass` would not inspect the code that exists.
+**PASS.** Docs and code agree. No open doc finding on this path.
 
-## Classification
+## Fix (proposal only)
 
-| Check | Class |
-|---|---|
-| Documented open seams with no code | refuge / opportunity: guarded |
-| Documented open seams with live code | bearing age, fish price: contradicted |
-| Plausible value silently invented | absent (both values are disclosed via `PROVISIONAL_REGISTER`) |
+None required. Keep the provisional disclosures and catalog-authority wording; when the fixed-cost/yield calibration is eventually sourced, update `agent-readiness.md:27,35,47` in the same change.
 
-**Runtime probe:** not run; reconciliation uses direct source reads and doc text.
+**Evidence:** source-verified.

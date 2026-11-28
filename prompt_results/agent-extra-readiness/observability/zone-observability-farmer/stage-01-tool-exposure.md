@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** are the paged zone/grid/herd read tools registered, routed and callable from a fixed-seed run?
+**Lens audit stage** of the zone-observability-farmer operational loop. Verdict: PASS — paged read tools exposed and callable..
 
-**Source-verified.** `src/farmbench/tools/registry/grid.ts` imports `paginate` and `pagingError` from `src/farmbench/engine/zone-observability.ts` (line 10) and calls `paginate(rows, cursor, limit)` at line 170; its tool description (line 88) states cells page at 25 with dirty-zone highlights. `src/farmbench/tools/registry/foundation.ts` imports `paginate` (line 49) and uses it for per-animal/per-cohort detail at line 538, with a round-budget guard note at lines 792–809 ("paginated herd detail capped at 25 items per call; use cursor"). These entries reach `TOOL_REGISTRY` through `src/farmbench/tools/registry.ts` and dispatcher routing via `src/farmbench/runner/dispatcher.ts#invokeTool`.
+## What works
+- Paged read tools are registered: `get_field_status` (`tools/registry/observability.ts` 441), `get_zone_detail` (1080), `get_zone_alerts` (1332), `get_grid_status` (`tools/registry/grid.ts` 82).
+- Runtime probe on a realism seed: `get_zone_alerts`, `get_zone_detail` and `get_field_status` all returned `code: OK` with `total`/`nextCursor` fields.
 
-**Runtime-probed.** `paginate`/`pagingError` were called directly with a fixed-seed-built state context (seed `'1'`); tool invocation through the dispatcher was **not** exercised. Registration is source-verified only.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on registration/routing (source-verified); fixed-seed dispatcher read NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/observability.ts#get_field_status/#get_zone_detail/#get_zone_alerts`, `tools/registry/grid.ts#get_grid_status`.
+- runtime-probed: realism seed tool invocations OK.
+
+## Stage verdict
+PASS — paged read tools exposed and callable.

@@ -1,19 +1,7 @@
 # Stage 7 — Avoidance payoff
 
-Check: Compare a compliant harvest and a wet-held harvest under `--seed 1`; the penalty must cost real money.
+Design intent: under a fixed seed, a compliant harvest must beat a wet-held/PHI-breached harvest by real money.
 
-## What works
+Current source/artifact: `docs/reference/scripted-year-baseline.json` records lens `15-mycotoxin-phi-downgrade-farmer`, seed 3, metric `cash`, `deltaCents: 28940`, `pass: true`, with careful/control hashes. The priced chain is `phiViolated`/mycotoxin → `sample` grade (`crop-completion.ts:2230`, `drying.ts:830`) → `GRADE_DISCOUNTS['sample']=0.15` → `settledLotPriceCents` (`market-sale-paths.ts:215`) → cash (`markets.ts:838-910`).
 
-Source-verified penalty paths: PHI -> `sample` (0.15 haircut) at `crop-completion.ts:2230`; wet holding -> `sample` at sale (`markets-tool-sell-spot.ts:511-518,551-553`) -> same haircut; untraceability -> sale block (`registry-livestock-sales.ts:598-600`); residue failure -> 30,000c fine and hold (`lat.md/compliance-trade#Food safety`). Each is a state mutation with a cash or gate consequence.
-
-## What is broken or missing for an AI agent
-
-No seed-1 runtime comparison was executed, so no numeric penalty is claimed. The two "sample" routes collapse to the same price, so an agent cannot distinguish PHI breach from mold risk by price alone.
-
-## How to fix
-
-Add separate `phiViolated` and `mycotoxinSuspected` codes to the sale receipt and a seed-1 counterfactual asserting each penalty's cash delta.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **penalty costs real money.** Evidence is **committed-artifact** plus direct source chain; no fresh `--seed 1` probe was run. [committed-artifact + source-verified]

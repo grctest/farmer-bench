@@ -1,19 +1,22 @@
 # Stage 5 — Shelf life
 
-Verdict: **Partially functional** (one-time write-down is live; pre-expiry disclosure is missing).
+**Verdict:** Partially functional. The one-time Night haircut and spoilage flag are live, but the only alert fires after spoilage with no pre-expiry deadline or enabling tool (F10-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `advanceProcessingNight` has a live owner Night caller (`labor-system.ts:691`) (source-verified) |
-| Reachable | Pass | Batches persist with `producedYearIndex`/`producedDay`/`shelfLifeDays` (source-verified) |
-| Executed | Pass | `advanceProcessingNight` marks expired batches `spoiled` once and haircuts `lot.valueCents` by `SHELF_LIFE_SPOILAGE_SHARE` (source-verified) |
-| Effective | Pass | Balanced `debit losses / credit inventory` posting; `!batch.spoiled` guard prevents a second haircut (source-verified) |
-| Observable/recoverable | Partial | `valueAddedAlerts` fires only after spoilage, with no pre-expiry deadline or enabling tool (source-verified) |
-| Settled/durable | Pass | Spoilage flag persists; spoiled lots rejected by two sale outlets (source-verified) |
-| Repeatable/economical | Pass | `get_value_added_status` reports spoiled batches and finished lots (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Night expiry haircut | `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight:818` | source-verified | pass |
+| One-time guard | `advanceProcessingNight` filters `!batch.spoiled` and sets `spoiled:true` once (:825-886) | source-verified | pass |
+| Write-down ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` (losses/inventory, cash-neutral) | source-verified | pass |
+| Spoilage alert | `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts:1419` — only after `batch.spoiled`, no deadline/enablingTool | source-verified | **F10-03** |
+| Status read | `src/farmbench/tools/registry/value-added-processing.ts:91` (`get_value_added_status`) | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`advanceProcessingNight` (`engine/value-added-processing.ts:824`) filters `!batch.spoiled && now >= produced + shelfLifeDays`, posts one write-down and sets `spoiled: true`. `valueAddedAlerts` (`observe-alerts.ts:1413`) returns only a post-spoilage message once `spoiled > 0`; it carries no `enablingTool`. Two outlets add their own `EXPIRED_PRODUCT` check (`markets.ts:145`, `market-channels.ts:661`), but the specialty outlet does not (F10-01). Finding **F10-03 (Low)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed / reachable / executed:** Night pass has a live caller in the shared owner-only Night composer; handler reads persisted batch dates.
+- **Effective:** expired batch is haircut once, flagged `spoiled`, and a cash-neutral write-down posts; a second Night cannot double-haircut.
+- **Observable/recoverable:** spoiled goods remain observable via `get_value_added_status` and `valueAddedObservation`; **no pre-expiry alert exists**, so the selling window cannot be acted on in advance (F10-03).
+- **Settled/durable:** haircut reconciles inventory value with the ledger; invariants bound batches.
+- **Repeatable/economical:** repeat cycles work; spoilage enforcement at sale is defective at one outlet (F10-01).
+- **Finding link:** F10-03.

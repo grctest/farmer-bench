@@ -1,30 +1,32 @@
-# Stage 4 — Negotiation profile and round scheduling
+# Stage 4 — Negotiation profile and scheduling of rounds
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| neg-landlord-standard 5 rounds, 1%/1%, 35%, 8%, 14d | `src/farmbench/catalog/data/negotiation/profiles.json` | source-verified |
-| Profile chosen by profileId or counterpartyKind | `src/farmbench/tools/registry/advanced-systems.ts:316-325` | source-verified |
-| Relationship factor clamped 0.5..1.5 | `src/farmbench/engine/negotiation.ts:149-178` | source-verified |
-| Expiry at open + Night sweep | `src/farmbench/engine/negotiation.ts:296-300,494-514; src/farmbench/engine/financial-lifecycle.ts:211` | source-verified |
+| `neg-landlord-standard`: 5 rounds, 1%/1%, 35%, 8%, 14d | `src/farmbench/catalog/data/negotiation/profiles.json:35-47` | source-verified |
+| Profile lookup by id/kind | `src/farmbench/tools/registry/advanced-systems.ts:316-325` | source-verified |
+| Seeded session with expiry/rounds/reservation | `src/farmbench/engine/negotiation.ts:280-336` | source-verified |
+| Relationship factor bounded 0.5..1.5 | `src/farmbench/engine/negotiation.ts:149-178` | source-verified |
+| Expiry closes session; no reopen | `src/farmbench/engine/negotiation.ts:380-385,494-514`; `advanced-systems.ts:441-527` | source-verified |
 
 ## Complete trace
 
-- Tools: `open_negotiation`, `make_negotiation_offer`, `get_negotiation_status`, `settle_negotiated_sale`.
-- Each offer advances round=max+1; accepts at reservation, counters via `counterQuoteForRound`, refuses at max rounds (`negotiation.ts:386-469`).
-- Public status exposes maxRounds/expiry/offers/agreed price but redacts reservation (`advanced-systems-negotiation.ts:8-31`).
-- `negotiatedSalePriceWithinBand` caps settled price at 0.5x..2x engine mark (`negotiation.ts:110-127`).
+- `open_negotiation` resolves profile, builds session via `createNegotiationSession` persisting `expiresYearIndex/expiresDay`, `maxRounds`, hidden `reservationPriceCents`, `relationshipFactor`.
+- `make_negotiation_offer` → `submitNegotiationOffer` drives rounds, counters, accept/refuse/expire; caller fair price ignored (`:469-483,511-515`).
+- Night: `financial-lifecycle.ts:211` calls `expireNegotiationSessions`.
+- Observation: `get_negotiation_status` publishes expiry/rounds/score/factor (`advanced-systems-negotiation.ts:8-43`).
+- Recovery: fresh session only — LD-04.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Profile values match the prompt exactly (5/1/1/35/8/14).
-- A missed deadline is observable; no same-session reopen path (LD-04).
-- Autonomy is simulated with seeded hidden reservation and distinct ACCEPTED/COUNTERED/REFUSED/EXPIRED/INVALID codes.
+- Exact profile numbers match prompt — yes.
+- Each round handler-driven — yes. Expiry observable — yes. Missed deadline recoverable via public tool — no (LD-04).
+- Relationship weight shifts counter-quotes via `negotiationRelationshipFactor`.
 
 ## Findings raised here
 
-- LD-01 (High)
-- LD-04 (Medium)
+- LD-01 (High), LD-04 (Medium).

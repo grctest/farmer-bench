@@ -1,10 +1,17 @@
 # Booked versus realized
 
-Settled cash is capped by the graded market quote; a booked lot value cannot mint value above the quote.
+Checks that booked `valueCents` cannot be realized above the graded quote and that the haircut is self-describing.
 
-- **S** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`:205`) computes `gradeAdjustedMarketPriceCents` from the market quote and grade, then takes the **lower** of the lot's booked value per unit and the graded quote (`:266–270`); a sample grade cannot be upgraded by caller price (`markets.ts:850–856`).
-- **R** probe: `marketPriceCentsPerUnit:1000`, `grade:'sample'`, `valueCents:500000`, `quantity:100` → `priceCentsPerUnit:850`, `gradeAdjustedMarketPriceCents:850`, `grade:'sample'`, `source:'lot-value'`. The booked 5,000¢/unit value was reduced to the graded 850¢/unit payable price.
-- **S** `src/farmbench/engine/scoring.ts#scoreFarmRun` values held inventory from the same lot/quality state; a downgrade therefore removes both cash at sale and terminal NAV, not merely an observation field. `lat.md/scoring.md#NAV and outcomes` documents the dual basis.
-- **R** no full-season booked-vs-settled cash ledger comparison was run in this pass; the price-cap result is a direct helper probe, not a claimed season outcome.
+## Documented intent
+- `lat.md/marketing-channels.md#Unit-aware crop sale routing`, `lat.md/scoring.md#NAV and outcomes`: grade downgrade removes value from cash and NAV.
 
-Verdict: the booked/realized gap is explained by grade, moisture and quantity truth and favours the engine quote; finding SR-4 (Low): document the `source:'lot-value'` label so agents do not read it as "booked value paid".
+## Current source
+- `settledLotPriceCents` (`engine/market-sale-paths.ts:205–290`) returns `max(1, min(booked per-unit, gradeAdjustedMarketPriceCents))`, so a `sample` grade reduces cash. `[source-verified]`.
+- The result always reports `source: 'lot-value'` when a booked value exists, even when the grade-adjusted quote is the binding cap. `[source-verified]` (`:280`).
+
+## Finding
+- **SR-4 (still open, Low):** a capped price is labelled `source:'lot-value'`, hiding the applied grade haircut from the agent. `[source-verified]`.
+  - Earlier "booked-value mint path" claim: **not reproduced** — the price is capped. `[source-verified]`
+
+## Verdict
+Cash/NAV haircut: **pass**. Price disclosure: **minor gap**.

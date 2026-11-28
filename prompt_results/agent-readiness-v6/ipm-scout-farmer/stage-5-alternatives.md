@@ -1,45 +1,40 @@
-# Stage 5: Alternatives — IPM scout farmer
+# Stage 5 — Alternatives
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`release_beneficials` and `start_work_order operation=weed tool=weeder|hoe` with activation; target matching, persistence/expiry, spray disruption, costs and seedbank effects.
+`release_beneficials` and `start_work_order operation=weed tool=weeder|hoe` plus activation; target matching, persistence/expiry, spray disruption, crop/tool eligibility, labour/fuel/wear costs, seedbank effects.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `release_beneficials` in field-work/greenhouse groups; weed work orders via `createOperationWorkOrder` | source-verified |
-| Provider schema / fallback | `beneficialId`, `pestId`, `tool`, `attachmentId` registered | source-verified |
-| Dispatcher validation | `isBeneficialId`, `MAX_BENEFICIAL_RELEASES_PER_FIELD=6` | source-verified |
-| Handler | `engine/beneficials.ts#releaseBeneficials` (119) → input product purchase and field release | source-verified |
-| Engine mutation | `beneficialSuppression` (345) feeds `fieldPestQuality`; spray completion removes active releases (`crop-operations.ts:729-735`) | source-verified |
-| Scheduler / Night caller | `weedCompletionCharges` (`agronomy.ts:412`, caller at `:1616`) posts labour/fuel/wear once; `weedToolDecision` evaluates stage eligibility | source-verified |
-| Persisted state / invariants | Release expiry stored per field; bounded arrays | source-verified |
-| Observation / alert | Beneficial status exposed in `get_field_status` | source-verified |
-| Ledger / NAV / scoring | Non-chemical costs post once; seedbank mutation reaches yield/grade | source-verified |
+| Exposed | beneficial/weed-order tools registered once. | source-verified |
+| Reachable | requires eligible crop/tool and cash/hours. | source-verified |
+| Executed | release/completion mutate field state. | source-verified |
+| Effective | suppression/seedbank change; spray disruption applied. | source-verified |
+| Observable/recoverable | status reads show releases/expiry. | source-verified |
+| Settled/durable | costs posted once. | source-verified |
+| Repeatable/economical | duplicate completion billed once. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `release_beneficials`, `start_work_order operation=weed tool=weeder|hoe`.
+- **Handler:** `tools/registry/work-order-planning` / `registry-work-orders.ts#createOperationWorkOrder`.
+- **Engine mutation:** `beneficials.ts#releaseBeneficials` / `#beneficialSuppression`; `agronomy.ts#weedCompletionCharges:412`.
+- **Scheduler/Night caller:** `registry-work-order-activation.ts#activateOperationWorkOrder`.
+- **Persisted state/invariants:** unique order ids; bounded releases.
+- **Observation/alert:** field status.
+- **Ledger/NAV:** labour/fuel/wear posted once.
+- Exact symbols: src/farmbench/engine/beneficials.ts#releaseBeneficials / #beneficialSuppression; src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder; src/farmbench/engine/agronomy.ts#weedCompletionCharges:412.
 
 ## Positive path
-
-A target-matched beneficial release suppresses its pest until expiry, and a weeder/hoe completion charges real resources while reducing the seedbank.
+Release target-matched beneficials; assert suppression persists and expires.
 
 ## Negative / guard path
+Start a weed order with an ineligible tool; assert rejection and no charge.
 
-A non-target pest or ineligible weed stage is refused; a broad-spectrum spray ends active releases so chemical and biological control cannot be double-credited.
+## Findings raised in this stage
+None (weedCompletionCharges dedupe finding belongs to weed-program persona).
 
-## Exact source citations
-
-- `src/farmbench/engine/beneficials.ts#releaseBeneficials`, `#beneficialSuppression`, `#cropRelevantPestIds`
-- `src/farmbench/engine/agronomy.ts#weedCompletionCharges`
-- `src/farmbench/engine/application-constraints.ts#weedToolDecision`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

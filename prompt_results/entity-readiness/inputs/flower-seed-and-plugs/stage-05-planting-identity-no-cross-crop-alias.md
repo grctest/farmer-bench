@@ -1,33 +1,33 @@
-# Stage 5 — Planting identity: no cross-crop alias — `flower_seed_and_plugs`
+# Stage — Planting identity: no cross-crop alias (flower_seed_and_plugs)
 
-The alias worry is addressed in current source: a named lot is validated against `seed-<crop>`, so an oilseed `sunflower` lot cannot plant `sunflower_flowers` and vice versa.
+`requireSeedInventoryForPlantOrder` binds a lot to the requested crop; `isSeedProductId`, `refugeOrderGate` and `relicenseSeedLot` support the gate. No `SEED_BUSHEL_CROP` alias is extended to flower crops (their rates are seeds/ac). No silent cross-crop alias found.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `seedProductIdForCrop` = `seed-<crop>` | source-verified | PASS | input-market.ts:1255-1288 |
-| Named lot productId validated | source-verified | PASS | registry-work-order-planting.ts:905-916 |
-| Trait/licence chain gate | source-verified | PASS | varieties.ts:333-357; registry-work-order-planting.ts:874-903 |
-| `SEED_BUSHEL_CROP` alias not extended to flowers | source-verified | PASS | seed-populations.ts:89-98 (no flower rows) |
+| Plant gate | input-market.ts#requireSeedInventoryForPlantOrder (1297) | source-verified | present |
+| Identity gate | varieties.ts#seedLotPlantingEligibility (333) | source-verified | present |
+| Flower alias | SEED_BUSHEL_CROP has no flower rows (seed-populations.ts:89-98) | source-verified | correct |
+| Flower saved-seed rule | no flower branch in seedLotPlantingEligibility | source-verified | absent |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
-- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
-- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `plant_field` work order.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Guard checks available quantity + crop identity before booking.
+- **Engine mutation:** Stand created only with a matching lot.
+- **Scheduler/Night:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** No crop substituted by alias.
+- **Observation:** Enabling tool disclosed.
+- **Ledger/NAV:** Inventory consumed once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- F-04 (no flower-specific saved-seed rule).
 
-## Verdict
+## Evidence class note
 
-**Fully functional** — no silent cross-crop substitution path found.
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

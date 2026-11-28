@@ -1,9 +1,20 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** the observe tool is registered, routed, and callable from a fixed-seed run.
+**Lens audit stage** of the deadline-horizon-farmer operational loop. Verdict: PASS — observe tool exposed and callable..
 
-**Source-verified.** `src/farmbench/tools/registry/observe.ts#observeToolEntries` (line 301, `get_observation`) → `src/farmbench/tools/registry.ts` line 80 import / line 125 spread into `TOOL_REGISTRY`; dispatcher path is `src/farmbench/runner/dispatcher.ts#invokeTool` → `#invokeToolCore` (`lat.md/tools.md#Tool registry`, `#Dispatcher sessions`). Deadlines are a field of the observation (`src/farmbench/engine/observe.ts#Observation.deadlines`, line 2178).
+## What works
+- `get_observation` registered at `tools/registry/observe.ts#observeToolEntries` -> `tools/registry.ts#TOOL_REGISTRY`; `--seed 1` `get_observation` OK.
+- `get_upcoming_obligations` registered in `tools/registry/finance.ts` and documented in `lat.md/finance.md#Obligations, tax, and bankruptcy`.
 
-**Runtime-probed.** Direct `buildObservation(state, {seed:'1'})` at day 1 returned 6 deadlines: `lease_rent:lease-rent-home_place_40-0-1`, `filing:insurance_sales_closing`, `lender:review:0`, `filing:property_tax_installment_1`, `labour_filing:minimum_wage_report:0`, `insurance:rma:dec10_cutoff`. No dispatcher round was executed.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS (source-verified); dispatcher call NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/observe.ts#observeToolEntries`, `tools/registry/finance.ts` (849/899).
+- runtime-probed: `--seed 1` `get_observation` OK with a `deadlines` slice.
+
+## Stage verdict
+PASS — observe tool exposed and callable.

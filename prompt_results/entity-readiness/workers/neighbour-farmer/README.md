@@ -1,34 +1,33 @@
 # Neighbour farmer — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: partial in source (runtime unprobed). Economic result (separate): not established by source-only audit.
+**Overall verdict: Partially functional.** Technical support: Partially functional/strong — catalogue, standing terms, trade/complaint/donation and unified NPC queue are live; dynamic reputation keys and probe remain. Economic result: Not established — source-only; no fixed-seed 365-day run.
 
-Evidence classes: all material claims are **source-verified** (`file:line`) unless marked **committed-artifact** or **historical**. **runtime-probed: none.** No public-dispatcher probe, `bun test`, check chain or live model provider was run (no operator authorization); dispatcher success is **not runtime-probed**. Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity, role and reachability | Fully functional |
-| 2 | Best and worst relations and assignment of trades | Partially functional |
-| 3 | Standing as the gating credential, and reputation | Fully functional |
-| 4 | Shared capacity, elevator slots and fatigue of capacity | Partially functional |
-| 5 | Task assignment, review and delegation of trades | Partially functional |
-| 6 | Payroll analogue: prices, terms and settlement | Partially functional |
-| 7 | Safety, complaints and health of the relationship | Fully functional |
-| 8 | Performance, coaching and autonomy | Partially functional |
-| 9 | Specific duties: trade, lend/borrow and donation | Partially functional |
-| 10 | Interaction with the elevator, buyer and co-op | Partially functional |
-| 11 | Failure modes | Partially functional |
-| 12 | Economics, invariants and repeatability | Not verifiable beyond source |
-| 13 | Event-driven durability of the relationship | Partially functional |
+| 1 | Identity Role And Reachability | Functional |
+| 2 | Best And Worst Relations And Assignment Of Trades | Functional |
+| 3 | Standing As The Gating Credential And Reputation | Functional |
+| 4 | Shared Capacity Elevator Slots And Fatigue Of Capacity | Functional |
+| 5 | Task Assignment Review And Delegation Of Trades | Functional |
+| 6 | Payroll Analogue: Prices Terms And Settlement | Functional |
+| 7 | Safety Complaints And Health Of The Relationship | Functional |
+| 8 | Performance Coaching And Autonomy | Partially functional |
+| 9 | Specific Duties: Trade Lend Borrow And Donation | Functional |
+| 10 | Interaction With The Elevator Buyer And Co Op | Partially functional |
+| 11 | Failure Modes | Partially functional |
+| 12 | Economics Invariants And Repeatability | Not verifiable beyond source |
+| 13 | Event Driven Durability Of The Relationship | Partially functional |
 
 ## Supporting documents
-
-- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regressions.
-- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
+- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
+- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
 
 ## Top findings
 
-1. NF-01 (Medium) — Shared elevator slot contention is provisional rather than a fully modelled contest between player and NPC.
-1. NF-02 (Medium) — Standing-derived price/term bands are not fully enumerated in source; `communityTermsMultiplier` is a provisional multiplier.
-1. NF-03 (Low) — `sensitive_crop=false` for neighbour-hansen; drift relevance comes from farm kind and 0.8 km proximity, not a sensitive-crop flag.
+1. NF-04 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
+2. NF-01 (Low) — Shared elevator slots are no longer merely provisional: `unifiedElevatorQueueBu` and `unifiedQueueIdleCostCents` combine farm bookings with NPC arena slots and are consumed by a pu
+3. NF-02 (Low) — Standing-derived terms are now implemented and published rather than a bare provisional multiplier: `communityTermsMultiplier` is a bounded formula, exposed as `termsMultiplier` in

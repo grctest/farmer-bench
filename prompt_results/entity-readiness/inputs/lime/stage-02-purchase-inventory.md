@@ -1,21 +1,14 @@
-# Stage 02 — Purchase and inventory — lime
+# Stage 02 — Purchase and inventory (lime)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Purchase debits cash once, adds integer units, enforces lead time, rejected purchase posts nothing.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Cash debited once | source-verified | input-market.ts:764-800 (insufficient-funds gate), ledger posting in same function |
-| Integer units added to inventory | source-verified | input-market.ts:548-555, inventory lot creation |
-| Lead time / delivery ETA | source-verified | input-market.ts:576-583 (`leadDays`), tool description inputs.ts:145 |
-| Rejected purchase posts nothing | source-verified | all rejection returns use unchanged `state` |
+| Tool | `order_input` (`tools/registry/inputs.ts` 140) -> `placeInputOrder` (`input-market.ts`) | Pass |
+| Handler | catalog-derived price; ledger at order/delivery (362, 856, 1004); inventory lot at delivery (1027-1030) | Pass |
+| Idempotency | duplicate delivery-lot guard (999-1004) | Pass |
+| Schema | fallback `order_input` over-advertises generic keys | F-I4 |
 
-## Trace
+**Evidence matrix:** purchase [source-verified Pass]; ledger [source-verified Pass]; lot idempotency [source-verified Pass]; schema drift [source-verified F-I4].
 
-- `order_input` (inputs.ts:140-468) resolves catalog product + supplier, validates variety/seed-lot options (non-seed products reject seed-only args, :340-352), COD rating, then calls `placeInputOrder`.
-- `placeInputOrder` validates integer quantity (:548-555), supplier category (:557-567), stock/rationing (:600-683), derives price (:685-735), checks cash (:764-771) and returns `INSUFFICIENT_FUNDS` with no state change on failure.
-- Delivery is next-morning for `coop_standard`; inventory arrives on the delivery tick, and the tool reports `dueDay/dueYearIndex/etaTick`. A plant order before delivery cannot consume the lot.
-- `cancel_input_order` (inputs.ts:472-491) refunds from state-derived price; it is a distinct recovery path.
-
-No runtime probe.
+**Findings:** F-I4 (Low). **Regression:** + order -> one debit, delivery -> one lot; - duplicate/no cash -> no double posting.

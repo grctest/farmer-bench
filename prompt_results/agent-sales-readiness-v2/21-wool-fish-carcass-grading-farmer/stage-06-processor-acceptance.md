@@ -1,24 +1,27 @@
-# Stage 6: Processor acceptance
+# Stage — Processor acceptance
 
-**Auditor question.** Does rejection or yield dockage reduce cash?
+Audit lens: Lot grades and dressing yields set animal-product value; check which products and grading paths actually exist.
 
-## Design claim
+## What this stage checks
 
-A rejected or docked carcass load should not post a receivable.
+Does rejection or yield dockage reduce cash?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/livestock-processing.ts#processorDeliveryAcceptance` (`:738-778`) is called at `tools/registry/markets.ts:1294` and `tools/livestock/registry-livestock-depth.ts:563`; rejected loads return `DELIVERY_REJECTED` at `markets.ts:1301-1311` before the receivable (`:1396-1410`). Transport is now engine-derived via `processorTransportSettlement` (`:1319-1329`) with `transport`/`transportCondition` listed as ignored args (`:1350-1362`) — the previously caller-controlled uplift is closed.
+`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`; `tools/registry/markets.ts:1288-1345`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`.
 
-Source-verified caller chain only; no processor delivery occurred in the seed-1 crop-only year.
+## Verified result
 
-## Verdict
+WORKS — rejection returns `DELIVERY_REJECTED` before any receivable; accepted loads settle through transport and standing multipliers.
 
-**WORKS — rejection fails closed and accepted payouts post receivables. Note `processorDeliveryAcceptance.priceMultiplier` is reported in the response but not applied; welfare reaches cash through `processorTransportSettlement` and buyer standing, and weight penalty is zero on accepted loads.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Remove or apply the redundant `priceMultiplier` in `send_to_processing` so there is one welfare-price authority; add an exploit test that argument-only transport cannot lift cash.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

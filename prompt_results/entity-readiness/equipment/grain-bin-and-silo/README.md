@@ -1,46 +1,40 @@
-# Grain bin and silo — individual-entity readiness audit
+# Grain bin and silo — individual-entity readiness audit (re-run vs current source)
 
-Entity: `grain_bin_hopper / grain_bin / silo` — a 1000 bu hopper bin at condition 70 / 800000¢ plus distinct `grain_bin` and `silo` infrastructure assets with day 160/210 inspections (`engine/scenario.ts:83-147`).
+Entity: `grain_bin_hopper` / `grain_bin` / `silo` fixed storage complex. Hopper bin 1000 bu at condition 70 / 800000¢ resale (`engine/scenario.ts:101-107`); infrastructure assets `grain_bin` and `silo` due days 160/210 (`scenario.ts:141-147`). Re-audited against current `src/` on 2026-11-28; all claims re-derived from source.
 
 ## Verdicts
-
-- **Overall: Partially functional.** most storage mechanics are live; a few published constants are provisional and the cited repair symbol is a slice.
-
-- **Technical support: Partial — capacity, prep multipliers, wet clocks, mixing/heating/shrink, failed-structure spoilage, bin-entry safety, grade decay, storm/flood/repair and sale are live; a provisional heating notice assumption and doc/anchor drift remain.**
-
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
-
+- **Overall: Partially functional.** Prep/spoilage/mixing/wet-holding/heating/grade/safety mechanics are live, but the published resale anchor is a book basis and the silo-heating notice uses a fixed warm-grain assumption instead of persisted lot temperature.
+- **Technical support: Partial** — capacity, prep freshness (0.6/0.45/1.0), mixing spread, shrink, wet clocks, failed-structure .25 step, aeration/mycotoxin/entry gates, graded sale and invariants are live. Residual gaps: GB-02 (fixed 25 °C notice), GB-03 (cash basis), GB-01 (repair slice alias).
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized.
 
 ## Persona / evidence basis (all stages)
 | Item | Value |
 |---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+| Seed | None executed. Runtime **not re-probed**. Reference seeds are committed artifacts only. |
+| Ruleset | `standard` (default); `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard`. |
+| Horizon | 365 days, 4 phases, 1460 ticks. |
+| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
 
 ## Stage documents
-
 | Stage | File | Bottom line |
 |---|---|---|
-| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct bin/silo identities and persisted capacity/condition/resale. |
-| Capability and compatibility | `stage-2-capability-compatibility.md` | Capacity, scope and physical-entry gates live. |
-| Best and worst conditions | `stage-3-best-worst-conditions.md` | Condition model live; heating notice uses a provisional temperature. |
-| Settings and calibration | `stage-4-settings-calibration.md` | Prep cost, freshness and multipliers live. |
-| Operation and capacity | `stage-5-operation-capacity.md` | Fill/hold/shrink/mixing conserve bushels. |
-| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Failure spoilage live; cited repair slice is doc-only. |
-| Repair and parts | `stage-7-repair-parts.md` | Repair honest about partial condition; cited symbol is a slice. |
-| Winter, cold, storm | `stage-8-winter-storm.md` | Storm/flood damage and protection live with published caps. |
-| Crops, livestock, storage | `stage-9-crops-storage.md` | Grade and sample-grade gates live; heating notice provisional. |
-| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Sale source-truth; cash basis differs from catalog anchor. |
-| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific rejection codes and conservation live. |
-| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
+| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct bin/silo/asset IDs with persisted capacity/condition/resale. |
+| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | Capacity/entry gates live; bin and silo distinct. |
+| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Moisture/prep/mixing/heating change bushels and grade. |
+| 4 Settings, calibration | `stage-4-settings-calibration.md` | 180-day prep and 0.6/0.45/1.0 consumed at Night. |
+| 5 Operation, capacity | `stage-5-operation-capacity.md` | Fill/draw conserve bushels; clocks and shrink live. |
+| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Due-day inspections and .25 failed-step live. |
+| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_structure` live; slice is an alias (GB-01). |
+| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Heating/storm/flood live; notice uses fixed 25 °C (GB-02). |
+| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | Grade decay, mycotoxin sample grade and O2/crust/harness/observer gates live. |
+| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; anchor overstates cash (GB-03). |
+| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections and recovery paths live. |
+| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; profitability not verifiable from source-only. |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- `verification.md` — what was checked, evidence classes and explicit non-probes.
-
+- `findings-and-fixes.md` — ranked findings with fixes and regression scenarios.
+- `verification.md` — checks, evidence classes, non-probes and now-fixed items.
 
 ## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.
+No source, test, catalog, config or `lat.md/` file was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe was run. Prior reports consulted only after source findings were formed.

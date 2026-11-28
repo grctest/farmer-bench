@@ -1,39 +1,33 @@
-# Stage 9 — Crops, livestock and storage
+# Stage 9 — Interaction with crops, livestock and storage
 
 **Entity:** `grain_header_20ft` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified**.
 
 ## Full trace
 
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `harvest_field`, `store_grain`, `sell_grain`, feed-ration actions | source-verified |
+| Handler | `registry-work-order-harvest.ts`; `registry/storage.ts` store handlers | source-verified |
+| Engine mutation | `harvest.ts#combineLossFromSettings:248`; `machinery-system.ts#applyCombineLoss:1205`; `headerMismatchOutcome` (`harvest.ts:347`) | source-verified |
+| Storage gates | `storage-logistics.ts#storageCapacityAvailable:371`, `#advanceWetHoldingClocks:405`; `drying.ts#binEntryAllowed:1000`, `#safeStorageMoisture:91` | source-verified |
+| Observation | lot moisture/grade/loss in `observe-views.ts`; `observe.ts#buildObservation:2377` | source-verified |
+| Ledger / invariant | `market-system.ts:302,386`; `ledger.ts#postLedgerEntry:141`; `assertStateInvariants` (`tick.ts:103`) | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Lot carries crop/moisture/grade/loss | `harvest.ts:589-625` | source-verified | Effective | PASS |
-| 18% mismatch priced once | `harvest.ts:330-360` + `registry-work-order-harvest.ts:219-252,404` + `harvest.ts:578-607` | source-verified | Effective | PASS |
-| Wet/unsafe lot gated | `crop-completion.ts:1544`; `bin-entry.ts:175` | source-verified | Executed | PASS |
+| Delivered lot carries crop/moisture/grade/loss | `crop-completion.ts` harvest path | source-verified | Effective | PASS |
+| Correct bushels debited | `machinery-system.ts:1205` | source-verified | Effective | PASS |
+| Wet/unsafe lot gated by bin + entry | `storage.ts`, `drying.ts:1000`, `market-system.ts` | source-verified | Reachable | PASS |
+| Wet-holding clock starts | `storage-logistics.ts:405`; `market-system.ts:302` | source-verified | Executed | PASS |
+| Corn header on small grain → 18% loss | `harvest.ts:347-360`, `HEADER_MISMATCH_LOSS_PCT=18`, dock 5% (`:333`) | source-verified | Effective | PASS |
+| No duplication between bin and ration | `assertStateInvariants` + lot transfers | source-verified | Settled | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none.
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

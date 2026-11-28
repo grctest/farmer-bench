@@ -1,34 +1,21 @@
-# Stage 2 — Release action and cost / Enrolment and eligibility: Partially functional
+# Stage 2 — Release action and cost (`lacewing`)
 
-Scope: single entity audit of `lacewing`. `lacewing` — Green lacewings, efficacy 0.30, costCentsPerAcre 2200, persistenceDays 35, targets `soybean_aphid` + `corn_rootworm` (beneficials.ts:33-40) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Partially functional.** The cash charge, cap and dated release are live; the advertised persisted-lot purchase path is not reachable from the public tool.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Single registry entry, phase M/A/E, field_work | field-work.ts:1205-1257; no duplicate in TOOL_REGISTRY | source-verified | Exposed | PASS |
-| Schema admits field/beneficial aliases | registry.ts:339-342 REQUIRED_TOOL_ARGS | source-verified | Exposed | PASS |
-| Charges advertised fixed price | beneficials.ts:157-160 costCentsPerAcre x field.acres | source-verified | Executed | FAIL — BEN-01 |
-| Charges from persisted input lot | field-work.ts:1225-1230 no options; no beneficial product in catalog | source-verified | Executed | FAIL — BEN-02 |
-| Six-release cap enforced, no cash on reject | beneficials.ts:137-143, 161-163; handler returns unchanged state | source-verified | Executed | PASS |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Tool exposed once, admitted schema | `field-work.ts:1294-1316`, `registry.ts:339-342` | source-verified | `release_beneficials`, domain `field_work`, phase `M/A/E`; schema groups `fieldId/field_id`, `beneficialId/beneficial_id` only |
+| Cost charged | `beneficials.ts:157-163,174-186` | source-verified | `Math.round(field.acres × 2200)` → `88,000¢` on 40-acre opening field; ledger debit `crop_protection`/credit `cash`; cash recomputed from ledger |
+| Dated release, 35-day window | `beneficials.ts:167-173` | source-verified | `untilDay = min(365, day+35)`, unique id via `uniqueBeneficialReleaseId` |
+| Six-release cap | `beneficials.ts:137-143` | source-verified | active-only count; `RECORD_CAP_EXCEEDED` |
+| Persisted input lot | `beneficials.ts:105-111,144-156,187,209-218` | source-verified | `options.lotId` supported in engine; **handler passes no options** (`field-work.ts:1311-1316`) |
+| Purchasable lot | `catalog/data/products/*.json` | source-verified | no `beneficial:*` product row exists (directory-wide grep) |
+| Rejection posts nothing | `beneficials.ts:130-163` | source-verified | all guards return before ledger/inventory writes |
 
 ## Complete trace
 
-- **Public tool / action & schema:** `release_beneficials` (action `release_beneficials`, domain `field_work`, phase `M/A/E`); closed schema with required alternatives `fieldId|field_id`, `beneficialId|beneficial_id` (field-work.ts:1205-1213; registry.ts:339-342). No `lotId` alias.
-- **Registration & availability predicate:** One registry entry in `field-work.ts`; `providerVisibleTools` (registry.ts:736-738) includes it (no placeholder); `availableToolsForState` (714-733) filters phase/domain/prerequisites only.
-- **Handler:** field-work.ts:1214-1255 — validates id via `isBeneficialId`, calls `releaseBeneficials(state, fieldId, beneficialId, state.clock)` with no options, returns cost + suppression or the domain code.
-- **Engine mutation:** beneficials.ts:119-206 — crop gate 133-136, active cap 137-143, lot 144-156, per-acre cost 157-163, dated release 167-173 (`lacewing` persistence 35 days), ledger 174-186, state write 188-204.
-- **Scheduler / Night caller:** No beneficial-specific system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43); release is synchronous at the handler. Harvest settlement consumes suppression via agronomy.ts:1141-1183.
-- **Persisted state & invariants:** `FieldState.beneficials` (field-state.ts:221, 287-293); `invariants-extra.ts:404-420` enforces active cap <= 6 and globally unique ids. `runTick` (tick.ts:80-106) does not prune releases.
-- **Observation / alert:** `activeBeneficialReleaseView` (beneficials.ts:235-264) via `fieldDecisionProjection` (observe-alerts.ts:2073) into `buildObservation` (observe.ts:2473); opportunity at profit-opportunities.ts:115-117. `scout_field` itself omits releases.
-- **Ledger / NAV settlement:** Costs post as debit `crop_protection` / credit `cash` (beneficials.ts:174-186); cash recomputed from ledger (200-203). Yield/quality effect flows through `fieldPestQuality` into harvest settlement (agronomy.ts:587-588, 1141-1183).
-- **Exact source symbols:** beneficials.ts#BENEFICIAL_PROFILES, #MAX_BENEFICIAL_RELEASES_PER_FIELD, #MIN_SUPPRESSION (private), #releaseBeneficials, #beneficialSuppression, #cropRelevantBeneficialSuppression, #beneficialFieldFactor, #activeBeneficialReleaseView, #beneficialProvenanceId; agronomy.ts#fieldPestSuppression, #fieldPestQuality; field-work.ts#release_beneficials, #scout_field; tick.ts#runTick; observe.ts#buildObservation; invariants-extra.ts beneficial-release block.
-- **Evidence class:** All rows source-verified by direct read; no runtime probe was executed.
+`TOOL_REGISTRY` → `invokeTool` → `release_beneficials.invoke` (`field-work.ts:1300`) → `stringArgAny` field/beneficial id → `releaseBeneficials(state, fieldId, beneficialId, state.clock)` **without `options`** → guards → `postLedgerEntry` → `consumeBeneficialLot(no-op)` → `fields[fieldIndex].beneficials = [...active, release]` → returned state. Scheduler/Night: none for the release itself. Observation: result returns `costCents` and `suppression` but **not** `releaseId` (BEN-09). No runtime probe; charge figure is source-derived arithmetic, not a posted transaction.
 
-## Findings implicated at this stage
-
-BEN-01, BEN-02. Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+**Findings:** BEN-02 (High), BEN-01 (Low, reclassified), BEN-09 (Low).

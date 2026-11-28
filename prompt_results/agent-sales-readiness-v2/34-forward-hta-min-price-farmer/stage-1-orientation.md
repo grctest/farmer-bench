@@ -1,11 +1,11 @@
 # Stage 1 — Orientation
 
-**Status: works via contract reads, not a dedicated observation slice.**
+Design intent: `marketing-channels#Forward contracts and collections` requires the four variants and their fee bands to be discoverable before signing.
 
-`buildObservation` (`src/farmbench/engine/observe.ts:2280`) publishes `marketPositions` for futures/options (`engine/observe-views.ts:684-699`) but not an explicit forward-offer/variant slice. The agent can read contract state through `get_market_standing` (`tools/registry/market-channels.ts:311-330`, which shows `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales`) and through the sign/price tools' results. `signForwardContract` returns the stored contract with the resolved `type` and `pricingVariant`, `appliedBasisCentsPerUnit` or `appliedFloorCentsPerUnit` and `minPriceFeeBps` (`engine/marketing-contracts.ts:676-692`).
+**Status: works via contract reads; partially resolved. (source-verified)**
 
-Live offers are engine-derived: `forwardOfferPriceCents` (`marketing-contracts.ts:382-395`) prices from the market spot plus `FORWARD_PREMIUM_BPS`; `signForwardContract` uses `marketPrice(market, crop) || input.basePriceCentsPerUnit` (`:520-523`), so a caller base price is only a no-market fallback.
+`buildObservation` (`src/farmbench/engine/observe.ts`) publishes futures/options positions (`engine/observe-views.ts`) but no explicit forward-variant slice. However two agent-facing reads now cover most of the need: `get_market_offers` (`tools/registry/observe.ts:1549`) returns per-crop `spotPriceCents`, `forwardPriceCents`, buyer channels and `deliverySlotsByBuyer`; `get_contract_terms` (`tools/registry/quotes.ts:642`) exposes open contracts with `feeBands: contractFeeBandMenu()`, `spotCents`, `offerCents` and enabling tools. `signForwardContract` also returns the stored contract with `pricingVariant`, `appliedBasisCentsPerUnit`/`appliedFloorCentsPerUnit` and `minPriceFeeBps` (`engine/marketing-contracts.ts:676-692`). Live offers are engine-derived (`forwardOfferPriceCents` `:382-395`; `marketPrice || basePrice` `:520-523` means caller base is only a no-market fallback).
 
-**Finding (low, source-verified):** an agent cannot discover all four variants and their fee bands from `buildObservation`; it must know the tool schema and call `sign_marketing_contract`. Fix: add a `forwardOffers` slice to observation with `type`, `offerPriceCentsPerUnit`, `feeBps` and `enablingTool:'sign_marketing_contract'` for each eligible crop.
+**Finding (low, source-verified; partially resolved):** `buildObservation` still has no `forwardOffers` slice; the agent must know the read tools. Fix: add a small `forwardOffers` observation slice with `type`, `offerPriceCentsPerUnit`, `feeBps` and `enablingTool:'sign_marketing_contract'`, citing the existing reads.
 
-Live-caller chain: `signForwardContract` (`:398`) → tool result (`:676-692`) → `get_market_standing` (`market-channels.ts:311`). Source-verified, not runtime-probed.
+Live chain: `get_market_offers` (`observe.ts:1549`) / `get_contract_terms` (`quotes.ts:642`) → `signForwardContract` (`marketing-contracts.ts:398`).

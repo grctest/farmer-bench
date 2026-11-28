@@ -1,26 +1,21 @@
 # Evidence parity
 
-**Verdict: GUARDED.** Evidence completeness requires a publishable report with at least nine gate results, and verifiers recompute commitments/roots rather than trusting submitted flags.
+**Docs:** `lat.md/validity-evidence.md#Coverage and methodology`, `lat.md/remediation-state.md#Publication and validity`. **Source:** `validity/evidence.ts#validityEvidenceComplete:90`, `validity/gates.ts:167,189`, `validity/publish-gate.ts:51-54`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-The prompt expects "published evidence must match the recomputed gates exactly." [[lat.md/design-decisions.md#Evidence over claims]]: "Every evidence section is optional and a missing one fails closed with `pass: false`." [[lat.md/validity-evidence.md#Automated evidence assembly]]: `validityEvidenceComplete` requires a publishable report with at least nine gate results.
+Published evidence must match the recomputed gates exactly and include a minimum gate set.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/validity/evidence.ts:81-87` `validityEvidenceComplete(evidence, verifiers)` calls `validityReleaseReport` and requires `report.publishable && report.results.length >= 9`.
-- `:89-97` `missingEvidenceSections` names every failing gate id.
-- `src/farmbench/validity/gates.ts:250-256` `validityReleaseReport` recomputes all gates and sets `publishable = results.every(pass)`; each `ValidityGateResult` carries its own evidence string.
-- `src/farmbench/validity/gates.ts:92-99` optional verifier hooks are recomputation functions; `:302` compares the recomputed seed-set hash to the committed one, `:390` checks the archive verifier's root hash.
-- `src/farmbench/validity/production-verifiers.ts#productionVerifiersSatisfied` adds a second check that each recomputed archive root equals the claimed root ([[lat.md/remediation-state.md#Publication and validity]]).
-- **Stale path in the prompt:** `src/farmbench/validity-evidence.md` does not exist; the document is `lat.md/validity-evidence.md`. Source authority is `src/farmbench/validity/evidence.ts#validityEvidenceComplete` at `:81`.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Completeness check | `validityEvidenceComplete` requires a publishable report with ≥9 gate results (`evidence.ts:90-95`) `S` | guarded |
+| Dropped evidence section | `missingEvidenceSections` names failing gates (`evidence.ts:97+`) `S` | guarded |
+| Publication uses it | `evaluatePublicationGate` ANDs `evidenceComplete` into `allowed` (`publish-gate.ts:51-55`) `S` | guarded |
+| Type-level optionality | `ValidityEvidence.v10` is still optional (`gates.ts:167`) and the docstring still says "plus V10 when ranking evidence is supplied" (`:189`) — **F-2 (Low)** | note |
+| Citation | Prompt cites `src/farmbench/validity-evidence.md`, which does not exist; authority is `lat.md/validity-evidence.md` + `validity/evidence.ts` — **F-3 (Low)** | note |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- An evidence object missing a section produces a failing gate with an explicit id via `missingEvidenceSections`; `validityEvidenceComplete` returns false.
-- A submitted `checksumValid:true` flag without a verifier does not pass V3 — the verifier's returned `rootHash` is recomputed and compared.
-- No state mutation; all results are typed report objects.
-
-## Assessment
-
-Pass for parity. The only finding is the stale citation (OL-4), recorded in [findings-and-fixes.md](findings-and-fixes.md).
+**HELD** on runtime enforcement; two Low findings F-2 and F-3.

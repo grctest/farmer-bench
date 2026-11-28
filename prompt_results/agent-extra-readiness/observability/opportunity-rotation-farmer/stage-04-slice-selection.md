@@ -1,9 +1,20 @@
 # Stage 4 — Slice selection
 
-**Claim under test:** is the visible list a fixed leading slice that never rotates, or does it change with active domains?
+**Lens audit stage** of the opportunity-rotation-farmer operational loop. Verdict: PASS — slice rotates with relevance; not a fixed leading slice..
 
-**Source-verified.** `src/farmbench/engine/observe.ts#selectObservedOpportunities` (lines 608–625) takes a leading slice: persona-critical ids (`PERSONA_CRITICAL_OPPORTUNITY_IDS`, reserved slots = 1 at line 77) first, then `rest.slice(0, MAX_OBSERVED_OPPORTUNITIES - reserved)` with `MAX_OBSERVED_OPPORTUNITIES = 8` (line 58). The slice is recomputed each round from the freshly sorted list, so it *does* rotate as relevance changes — but it is still a leading cut, so a newly active domain whose lever scores below the top 7 (minus the reserved slot) never surfaces.
+## What works
+- `selectObservedOpportunities` (`observe.ts` 618–635) reserves one persona-critical slot (`PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1`, line 87) and fills the rest from the relevance-ordered list.
+- `src/farmbench/engine/observe.ts#MAX_OBSERVED_OPPORTUNITIES = 8` (line 68).
 
-**Runtime-probed.** Opening order from `selectObservedOpportunities` put `sell_cull` first (the reserved persona-critical lever) even though raw `visibleProfitOpportunities` ranked it 7th, followed by `poultry`, `crop`, `livestock_processing`, `herd`, `health`, `bootstrap_herd`, `soil_test`. Pivot with a pond: the 8th slot became `pond` instead of `soil_test`. The leading cut therefore rotated.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PARTIAL — rotation works for strong newly active domains; low-relevance ones remain crowd-out-prone. Finding F2.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/observe.ts#selectObservedOpportunities`, `#MAX_OBSERVED_OPPORTUNITIES`, `#PERSONA_CRITICAL_OPPORTUNITY_IDS`.
+- runtime-probed: opening slice ids `sell_cull,poultry,crop,livestock_processing,herd,health,bootstrap_herd,soil_test`; later `tax` replaces a lower-relevance entry.
+
+## Stage verdict
+PASS — slice rotates with relevance; not a fixed leading slice.

@@ -1,16 +1,20 @@
-# Stage 1: Orientation
+# Stage 1: Orientation — The florist-direct-bunch farmer
 
-Status: **Lots, grades, standing, capacity, labour and certification are exposed.**
+**Stage verdict: works-with-gap.** Lots, grades, standing, daily capacity, labour and certification gate are all exposed before a sale; the premium readout is the catalog headline, not the settled premium.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md#Marketing channels#Direct channels` describes headline premiums, capacity, labour and standing; `lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance` describes channel loading; `lat.md/community-welfare.md#Community and welfare#Counterparty reputation` describes standing effects.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `get_market_channels` lists `florist_direct` with `crop_ids:["cut_flowers","sunflower_flowers"]`, `capacity_unit:"bunch"`, `daily_capacity_units:2400`, `accepted_grades:["florist_a","florist_b","florist_c"]`, `labour_minutes_per_unit:2`, `effectivePremiumPct:18`, `remainingCapacity:2400`, `enablingTool:"sell_direct"`.
+- **runtime-probed:** fresh seed-1 observation has no florist sales slice; after a sale, buyer standing for `florist_direct` moved 50 -> 51 with `lastReason:"sale settled"`.
+- **source-verified:** `src/farmbench/tools/registry/quotes.ts:320-335` computes `effectivePremiumPct = catalog premium + defaults`, so the readout is not the standing-scaled premium used at settlement (F-01).
 
-## What the source shows
-- `src/farmbench/engine/observe-views.ts:466,499-506` publishes flower grade, vase life and bunch unit; `get_market_channels` (`src/farmbench/tools/registry/quotes.ts:281-350`) publishes premium, daily capacity, `saleUnit`, `accepted_grades` via catalog spread, `soldToday`, `remainingCapacity`, certification gate and enabling tool.
-- Defect: `quotes.ts:335` `effectivePremiumPct` = catalog premium + defaults, not the standing-scaled settlement premium. Verdict: **works with drift** (F-01).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59b.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0 at read; standing 50 -> 51 after the sale
+- Source symbols inspected: `src/farmbench/tools/registry/quotes.ts#get_market_channels`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/catalog/data/markets/markets.json#florist_direct`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

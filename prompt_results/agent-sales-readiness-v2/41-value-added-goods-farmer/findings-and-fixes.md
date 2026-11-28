@@ -1,63 +1,38 @@
-# Findings and fixes — the value added goods farmer
+# Findings and fixes — the value added goods farmer (re-run)
 
-Severity is relative to the narrow lens of this audit (not whole-farm profitability). Every row is either a source-verified file/symbol caller chain or an artifact-verified reference-year gap; no runtime result is claimed.
+Severity is relative to the finished-good sale lens. Evidence labels: **source-verified**, **runtime-probed** (seed-1 `farmbench play`), **committed-artifact** (`scripted-year-baseline.json` / `scripted.ts`). EIO is resolved; the "advisory price helper" suspicion is resolved.
 
-## Ranked findings
+## Ranked findings (5 open)
 
 | ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| F-01 | MEDIUM | Graded spoiled lots report `RESIDUE_REJECTED` instead of `EXPIRED_PRODUCT` | value-added-processing.ts:332-339; markets.ts:171-179 |
-| F-02 | MEDIUM | No seed-1 artifact for finished-good sale or spoilage rejection | scripted-year-baseline.json; scripted.ts |
-| F-03 | MEDIUM | Requested in-date vs expired probe blocked (EIO) | README Probe note |
-| F-04 | LOW | `sellFinishedGoodLot` is a private helper, not a dispatcher tool | markets.ts:111,654-696 |
-| F-05 | LOW | Remaining shelf-life days not observable | observe-views.ts:3382-3422; value-added-processing.ts:824-836 |
-| F-06 | LOW | All published line prices are provisional estimate/low | value-added-processing.ts:37-42 |
-| F-07 | INFO | Caller prices rejected; spoilage posting is cash-neutral | markets.ts:691-699; value-added-processing.ts:839-869 |
+| F-01 | MEDIUM | Graded spoiled lots report `RESIDUE_REJECTED` instead of `EXPIRED_PRODUCT` | source-verified: `value-added-processing.ts:332-340`; `markets.ts:171-179` |
+| F-02 | MEDIUM | No seed-1 artifact for finished-good sale or spoilage rejection | committed-artifact: 12 scenarios, none value-added |
+| F-03 | LOW | Finished-lot `daysRemaining` not in observation | source-verified: `observe-views.ts:3456-3477` (graded only) |
+| F-04 | LOW | Batch dedup now blocks reprocessing a source lot after full sale | source-verified: `value-added-processing.ts:592-596` (recently changed) |
+| F-05 | LOW | Published line prices are estimate/low provenance | source-verified: `value-added-processing.ts:37-42` |
 
 ## Detailed fixes
 
 ### F-01 (MEDIUM) — Wrong rejection code for graded spoilage
-
-**Evidence:** `gradedLotSaleGate` returns `EXPIRED_PRODUCT` (`value-added-processing.ts:332-339`) but `markets.ts:171-179` maps any non-withdrawal block to `RESIDUE_REJECTED`.
-
-**Fix:** Preserve `EXPIRED_PRODUCT` in the mapping; add a test asserting the code for a `gradedSpoiled` lot.
+`gradedLotSaleGate` returns `EXPIRED_PRODUCT` (`value-added-processing.ts:338-340`), but `markets.ts:171-179` maps any non-withdrawal block to `RESIDUE_REJECTED`. **Fix:** preserve `EXPIRED_PRODUCT` in the mapping and add a test for a `gradedSpoiled` lot. Note batch-spoiled lots already return `EXPIRED_PRODUCT` correctly at `markets.ts:144-148`.
 
 ### F-02 (MEDIUM) — No reference-year finished-good scenario
+**Fix:** add `value_added_sale` that installs a line, processes/sells in date, asserts catalog-price cash, and asserts `EXPIRED_PRODUCT` with zero cash on an aged lot.
 
-**Evidence:** None of the 12 baseline scenarios sells a processed good and `scripted.ts` has no such path.
+### F-03 (LOW) — Shelf-life headroom not observable
+Graded lots expose `ageDays`/`shelfLifeDays`, but no finished-lot read reports `daysRemaining`. **Fix:** add a slice from `valueAdded.batches` output lots.
 
-**Fix:** Add `value_added_sale` that runs a line, sells in date and asserts `EXPIRED_PRODUCT` with zero cash on an aged lot.
+### F-04 (LOW) — Recently tightened batch dedup
+`processValueAddedBatch` now blocks `sourceLotId` repeats even when the prior output lot is fully sold (`value-added-processing.ts:592-596`). **Fix:** allow a new batch when the prior output lot quantity is zero; keep `DUPLICATE_BATCH` while output remains.
 
-### F-03 (MEDIUM) — Runtime probe unavailable
+### F-05 (LOW) — Provisional price register
+`PROCESSING_LINES` prices are documented estimate/low. **Fix:** calibrate against a documented source or disclose uncertainty in the tool description.
 
-**Evidence:** CLI EIO attempts aborted before any tool call.
+## Resolved / notes
 
-**Fix:** Re-run on a clean mount and record cash/inventory deltas for both lots.
-
-### F-04 (LOW) — Cited sale tool name is stale
-
-**Evidence:** `sellFinishedGoodLot` (`markets.ts:111`) is private; `sell_product` (`:654`) is the public tool.
-
-**Fix:** Expose a named tool or correct prompt/docs to `sell_product`.
-
-### F-05 (LOW) — Shelf-life headroom not observable
-
-**Evidence:** Observation slice reports processed kg but no days remaining (`observe-views.ts:3382-3422`).
-
-**Fix:** Add a finished-lot read with `daysRemaining` derived from the batch clock.
-
-### F-06 (LOW) — Provisional price register
-
-**Evidence:** `PROCESSING_LINES` prices are documented as provisional estimate/low (`value-added-processing.ts:37-42`).
-
-**Fix:** Calibrate against a documented source or expose the uncertainty in the tool description.
-
-### F-07 (INFO) — No runtime claim
-
-**Evidence:** Caller-price rejection and the cash-neutral write-down are source-verified only.
-
-**Fix:** Confirm via the seed-1 probe in F-03.
-
----
+- **Prior F-03 (EIO probe blocked) — RESOLVED, runtime-probed:** seed-1 play works; `get_value_added_status` returned all nine line profiles and `sell_product` is reachable.
+- **"Price helper / PROCESSING_LINES advisory-only" suspicion — RESOLVED, source-verified:** live callers at `markets.ts:125,669`, `market-channels.ts:384`, `tools/registry/value-added-processing.ts:109`.
+- **Cited `sellFinishedGoodLot` name — partially resolved:** it is a private helper behind the public `sell_product` tool (stage 4).
 
 Back to [README](README.md)

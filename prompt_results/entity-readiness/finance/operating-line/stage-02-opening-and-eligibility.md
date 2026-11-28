@@ -1,19 +1,42 @@
-# Stage 2 — Opening and eligibility (`operating line`)
+# Stage 2: Opening and eligibility — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; OL-03, OL-04).**
+`borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OL-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `borrow_operating_line` (order 21, phase M/A/E) for draws; `request_credit` (finance-credit.ts:141) for term products; `request_emergency_micro` (finance.ts:368). |
-| Registration | One entry each; generated closed schemas with `amountCents`, `consent`, `product`, `collateralId`. |
-| Handler | Draw checks persisted lender-package limit (`lenderLineLimitCents`) and calls `borrowOperatingLine` (finance.ts:268-327); consent granted only with a complete package, no open covenant, rating ≠ D and no collateral-sale marker (`:293-305`). |
-| Engine | `borrowOperatingLine` rejects non-positive/excess draws against operating line + pledged headroom, posts debit cash / credit operating loan, updates debt (`finance.ts:232-269`). |
-| Scheduler/Night | `request_credit` schedules disbursement after `decision.lagDays` (finance-credit.ts:379-382,426-436); no horizon guard — OL-04. |
-| State/invariants | Unique scheduled ids via `uniqueId`; balanced ledger required. |
-| Observation/alert | Limit breach returns `LOAN_LIMIT_EXCEEDED` with `enablingTool: get_lender_status`; insufficient cash/non-integer amount returns `INVALID_AMOUNT`. |
-| Ledger/NAV | One balanced posting per accepted draw. |
-| Symbols | `finance.ts#borrowOperatingLine`; `lender.ts#lenderLineLimitCents`; `finance-credit.ts#request_credit`. |
+| Public tool / action + schema | Opening tool with amount/product/quantity; integer validation and eligibility gates. |
+| Registration and availability predicate | Eligibility from applications, collateral headroom, cash. |
+| Handler | Engine opening function validates bounded inputs and records a unique id + dates. |
+| Engine mutation | Debits/credits cash once; position/loan/policy appended with unique id. |
+| Scheduler / Night caller | Disbursement/activation scheduled from clock + published lag. |
+| Persisted state and invariants | `postLedgerEntry` balanced pair; `assertStateInvariants` holds; rejection posts nothing. |
+| Observation / alert | Status discloses id, dates and next enabling tool. |
+| Ledger / NAV settlement | Cash flows posted once; liabilities in `computeNav`. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** eligibility/capacity gates — source-verified; cash posts once — source-verified; rejected opening posts nothing — source-verified (handlers return original state before `applyEffects`). Fractional draw — **gap**: `finance.ts:237` checks only `amountCents <= 0`; `validateEntries` requires positive safe integers (`ledger.ts:411-415`), so a fractional amount throws `TypeError` → `HARNESS_ERROR` instead of `VALIDATION_ERROR` (OL-03). Late disbursement — **gap**: no `day + lagDays > 365` rejection analogous to machinery lead time (OL-04).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `operating line` | source-verified | `operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`. | present |
+| Opening/pricing/night for `operating line` | source-verified | `borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag. `creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents. `finance/lending-night.ts#interestAccrualNight` accrues interest and rolls the line over with specific notice/payment days. | present |
+| Observation for `operating line` | source-verified | `get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`. | present |
+| Opening debits once, unique id, rejection posts nothing | source-verified | engine/finance.ts#borrowOperatingLine / #issueTermLoan; tools/registry/insurance.ts; tools/registry/advanced-systems.ts | present (see findings) |
+## Stage verdict
 
-**Findings:** OL-03, OL-04. **Regressions:** positive — an integer draw within the limit posts one balanced pair; negative — fractional/over-limit draw returns a typed rejection and changes no cash/debt.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

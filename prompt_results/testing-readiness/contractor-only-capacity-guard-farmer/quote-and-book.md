@@ -1,12 +1,20 @@
 # Quote and book
 
-Contractor quoting and booking are state-derived and checked against a physical crew-day pool in seed 1.
+Contractor booking is the sole field-work path for a zero-machine farm. This area checks quoting, window reservation and the payable-posting seam.
 
-- **S** `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS` (`:89`): combine 24, spraying 40, hauling 60, tiling 12 crew-days; `#contractorPoolCrewDays` (`:121`) varies them 0.85–1.15 on a seeded weekly draw; `#contractorBookedShare` (`:150`) bell-curves NPC demand around `#PEAK_WEEK`. `#bookContractor` (`:352`) ignores `offeredRateCents` for allocation, caps reputation-adjusted headcount at physically free crew-days, and returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` from `#nextWeekWithCapacityFor`.
-- **S** `src/farmbench/tools/registry/machinery.ts#get_contractor_market` (`:1970`) publishes 9 weeks × 9 services with `availableCrewDays`, book/reputation-adjusted remaining %, quoted rate and `nextWeekWithCapacity`; `get_machinery_status` (`:694`) shares the same `contractorMarketView` (`:531`). `src/farmbench/tools/registry/markets.ts#get_contractor_rate` (`:221`) returns a *raw* quote via `contractorWeekQuote`, without the state context.
-- **S** `hire_contractor` (`:2006`) requires a published service, resolves real field acreage (`:2176`), rejects offers below quote (`:2346`), locks a 25% forfeiture (`:2468`), and charges the published rate — a higher offer is echoed in `ignoredArgs` but never priced (`:2366`).
-- **R** `get_contractor_market` on seed 1 week 0: till pool 26 / seeded booked 4 / 84.62% remaining / 2,589¢ per acre; plant 26 / 3 / 88.46% / 3,264¢; drill 20 / 1 / 95% / 2,811¢; spraying 39 / 0 / 100% / 900¢; combine 25 / 0 / 100% / 3,500¢; `contractorScore: 50`, `cancellationPct: 0.25`. Week 1 till booked share rises to 9 crew-days (65.38%, 2,949¢), week 5 to 23 (11.54%, 5,434¢).
-- **R** `hire_contractor({service:'combine_harvest', fieldId:'F-001', startDay:8, endDay:15, acres:20})` → `OK`, locked cost 140,000¢ (40 authoritative acres), 4 crew-days, week 1. A second call with `startDay:40` for `till` was `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek:6` (week-5 till pool only has 3 crew-days free for a 4-crew-day request) — the availability hint was actionable.
-- **STALE** the earlier claim that `get_contractor_rate` accepts caller prices is false: it now ignores caller prices and rejects unknown services; the residual defect is that it bypasses the state-adjusted capacity view used by `get_contractor_market`.
+## Documented intent
+- `lat.md/machinery-labor.md#Contractor capacity`: `[[src/farmbench/engine/contractor-capacity.ts#bookContractor]]` reserves crew days against `[[src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays]]`, quoted by `[[src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents]]` and posted by `[[src/farmbench/engine/contractor-capacity.ts#applyContractorBookings]]`.
+- `lat.md/events-markets.md` (market rhythm/service prices) and `lat.md/finance.md` (payables).
 
-Verdict: quote and book work, with one observability inconsistency recorded as finding CG-2 (`markets.ts#get_contractor_rate` raw quote vs `machinery.ts#contractorMarketView` adjusted quote).
+## Current source
+- `bookContractor` validates pool capacity, a 9-week horizon and `nextWeekWithCapacityFor`; it stamps `contractorSpec` with `startDay`/`endDay` and the 25% cancellation term. `[source-verified]` (`contractor-capacity.ts:238,352–433`).
+- `hire_contractor` now rejects overlapping `[startDay,endDay]` windows for the same field/service with code `WINDOW_OVERLAP` and reports `conflictingBookingId`. `[source-verified]` (`tools/registry/machinery.ts:2255–2285`).
+- `bookedCrewDaysForWeek` now spreads a booking's crew-days across every covered week (integer division + remainder) instead of charging only the start week. `[source-verified]` (`machinery.ts:495–525`, commit `d65e9624`).
+- `get_contractor_market` exposes 9 weeks of state-derived quotes; `contractorMarketView` applies `contractorAdjustedRemainingPct` with the caller's booking context. `[source-verified]` (`machinery.ts:543–575,1982`).
+
+## Gaps
+- **CG-3′ (new):** `WINDOW_OVERLAP` is returned by a tool but is **not** in any registered result-code set. `[runtime-probed]` `isKnownToolCode('WINDOW_OVERLAP') === false`; dispatcher converts unknown handler codes to `HARNESS_ERROR` (`dispatcher.ts:1460–1467`). The overlap is now blocked, but the agent sees a harness fault instead of a domain rejection.
+- **CG-4:** `get_contractor_rate` returns the raw seeded `contractorWeekQuote` and ignores `contractorContext`, while `get_contractor_market` applies the standing/booking adjustment. `[source-verified]` (`markets.ts:250–269` vs `machinery.ts:553–560`).
+
+## Verdict
+Booking/window/capacity math: **pass** (overlap and multi-week charging fixed). Wire code and quote parity: **gap**.

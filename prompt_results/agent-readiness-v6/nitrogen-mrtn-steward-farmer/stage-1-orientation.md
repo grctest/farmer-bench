@@ -1,37 +1,29 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation (nitrogen-MRTN steward farmer)
 
-Verify soil N/P/K, nitrate versus total N, pH, lime status, mineralization/denitrification and credit-relevant history are distinguishable before choosing a rate.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_soil_status`/`get_soil_report` in observability.ts/observe.ts, `get_nutrient_status` and `get_nitrogen_balance` in observability.ts, all `observe/*`.
+Soil N/P/K, nitrate vs total N, pH/lime, mineralization/denitrification and credit-relevant history are distinguishable through read tools before choosing a rate.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | observability.ts/observe.ts read tool entries | source-verified | Pass |
-| Reachable | phase `*`, active domain only | source-verified | Pass |
-| Executed | soil-test.ts#soilTestResultAvailable:430/#soilTestNitrateCredit:461 | source-verified | Pass — field-work.ts:777/781, observe.ts:728/894 |
-| Effective | soil.ts#nutrientMassBalance:902-1009 | source-verified | Pass |
-| Observable | observe.ts#buildObservation | source-verified | Pass |
-| Settled/durable | pools persisted | source-verified | Pass |
-| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_soil_status` / `get_soil_report` (`*`) | `observability.ts` / `observe.ts#observeToolEntries` | source-verified |
+| `get_nutrient_status` / `get_nitrogen_balance` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| Soil math | `soil.ts#nutrientSufficiency/#dailyNitrogenMineralizationKgHa/#dailyDenitrificationLossKgHa/#nutrientMassBalance` | source-verified |
+| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_soil_status` (`*`), `get_soil_report` (`*`), `get_nutrient_status` (`*`), `get_nitrogen_balance` (`*`)
-- **Registration and availability predicate:** Unique observe/* entries; `availableToolsForState` (registry.ts:714) filters phase/domain only.
-- **Handler / dispatcher validation & normalization:** Dispatcher validates then calls read handlers that call engine helpers over persisted soil and applications.
-- **Engine mutation:** No mutation; mineralization/denitrification are computed in engine helpers.
-- **Scheduler / Night caller:** Agronomy tick applies daily N mineralization/denitrification.
-- **Persisted state and invariants:** Soil pools and soil-test records persisted; invariants validated on Night close.
-- **Observation / alert / recovery:** Status tools expose pools, pH/lime and nitrate credit with enabling tools.
-- **Ledger / NAV settlement:** No direct ledger posting.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** four read tools, `phase:'*'`, single-registered, provider-visible.
+- **Registration & availability:** `observability.ts#observabilityToolEntries` / `observe.ts#observeToolEntries`; no phase lock.
+- **Handler:** read state soil/nutrient fields; no mutation.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** mineralization/denitrification advanced by Night soil systems.
+- **Persisted state/invariants:** pool balances persist; `assertStateInvariants` checks non-negative pools.
+- **Observation/alert:** `buildObservation` surfaces nutrient status and enabling tools.
+- **Ledger/NAV settlement:** none (read-only).
+- **Exact source symbols:** `soil.ts#nutrientSufficiency/#nutrientMassBalance`, `observability.ts#observabilityToolEntries`, `observe.ts#observeToolEntries`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Nitrate/total-N and credit history are distinguishable in current source.

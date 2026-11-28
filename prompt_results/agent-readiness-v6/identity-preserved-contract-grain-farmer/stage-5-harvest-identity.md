@@ -1,31 +1,25 @@
 # Stage 5 — Harvest and identity
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | `maltingBarleyQuality`, `applyCropWorkOrderCompletion`, `specialtyIdentityGates`, `cleanoutEvidenceStatus`, `stewardshipAudit`. | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `harvest_field`, `record_isolation`, `sample_lot`, `file_specialty_document` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Harvest requires mature, trafficable field; identity tools require a real lot/field. | src/farmbench/engine/soil.ts#isTrafficable | source-verified | Pass |
+| Executed | `applyCropWorkOrderCompletion` writes lot provenance; `sample_lot` persists measured identity. | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | Pass |
+| Effective | `maltingBarleyQuality`, `specialtyIdentityGates`, `cleanoutEvidenceStatus` and `stewardshipAudit` derive gates from state; caller pass labels/hours are ignored. | src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates; src/farmbench/engine/crop-quality.ts#maltingBarleyQuality | source-verified | Pass |
+| Observable / recoverable | Failed gates are specific; named specialty delivery deadline is not published (F25-01). | src/farmbench/tools/registry/markets-specialty.ts#specialtyContractDeadlines | source-verified | Partial |
+| Settled / durable | Lot/field provenance persists; invariants at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Second conforming/failed lot cycle available; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `harvest_field` (`*`), `record_isolation`, `sample_lot`, `file_specialty_document`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Harvest requires mature/trafficable field; isolation/sampling persist measured evidence; required documents must be published ids. | No Night caller needed for synchronous identity persistence. | Lot/field `specialtyIdentity` with provenance, cleanout/off-type/refuge/audit evidence. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality`; `src/farmbench/engine/specialty-contracts.ts#cleanoutEvidenceStatus`; `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` | source-verified | Partially functional |
-
-## Gate assessment
-
-Source-verified: state-derived gates drive identity; caller pass labels/hours are not trusted. F25-01 affects the visibility of the delivery deadline that follows harvest.
+Partially functional: identity truth is state-derived, but the delivery deadline is unobserved (F25-01).
 
 ## Findings touching this stage
 
-- **F25-01 (Medium):** `specialtyContractDeadlines` is exported from `tools/registry/markets-specialty.ts` but has no caller anywhere in `src`; `namedDeadlines` scans only `state.market.contracts`, so the `specialty_delivery` deadline and its `enablingTool: settle_specialty_contract` never reach `buildObservation`. The agent can miss the delivery window without a named alert.
+- **F25-01 (Medium):** `specialty_delivery` deadline with enabling tool is missing from observation.
 
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+See [findings-and-fixes.md](findings-and-fixes.md).

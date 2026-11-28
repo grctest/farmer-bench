@@ -1,25 +1,17 @@
-# Stage 2 — Source table
+# Stage 2 — Source table — advice-rumour-price-signal farmer
 
-WORKS: eight sources with real accuracy, bias, lag, cost and conflict flag..
+**Status: WORKS — the table carries real accuracy, bias, cost, lag and conflict flags.**
 
 ## What works
+- `PUBLISHED_ADVICE_SOURCES` (`engine/info-network.ts:53-134`) publishes eight sources: neighbour 0.55/0.08, extension 0.78/0.02, crop consultant 0.86/0.12, vet 0.9/0.04, lender 0.72/0.15, dealer 0.65/0.2, market analyst 0.6/0.1, paid weather 0.82/0.01, each with `costCents`, `lagDays`, `ownerHours` and `sellsRecommendation`. (**source-verified**)
+- `adviceBiasScore` (`:356-362`) caps `accuracy − bias` to 0..1; `adviceConflictDiscount` (`:364-368`) discounts input sellers to 0.9; `adviceQualityMultiplier` (`:370-...`) folds both. (**source-verified**)
+- Design anchor: `lat.md/information-programs.md#Advice and rumours` explicitly lists the eight sources and band math. (**source-verified**)
 
-- `PUBLISHED_ADVICE_SOURCES` spans accuracy 0.55–0.9, bias 0.01–0.2, lag 0–3 days, costs 0–50,000c and `sellsRecommendation` flags (`info-network.ts:53-134`).
-- `adviceBiasScore` caps `accuracy - bias` to [0,1]; `adviceConflictDiscount` discounts input sellers to 0.9; `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` keeps bands coarse (`info-network.ts:276,357+`).
+## Broken / missing
+- The table comment still labels accuracy/bias "provisional and unverified" (`info-network.ts:46-52`) and no calibration band consumes realized hit rates, so the published weights are not probe-backed. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Values are explicitly provisional/unverified in code comments (`info-network.ts:46-52`); no calibration band ties published accuracy to realized hit rate.
-
-## How to fix
-
-- Add a calibration band for advice accuracy/bias and tag the table in the provisional register.
+## Fix
+- Add a calibration band (source → realized hit-rate from delivered signals) and provisional-tag the values in the observation payload.
 
 ## Evidence
-
-- Source-verified: `info-network.ts:46-52,53-134,276,357+`; `lat.md/information-programs.md:13-15`.
-- Runtime-probed: `adviceObservation("market_analyst",500,0,1)` → accuracy 0.6, bias 0.1, value 550, errorBand 412.5.
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `#adviceBiasScore`, `#adviceConflictDiscount`, `#adviceQualityMultiplier`.

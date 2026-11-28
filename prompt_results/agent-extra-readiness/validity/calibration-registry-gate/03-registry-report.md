@@ -1,13 +1,19 @@
 # Stage 3 — Registry report
 
-**Verdict: FAIL.** The registry report produces a verdict, but the gate built from it can be overridden to publish even a fully blocked report.
+Building the report from claims must produce a release verdict consumed by a decision.
 
-**Doc intent.** Prompt: "trace building the calibration report from claims; is a release verdict produced?"
+## What works
 
-**Source-verified.** `buildCalibrationReport` (`src/farmbench/engine/calibration-registry.ts:174-219`) returns `{ summary, status, publishable, blockers, bySource, byConfidence, metadataGaps }`; `status` is `'blocked'` when blockers exist (`:204-213`). `calibrationReleaseGate` (`:225-252`) wraps it into an `ok`/`status`/`reason` result; its `acceptProvisional` branch (`:238-245`) returns `ok:true` even when `report.publishable === false`, retaining blockers but no longer enforcing them. `buildCalibrationRelease` supplies that flag from `--accept-provisional` (`scripts/calibration-report.ts:1081-1083`).
+`buildCalibrationReport` (`calibration-registry.ts:175-220`) returns `{status, publishable, blockers, summary, ...}`; its live caller `calibrationReleaseGate` (`:226-262`) converts that into `ok/status/blockers`. `buildCalibrationRelease` passes `acceptProvisional` from argv (`:1081-1083`) and includes `catalogGate.ok` in the combined verdict (`:1143`).
 
-**Runtime-probed.** `registry.blockedReport {"publishable":false,"status":"blocked","blockers":["estimate-source","low-confidence","out-of-band"]}`; `registry.gateWithOverride {"ok":true,"status":"provisional-accepted"}` — the verdict exists, but the override neutralizes it.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The report is not the final authority; the gate can be flipped by a CLI flag while still displaying the blockers.
+`acceptProvisional` can flip a low-confidence-only report to `provisional-accepted` (`:242-252`); this is gated by `hardBlockers.length === 0`, so it cannot override missing-source/estimate/out-of-band blockers.
 
-**Fix.** Limit the override to low-confidence/provisional blockers only (F-05-01).
+## How to fix it
+
+No defect. Document that `--accept-provisional` is an operator-only override and keep it out of agent-facing tool surfaces.
+
+## Evidence
+
+[source-verified] `calibration-registry.ts:175-262`; `calibration-report.ts:1080-1083,1142-1150`. [runtime-probed] catalog status `blocked`.

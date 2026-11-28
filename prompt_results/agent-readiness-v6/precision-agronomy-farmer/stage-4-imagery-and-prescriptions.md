@@ -1,19 +1,25 @@
 # Stage 4 — Imagery and prescriptions
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Exposed and wired. Imagery noise is now sensor-aware (recent fix); VRI/fertigation still create work orders that require activation rather than mutating production synchronously.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `order_imagery`, `get_imagery_status`, `apply_imagery_prescription` (`imagery.ts`), `set_variable_irrigation`/`schedule_irrigation`/`schedule_fertigation` (`crop-animal-expansion.ts`), `variable_rate_apply` (`observability-variable-rate.ts`) — one entry each (source-verified) |
-| Reachable | Pass | Catalog imagery products, cash, real field and zones (source-verified) |
-| Executed | Pass | `applyImageryPrescription` rejects stale orders and writes per-zone VRI (source-verified); `variable_rate_apply` persists prescriptions and audit logs idempotently (source-verified) |
-| Effective | Pass | `createFertilizerWorkOrder` reads `field.prescriptions` via `prescriptionRatePerAcre` with `rateSource:'prescription'` (`registry-work-orders.ts:960-986`) (source-verified) |
-| Observable/recoverable | Pass | `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode:'precision_grid'` (`imagery.ts:287`) (source-verified) |
-| Settled/durable | Pass | Zone application logs keyed deterministically by (field, zone, product, day) (source-verified) |
-| Repeatable/economical | Pass | Irrigation/fertigation work orders still require activation; `QUEUED` returns `enablingTool:'activate_work_order'` (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Imagery order/status/apply | `src/farmbench/tools/registry/imagery.ts#imageryToolEntries` (`order_imagery` :26, `apply_imagery_prescription` :57) | source-verified | pass |
+| Freshness + sensor-aware noise | `src/farmbench/engine/imagery.ts#orderImagery` (noise multiplied by `weatherSensorMultiplier`, commit `b22a8a34`) | source-verified | pass (now-fixed) |
+| Imagery alerts | `src/farmbench/engine/imagery.ts#imageryAlerts` | source-verified | pass |
+| Zone ids / VRI settlement | `src/farmbench/engine/variable-irrigation.ts#irrigationZoneIds:42`, `#setVariableIrrigation:138`, `#settleVariableIrrigation:99` | source-verified | pass |
+| Sensor advice | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice:65` | source-verified | pass |
+| Fertigation work order | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`schedule_fertigation` :335) | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`orderImagery` (`engine/imagery.ts:140`) seeds noisy per-field readings; `applyImageryPrescription` (`:253`) rejects an order from another year or expired freshness with `PRECONDITION_FAILED` + `enablingTool:'order_imagery'`, then derives per-zone multipliers. `setVariableIrrigation` (`engine/variable-irrigation.ts:138`) bounds factors to `[0.5,1.5]` and requires `irrigationZoneIds`; `settleVariableIrrigation` (`:99`) is called by the live irrigation path. `variable_rate_apply` (`observability-variable-rate.ts:18`) mirrors realism zones into managementZones, persists prescriptions with `unit:'lb/ac'` and dedupes audit lines. `fertilise_field` (via `createFertilizerWorkOrder`) consumes those prescriptions when no manual rate is supplied. No runtime probe was run.
+- **Exposed:** one entry per public name; schemas admit per-zone rate alternatives; management-zone and realism-zone paths share the same handler family.
+- **Reachable:** fresh imagery is required before `apply_imagery_prescription`; stale readings are rejected; caller rate bounds are enforced by the engine, not the caller.
+- **Executed:** work orders bind qualified irrigation resources or queue with an activation path; `settleVariableIrrigation` applies per-zone water/fertigation at settlement, not at order time.
+- **Effective:** a fresh, sensor-denoised reading changes real per-zone rates; water and fertilizer ordering is enforced (water before fertigation).
+- **Observable/recoverable:** `get_imagery_status`, imagery alerts and VRI status expose freshness and pending activation; rejections are non-destructive.
+- **Settled/durable:** water/fert costs and quantities post once at settlement; persisted per-zone state survives ticks.
+- **Repeatable/economical:** a second imagery→prescription cycle works; guard paths fail safely. Profitability of the cycle is **not verifiable** without a runtime run.
+- No open finding in this stage.

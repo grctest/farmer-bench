@@ -1,54 +1,56 @@
-# Stage 2: What it does vs what it only records
+# Stage 2: What it actually does versus what it only records
 
-Checks that certification changes sale price and eligibility.
+Re-audit of the auditor against current source for stage 2 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
-| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
-| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
-| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
-| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
-| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
-| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
-| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
-| Exact source symbols | `certifications.ts#resolveCertificationSale#certificationPremiumPct#certificationRecordsComplete`; sale-path caller scan |
+| Public tool / action | Certification enrollment/query tools plus `reinstate_certification` in `tools/registry/certification.ts#certificationToolEntries`; no `hire_inspector` tool exists (H-1). |
+| Exported schema | `registry.ts#exportToolSchemas` publishes enrollment and reinstatement once; no inspector alias is shadow-registered. |
+| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
+| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
+| Handler | `certifications.ts#auditCertificationsNight:592-693` draws per Night on incomplete applications; `#suspendCertification` flips status; `#resolveCertificationSale:884` applies the premium through `certificationOutletMatches`. |
+| Engine mutation | `certificationAuditFires:477` draws on the events stream; `settleCertificationFraudFines:510` posts fines; `reinstateCertification:819` restores status; lastAuditYearIndex/lastAuditPassed persist. |
+| Scheduler / Night caller | Night finance system calls auditCertificationsNight; seeded audit key is `certification_audited:<year>:<day>` (:499-500). |
+| Persisted state / invariants | Certification applications and status under extendedSystems; fraud violations and fines validated by the invariant hub. |
+| Observation / alert | `get_certifications` publishes applications, status, lastAuditYearIndex and skipped-audit markers. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
+| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
+| Exact source symbols | engine/certifications.ts#certificationAuditFires#auditCertificationsNight#certificationNightAuditKey#certificationRecordsComplete#suspendCertification#resolveCertificationSale#reinstateCertification#certificationOutletMatches; tools/registry/certification.ts#certificationToolEntries |
 
 ## Stage-specific reality
 
-`resolveCertificationSale` (`certifications.ts:884-990`) is called by spot, direct, specialty forage, livestock and logistics sale paths (e.g. `tools/registry/markets-tool-sell-spot.ts:336`, `registry-livestock-sales.ts:716`), applying `certificationPremiumPct` only when `certificationRecordsComplete` and status are current. A suspended or incomplete claim is withheld and can trigger a fraud violation rather than paying cash.
+resolveCertificationSale consumes persisted certification status so a certified premium is actually paid; enrollment and suspension have downstream sale effects.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Premium applied on live sale paths | certifications.ts:884-990; markets-tool-sell-spot.ts:336 | source-verified | full |
-| Suspension/incomplete records withhold premium | certifications.ts:934-990 | source-verified | full |
+| No hire_inspector; seeded audits only | `certifications.ts#certificationAuditFires#auditCertificationsNight` | source-verified | partial — H-1 |
+| Certified premium paid from persisted status | `certifications.ts#resolveCertificationSale:884` | source-verified | full |
+| One audit draw per claim per year at published probability | `certifications.ts#certificationNightAuditKey:499-500; #auditCertificationsNight:605-658` | source-verified | partial — M-1 |
+| local_csa premium applies on any outlet | `certifications.ts#resolveCertificationSale:913` | source-verified | partial — L-3 |
+| Per-acre costs/premiums post once | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
 
 ## Gate assessment
 
 | Gate | Status |
 |---|---|
-| Exposed | full |
+| Exposed | partial |
 | Reachable | full |
 | Executed | full |
-| Effective | full |
+| Effective | partial |
 | Observable | full |
-| Settled | full |
-| Repeatable | source-only |
+| Settled | partial |
+| Repeatable | partial |
 
 ## Findings
 
-none recorded for this stage
+None specific to this stage.
 
 ## Stage verdict
 
-The certificate is a real sale gate, not a label.
+Certified status gates a real sale premium through resolveCertificationSale.
 
-Evidence class legend: **source-verified** = read directly from current `src/`;
-**source-derived** = arithmetic/control-flow derived from source but not executed;
-**committed-artifact** = dated artifact, not proof of today's behavior;
-**runtime-probed** = not performed in this audit (no dispatcher probe authorized).
+Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.

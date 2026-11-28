@@ -1,23 +1,23 @@
-# Stage 7 — Profit (tax-aware farmer)
+# Stage 7 — Profit — tax-aware farmer
 
-**Stage verdict: Not verifiable.** Filing, basis, depreciation and settlement mechanics are source-verified as live. Tax-timing economics are not measured by a counterfactual and were not runtime-probed.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does purchase basis affect tax due? | `recordedPurchaseBasisCents` `tax.ts:67`; `taxElectionState` :105 | source-verified | Yes |
-| Do penalties/property tax/gains post once? | `postUnderpaymentPenalty`, `propertyTaxNight`, `applyPendingAssetSaleGains` | source-verified | Yes |
-| Is there a tax counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) contains no tax lane | source-verified | No |
-| Can the agent choose an election? | `validateTaxElection` `tax.ts:153` echoes caller keys as ignored | source-verified | No (TAX-01) |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `computeNav` / `scoreFarmRun` | read-only scoring | scoring.ts:757,968 | tax due, refunds, penalties, gains, prepaids, debt in NAV | year boundary | nav breakdown | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1589 | no tax lane | committed baseline | no timely-vs-naive delta | committed-artifact |
 
 ## Complete trace
 
-`computeNav` (`src/farmbench/engine/scoring.ts:757`) and `scoreFarmRun` reflect cash after tax, refunds, penalties, property tax and capital gains through the ledger. No careful-versus-naive filing control was run, and no published lane prices a tax election, so tax-timing margin cannot be asserted. The larger conceptual limit is TAX-01: with elections derived from recorded basis and no public mutation to choose expense-versus-depreciate treatment, the persona's timing edge reduces to the timing of purchases and the act of filing.
+Tax due, refunds, penalties, property tax, capital gains, prepaid assets, debt and terminal NAV are bookable, but no lane varies filing strategy and election inputs cannot change tax due today. TAX-01 and TAX-05 are raised here.
 
 ## Findings raised in this stage
 
-- **TAX-05 (High, design):** missing tax counterfactual; see findings-and-fixes.md.
+- **TAX-05 (High, design) — no persona counterfactual.**
+- **TAX-01 (High) — election inputs are validation-only.**

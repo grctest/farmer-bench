@@ -1,10 +1,11 @@
 # Stage 4 — Drainage interaction
 
-**Verdict: FUNCTIONAL — tile drainage changes saturation and loss timing.**
+Tile drainage must change waterlogging and the timing of N loss.
 
-- `src/farmbench/engine/agronomy-field-weather.ts:257-265` computes `tileDrainageMm` via `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` (`:216-231`), which uses the design coefficient derated by condition, blowout, blocked outlet and controlled retention (`effectiveDrainageCoefficientMmPerDay`:178-196). That depth is passed into `updateSoilWithFlux` (`:266-272`), altering soil water, gravity drainage and therefore denitrification/leaching in `soil.ts:518-582`.
-- The single drainage writer posts a once-per-field-night `DRAINAGE_NIGHT` notice (`agronomy-field-weather.ts:273-294`); `tileReopensField` (`tile-drainage.ts:373-414`) is applied in `agronomy.ts:956-970` so a drained field can reopen for work.
-- Waterlogging relief reaches yield: `src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor` (`:279-316`) is selected in `agronomy.ts:1244-1255` whenever a drainage record exists.
-- **Caveat:** the flux runs at quarter-day scale (`precipMm / 4`, `agronomy-field-weather.ts:252, 267-268`); the tile coefficient is a per-day depth applied each tick with no hour conversion, so drainage relief is stronger than a literal daily reading suggests. Source-verified, not calibrated here.
+**Design intent:** `lat.md/land-water.md#Drainage` documents tile drainage, trafficability and blowout; `lat.md/weather.md#Per-field weather and soil settlement` describes drainage wiring.
 
-Design intent: `lat.md/land-water.md#Drainage`; `lat.md/weather.md#Per-field weather and soil settlement`.
+**What works (source-verified):** `tileDrainageForSoilWater` (`tile-drainage.ts`) supplies a per-tick depth from `agronomy-field-weather.ts:257-265`, which is applied as the sole writer of drainage to soil water through `updateSoilWithFlux` (`:266-272`); one `DRAINAGE_NIGHT` notice reports the posting (`:276-294`). `drainedWaterloggingFactor` (`:279`) and `tileReopensField` (`:373`) drive yield recovery and field reopening. Because denitrification reads pre-drain WFPS (`soil.ts:544-577`), drainage timing changes loss.
+
+**Caveat (source-verified, Medium):** the field bridge divides precipitation and ET by four per tick (`agronomy-field-weather.ts:252,268`) while `dailyTileDrainageMm` (`tile-drainage.ts:199`) is a per-day depth; no `hours` is passed. The drainage coefficient is not scaled to the quarter-day step (F-5 in `findings-and-fixes.md`, shared with the flood lens).
+
+**Verdict:** drainage physically changes waterlogging and loss timing; the hours normalization is not applied.

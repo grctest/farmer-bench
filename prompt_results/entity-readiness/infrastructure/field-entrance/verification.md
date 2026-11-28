@@ -1,34 +1,30 @@
-# Verification record — field entrance
+# Verification — field_entrance
 
-## Scope performed
+## Audit posture
 
-- All non-test `lat.md/*.md` + root `README.md`/`CHANGELOG.md`; focus `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `tool-catalog.md`, `state-model.md`, `invariants.md`, `simulation.md`, `tools.md`, `tool-plumbing.md`, `tool-domains.md`.
-- Source: `engine/infrastructure-assets.ts` (full), `engine/infrastructure-service.ts` (full), `engine/automation.ts`, `engine/events.ts`, `engine/tile-drainage.ts`, `engine/scoring-nav-helpers.ts`, `engine/scoring.ts`, `engine/housing.ts`, `engine/scheduler/index.ts`, `engine/crop-operations.ts`, `engine/state/invariants.ts`, `tools/registry/infrastructure.ts` (full), `tools/registry/field-work-irrigation-gates.ts`, `tools/input-schema-fallbacks.ts`.
+- **Date**: 2026-11-28. **Mode**: source-only; no `bun test`, no full check chain, no live model provider, no dispatcher probe (not authorized).
+- **Seed / ruleset / opening scenario / horizon**: seed not fixed (no runtime run); ruleset: current source; opening scenario: one registered `{kind}` on a field; horizon 365 days (day 1-365, four phases).
+- **Evidence labels used**: source-verified for every material claim below; committed-artifact only where noted; **runtime-probed: none**.
+- **Scope**: the single `field_entrance` infrastructure asset; other assets, machines and crops only where a `field_entrance` action depends on them.
 
-## Not performed
+## What was verified
 
-- No `bun test`, full check chain, live provider, dispatcher probe, or `lat` semantic search. No **runtime-probed** claim.
+- Registry/export/availability path, handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants, re-derived from direct reads of current `src/farmbench/**` and `lat.md/`.
+- Every named helper/constant was searched for live callers; absent or dead seams are reported as findings, not assumed present.
+- Prior findings were re-checked against current source; none of the prior claims were accepted on date alone.
 
-## Evidence ledger
+## Results
 
-| Class | Use |
-|---|---|
-| S | All stage traces and ENT-01…05 |
-| CA | Design-doc context |
-| R | 0 |
-| H | 0 |
+- **Overall verdict**: **Partially functional**.
+- **Technical support**: partial — registration/inspection/night failure/repair/NAV live; storm damage, flood ids, drainage service and notice cadence defective.
+- **Economics / repeatability**: not established — no fixed-seed dispatcher run authorized; source-derived gaps only.
+- **Open findings**: ENT-01..ENT-05 (5 open).
+- **Now-fixed / resolved this re-run**: none — every prior finding re-verified as still present.
 
-## Symbol status
+## Notes and guardrails
 
-| Cited symbol | Status |
-|---|---|
-| `INFRASTRUCTURE_ASSET_KINDS`, `infrastructureDueDay` (field_entrance → 180), `addInfrastructureAsset`, `assertInfrastructureState` | present/live (S) |
-| `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset`, `clearLinkedStorageFailure`, `applyStructureConstruction`, `applyInfrastructureConstruction` | present/live (S) |
-| `infrastructureBlocksField`, `failedInfrastructureKinds`, `structureProvidesService`, `failedStorageSpoilageFactor`, `applyStructureWeatherDamage` | present/live; storm asset path unwired (ENT-01) |
-| `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, `STRUCTURE_DAMAGE_EVENT_IDS` | caps live, published set unused |
-| `powerAvailable`, `advancePowerNight`, `theftDeterrenceFactor` | present; no entrance-specific consumer |
-| `runTick`, `buildObservation`, `computeNav`, `assertStateInvariants` | present/live (S) |
-
-## Conclusion
-
-Technical support: **Partially functional**. Economic viability: **Not verifiable (source-only)**. No runtime success claimed.
+- `field_entrance` kind and due day 180 confirmed in current source.
+- Service derate for `field_entrance` is 0.8 (`infrastructure-service.ts:150-153`).
+- Configured evidence labels: source-verified only; committed-artifact and runtime-probed not used.
+- Guardrail: `extendedSystems.power.availabilityFactor` has no producer; not credited.
+- Lat semantic search unavailable (no API key); grounding used direct reads and `lat locate`.

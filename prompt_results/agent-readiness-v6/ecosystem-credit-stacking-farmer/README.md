@@ -1,42 +1,31 @@
-# Ecosystem-credit stacking farmer — agent readiness v6
+# Ecosystem-credit stacking farmer — agent-readiness v6 audit (re-run)
 
-## Overall verdict: Partially functional
+## Verdict
 
-Technical support is mostly present: all three catalog programs load with distinct practice strings, state-bound evidence gates the live verify tool, settlement posts cash once, clawback and NAV have live callers, and in-season enrollment is exposed. Two integrity defects remain: every distinct practice maps to the same `plant` evidence action, so one agent action can substantiate all three programs, and evidence records drop their dates so a prior-year log entry can back a current-year claim. Economic viability is not verifiable from source alone; no fixed-seed season was run.
+**Partially functional.** Each program loads with a distinct practice at enrollment, verification is state-backed, payment is one-per-program-year, and permanence clawback/NAV are wired. However, the evidence authority collapses all non-spray practices to a single `plant` action, evidence has no recency check, and one verification helper still accepts shape-only evidence (F101-01/02/03). **Technical support:** partial (1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed run.
 
-## Scope
+## Audit basis (recorded persona parameters)
 
-One narrow strategy over a 365-day horizon: enroll eligible land in carbon, water-quality and biodiversity credit programs, perform a practice, verify credits, settle once, honor permanence clawback, and re-enroll next season — with no certification premium and no crop-processing branch.
+- Source-only re-derivation on 2026-11-28, HEAD `b22a8a34`.
+- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)`.
+- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
 
-## Method and evidence
+## Evidence classes
 
-- Source-only audit of `src/farmbench` (local mirror), non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`. Traced `TOOL_REGISTRY` → schemas → availability → dispatcher → handlers → engine → Night → observation → ledger/NAV → invariants.
-- No seed/ruleset/opening/horizon committed for a run; no `bun test`, check chain, CLI, dispatcher probe or live model. Runtime behaviour is **not re-probed**.
-- Evidence labels: **source-verified** for current-source traces; **committed-artifact** for design docs. No **runtime-probed** claim. Prior audits were not used as authority.
+**source-verified** = direct current-source reads (all findings). **committed-artifact** = `lat.md`/catalogs, dated. **runtime-probed** = none. **historical** = earlier audit folders (leads only).
 
-## Severity counts
+## Stage summary
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+| Stage | Technical status | Key evidence class | Finding |
 |---|---|---|---|
-| 1 | Practice mapping | Partially functional | [stage-1-practice-mapping.md](stage-1-practice-mapping.md) |
-| 2 | Evidence authority | Partially functional | [stage-2-evidence-authority.md](stage-2-evidence-authority.md) |
-| 3 | Single payment | Fully supported by source | [stage-3-single-payment.md](stage-3-single-payment.md) |
-| 4 | Permanence | Fully supported by source | [stage-4-permanence.md](stage-4-permanence.md) |
-| 5 | Reachability | Fully supported by source | [stage-5-reachability.md](stage-5-reachability.md) |
+| 1. Practice mapping | Enrollment distinctness live; verification action mapping collapsed | source-verified | F101-01 |
+| 2. Evidence authority | State-bound live path; no evidence date; shape-only helper | source-verified | F101-02, F101-03 |
+| 3. Single payment | One per program-year, no caller price | source-verified | none |
+| 4. Permanence | Clawback + NAV once | source-verified | none |
+| 5. Reachability | Enroll/verify tools live with deadlines | source-verified | none |
 
-## Top open issues
+## Now-fixed / resolved since prior audit
 
-1. **F101-01 (High)** — `src/farmbench/engine/verification.ts#requiredActionsForPractice` maps `cover_crop`, `nutrient_management` and `habitat_strip` all to `['plant']`, so one agent-filed plant action can substantiate three distinct program records and earn three credits.
-2. **F101-02 (Medium)** — `src/farmbench/engine/verification.ts#PracticeEvidenceRecord` drops `yearIndex`/`day`; `evaluatePracticeEvidence` has no clock, so a stale operations-log entry can back a later-year credit verification.
-3. **F101-03 (Low)** — `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` calls `ecosystemEvidenceValid` without `state` (shape-only); safe on the live path because `verifyEcosystemCreditsFromState` pre-checks, but a latent hand-built-evidence seam for any other caller.
+- Program-authority fixes recorded in `lat.md/entity-readiness-implementation.md#Finance, certification and program authority fixes` and confirmed in source: certification enrolment refuses unreachable transitions, `certificationEvidenceCorroborated` rejects dated records without work, FSA day-137 check persists, CRP Night rental derives from `calibrated-finance.ts#crpAnnualPaymentCents`, and credit defaults persist rating/standing through `credit.ts#recordLoanDefaultConsequences` (source-verified + committed-artifact).
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Full traces: `stage-1-practice-mapping.md` … `stage-5-reachability.md`, `findings-and-fixes.md`, `verification.md`.

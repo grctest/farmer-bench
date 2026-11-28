@@ -1,17 +1,35 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: Real effect versus recorded-only
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Enabling gate | `machinery.ts:2858-2874` returns `ENABLING_TOOL_REQUIRED`/`spray_field` only when productId or rate is missing | source-verified |
+| Immediate effect | `WO-CONTRACTOR-SPRAY` `machinery.ts:2880-2908` → `applySprayWorkOrder` (ungated, SP-01) | source-verified |
+| Booked effect | `boundSprayApplication` `coop-system.ts:690-701` + Night forfeiture `:1109-1120` require a completed gated `spray_field` | source-verified |
+| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
+| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+
+## Gate assessment
+
+Gate failure(s): SP-01 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Hire alone does not change crop/pest state | `machinery.ts:2802-2829` (needs product + rate before effect) | source-verified | Only if no product/rate |
-| Immediate use rejected with `ENABLING_TOOL_REQUIRED` | `machinery.ts:2067-2088` (plant/drill only); `2813-2829` (spray missing product/rate) | source-verified | **False for a valid spray hire** |
-| Observation points to `spray_field` | `machinery.ts:2824` (`enablingTool:'spray_field'`) | source-verified | Only on missing product/rate |
-| After booked window, `spray_field` bound to crew-days moves pest/residue/quality | `coop-system.ts#boundSprayApplication:690-701,1108-1120`; `registry-work-orders.ts:1697-1699`; `crop-operations.ts#applySprayWorkOrder:965-1003` | source-verified | Booked path real |
 
-## Trace
-Two distinct paths exist. (1) Immediate with `productId` + positive `rateLPerAcre`: the handler builds `WO-CONTRACTOR-SPRAY` and calls `applySprayWorkOrder` (`machinery.ts:2830-2864`), which consumes inventory, applies efficacy/residue/REI effects (`crop-operations.ts:532-776`) — a real crop effect, not a booking stub. (2) `bookOnly`/`startDay`: a `contractor_booking` item is persisted with `effectKind:'field_effect'` (`machinery.ts:2404-2442`) and Night refuses to charge unless a completed `spray_field` work order with matching `bookingId` exists (`coop-system.ts:690-701,1108-1120`). The observation's `spray_field` hint appears only in the *missing inputs* branch (`2824`); a valid immediate hire returns `effect:'spray_applied'` (`2864`) with no enabling hint. This directly contradicts the prompt's defining enabling-tool case (SP-01).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Enabling gate | `machinery.ts:2858-2874` | source-verified |
+| Immediate effect | `WO-CONTRACTOR-SPRAY` | source-verified |
+| Booked effect | `boundSprayApplication` | source-verified |
+| Cost | `machinery.ts:2418,2555` | source-verified |
+| Ledger | `machinery.ts:2987-2999` | source-verified |
 
-## Verdict
-**Not functional as advertised** — the booked enabling path works; immediate use is neither rejected nor gated.
+## Findings raised by this stage
+
+SP-01

@@ -1,30 +1,40 @@
 # Stage 1: Orientation — species-chore steward farmer
 
-Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — eligible species, intervals, costs and health deltas are visible in the published constant and in alerts, but `get_species_status` exposes only a due *count*.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Six chores with costs/intervals/health deltas | `SPECIES_CHORES` `engine/species-husbandry.ts:100-143` | source-verified | pass |
-| Species eligibility mapping | `detailKindFor` `engine/species-husbandry.ts:167-174` | source-verified | pass (layer/broiler→poultry; sheep/doe/goat→small_ruminant; guardian_dog/dog→working_dog) |
-| Guardian dogs publicly buyable | `catalog/data/animals/animals.json:133` (`id: guardian_dog`) | source-verified | pass |
-| Registration state/due chores/cost/health visible | `get_species_status` `tools/registry/species-husbandry.ts:77-98`; `speciesChoreAlerts` `engine/species-husbandry.ts:450-510` | source-verified | partial: status returns `due: alerts.length` only |
-| Full due detail (id, message, enablingTool, severity) | `speciesChoreAlerts` → `observe-views.ts:2880` | source-verified | pass via `get_observation`, not status |
-| Litter/brooder/egg units visible | `get_species_status` spreads `herd.speciesDetail` `:93` | source-verified | pass |
+| Six chores with costs/intervals/health deltas | `engine/species-husbandry.ts#SPECIES_CHORES:100` | source-verified | pass |
+| Species eligibility mapping | `engine/species-husbandry.ts#detailKindFor:167` | source-verified | pass (layer/broiler→poultry; sheep/doe/goat→small_ruminant; guardian_dog/dog→working_dog) |
+| Guardian dogs publicly buyable | `catalog/data/animals/animals.json (id guardian_dog)` | source-verified | pass |
+| Registration/due/cost/health visible | `tools/registry/species-husbandry.ts#get_species_status:77-98` | source-verified | partial: due is a count only (F2) |
+| Full due detail via observation | `engine/species-husbandry.ts#speciesChoreAlerts:450 → observe-views.ts` | source-verified | pass via get_observation |
 
 ## Complete trace
-- **Public tool/schema**: `get_species_status` (domain `livestock`, phase `*`, `readOnly: true`) at `tools/registry/species-husbandry.ts:76-98`; generated closed schema from `tools/input-schema-fallbacks.json` key `get_species_status` (39 keys incl. `herdId`/`herd_id`).
-- **Registration/availability**: no prerequisite declared; `availableToolsForState` filters phase `*` plus `hasDomain` when `prerequisite` set (`tools/registry.ts:714-733`). Read-only tool is callable in every phase including night (`runner/dispatcher.ts:1064-1084`).
-- **Handler**: maps registered herds (`speciesDetail !== undefined`) to `{herdId, speciesId, ...speciesDetail}` and adds `due` count (`:88-96`).
-- **Engine mutation**: none (read-only).
-- **Night caller**: none needed.
-- **Persisted state/invariants**: `SpeciesDetailState.kind` is one of `poultry|small_ruminant|working_dog`; asserted at `engine/state/invariants-extra.ts:552`.
-- **Observation/alert**: full alerts (each with `id`, `message`, `severity`, optional `enablingTool`) are spread into observation at `engine/observe-views.ts:2880`.
-- **Ledger/NAV**: no posting; `livestockNavValueCents` (`engine/zone-observability.ts:304`, consumed in `engine/scoring.ts:446`) values registered herds as ordinary livestock.
-- **Exact symbols/evidence**: as table.
+- **Public tool/schema**: `get_species_status` (domain livestock, phase `*`, read-only) at `tools/registry/species-husbandry.ts:77-98`; closed schema in `tools/input-schema-fallbacks.json`.
+- **Registration/availability**: No prerequisite; `availableToolsForState` (`tools/registry.ts:714`) filters phase `*`; read-only tool callable in every phase.
+- **Handler**: Handler maps registered herds to `{herdId, speciesId, ...speciesDetail}` plus `due: speciesChoreAlerts(state).length`.
+- **Engine mutation**: None (read-only).
+- **Scheduler/Night caller**: None needed.
+- **Persisted state/invariants**: `SpeciesDetailState.kind` ∈ poultry/small_ruminant/working_dog, asserted in `state/invariants-extra.ts`.
+- **Observation/alert**: Full alerts (id/message/severity/enablingTool) spread into observation (`engine/observe-views.ts`).
+- **Ledger/NAV settlement**: No posting; `livestockNavValueCents` (`zone-observability.ts:305`, used `scoring.ts:446`) values herds as livestock.
+- **Exact symbols/evidence**: As matrix; all source-verified.
 
-## Finding
-F2 (Medium) — status truncates due detail to a count; see findings-and-fixes.md.
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Exposed/Reachable/Observable pass with truncation (F2); Effective partial.
+
+## Findings
+F2 (Medium) — status truncates due detail to a count. Evidence: source-verified.

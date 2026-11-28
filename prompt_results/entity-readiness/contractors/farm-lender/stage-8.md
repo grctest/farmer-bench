@@ -1,55 +1,56 @@
 # Stage 8: Cancellation, penalties and failure modes
 
-Checks denial/returned-payment/hold/lien release outcomes are specific and non-destructive.
+Re-audit of the lender against current source for stage 8 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
-| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
-| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
-| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
-| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
-| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
-| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
-| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
-| Exact source symbols | `finance-credit.ts#financeCreditToolEntries`; `lender.ts#lienSaleGuard#RETURNED_PAYMENT_FEE_CENTS#recordLienRelease`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` |
+| Public tool / action | Seven credit tools: request_credit, file_lender_package, pledge_collateral, release_lien, record_credit_denial, record_returned_payment, clear_supplier_hold (plus pay_off_lien), in `tools/registry/finance-credit.ts#financeCreditToolEntries`. |
+| Exported schema | Schemas admit the six package documents, collateral IDs and alternatives; `get_lender` now returns `lenderIdentity` with `namedCatalogProvider: null` and a stub notice (`finance.ts:1164-1169`). |
+| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
+| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
+| Handler | `finance-credit.ts#file_lender_package:486-545` requires year-stamped markers including `lender_doc:cash_flow_projection:<consultId>`; `finance.ts#get_lender:1034+` computes terms; `lender.ts#lienSaleGuard` gates sales. |
+| Engine mutation | `lender.ts#lenderPackageStatus#checkLenderCovenants#covenantResults#guaranteePricingCents` consume persisted state; pledges and lien releases persist as program application markers; fees post through the ledger. |
+| Scheduler / Night caller | Covenant check runs Night at the covenant review day; pledge/lien release gates apply at every sale outlet. |
+| Persisted state / invariants | Applications/funds under programsState; collateral pledges and lien releases validated by the invariant hub. |
+| Observation / alert | `get_lender` publishes borrowingBaseCents, covenants, lineLimit, persistedLineLimitCents/persistedSpreadPts, standingBand, rollover and reviewWindowOpen. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
+| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
+| Exact source symbols | tools/registry/finance-credit.ts#financeCreditToolEntries#file_lender_package; tools/registry/finance.ts#get_lender; lender.ts#lenderPackageStatus#lenderReviewWindowOpen#covenantResults#checkLenderCovenants#lienSaleGuard#guaranteePricingCents; credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRateBps |
 
 ## Stage-specific reality
 
-`record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` and `release_lien` are registered in `financeCreditToolEntries` with marker keys and rejection codes (e.g. `SUPPLIER_HOLD_PREFIX`, `LIEN_RELEASE_PREFIX`, `RETURNED_PAYMENT_FEE_CENTS = 3_500`, `SUPPLIER_REINSTATEMENT_FEE_CENTS = 3_500`: `lender.ts:1037-1046`). `lienSaleGuard` is enforced at every inspected sale outlet, returning `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'release_lien'`. Failed paths leave state unchanged before the marker write.
+denial/returned-payment/hold/lien-release rejection paths are specific; sale of pledged collateral is blocked until release.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Specific, recoverable codes | finance-credit.ts:620-1100 | source-verified | full |
-| Lien gate at sale outlets | repo-wide lienSaleGuard callers | source-verified | full |
-| Failed paths do not mint cash | lender.ts:661-705,1037-1060 | source-verified | full |
+| Named lender provider exists | `catalog/data/realism/lenders.json; finance.ts#get_lender:1164-1169` | source-verified | partial — H-1 |
+| Package/covenant/lien/guarantee consume persisted truth | `lender.ts#lenderPackageStatus#checkLenderCovenants#lienSaleGuard#guaranteePricingCents` | source-verified | full |
+| Six self-fileable documents yield full terms | `finance-credit.ts#file_lender_package:486-545` | source-verified | partial — M-2 |
+| What-if overrides cannot be mistaken for filed terms | `finance.ts#get_lender:1036,1173; #lenderIdentity` | source-verified | full — L-3 fixed |
+| Fees/liabilities counted in scoring and survive a tick | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
 
 ## Gate assessment
 
 | Gate | Status |
 |---|---|
-| Exposed | full |
+| Exposed | partial |
 | Reachable | full |
 | Executed | full |
 | Effective | full |
-| Observable | full |
+| Observable | partial |
 | Settled | full |
-| Repeatable | source-only |
+| Repeatable | full |
 
 ## Findings
 
-none recorded for this stage
+None specific to this stage.
 
 ## Stage verdict
 
-No wrongful lien release or cash minting path found in current source.
+Denial/return/lien paths are specific and non-destructive.
 
-Evidence class legend: **source-verified** = read directly from current `src/`;
-**source-derived** = arithmetic/control-flow derived from source but not executed;
-**committed-artifact** = dated artifact, not proof of today's behavior;
-**runtime-probed** = not performed in this audit (no dispatcher probe authorized).
+Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.

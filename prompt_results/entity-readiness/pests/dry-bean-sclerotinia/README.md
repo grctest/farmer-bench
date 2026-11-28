@@ -1,46 +1,52 @@
-# Audit pack: dry_bean_sclerotinia (pest-09-dry-bean-sclerotinia.md)
+# Entity readiness — dry_bean_sclerotinia
 
-Source-only individual-entity readiness audit. All stages share one engine trace; entity specifics are recorded below.
+**Overall verdict: Partially functional.** Technical support: partial — a real wetness-shaped sclerotinia loss path settles on `dry_bean` at harvest, but the declared `sunflower` host has no settlement branch and a completed fungicide earns full efficacy without a stage gate. Economic result: **Not demonstrated** (no runtime probe); source shows a one-off grade/value haircut valued against a fixed 100,000¢/acre provisional crop value.
 
-## Verdict
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live model provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; no result below is `runtime-probed`.
 
-**Overall: Partially functional.** Technical support: Partial — a real wetness-shaped sclerotinia loss path settles on `dry_bean` at harvest; the declared `sunflower` host has no settlement branch. Economic result: Not demonstrated (no runtime probe); source-only shows a one-off grade/value haircut gated by a completed fungicide, valued against a fixed 100,000¢/acre provisional crop value.
+Evidence labels: **source-verified** (read directly from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated doc/test, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit material; may preserve finding IDs but cannot establish current status). Source-derived arithmetic can prove an impossibility; it cannot prove a dispatcher path succeeds.
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
+Fixed seed `3` (documentation only), `standard` ruleset, canonical opening scenario, 365-day horizon. All non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` were treated as design intent, with `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the implementation map. No `plans/`, `deferred/`, `bun test`, full check chain or live provider was consulted. Findings were formed from current source before checking the dated predecessor pack. Runtime behavior is **not re-probed**.
 
-Evidence labels: `source-verified` = current source/doc; `committed-artifact` = dated checked-in evidence; `runtime-probed` = none; `historical` = prior reports. Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+## Published profile (source-verified)
 
-## Entity parameters (source-verified)
+disease, 10/28 °C, 380 DD, 12 h leaf wetness, 3,200¢/acre, 0.60 efficacy, 0.25 max loss
 
-| Field | Value |
-|---|---|
-| dry_bean_sclerotinia | disease / dry_bean, sunflower: 10/28 C, 380 DD, 12 h wetness, 3,200¢/acre, 0.60 efficacy, 0.25 max loss, stages flowering+grain_fill |
-| Live settlement | dry_bean only: crop-completion.ts:2065-2083 calls `sclerotiniaDiseasePressure`, applies `diseaseSeverityYieldFactor`, and removes efficacy share if `hasFungicide`; grade drops to US No. 2 below 0.92. |
-| Sunflower | absent: No `sunflower` branch exists in the disease settlement chain; `sunflower` otherwise appears only as a nitrogen-fixation fraction (crop-completion.ts:233). |
+Profile loads exactly as published (`pests.ts:239-253`); it carries `cropIds: [dry_bean, sunflower]` but is not actually flagged `provisional: true` (only a "provisional band" comment).
 
 ## Stage index
 
-| Stage document | Verdict |
-|---|---|
-| [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Partially functional |
-| [stage-02-pressure-and-infection-model.md](stage-02-pressure-and-infection-model.md) | Partially functional |
-| [stage-03-the-advisory-only-trap.md](stage-03-the-advisory-only-trap.md) | Partially functional |
-| [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md) | Partially functional |
-| [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md) | Partially functional |
-| [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) | Partially functional |
-| [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) | Partially functional |
-| [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md) | Partially functional |
-| [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) | Partially functional |
-| [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md) | Partially functional |
-| [stage-11-profit-invariants-and-repeatability.md](stage-11-profit-invariants-and-repeatability.md) | Partially functional |
+| Stage | Verdict | Document |
+|---|---|---|
+| 01 Identity and profile | see stage file | `stage-01-identity-and-profile.md` |
+| 02 Pressure and infection model | see stage file | `stage-02-pressure-and-infection-model.md` |
+| 03 The advisory-only trap | see stage file | `stage-03-the-advisory-only-trap.md` |
+| 04 Live settlement path | see stage file | `stage-04-live-settlement-path.md` |
+| 05 Economic threshold and treatment | see stage file | `stage-05-economic-threshold-and-treatment.md` |
+| 06 Crop loss and quality | see stage file | `stage-06-crop-loss-and-quality.md` |
+| 07 Resistance across seasons | see stage file | `stage-07-resistance-across-seasons.md` |
+| 08 Beneficial and wildlife interaction | see stage file | `stage-08-beneficial-and-wildlife-interaction.md` |
+| 09 Observation and alerts | see stage file | `stage-09-observation-and-alerts.md` |
+| 10 Failure modes and recovery | see stage file | `stage-10-failure-modes-and-recovery.md` |
+| 11 Profit, invariants and repeatability | see stage file | `stage-11-profit-invariants-and-repeatability.md` |
 
-| [findings-and-fixes.md](findings-and-fixes.md) | PF1, PF10, PF3, PF4, PF5, PF8, PF9 |
-| [verification.md](verification.md) | symbol/claim existence, evidence classes, constraints |
+## Current findings (count: 8)
 
-## Top findings
+Full ranking, exact file/symbol fixes and regression pairs are in `findings-and-fixes.md`. Top three:
+DB1 High — declared sunflower host has no sclerotinia settlement branch; DB2 High — no engine writer for `settledPestProfileId`; DB3 Medium — fungicide at harvest is not stage-gated.
 
-1. **PF8 High** — `dry_bean_sclerotinia` declares `cropIds: ['dry_bean','sunflower']` but the only harvest settlement branch is `crop.id === 'dry_bean'`; sunflower has no sclerotinia loss path.
-2. **PF1 High** — `settledPestProfileId` is never written by the engine, so `pestSettlementEconomics` books economics against a re-selected profile rather than a persisted one.
-3. **PF9 Low** — `dry_bean_sclerotinia` is not registered in `PROVISIONAL_REGISTER`; its 3,200¢/0.60/0.25 bands carry only the inline comment, no owner/issue/source-register binding.
+All findings are `source-verified` unless the file explicitly marks them `historical`. No `runtime-probed` claim is made.
 
-No source, test, catalog, config, `lat.md/` or golden artifact was modified by this audit.
+## Now-fixed / resolved items (verified against current source)
+
+Predecessor finding **PF4** claimed the advisory helpers `pestLossBand` and `projectResistanceTrajectory` had no production callers. That claim is **resolved in current source** and is retained only as `historical`/stale-reference, not counted as a current defect:
+
+- `pestLossBand` now prices real harvest settlement via `pests.ts#pestSettlementEconomics:423-442` → `crop-completion.ts:2198`; `lat.md/precision-agronomy.md:45` already reflects this.
+- `projectResistanceTrajectory` now seeds season-opening resistance in `agronomy.ts#fieldMoaResistance:333-337` (live via `observe-alerts.ts:1515` and `invariants.ts:500`); `lat.md/precision-agronomy.md:47` already reflects this.
+- `pestTreatmentDecision` is live in `pests.ts#pestObservationAlerts:389` and `field-work-advisory.ts#pestEpidemiologyAdvice:163`.
+
+Only `pestDegreeDayPressure` and `pestDailyGrowth` remain genuinely caller-free, which the design doc declares advisory (`lat.md/precision-agronomy.md:45`) and the prompt explicitly treats as a documented gap to expose rather than a defect. `pests.ts` has mtime 2026-11-26 23:06, earlier than the dated pack (2026-11-27 18:45); no later source change to the pest engine was found, so the remaining findings were re-derived and re-verified rather than assumed from the prior report.
+
+## Verification
+
+`verification.md` records the files read, caller searches for every named helper, source-derived arithmetic, and the runtime checks that were **not** performed. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified by this re-audit — only the deliverables in this folder were rewritten.

@@ -1,19 +1,23 @@
 # Stage 4 — Certified sale
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. The premium is state-derived and gated on certification + records at the sale outlets; caller prices cannot override it.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `sell_spot`, `sell_direct`, `settle_elevator`, specialty and livestock outlets — one registration each (source-verified) |
-| Reachable | Pass | Graded lot, buyer standing, channel and certification prerequisites (source-verified) |
-| Executed | Pass | `resolveCertificationSale` called by `markets.ts:609`, `market-channels.ts:916`, `markets-tool-sell-spot.ts:336`, `logistics.ts:1708`, `markets-specialty.ts:1710`, `livestock-sales.ts:716` (source-verified) |
-| Effective | Pass | Premium uses `requireRecords:true`; caller prices rejected (`INVALID_SALE`) (source-verified) |
-| Observable/recoverable | Pass | `premiumWithheldReason`, `recordsIncompleteApplicationIds`, fraud/suspension outcomes (source-verified) |
-| Settled/durable | Pass | One ledger posting per sale; `recordViolation` adapter suspends on seeded fraud (source-verified) |
-| Repeatable/economical | Pass | Premium re-derived per sale from active certifications and records (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Premium authority | `src/farmbench/engine/certifications.ts#resolveCertificationSale:884`, `#certificationRecordsComplete:443` | source-verified | pass |
+| Outlet parity | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries` | source-verified | pass |
+| State-derived price | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:205` | source-verified | pass |
+| Compliance filings | `src/farmbench/engine/compliance.ts#sweepComplianceFilings:245`, `#auditComplianceFilings:407` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`resolveCertificationSale` (`engine/certifications.ts:884`) computes `eligiblePremiumPct` and the payable `premiumPct` with `requireRecords: true` (`:957-961`), so an incomplete records set withholds the premium. `certificationRecordsComplete` (`:443`) is the single gate; `certificationAuditFires` seeds a fraud draw that suspends via `recordViolation`. `settledLotPriceCents` (`market-sale-paths.ts:205`) derives base price from catalog/grade/state, and each named outlet rejects caller price arguments. No runtime probe was run.
+- **Exposed:** `sell_spot`, `sell_direct`, elevator/contract outlets each registered once; schemas do not admit a premium override.
+- **Reachable:** sale requires eligible graded lot, buyer standing, no lien and (for premium) certified + record-complete application.
+- **Executed:** each outlet calls `resolveCertificationSale`; premium uses catalog `certificationPremiumPct`, not caller input.
+- **Effective:** only eligible crops with complete records receive the premium; uncertified lots settle at base price; caller price arguments are ignored/echoed.
+- **Observable/recoverable:** lack of premium is disclosed through certification status; rejection codes are specific and non-destructive.
+- **Settled/durable:** cash/receivable and inventory post once through shared helpers; invariants hold.
+- **Repeatable/economical:** repeat sales work; premium horizon limitation is F09-01, not a sale-gate defect.
+- No open finding in this stage.

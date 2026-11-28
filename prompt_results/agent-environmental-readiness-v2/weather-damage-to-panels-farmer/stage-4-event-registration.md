@@ -1,23 +1,21 @@
 # Stage 4 — Event registration
 
-Question: do extremes register as damaging events, and do fire/breakdown paths touch structures?
+Question: do extremes register as damaging events, and do all damage paths write value canonically?
 
 ## Design intent
 
-`lat.md/events-markets.md#Events` says `createEventSystem` wires rolled events into the tick and scores response quality; `lat.md/events-markets.md#Event magnitude and breadth` bounds magnitude.
+`lat.md/events-markets.md` defines events that mutate assets; `lat.md/enterprise-economics.md` requires canonical resale-basis updates on condition change.
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/events.ts#createEventSystem` (`:290-648`) rolls catalog events per completed phase (`:305-340`), records triggered `EventState` rows, emits `EVENT_<ID>` notices (`:520-529`) and applies effects.
-- `STORM_DAMAGE_EVENT_IDS` (`:74-77`) includes `storm`, `derecho`, `hail`, `blizzard`, `winter_storm` and `wind`; each triggered storm calls `applyStructureWeatherDamage` and `applyMachineStormDamage` (`:609-623`).
-- `STORM_OUTAGE_EVENT_IDS` (`:65-71`) also auto-reports grid outages (`:582-608`) and auto-opens `power_outage` incidents (`:552-581`).
-- **Fire path:** `createEventSystem` accumulates `burnedStructures` for `eventId === 'fire'` (`:460-472`) and subtracts 25 condition points from a deterministic structure per fire (`:511-519`). Breakdown events target `targetMachineId` and set machine condition to 0 (`:455-459`, `:504-510`), so they touch machines but not structures.
+- `events.ts#createEventSystem` (`:290`) rolls extremes, registers triggered events, and routes storm ids through `applyStructureWeatherDamage` (`infrastructure-assets.ts:751`) and machine damage (`#applyMachineStormDamage`, `:874`).
+- Flood and storm paths call `machinery.ts#applyStructureConditionWrite` (`:433`), stamping `fullResaleValueCents`.
 
 ## What is broken / missing for an AI agent
 
-- The fire structure write uses `{...structure, condition: Math.max(0, structure.condition - damage)}` (`events.ts:511-519`) instead of `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (`:433-445`). Resale basis (`fullResaleValueCents`) is therefore not stamped by this path, while `applyStructureWeatherDamage` does stamp it (`infrastructure-assets.ts:793`), producing two different NAV write-down paths for identical condition losses.
-- `MAX_STORM_STRUCTURE_DAMAGE_PCT` is a private constant (`infrastructure-assets.ts:101`); fire uses a separate literal 25 (`events.ts:470`). No published table tells the agent the expected loss per event family.
+- **F-03 (Medium):** the fire branch (`events.ts:472-484`, `:523-531`) subtracts 25 condition points with a raw spread and never updates the resale basis, so `scoring.ts#structureWriteDownCents` uses its fallback.
+- **F-04:** fire uses a separate literal rather than a calibrated band.
 
 ## How to fix
 
-- Route the fire branch through `applyStructureConditionWrite` and publish a per-event `conditionLossPct` table shared by both paths.
+Call `applyStructureConditionWrite` in the fire branch; add an invariant tying any `condition < 100` to a stamped resale basis.

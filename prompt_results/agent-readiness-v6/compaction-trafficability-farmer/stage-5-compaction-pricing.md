@@ -1,41 +1,37 @@
-# Stage 5: Compaction pricing
+# Stage 5 — Compaction pricing
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** compactionUplift is a persisted state increment from implement weight/tyre pressure/wetness; any cost comes from fuel/wear settlement, not from a compaction price.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry-work-orders.ts + scheduler; schema: compactionUplift is a state increment, not a price | source-verified |
+| Reachable | Partially functional | M/A/E mutation | source-verified |
+| Executed | Partially functional | compactionUplift, compactionYieldFactor, soilGradingQualityFactor (engine/soil-grading.ts), applyCropWorkOrderCompletion (engine/crop-completion.ts); Night caller: Work-order completion | source-verified |
+| Effective | Partially functional | Implement weight/tyre pressure/traffic lane/wetness increment persisted compaction; yield drag via compactionYieldFactor | source-verified |
+| Observable and recoverable | Partially functional | Observation + NAV; source symbols: tools/registry-work-orders.ts + scheduler | source-verified |
+| Settled and durable | Partially functional | Actual operation/fuel/wear settlement only; state/invariants: Compaction persisted on field | source-verified |
+| Repeatable and economical | Partially functional | compactionUplift mutates state; any cost comes from real operation/fuel/wear settlement, not a synthetic price. source-verified. | source-verified |
 
-- **Public tool / action:** Reads of compaction via get_field_status; planting/tillage work-order inputs
-- **Exact schema / aliases:** implementWeightKg/tyrePressureKpa/traffic lane accepted on planting and operation effects.
-- **Registration & availability predicate:** field-work, scheduler.
-- **Handler:** compactionUplift (soil-grading.ts:93).
-- **Engine mutation:** Uplift at crop-completion.ts:1086 and crop-operations.ts:1340.
-- **Scheduler / Night caller:** Completion at scheduler tick.
-- **Persisted state & invariants:** field.compaction.
-- **Observation / alert:** Compaction in field status.
-- **Ledger / NAV settlement:** Yield drag via compactionYieldFactor (:125).
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Inputs on existing tools (source-verified). |
-| Reachable | Caller-supplied settings (source-verified). |
-| Executed | Completion path live (source-verified). |
-| Effective | Compaction and yield factor change (source-verified). |
-| Observable | Field status (source-verified). |
-| Settled | Yield at harvest (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| compactionUplift increments persisted compaction | source-verified | soil-grading.ts:93; crop-completion.ts:1086 |
-| compactionYieldFactor feeds quality | source-verified | soil-grading.ts:125, :458 |
-| No monetary compaction price | source-verified | no cost symbol in compaction helpers |
+| Public tool / action | no direct 'buy compaction' tool; compaction arises from field operations | source-verified |
+| Exact schema (aliases / required / alternatives) | compactionUplift is a state increment, not a price | source-verified |
+| Registration entry (exactly one) | tools/registry-work-orders.ts + scheduler | source-verified |
+| Availability predicate | M/A/E mutation | source-verified |
+| Handler | compactionUplift, compactionYieldFactor, soilGradingQualityFactor (engine/soil-grading.ts), applyCropWorkOrderCompletion (engine/crop-completion.ts) | source-verified |
+| Engine mutation | Implement weight/tyre pressure/traffic lane/wetness increment persisted compaction; yield drag via compactionYieldFactor | source-verified |
+| Scheduler / Night caller | Work-order completion | source-verified |
+| Persisted state and invariants | Compaction persisted on field | source-verified |
+| Observation / alert | Observation + NAV | source-verified |
+| Ledger / NAV settlement | Actual operation/fuel/wear settlement only | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+compactionUplift mutates state; any cost comes from real operation/fuel/wear settlement, not a synthetic price. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

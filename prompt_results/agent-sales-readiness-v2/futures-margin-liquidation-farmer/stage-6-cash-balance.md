@@ -1,25 +1,18 @@
-# Stage 6 — Cash balance
+# Stage 6 — Cash balance — futures-margin-liquidation farmer
 
-WORKS: balanced postings verified for profit, partial loss and loss beyond margin..
+**Status: WORKS — balanced postings and a real NAV margin bucket.**
 
 ## What works
+- `futuresSettlementEntries` (`engine/market-system.ts:918-960`) returns `cash debit = max(0, margin + P&L)`, `margin credit`, and either `other_income credit` (profit) or `marketing debit` + `accounts_payable credit` (loss beyond margin). Probes for both directions balance. (**source-verified** + **runtime-probed**)
+- All posting sites resync `finance.cashCents` from `accountBalanceCents(ledger,'cash')` (`:1000-1012`, `:1498-1510`). (**source-verified**)
+- `futuresMarginAssetCents` feeds `engine/scoring.ts#computeNav` as a par asset (`scoring.ts:591,623,675`), so margin is not lost from NAV. (**source-verified**)
+- Design anchor: `lat.md/finance.md`, `lat.md/finance-night.md`. (**source-verified**)
 
-- `futuresSettlementEntries` returns margin release, cash back `max(0, margin+P&L)`, P&L to `other_income`/`marketing`, and any unpaid loss to `accounts_payable` (`market-system.ts:918-960`); `postLedgerEntry` rejects unbalanced postings (`ledger.ts`).
-- `close_position` and `settleExpiredFutures` resync cash from the ledger (`tools/registry/markets.ts:1019-1033`; `market-system.ts:1498-1510`).
+## Broken / missing
+- The prompt names `createFinanceSystem` as the receiver of margin/P&L entries; in current source `market-system.ts` posts directly to the ledger and there is no named finance-system pass. Ledger balance is preserved, but the architecture claim is not literal. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Finance composer never receives these entries as inputs: market-system posts directly to the ledger (`market-system.ts:1000-1012,1498-1510`) while `createFinanceSystem` runs its own night passes (`finance-system.ts:90-151`). The prompt expectation that the finance system "receives" them is not met, though the ledger remains balanced.
-
-## How to fix
-
-- Document the ledger as the single receiver, or route market postings through a named finance-system hook if the architecture requires it.
+## Fix
+- Document the ledger as the single posting authority (preferred), or add a thin named finance hook that forwards the entries without re-posting them.
 
 ## Evidence
-
-- Source-verified: `market-system.ts:918-960,1000-1012,1498-1510`; `finance-system.ts:90-151`.
-- Runtime-probed entries: margin 4000/P&L +1000 → debit cash 5000, credit margin 4000, credit other_income 1000 (balanced 5000/5000); 4000/−6000 → credit margin 4000, debit marketing 6000, credit AP 2000 (6000/6000); 4000/−2000 → debit cash 2000, credit margin 4000, debit marketing 2000 (4000/4000).
-
-Lens: Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
-
-Persona: Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
+- `engine/market-system.ts#futuresSettlementEntries`, `#enforceFuturesMaintenance`, `#settleExpiredFutures`; `engine/scoring.ts#computeNav` margin bucket; `engine/finance-system.ts#createFinanceSystem` (no market-entry pass, source-verified search).

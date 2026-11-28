@@ -1,18 +1,7 @@
-# Stage 8 — Products and quality grading (feedlot)
+# Stage 8 — Products and grading
 
-Intent: graded carcass at 210¢/lb; price driven by live weight and grade at sale; no caller override.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Product: graded carcass at 210¢/lb (`catalog/data/products/livestock.json`). `beefCarcassGrade:209-243` derives prime/choice/select/standard from persisted weight, ration completeness and health; `beefCarcassGradeForHerd:245-258` feeds it from the herd's `feedLot.components`; `processorDeliveryAcceptance:738-781` ignores caller grade arguments (`:723`). `grade-discounts.ts` prices the ladder, and the processing outlets (`tools/registry/markets.ts:1294`, `tools/livestock/registry-livestock-depth.ts:563`) apply the same haircut at every outlet.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| 210¢/lb | source-verified | `products/livestock.json` `graded-carcass` 210 cents/lb. |
-| Grade from state | runtime-probed + source-verified | `beefCarcassGrade:209-243` uses weight, ration completeness, health and disease; probe finished→`prime`, grass-only→`standard`; live via `beefCarcassGradeForHerd:246` in `markets.ts:1239`. |
-| Price by graded lb | source-verified | catalog price + persisted grade; price aliases ignored (`markets.ts:114-116`). |
-| Gate | source-verified | `livestockSaleGate:274+` at both outlets. |
-
-## Works / gaps
-A higher-grade carcass visibly earns more than a lower-grade one at the same weight (grade ladder + discounts). No seeded cash comparison run.
-
-## Fix / regression
-Add a seeded two-pen probe comparing cash for prime vs standard at equal weight. +: prime > standard cash; −: caller grade label ignored.
+Gap (FF-F5): no seeded two-pen probe proves higher grade earns more cash at equal weight; the arithmetic is source-verified only.

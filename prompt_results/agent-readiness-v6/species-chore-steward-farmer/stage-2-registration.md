@@ -1,28 +1,39 @@
 # Stage 2: Registration — species-chore steward farmer
 
-Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Fully functional** for the documented seam, including implicit enabling by a chore.
+Technical support: **Fully functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Tool exposed once, correct phase/domain | `register_species_detail` `tools/registry/species-husbandry.ts:18-35`, spread once at `tools/registry.ts:177` | source-verified | pass |
-| Free enrollment | `registerSpeciesDetail` `engine/species-husbandry.ts:513-532` (no ledger/cash write) | source-verified | pass |
-| Species gate | `detailKindFor` `:167-174`; `WRONG_SPECIES` `:525` | source-verified | pass |
-| Duplicate registration → `PRECONDITION_FAILED` | `:526-528` | source-verified | pass |
-| `herdId`/`herd_id` alias | `stringArgAny` handler `:28`; `TOOL_ARG_ALIASES.herd_id` `tools/registry-types.ts:243` | source-verified | pass |
-| `perform_species_chore` enables seam implicitly | `const detail = herd.speciesDetail ?? { kind }` `:194` and persisted `speciesDetail` `:336-343` | source-verified | pass |
-| Unregistered herds get enabling-tool alert | `speciesChoreAlerts` `:469,503,505` | source-verified | pass |
+| Free enrollment / species gate | `engine/species-husbandry.ts#registerSpeciesDetail:513` | source-verified | pass |
+| Repeat registration rejected | `engine/species-husbandry.ts#registerSpeciesDetail:513` | source-verified | pass |
+| herdId/herd_id alias | `tools/registry/species-husbandry.ts#register_species_detail:24-33` | source-verified | pass |
+| Implicit seam via chore | `engine/species-husbandry.ts#performSpeciesChore:194` | source-verified | pass |
 
 ## Complete trace
-- **Tool/schema**: name `register_species_detail`, action same, domain `livestock`, phase `M/A/E`, description advertises free + repeat rejection + implicit chore enable; generated schema key `register_species_detail` in `tools/input-schema-fallbacks.json`.
-- **Availability**: `availableToolsForState` checks phase then `prerequisite` (none here); dispatcher also applies `NO_CREW`/`TOOL_NOT_AVAILABLE` gates (`runner/dispatcher.ts:1122-1184`) — none require hired crew for this livestock tool.
-- **Handler**: `stringArgAny(asRecord(args),'herdId','herd_id')` → engine result envelope `:27-33`.
-- **Engine mutation**: creates `speciesDetail:{kind}` only; no money, no health change.
-- **Night caller**: none (synchronous registration).
-- **Persisted state/invariants**: `speciesDetail.kind` enum checked at `engine/state/invariants-extra.ts:550-556`.
-- **Observation/alert**: alerts emit `enablingTool: 'register_species_detail'` for unregistered eligible herds (`species-husbandry.ts:505`).
-- **Ledger/NAV**: none.
-- **Rejection rollback**: rejection returns original `state` (`species-husbandry.ts:523,525,527`), non-destructive — source-verified.
+- **Public tool/schema**: `register_species_detail`, domain livestock, `M/A/E`, schema admits `herdId`/`herd_id`.
+- **Registration/availability**: Requires livestock ownership; `PRECONDITION_FAILED` on repeat.
+- **Handler**: Handler `tools/registry/species-husbandry.ts:23-33` → `registerSpeciesDetail`.
+- **Engine mutation**: Writes `SpeciesDetailState` with derived kind; no cash posting.
+- **Scheduler/Night caller**: None (synchronous).
+- **Persisted state/invariants**: Kind asserted by `state/invariants-extra.ts`.
+- **Observation/alert**: Registered herds visible to `get_species_status` and observation.
+- **Ledger/NAV settlement**: No ledger/NAV line at registration; herd valued by `livestockNavValueCents`.
+- **Exact symbols/evidence**: As matrix; all source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: All applicable gates pass.
+
+## Findings
+No open findings. registerSpeciesDetail (`engine/species-husbandry.ts:513`) enrolls free, species-gates via detailKindFor, repeat registration returns PRECONDITION_FAILED; perform_species_chore implicitly creates speciesDetail when absent (`:194`). Source-verified.

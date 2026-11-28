@@ -1,28 +1,13 @@
-# Stage 7 — Observation and alerts (postharvest lines)
+# Stage 7 — Observation and alerts
 
-Verdict: **fully functional**. Evidence class: **source-verified**.
+Verifies capacity, batch age, shelf life and enabling tools are disclosed.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Status tool | `get_postharvest_status` is read-only, phase `*`, single registration | `tools/registry/crop-animal-expansion.ts:129–187` |
-| Capacity | `capacityRemainingKgByLine` computed from `POSTHARVEST_LINES[kind].capacityKgPerDay` minus today's kg | lines 151–160 |
-| Batch/age/life | `gradedLots[]` includes `gradeAgeDays`, `shelfLifeDays`, `spoiled`, `enablingTool:'sell_direct'` | lines 161–183 |
-| Alerts | Packhouse capacity alert and graded-lot age alert | `engine/observe-alerts.ts:1456`, `:1485–1486` |
-| Spoilage alert | Value-added spoilage alert names `get_value_added_status` | `observe-alerts.ts:1423` |
-| Next tool | Enablement hints map lot ids to `get_value_added_status`/`sell_direct` | `observe-alerts.ts:2327`, `crop-animal-expansion.ts:181` |
-| Observation | `buildObservation` projects alerts/deadlines/opportunities | `engine/observe.ts#buildObservation` (committed design in `lat.md/tools.md`) |
+| Status tool exposes line state | `tools/registry/crop-animal-expansion.ts#get_postharvest_status:129-181` returns `lines`, `processedKg`, `profiles`, `capacityRemainingKgByLine`, `gradedLots` with `gradeAgeDays`/`shelfLifeDays`/`spoiled` and `enablingTool: 'sell_direct'` | source-verified |
+| Capacity alert | `engine/observe-alerts.ts:1468-1469`: "no remaining capacity today … call process_harvest_lot tomorrow" | source-verified |
+| Spoilage/value-added alert | `engine/observe-alerts.ts:1429`; `engine/observe-views.ts:508` enables `process_value_added_batch` | source-verified |
+| Sale-block enabling tool | `tools/registry/market-channels.ts:650` returns `enablingTool: 'process_harvest_lot'`/`'get_food_safety_status'` | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: `get_postharvest_status` takes no arguments; profile and capacity tables are engine-derived.
-- **Available in all phases**: phase `*`; provider-visible as an ordinary read.
-- **Handler/engine mutation**: none (read-only).
-- **Scheduler/Night**: nightly spoilage changes the `spoiled` flag that the status and alerts read.
-- **Persisted state/invariants**: reads `extendedSystems.postharvest.lines/processedKg` and `-GRADED` inventory lots.
-- **Observation/alert**: exact disclosed fields above; no hidden capacity or hidden shelf life.
-- **Ledger/NAV**: no bookkeeping at observation.
-- **Evidence limitation**: no runtime probe; alert rendering is source-verified, not observed in a session.
-
-All applicable gates pass.
+**Trace:** `buildObservation` → `observe-alerts`/`observe-views` → `get_postharvest_status` → enabling tool (`process_harvest_lot` → `sell_direct`). Rejections are specific and non-destructive.
+**Verdict:** PASS.

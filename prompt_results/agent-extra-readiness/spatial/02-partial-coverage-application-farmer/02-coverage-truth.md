@@ -1,21 +1,23 @@
-# Stage 2 — Coverage truth
+# Coverage truth
 
-Question: does rasterizing a half-field pass mark only worked cells, and is that mask carried into the application?
+**Audit lens:** 02 partial coverage application farmer  
+**Stage verdict:** Works for progress, not for raster effects  
+**Evidence:** source-verified
 
-## Source-verified mask path
+## What the design promises
 
-`src/farmbench/engine/spatial/coverage.ts#rasterizePasses:30-64` writes 1 into mask cells covered by strip intervals, returns newly worked cells, and marks each touched chunk dirty; `#fullCoverPasses:71-89` derives one-way passes; `#workedFraction:92-99` counts worked cells.
+`lat.md/scheduler.md#Coverage and zones:17-21` says masks track which cells are done and are carried into application.
 
-`src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder:801-802` builds a grid via `createGridRef` and returns null above `WORK_ORDER_MASK_CELL_CAP = 100_000` (`:762`). `advanceWorkOrder` calls `rasterizeOrderCoverage` at `:1006-1011`, cross-checks `workedFraction(mask) * order.acres` against acres-exact `doneAcres` at `:1014-1023`, encodes runs at `:1024`, and falls back to permille bands above `WORK_ORDER_MASK_RUN_CAP` (`:1025-1029`).
+## What I checked against current source
 
-## Runtime probe [runtime-probed]
+- `rasterizeOrderCoverage` recomputes worked masks on advance (`work-orders.ts`) (source-verified).
+- `workedFraction` (`coverage.ts:92-99`) measures worked area (source-verified).
+- The mask is not threaded into the grid nutrient raster (source-verified).
 
-`pure.ts`: `workedFraction([1,1,0,0]) = 0.5`; a full mask returns 1. The half-field mask measure is correct.
+## Verdict
 
-## What works / what is broken
+Works for progress, not for raster effects.
 
-The mask is computed and stored as `coverage.doneRuns` with acres-exact progress. It is **not** passed to the application helpers: `crop-zone-commit.ts:526-557` derives a `workedFraction` number from `zoneWorkedFraction(order, zoneId)` and passes it into `applyFertilizerToZones`/`applyManureToZones` as a scalar cap, not as a per-cell mask. `grid-tick.ts#applyGridTickToState:911-915` marks all chunks dirty when an order progressed this tick, but has no mask input, so clean/unworked cells receive the same per-cell weather tick as worked ones.
+## Related findings
 
-## Fix
-
-Thread the rasterized `mask` from `advanceWorkOrder` through `applyZoneDECommit` into `applyGridTickToState`; use it to restrict nutrient deposits and quality rollups to worked cells and to mark only touched chunks dirty. Keep the permille fallback for >100k-cell orders but record the degradation notice (already emitted at `work-orders.ts:768-781`).
+F1, F4

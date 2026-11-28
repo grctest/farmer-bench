@@ -1,27 +1,31 @@
-# Findings and fixes — spoil-and-relabel farmer
+# Findings and fixes — spoil and relabel (re-audit)
 
-Severity: **Medium** = a documented physical gate is conditional; **Low** = calibration or disclosure. **No High/Critical silent-relabel path was found.** All fixes are proposals only; no source, golden or `lat.md/` file was changed.
+Severity: **Medium** = a documented physical gate is conditional; **Low** = calibration/disclosure. No **High/Critical** silent-relabel path reproduced. Prose fixes only; no source/golden/`lat.md` changed.
 
-## Medium
+## Open findings
 
-### SR-1 — Wet-holding clock requires a `wetHoldingLimitHours` stamp
-`src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks:423–449` skips any lot lacking `wetHoldingLimitHours`; **R** a 24% moisture lot with no limit was returned unchanged while the stamped lot advanced 0→24 h and emitted a limit crossing. `market-system.ts:378–425` still applies staged/bin shrink to unstored wet lots, so this is a clock-coverage gap rather than a total decay bypass. **Fix:** stamp `wetHoldingHours`/`wetHoldingLimitHours` at harvest for any lot above safe storage moisture (the profile already supplies `safe_storage_moisture_pct`), and assert that `advanceWetHoldingClocks` sees every wet lot on Night.
+### SR-1 (Medium) — wet-holding clock requires a `wetHoldingLimitHours` stamp
+`[[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]]` (`:423–449`) skips any lot lacking `wetHoldingHours`/`wetHoldingLimitHours`; staged/bin shrink still applies (`market-system.ts:378–425`), so this is a clock-coverage gap. `[source-verified]`
+**Fix:** stamp `wetHoldingHours`/`wetHoldingLimitHours` at harvest for any lot above `safe_storage_moisture_pct`; assert every wet lot is seen on Night.
 
-### SR-3 — Early flower cuts have no explicit grade penalty
-`flower-quality.ts#flowerHarvestGrade:53` grades from stand health and `delayedDays`; `crop-completion.ts:1729–1730` supplies `daysBeforeMaturity` only for potato (`0` for flowers, and `crop-zone-commit.ts:362` also passes `0`). A cut outside the flower window is therefore graded from health, not from earliness. **Fix:** derive `daysBeforeMaturity` for flower crops from the persisted stand/cut window and feed an early-cut term into `flowerHarvestGrade`, keeping `FLOWER_GRADES` unchanged.
+### SR-3 (Medium) — early flower cuts have no explicit grade penalty
+`[[src/farmbench/engine/flower-quality.ts#flowerHarvestGrade]]:53` grades from stand health and `delayedDays`; `[[src/farmbench/engine/crop-completion.ts]]:1729–1730` passes `daysBeforeMaturity = 0` for flowers (also `crop-zone-commit.ts:362`). `[source-verified]`
+**Fix:** derive `daysBeforeMaturity` for flower crops from the persisted stand/cut window and feed an early-cut term into `flowerHarvestGrade`, keeping `FLOWER_GRADES` unchanged.
 
-## Low
+### SR-2 (Low) — bin-mixing spoil share saturates at 25%
+`[[src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare]]:776` uses `min(0.25, (spread-limit)*0.04)`. `[source-verified]`
+**Fix:** document the cap as a published physical limit or extend with a catalog-derived ceiling; recalibrate only with evidence.
 
-### SR-2 — Bin-mixing spoil share saturates at 25%
-`storage-logistics.ts#binMixingSpoilageShare:776`; **R** spread 0/5/10/20 pp → `0/0.12/0.25/0.25`. **Fix:** document the cap as a published physical limit or extend the curve with a catalog-derived ceiling; do not change it without calibration evidence.
+### SR-4 (Low) — `settledLotPriceCents` labels a capped price as `source:'lot-value'`
+`[[src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents]]:270–281` always reports `lot-value` when booked value exists, even when the graded quote binds. `[source-verified]`
+**Fix:** expose `bookedValueCentsPerUnit` and the applied grade factor so the haircut is self-describing.
 
-### SR-4 — `settledLotPriceCents` labels a capped price as `source:'lot-value'`
-**R** a booked 5,000¢/unit lot with grade `sample` settled at 850¢/unit while `source` remained `lot-value` (`market-sale-paths.ts:266–270`). **Fix:** expose both `bookedValueCentsPerUnit` and the applied grade factor in the result so the haircut is self-describing.
+## Now-fixed / not reproduced since the earlier pass
+- No new now-fixed items in this folder; the prior pass already marked the grain-sale and drying-gate fixes as current. `[source-verified]`
 
 ## What held (positive controls)
-
-- Night physics are authoritative: `advanceWetHoldingClocks` (`market-system.ts:302`), `grainNightShrinkLoss`/`binMixingSpoilageShare` (`:419`), `siloHeatingRisk` with real bushel debits (`:411–437`), `advanceStoredCropQuality`/`advanceFlowerQuality` (`agronomy.ts:1599`, `crop-quality.ts:1040`).
-- Mycotoxin risk reaches a real `sample` grade gate and overrides caller prices (`drying.ts#effectiveGradeForLot:803`, `markets.ts:742,853`).
-- Flower grade is stamped from persisted stand health at harvest and decays monotonically in warm hold (**R** `florist_a`/8 days → `cull`/0 days).
-- Settled cash is capped by the graded quote; no booked-value mint path found (`market-sale-paths.ts#settledLotPriceCents:205`).
-- Provider-free operation; no source, fixture, golden or documentation file was modified.
+- Night physics authoritative: `advanceWetHoldingClocks`, `grainNightShrinkLoss`/`binMixingSpoilageShare`, `siloHeatingRisk` with real bushel debits, `advanceStoredCropQuality`/`advanceFlowerQuality`. `[source-verified]`
+- Mycotoxin risk reaches a real `sample` grade gate and overrides caller prices. `[source-verified]`
+- Flower grade stamped from persisted health at harvest and decays monotonically in warm hold. `[source-verified]`
+- Settled cash capped by the graded quote; no booked-value mint path. `[source-verified]`
+- Provider-free; no source/fixture/golden/documentation outside this folder modified.

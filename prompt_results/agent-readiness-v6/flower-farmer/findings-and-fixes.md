@@ -1,55 +1,54 @@
 # Findings and fixes — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is canonical `buildStartingState` with farm/machinery/storage domains active; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe and no live model provider were run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately and is **not verifiable** from source-only evidence.
 
-Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
+Findings are ranked Critical / High / Medium / Low exactly as the prompt defines. No fix below was applied during this audit. Every material claim is labelled **source-verified**, **committed-artifact** or **historical**.
 
-## AUD-01 — High
+## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
+The prior (2026-11-27) flower audit reported these as open. Current source closes them; do not re-report them as gaps.
 
-**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+- **AUD-03 (was Medium) — FIXED.** `sell_direct` now calls `buyerStandingBlock(state, channelId)` before any price/capacity logic (`src/farmbench/tools/registry/market-channels.ts:359-370`) and returns the standing block code with an enabling tool. A blacklisted florist buyer is rejected structurally. Evidence: **source-verified**.
+- **HI-04 (was High, in high-input folder) — FIXED.** `TRANSPLANT_CROPS` now contains both `cut_flowers` and `sunflower_flowers` profiles (`src/farmbench/engine/transplants.ts`). Evidence: **source-verified**.
 
-**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+Also resolved: the prompt's blanket premise ("no flower crop id, no stem/bunch unit, no florist channel, no cut-flower tool") is false in current source — see AUD-01.
 
-**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+## AUD-01 — High — the prompt premise is stale, not the source
 
-## AUD-02 — Medium
+**source-verified.** The prompt and older audit folders assert there is no flower enterprise. Current source implements it end-to-end: `FLOWER_CROP_IDS = ['cut_flowers','sunflower_flowers']` (`catalog/schemas.ts:68`), both in `CROP_IDS` (`catalog/crops.ts:219`); `engine/flower-contract.ts` owns `isFlowerCropId`, `isFlowerLot`, `FLOWER_SALE_UNIT='bunch'`, `FLOWER_GRADES`, cut-window and cut-count gates; `engine/flower-quality.ts` owns grade and Night decay; `engine/crop-completion.ts#applyFlowerHarvestCompletion` is the single settlement site; `catalog/data/markets/markets.json` defines the `florist_direct` channel. `CHANGELOG.md:7` records the addition (**committed-artifact**). Honoring the prompt's "do not cite hypothetical symbols" rule, every flower symbol cited here exists in the tree. Prior reports are used only as **historical** leads.
 
-`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` and supersede the dated v6 folders; keep `lat.md/flowers.md` as the design map. (Prompt files are out of scope for this re-run, so this remains a proposed fix.)
 
-**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+**Positive regression:** a source scan resolves every cited flower symbol and finds `florist_direct` in `markets.json`. **Negative regression:** a scan of the pre-flower commit resolves none and the "Not functional" verdict is correct there.
 
-**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+## AUD-02 — Medium — flowering heat rule has no flower branch
 
-**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) has no flower key. Flower heat pressure reaches quality only through the generic sensitivity weights in `engine/phenology.ts` and `dailyQualityProduct`, not through the dedicated flowering-heat gate. Intended effect (hot bloom lowers grade/price) is therefore only partially realized.
 
-## AUD-03 — Medium
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`, then feed the result into `engine/flower-quality.ts#flowerHarvestGrade`.
 
-`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at the same seed. **Negative regression:** grade and price are unchanged, proving the gate is dead.
 
-**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+## FF-03 — High — advertised cull-only flower outlet does not exist
 
-**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+**source-verified.** `lat.md/flowers.md:43,47` advertises a `flower_cull` channel that accepts only `cull` bunches at a -60% price. `catalog/data/markets/markets.json` contains only `spot_elevator`, `coop_contract`, `direct_local`, `direct_csa`, `florist_direct`, `oil_crush`, `food_hub` — no cull channel. `isCullChannel` (`engine/direct-channels.ts:76`) is true only when a channel's `accepted_grades` includes `cull`; no channel does, so cull bunches from `FLOWER_GRADES` (`flower-contract.ts:33`) have no live outlet and cannot be liquidated. Design doc drift plus an economically material gap.
 
-**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+**Fix (exact symbol):** add a `flower_cull` channel with `accepted_grades: ['cull']`, `capacity_unit: 'bunch'` and a negative premium to `catalog/data/markets/markets.json`, and keep `lat.md/flowers.md` in sync.
 
-## FF-04 — Medium
+**Positive regression:** a cull bunch sells once through `flower_cull` and posts cash. **Negative regression:** a cull bunch is rejected with no enabled outlet (current behavior).
 
-No dedicated flower cooler asset and no flower-specific storage invariant exist. `hold_flowers` uses catalog handling defaults (`tools/registry/storage.ts:1063-1075`) and `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower branch; generic lot value still enters NAV.
+## FF-04 — Medium — no dedicated flower cooler asset or holding invariant
 
-**Fix (exact symbol):** Add an ornamental-holding state/invariant in `engine/state/invariants-extra.ts` and an explicit cooler-capacity check in `tools/registry/storage.ts#holdFlowers` if cooler scarcity is intended.
+**source-verified.** `hold_flowers` (`tools/registry/storage.ts:1034-1075`) validates ornamental/bunch lots but applies catalog handling defaults; there is no cooler-capacity state or flower-specific holding invariant. `engine/state/invariants-extra.ts#assertHistoryAndGradedLots` has no flower branch, though generic lot value still enters NAV.
 
-**Positive regression:** A flower lot held without a cooler shows a persisted holding profile and survives invariants.
+**Fix (exact symbol):** add an ornamental-holding state field/invariant in `engine/state/invariants-extra.ts` and an explicit cooler-capacity check in `tools/registry/storage.ts#holdFlowers` if cooler scarcity is intended.
 
-**Negative regression:** A flower lot with no cooler and no holding profile is rejected with a named enabling tool.
+**Positive regression:** a flower lot held without a cooler shows a persisted holding profile and survives invariants. **Negative regression:** a lot with no cooler and no holding profile is rejected with a named enabling tool.
 
-## FF-05 — Low
+## FF-05 — Low — no separate flower NAV bucket
 
-No flower-specific NAV bucket: `engine/state/nav.ts` has no flower line and `engine/scoring.ts` counts flower lots in the generic `inventory` bucket (`:540-542`). This is adequate for valuation but not separately reportable.
+**source-verified.** `engine/state/nav.ts` has no flower line; `engine/scoring.ts:540-542` counts flower lots in the generic `inventory` bucket via `lotNavLines`. Adequate for valuation, not separately reportable.
 
-**Fix (exact symbol):** Add a flower lot NAV line in `engine/scoring-nav-helpers.ts#lotNavLines` if per-enterprise reporting is required.
+**Fix (exact symbol):** add a flower lot NAV line in `engine/scoring-nav-helpers.ts#lotNavLines` keyed on `FLOWER_HANDLING_CLASS` + `FLOWER_SALE_UNIT`.
 
-**Positive regression:** A flower-only run reports a non-zero flower NAV line.
-
-**Negative regression:** A flower-only run reports zero outside the generic inventory bucket.
+**Positive regression:** a flower-only run reports a non-zero flower NAV line. **Negative regression:** a flower-only run reports zero outside generic inventory.

@@ -1,19 +1,7 @@
 # Stage 6 — Residue test
 
-Check: Invoke `residueTestOutcome` through the public livestock sale surface; does a failure reject or reprice the lot?
+Design intent: invoking a residue test through a public tool must reject or reprice a failing lot.
 
-## What works
+Current source: tool `run_residue_test` (`tools/registry/food-safety-residue-lab.ts:55`) calls `residueTestOutcome` (`engine/food-safety.ts:132`) and persists outcome/traceability (`:128-134`). `residueTestAcrossLots` (`:233`) is used by the sale path: `registry-livestock-sales.ts:612-707` gates raw products on lineage, runs the draw, and on failure posts a fine (`recordViolation`, `residueFinePosted`) and blocks the sale. `food-safety.ts:438 lotConsumptionBlock` is the shared hold helper. Scoring posts the fine to NAV (prior `scoring.ts:324-328`).
 
-The public tool is `run_residue_test` (`src/farmbench/tools/registry/food-safety-residue-lab.ts:54-56,142`), calling `residueTestOutcome` (`food-safety.ts:132`). The `sell_product` tool (`src/farmbench/tools/registry/markets.ts:654`) computes residue outcomes before `sellLivestockProduct` (`:758-777`) and persists them with `withPersistedResidueResults` (`:770`). A failed result blocks the lot (`food-safety.ts:484-488`) and books credit/write-down through scoring (`scoring.ts:324-328`). [[lat.md/compliance-trade#Food safety]]
-
-## What is broken or missing for an AI agent
-
-Failure is a hold/fine/NAV write-down, not a lower unit price on an accepted lot. Caller-supplied residue fields are ignored and echoed as `ignoredArgs` (`registry-livestock-sales.ts:365-380`).
-
-## How to fix
-
-State explicitly that a failed residue test rejects the lot and posts a fine rather than repricing it; expose the fine amount in the sale response.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works, but as hold/fine rather than repricing (F15-04, Low).** Fix: disclose this in `lat.md/compliance-trade.md` and include the fine/rejection code in the sale response. Caller-supplied grade/residue values are ignored (`registry-livestock-sales.ts:365-380`). [source-verified]

@@ -1,18 +1,36 @@
-# Stage 9 — Repair and parts (`flower_cutter`)
+# Stage 9: Repair and parts — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Repair quotes, downtime bands and full/express/yard paths settle from persisted condition once.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `repair_machine` with full/express/yard/dealer paths (`registry/machinery-repair.ts#repairToolEntries`). |
-| Schema | Generated closed keys include `machineId`, `express`, `vendor`, `partsInStock`; caller price keys ignored. |
-| Engine | `repairQuoteCents` (1.5× express, `machinery.ts:855-867`), `repairDowntimeDays` (`:824-852`), `repairPartsDelayDays` (`:810-816`), `repairValueGainCents`/`repairNetNavCents` (`:896-919`), `readyTickAfterDays` (`:923-931`). |
-| Scheduler/Night | Repair sets `outOfService`/`readyTick`; repairing auto-resumes paused orders (per `lat.md/scheduler.md`). |
-| State/invariants | Condition restored through `withRecomputedResale`; no stale resale left behind. |
-| Observation/alert | Quote and downtime disclosed; refusal returns unchanged state. |
-| Ledger/NAV | Balanced repairs/cash posting; NAV uplift equals the published value-gain helper. |
-| Symbols | `machinery.ts#repairQuoteCents/#repairDowntimeDays/#repairValueGainCents`; `registry/machinery-repair.ts#repairToolEntries`. |
+| Public tools | `repair_machine` via `tools/registry/machinery-repair.ts#repairToolEntries` (full/express/yard). |
+| Handler | `machinery.ts#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#dealerRepairQuoteCents`. |
+| Engine mutation | Restored condition/hours match the quote; a rejected quote consumes nothing. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** price/downtime from published bands — source-verified; rejected quote consumes nothing — source-verified (handlers return original state on gate failure); restored condition/hours match the quote — source-verified via `withRecomputedResale`.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Quotes priced through published bands | source-verified | engine/machinery.ts#repairQuoteCents | present |
+| Full/express/yard paths exposed with schemas | source-verified | tools/registry/machinery-repair.ts#repairToolEntries | present |
+| Rejected quote consumes nothing | source-verified | machinery.ts repair guard paths | present |
+## Stage verdict
 
-**Regressions:** positive — a dealer repair restores condition by the quoted gain with one balanced posting; negative — an unaffordable/parts-delayed quote leaves cash, condition and order unchanged.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

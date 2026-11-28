@@ -1,39 +1,28 @@
 # Stage 10 — Resale, auction and NAV
 
-**Entity:** `grain_dryer / DryerState` · **Verdict: Partial**
+**Entity:** `grain_dryer` / `DryerState` · **Verdict: Mostly functional** (GD-02 seam)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage action=dry_batch/dry/aerate` (`tools/registry/storage.ts:1506-1529`); `grain_dryer_controller` automation (`automation-profiles.ts:125`); keys `airTemperatureC`, `capacityBuPerHour`, `fuelLitresPerBu`, `availableHours`, `structureId` in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#dryBatch` (`:606-1000`) via `resolveDryer` (`:262-275`), `planDryerBatch` (`:655`), `dryingHeatShare` (`:667`), `dryerFuelLedgerLines` (`:295`); `automation-effects.ts:378-417,526` | source-verified |
-| Engine mutation | `engine/drying.ts#estimateDrying` (`:132`), `#planDryerBatch` (`:590`), `#dryerBatchHours` (`:498`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#commercialDryingFeeCents` (`:1102`); `engine/storage-logistics.ts#advanceWetHoldingClocks` (`:405`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`); `engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` (`:477`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | structure/asset sale + automation disposal (`registry/machinery.ts`, `machinery-auction.ts:186`, `quotes.ts:500`) | source-verified |
+| Handler | `machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477`, `#auctionRealisedGrossCents:1560` | source-verified |
+| Missing seam | no `grain_dryer` structure in `scenario.ts:83-132`; no dedicated dryer disposal path found | source-verified |
+| Ledger / NAV / invariant | `ledger.ts:141`; `scoring.ts:968`; `tick.ts:103` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition-driven sale helpers | `machinery.ts:400,1560` | source-verified | Executed | PASS |
-| Disposal removes dryer + controller | no `sell_dryer`/controller seam found for `state.dryer` | source-verified | Effective | FAIL |
-| NAV counts dryer | `state/nav.ts`; `scoring.ts:968` | source-verified | Settled | PARTIAL |
+| Condition-driven sale quote live for assets | `machinery.ts:400,477` | source-verified | Effective | PASS |
+| Auction from source truth once | `machinery.ts:1560`; handlers | source-verified | Settled | PASS |
+| Worn/failed worth less | `withRecomputedResale:453` | source-verified | Effective | PASS |
+| Disposal removes dryer + controller together | no dedicated dryer disposal seam | source-verified | Settled | FAIL (GD-02) |
+| NAV counts dryer + fuel liability | `scoreFarmRun:968` (state seam) | source-verified | Settled | PARTIAL |
 
-## Gate summary
-Exposed PARTIAL · Reachable PARTIAL · Executed PASS · Effective FAIL (GD-02) · Observable PASS · Settled PARTIAL · Repeatable PARTIAL.
+**Gates:** Exposed PARTIAL · Reachable/Executed PASS · Effective PASS · Observable PARTIAL · Settled PARTIAL · Repeatable PARTIAL.
 
-## Findings
+**Findings:** GD-02 (Medium).
 
-- **GD-02 (Medium)** — `grain_dryer` is not a catalog/structure asset; the dryer is `FarmState.dryer`. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

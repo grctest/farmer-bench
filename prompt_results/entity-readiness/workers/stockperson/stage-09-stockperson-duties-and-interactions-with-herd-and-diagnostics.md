@@ -1,31 +1,32 @@
-# Stage 9 — Stockperson duties and interactions with herd and diagnostics
+# Stage 9 — Stockperson Duties And Interactions With Herd And Diagnostics
 
-**Stage verdict: Partially functional.** Care tasks change herd welfare; `SPECIALTY_FOR_CARE_TASK` gates invasive work; the full BCS/FEC/quarantine diagnostic list is not all backed by distinct state writes.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | herd tools |
-| Reachable | PASS | care targets |
-| Executed | PASS | care ledger |
-| Effective | PARTIAL | diagnostics partial |
-| Observable and recoverable | PARTIAL | observation partial |
-| Settled and durable | PASS | persist |
-| Repeatable and economical | PASS | repeatable |
+| Exposed | PASS | herd/care tools once |
+| Reachable | PASS | care gate reachable |
+| Executed | PASS | care state changes |
+| Effective | PARTIAL | diagnostics partly state-backed |
+| Observable/recoverable | PARTIAL | care observable |
+| Settled/durable | PASS | persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `SPECIALTY_FOR_CARE_TASK` maps vaccinate/deworm/foot_trim/vet/inspect/shear→stockperson | `engine/workforce.ts:105-118` | source-verified |
-| `night_check`/`lambing_watch` night premium + unattended-loss cover | `engine/task-assignments.ts:55-75,249` | source-verified |
-| Bedding staleness >7d and care ledger real | `engine/care.ts:331-345` | source-verified |
+| `CARE_TASKS`/`recordCareTask` persist chores; `daysSinceVet`/`daysSinceInspection`/`daysSinceShear` | `src/farmbench/engine/care.ts:19,231,236,262,368` | source-verified |
+| `daysSinceBedding`, `careStatus`, `herdIsNeglected`, biosecurity via `pairedDisposalClear`/`recordDisposalCareTask` | `src/farmbench/engine/care.ts:219,274,326,561,583` | source-verified |
 
 ## Full trace
 
-- **Handler.** `recordCareTask` mutates herd care. _[source-verified]_
+- **Engine mutation.** Care records and disposal clearance (src/farmbench/engine/care.ts:368,561,583). _[source-verified]_
+- **Observation / alert.** `careStatus`/herd views; some diagnostics are reported rather than distinct persisted values (SP-02). _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Welfare state changes; some advertised diagnostics are not distinct implementations (SP-02).
+Chores/disposal/quarantine reach herd state; diagnostic fidelity is SP-02.

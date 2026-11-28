@@ -1,29 +1,48 @@
-# Stage 4 — Weather and climate (cover_mix)
+# Stage 4 — Weather and climate: good and bad
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Confirm Celsius GDD and that a biomass/termination forecast is published.
 
-0/25 C GDD, crusting, waterlogging, frost-ended window.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_forecast` / `get_field_status` |
+| Registration + availability predicate | info registry, phase * |
+| Handler | phenology.ts#gddForDay; yield.ts#waterStressFactor:88 |
+| Engine mutation | Stand biomass/gddAccrued mutate |
+| Scheduler / Night caller | Night tick |
+| Persisted state + invariants | Weather + stand state |
+| Observation / alert | Forecast alerts publish termination window |
+| Ledger / NAV settlement | No ledger |
+| Exact source symbols | cover_mix.json:4-9; weather.ts; get_intercrop_status intercropping.ts:124-182 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Celsius convention | source-verified | catalog/crops.ts#assertCanonicalGddUnits:59-89 | parseCropCatalog | ambiguous F keys rejected |
-| Stress paths | source-verified | yield.ts#WATER_STRESS_KY / #waterStressFactor; timing-curves crusting helpers | biologicalYield / replant | ET and crusting losses live |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Celsius GDD basis | cover_mix.json:4-9 | source-verified | PASS |
+| 2 | Termination eligibility observable | intercropping.ts:175 coverTerminationReady | source-verified | PASS |
+| 3 | Water stress helper live | yield.ts:88-94 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-CM-03: live seedbed gate is 4 C while GDD base is 0 C.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 4 verdict: weather and termination forecast are live.

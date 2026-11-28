@@ -1,17 +1,18 @@
-# 03 — Zone commits and proportional effect
+# 03 — Zone commits and proportional field effect
 
-**Result: REACHABLE. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/scheduler.md#Zone commits`. **Source:** `engine/scheduler/zone-commit.ts:43` (`zoneFactor`), `:65-91` (`applyZoneCompletion`), `:94` (`applyProportionalFieldEffect`). Evidence `S`,`R`.
 
-## Design intent
+## Mechanism
 
-`lat.md/scheduler.md#Coverage encoding and zone commits`: `zoneFactor = factor^(zoneAcres/orderAcres)` composes to the legacy whole-field effect.
+`zoneFactor(legacyFactor, fraction) = legacyFactor ** fraction` (`zone-commit.ts:43`). `applyZoneCompletion` (`:65-91`) calls the private `applyProportionalFieldEffect` (`:94`) at `:82`, so four quarter-zone commits compose to the whole-field legacy effect.
 
-## Observed implementation
+## Runtime probe (`R`)
 
-- `src/farmbench/engine/scheduler/zone-commit.ts:43-46` — `zoneFactor(legacyFactor, fraction)` returns `legacyFactor ** fraction` for positive factors; matches the documented composition.
-- `src/farmbench/engine/scheduler/zone-commit.ts:65-91` — `applyZoneCompletion` checks `isZoneComplete`, enforces idempotence via `committedZones` (`:74-76`), computes `fraction = zone.acres / order.acres` (`:77-79`), applies `applyProportionalFieldEffect` for committable ops (`:81-83`) and emits `ZONE_COMPLETE`.
-- `src/farmbench/engine/scheduler/zone-commit.ts:94-100` — `applyProportionalFieldEffect` is a **module-private** function (not exported). The prompt cites it as if public; reachability is through `applyZoneCompletion` (F-2).
+```
+zoneFactor(2, 0.25) = 1.189207115...
+(that value)^4      = 1.9999999999999998  ≈ 2 (legacy whole-field factor)
+```
 
-## Assessment
+## Verdict
 
-The composition math and idempotent zone bit are present. No probe confirmed that summing zone effects equals the legacy whole-field multiplier numerically.
+**REACHABLE and correct.** F-2 notes the helper is private (prompt calls it public); no physics defect found. No golden fixture was edited by this audit.

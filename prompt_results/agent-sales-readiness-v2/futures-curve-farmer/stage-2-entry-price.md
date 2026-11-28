@@ -1,26 +1,18 @@
-# Stage 2 — Entry price
+# Stage 2 — Entry price — futures-curve farmer
 
-FIXED: entry is expiry-dependent, not spot..
+**Status: FIXED — the named spot-entry seam is gone.**
 
 ## What works
+- `buy_futures` (`tools/registry/markets.ts:843-877`) takes `deliveryDay`, resolves the expiry year index, and sets `entryPrice = futuresQuoteCents(market, marketCrop, validQuoteDay, state.clock.day, state.clock.yearIndex, quoteExpiryYearIndex)`. The response publishes `quoteSource:'engine-term-structure'` alongside `spotPriceCents`. (**source-verified**)
+- `futuresQuoteCents` (`engine/markets.ts:578-620`) uses the delivery-day seasonal factor and `carry = (0.6/10000) × daysToExpiry`, floored at 1 cent. (**source-verified**)
+- Probe: spot 500c; day-30 quote 501c, day-300 quote 503c. (**runtime-probed**)
+- Design anchor: `lat.md/events-markets.md#Contracts and futures` (deferred quotes accrue carry and converge to spot). (**source-verified**)
 
-- `buy_futures` computes `entryPrice = futuresQuoteCents(market, crop, validQuoteDay, currentDay, currentYear, expiryYear)` and rejects a non-positive quote (`tools/registry/markets.ts:868-884`).
-- `futuresQuoteCents` uses the expiry seasonal factor / current seasonal factor and `1 + 0.6bps × daysToExpiry`, floored at 1c and bushel-gated (`markets.ts:578-620`).
+## Broken / missing
+- The curve gradient is small (a few cents over a season) because carry is 0.6 bps/day — live but too shallow for a large carry trade. (**runtime-probed**)
 
-## What is broken or missing for an AI agent
-
-- `deliveryDay` defaults to the current day, so an agent that omits it gets a near contract at spot-like pricing; the term structure is opt-in.
-- No carry/fee is charged at entry beyond margin, so a carry trade has no explicit cost leg.
-
-## How to fix
-
-- Default to a published deferred contract or require `deliveryDay` explicitly for hedging; add a fee if carry economics are intended.
+## Fix
+- Keep the single authority; if the persona needs an economically meaningful carry, recalibrate `FUTURES_CARRY_BPS_PER_DAY` through the sanctioned calibration gate.
 
 ## Evidence
-
-- Source-verified: `tools/registry/markets.ts:868-884`; `markets.ts:578-620`.
-- Runtime-probed: q30 463 vs q200 441 from spot 462.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `tools/registry/markets.ts#buy_futures` → `engine/markets.ts#futuresQuoteCents`, `#seasonalMarketFactor`, `#FUTURES_CARRY_BPS_PER_DAY`.

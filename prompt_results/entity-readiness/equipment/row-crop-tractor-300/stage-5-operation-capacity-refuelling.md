@@ -1,35 +1,16 @@
-# Stage 5 — Operation, capacity and refuelling — Row-crop tractor (300 hp) (`row_crop_tractor_300`)
+# Stage 5 — Operation, capacity and refuelling — Row-crop tractor (300 hp)
 
-Gate classification: **Fully functional**.
+Gate classification: **Fully functional** (F-EQ-01 documented).
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: 26 L/h burn and 500 L tank | `catalog/data/equipment.json#row_crop_tractor_300` |
-| source-verified: 5 L reserve and tank helper | `engine/machinery.ts#FUEL_TANK_RESERVE_L:1120, #refuelTank:495` |
-| source-verified: 120¢/L + 15¢/L, bulk 2%/5% | `engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L:10, #FUEL_DELIVERY_FEE_CENTS_PER_L:12, #FUEL_BULK_DISCOUNT_TIERS:4` |
-| source-verified: catalog/shock/macro quote and elevator 20¢/L | `engine/machinery.ts#dieselQuoteCentsPerL:1152, #ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:1118` |
-| source-verified: refuel tool once | `tools/registry/machinery-logistics.ts#refuelToolEntry:484` |
+| source-verified: 26 L/h, 500 L tank, 30 kph | `catalog/data/equipment.json` |
+| source-verified: quote from `machinery.ts#dieselQuoteCentsPerL:1152` | `tools/registry/machinery-logistics.ts:519`; `engine/observe.ts:214` |
+| source-verified: no such symbol in `fuel-pricing.ts` | `engine/fuel-pricing.ts:4,10,12,15,31` |
+| source-verified: bulk 2%/5% and delivery fee | `engine/fuel-pricing.ts#fuelBulkDiscountRate:15`, `#fuelDeliveryCostCents:31` |
 
-## Full implementation trace
+## Trace
 
-**Public tool/action.** `refuel` (`machinery-logistics.ts#refuelToolEntry:484`), `order_yard_fuel` path (:535), `unload_grain` where applicable.
-
-**Schema/registration.** One refuel entry; closed schema admits `machineId`/`machine_id`, litres, grade and `dry_run`.
-
-**Availability.** Yard-tank stock, cash, grade and machine identity gates are handler-side; price is never taken from the caller.
-
-**Engine mutation.** Burn is `machineFuelBurnL(hours, 26)` with uplift; `fuelBurnAgainstReserve` enforces the 5 L reserve and `refuelTank` caps at 500 L. `dieselQuoteCentsPerL` derives base from catalog with shock/macro adjustment; delivery adds 15¢/L, bulk 2%/5% at 500/1000 L, elevator pumping +20¢/L.
-
-**Scheduler/Night.** Tank-dry orders pause with `MACHINE_REFUELED`/`refuel` enabling tool; next-morning yard deliveries are handled in `orderYardFuel`.
-
-**Observation.** `FUEL_RESERVE_LOW` and `FUEL_GELLING_RISK` notices name `refuel`; status publishes tank litres and grade.
-
-**Ledger/NAV/invariants.** Fuel purchases post cash↔fuel_expense once; tank bounded by capacity invariant.
-
-## Conclusion
-
-Capacity, reserve, integer litres/cents and state-derived pricing are live. Fully functional; see citation-drift finding F-EQ-01.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+`refuel` validates source/grade/litres/machine; one quote from `dieselQuoteCentsPerL` (catalog base, 120¢ fallback, supply shocks, macro coupling) plus bulk discounts and 15¢/L delivery. The 5 L reserve and 500 L tank bound draws; winter grade can swap the load. No caller price reaches the ledger (F-EQ-01 is citation drift only). A mid-job fuel outage blocks work with an actionable `refuel` path; litres and cents are integers. Evidence class: **source-verified**; no dispatcher probe.

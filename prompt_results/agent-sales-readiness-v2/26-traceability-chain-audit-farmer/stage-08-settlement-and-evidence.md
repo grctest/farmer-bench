@@ -1,24 +1,27 @@
-# Stage 8: Settlement and evidence
+# Stage — Settlement and evidence
 
-**Auditor question.** Does a fixed-seed 365-day year show lineage value landing in cash/receivables/NAV/buyer standing?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-The persona needs a seeded traceability season.
+Does a fixed-seed year show value landing in cash/receivables/NAV?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-Seed-1 scripted year is crop-only. The lens counterfactual `26-traceability-chain-audit-farmer` is built by `verificationLens` (`lifecycle-drivers-environmental.ts:1203`) which injects `extendedSystems.verification.traceabilityCreditCents = 60000` vs `0` directly into state; `engine/scoring.ts#environmentalQualityBreakdown:460-520` reads that bucket with a forced-liquidation haircut. **Documentation drift:** `lat.md/scoring.md` says this bucket has no producer, but `engine/verification.ts#recordVerificationCheck:735` writes it from `cleanAuditCreditCents` and settles cash on a clean audit.
+`docs/reference/scripted-year-baseline.json#lensCounterfactuals` (lens 26, seed 3, deltaCents 60000); `lifecycle-drivers-environmental.ts:1202-1209`; `lat.md/scoring.md:27`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. Artifact: lens counterfactual seed **3**, metric `nav`, `deltaCents=60000`, `pass=true` — synthetic seam injection, not `recordChainAudit`.
+## Verified result
 
-## Verdict
+PARTIAL — the committed lens injects `verification.traceabilityCreditCents` 60000/0 directly; the real producer exists in `verification.ts:737-741` but `lat.md/scoring.md` still says it has no producer.
 
-**PARTIAL — real gates and a real credit producer exist, but the published counterfactual bypasses both.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01), [F-04](findings-and-fixes.md#f-04)
 
-Replace the injected-credit lane with a chain-audit/residue counterfactual and correct the stale `lat.md/scoring.md` producer claim.
+## Fix pointer
 
+Drive the lane from real chain-audit evidence and correct the lat.md producer statement.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

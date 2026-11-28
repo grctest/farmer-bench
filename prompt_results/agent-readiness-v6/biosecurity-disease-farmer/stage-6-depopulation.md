@@ -1,42 +1,37 @@
-# Stage 6: Depopulation
+# Stage 6 — Depopulation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Depopulation is strongly state-gated and caller indemnity rate is ignored; cash indemnity posting is sourced from engine constants.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/livestock/registry-livestock-followups.ts; schema: head/headCount + reason validated; caller indemnityRate rejected | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
+| Executed | Partially functional | depopulationPlan (engine/livestock-reportable.ts), DEPOPULATION_INDEMNITY_RATE; Night caller: None (synchronous) | source-verified |
+| Effective | Partially functional | Removes remaining head/value, posts government payment once | source-verified |
+| Observable and recoverable | Partially functional | Notices for disposal obligation; source symbols: tools/livestock/registry-livestock-followups.ts | source-verified |
+| Settled and durable | Partially functional | postLedgerEntry government payment + cash; state/invariants: Plan marker guards once-only settlement | source-verified |
+| Repeatable and economical | Partially functional | depopulationPlan and DEPOPULATION_INDEMNITY_RATE exist; authorization and once-only settlement markers are present. Caller indemnityRate is not trusted. source-verified. | source-verified |
 
-- **Public tool / action:** manage_livestock action=depopulate|depopulation|depopulation_order with head/headCount and reason
-- **Exact schema / aliases:** reason non-empty; headCount safe integer <= herd.head; indemnityRate accepted but ignored.
-- **Registration & availability predicate:** manageLivestockFollowups (registry-livestock-followups.ts:508-589).
-- **Handler:** depopulationPlan (livestock-reportable.ts:329).
-- **Engine mutation:** Requires active reportable standstill; removeHeadAndValue; indemnity = 50% of removed value.
-- **Scheduler / Night caller:** No Night dependency for the order itself.
-- **Persisted state & invariants:** herd.head/valueCents; government-payment ledger markers; notices.
-- **Observation / alert:** reason codes for denied orders; notices.
-- **Ledger / NAV settlement:** postLedgerEntry government payment (registry-livestock-followups.ts:585).
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Aliases present (source-verified). |
-| Reachable | Standstill prerequisite (source-verified). |
-| Executed | Handler calls depopulationPlan (source-verified). |
-| Effective | Head and value removed; indemnity posted (source-verified). |
-| Observable | Denial reason specific (source-verified). |
-| Settled | Cash once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Active reportable standstill required | source-verified | livestock-reportable.ts:333-350 |
-| DEPOPULATION_INDEMNITY_RATE = 0.5 | source-verified | livestock-reportable.ts:50, :377 |
-| Caller indemnityRate reported as ignoredArgs | source-verified | registry-livestock-followups.ts:587-589 |
-| HPAI calibrated response gates poultry depopulation | source-verified | livestock-reportable.ts:338-340 |
+| Public tool / action | manage_livestock action=depopulate/depopulation/depopulation_order (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | head/headCount + reason validated; caller indemnityRate rejected | source-verified |
+| Registration entry (exactly one) | tools/livestock/registry-livestock-followups.ts | source-verified |
+| Availability predicate | livestock domain; M/A/E | source-verified |
+| Handler | depopulationPlan (engine/livestock-reportable.ts), DEPOPULATION_INDEMNITY_RATE | source-verified |
+| Engine mutation | Removes remaining head/value, posts government payment once | source-verified |
+| Scheduler / Night caller | None (synchronous) | source-verified |
+| Persisted state and invariants | Plan marker guards once-only settlement | source-verified |
+| Observation / alert | Notices for disposal obligation | source-verified |
+| Ledger / NAV settlement | postLedgerEntry government payment + cash | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+depopulationPlan and DEPOPULATION_INDEMNITY_RATE exist; authorization and once-only settlement markers are present. Caller indemnityRate is not trusted. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,9 +1,11 @@
 # Stage 1 — Orientation (smoke and bees)
 
-**Intent.** See smoke days, work-window flags and any forage restriction at the hives (`lat.md/weather.md#Work windows`).
+**Intent.** The agent must see smoke days, work-window flags and any forage restriction at the hives (`lat.md/weather.md#Work windows`, `lat.md/livestock.md#Apiary`).
 
-**Source-verified.** `get_apiary_quality` (`foundation.ts#apiaryQuality:563`) reports colony health, honeyKg, placement and forage-dearth ticks; `ApiaryObservation` (`observe.ts:948`) adds `smokeTaintPct`, `sitingHazardFactor`, `forageIndex`. `buildObservation` (`observe.ts:2280`) publishes the weather slice with `smokeIndex`, `workWindow {spray,harvest,outdoor}` and `climate` (`:1905-1939`). `workWindowAlerts` (`work-windows.ts:221-255`) emits a high-severity `workwindow:smoke` alert at index ≥55; `apiaryAlerts` (`bees.ts:776-783`) warns when `smokeTaintPct >= SMOKE_TAINT_ONSET_INDEX`. `manage_work_windows action:read` is registered (`tools/registry/work-windows.ts:22`).
+**Source-verified [S].** Observation exposes work-window/smoke views with `enablingTool` hints (`work-windows.ts:122-193`); `bees.ts:919-921` derives the smoke index from `state.extendedSystems.workWindow.today.smokeIndex` or the `wildfire_smoke` event. `get_apiary_quality` is registered but omits smoke taint.
 
-**Finding (Medium).** `apiaryQuality` omits `smokeTaintPct`; an agent that orients with `get_apiary_quality` alone sees no accumulated taint. **Fix:** add it to the quality row.
+**Findings.**
+- **Medium (F40-02) [S]** — `get_apiary_quality` (`foundation.ts:609-663`) omits `smokeTaintPct`, so the primary tool hides accumulated taint even though a taint alert exists (`bees.ts:776-783`). **Fix:** add the field.
+- **Medium (F40-03) [S]** — food-safety honey view (`observe.ts:543-557`) reads stale field names, reporting default grade. **Fix:** read persisted `honey*`/`smokeTaintPct` fields.
 
-**Verdict:** smoke is visible in observation and alerts; no blocker.
+**Resolved:** smoke/work-window observations are reachable before the agent acts — confirmed live.

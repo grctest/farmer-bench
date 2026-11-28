@@ -1,26 +1,18 @@
-# Stage 6 — Signal-to-sale
+# Stage 6 — Signal-to-sale — advice-rumour-price-signal farmer
 
-WORKS for paid advice: the named advisory-only seam is fixed..
+**Status: PARTIAL — a fresh price signal moves cash; other topics and rumours do not.**
 
 ## What works
+- `sellSpotToolEntries` resolves only a persisted `signalRef` through `adviceSaleDecision` (`engine/market-advice.ts:400-423`), rejecting `UNKNOWN_ID`/`STALE_ADVICE` before cash moves, then applies `adviceSalePriceMultiplier` to the engine quote (`tools/registry/markets-tool-sell-spot.ts:568-575`). (**source-verified**)
+- The cap is `ADVICE_SALE_PRICE_CAP_BPS = 100` (1%); non-price topics return multiplier 1, so a yield or basis read cannot forge a sale price. The applied signal is echoed in the ledger memo via `adviceSaleMemo`. (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md#Marketing channels#Advice-led spot decisions` (paid signals are bounded decision inputs, not memo labels). (**source-verified**)
 
-- `sell_spot` resolves `signalRef` via `adviceSaleDecision` before any cash moves, rejecting `UNKNOWN_ID`/`STALE_ADVICE` (`markets-tool-sell-spot.ts:129-155`).
-- `adviceSalePriceMultiplier` applies a fresh persisted `price` topic signal with a ±100 bps cap; non-price topics return 1 (`market-advice.ts:438-455`); the applied factor is used at `:558-575` and echoed in the ledger memo (`:148-155`).
+## Broken / missing
+- Only `topic === 'price'` reaches settlement; basis/HTA/options/supply-shock/buyer-reputation reads remain advisory even though they are paid. (**source-verified**)
+- Rumours have no bridge at all (stage 4). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Only the `price` topic moves cash; yield/basis/HTA/options/supply_shock/buyer_reputation signals are advisory at sale time despite being grounded in engine truth (`market-advice.ts:213-284`).
-- Rumour items are not accepted as a `signalRef`, so the rumour half of the lens remains cosmetic.
-
-## How to fix
-
-- Add bounded decision bridges for the other grounded topics, or document them as advisory; keep caller values out of settlement.
+## Fix
+- Add bounded per-topic bridges or relabel those paid reads advisory-only in the tool description and `lat.md`; do not widen the 1% cap without calibration.
 
 ## Evidence
-
-- Source-verified: `markets-tool-sell-spot.ts:129-155,558-575`; `market-advice.ts:37-45,213-284,400-455`; `market-system.ts` night call is via `finance-system.ts:146`.
-- Runtime-probed: signal value 550 vs engine price 500 → multiplier 1.01 (cap hit).
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `engine/market-advice.ts#adviceSaleDecision`, `#adviceSalePriceMultiplier`, `#ADVICE_SALE_PRICE_CAP_BPS`; `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`.

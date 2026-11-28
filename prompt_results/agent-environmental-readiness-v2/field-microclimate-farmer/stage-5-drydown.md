@@ -1,17 +1,30 @@
-# Stage 5 — Drydown
+# Stage 5 — Drydown: does drydown rate drive a real moisture trajectory?
 
-**Question:** does drydown rate change how fast a field's grain moisture falls toward equilibrium after rain?
+Purpose: verify grain moisture falls toward equilibrium at a field-specific rate. **Verdict: the mechanism is real but lives in a different module than the prompt cites, and settlement reads the raw seam.**
 
-## Source-verified mechanics — and symbol correction
+## Design intent
 
-- **Prompt-cited `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` exists** (`:642-657`) but takes only `(airTemperatureC, relativeHumidityPct)`; it estimates an equilibrium moisture for **aeration air** and never reads `drydownRatePctPerDay`. It is not the standing-crop drydown driver. **This is a finding, not a broken symbol.**
-- The live field drydown path is `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` (`:30-54`): each weather day applies `drydownRatePctPerDay × temperatureFactor × vpdFactor`, where rain sets `vpdFactor = 0` and re-adds moisture up to a 35% ceiling. The humidity-aware variant at `:136-174` uses VPD from RH, capped at 1.5.
-- `src/farmbench/engine/crop-completion.ts:1592-1603` reads `field.microclimate?.drydownRatePctPerDay` and passes it into `estimateHarvestMoisture` at harvest settlement; the settled moisture then prices the lot (`crop-completion.ts:1611-1640`).
-- `set_field_microclimate` bounds the rate to 0..10 %/day (`quotes.ts:979-987`) and `get_field_microclimate` reports it.
+`lat.md/crops.md#Yield and harvest`:27; `lat.md/weather.md#Field weather`:19-24.
 
-## Gaps / broken
+## Source verification
 
-- Harvest settlement reads the **explicit** `field.microclimate` seam, not `fieldWeatherProfileForField`'s resolved default (which is 0). Fields without an explicit profile therefore get no field-specific drydown, even though other field-weather paths use resolved defaults.
-- `calibrated-weather.ts` publishes `CALIBRATED_DRYDOWN` / `calibratedDrydownRatePctPerDay` (`:397-425`), but the field-specific rate is agent-authored rather than derived from the field location profile unless `scenario.ts` seeded it.
+- `harvest-moisture.ts:30-54` `estimateFieldHarvestMoisturePct` and its humidity variant (`:136-174`) multiply `input.drydownRatePctPerDay` by temperature/VPD factors — the real drydown driver `[source-verified]`.
+- `drying.ts:642-657` `aerationEquilibriumMoisturePct` takes only air temperature and RH (M1) `[source-verified]`.
+- `crop-completion.ts:1592-1602` passes `field.microclimate?.drydownRatePctPerDay` directly rather than a resolved profile default (M2) `[source-verified]`.
 
-**Verdict:** drydown is real and consequential, but the cited symbol governs a different mechanism and the harvest path requires an explicit seam. **Runtime-probed: none.**
+## What works
+
+A profiled field's grain moisture genuinely declines faster or slower toward equilibrium after rain; the trajectory is seeded and field-specific.
+
+## What is broken or missing for an AI agent
+
+- **M1:** the prompt/doc citation points at the aeration equilibrium helper, not the drydown driver, so an auditor or agent may inspect the wrong authority `[source-verified]`.
+- **M2:** unprofiled fields get no drydown in harvest settlement even though the resolution helper supplies a default `[source-verified]`.
+
+## How to fix
+
+Cite `harvest-moisture.ts`; resolve the profile in `crop-completion.ts#estimateHarvestMoisture` inputs. See `findings-and-fixes.md` M1, M2.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

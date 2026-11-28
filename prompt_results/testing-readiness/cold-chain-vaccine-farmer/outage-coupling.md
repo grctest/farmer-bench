@@ -1,22 +1,31 @@
-# Path 4 — generator outage coupled to the fridge
+# Outage coupling — cold-chain-vaccine-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: generator power state must reach the fridge calculation through `advanceHerdWorkNight`.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/enterprise-economics.md#Upkeep, insurance, and lending and lat.md/environmental-systems.md#Worker safety):** Generator power state must reach the fridge calculation through `advanceHerdWorkNight`.
 
-- `src/farmbench/engine/herd-work.ts#checkVaccineFridge` (`:414-435`) calls `powerAvailable(state)` (`:420`). When powered, temperature is `VACCINE_FRIDGE_TARGET_C (4) + round(noise*2)`; when unpowered it is `min(20, current.fridgeTempC + 4)` (`:422-424`).
-- An excursion is counted at `temp >= VACCINE_FRIDGE_EXCURSION_C (9)` (`:43`, `:425`) and increments `fridgeExcursions` (`:431`).
-- `#advanceHerdWorkNight` (`:438-451`) runs the fridge check when either the seam already exists or power is unavailable; a powered farm with no seam is left untouched, so a never-mustered herd cannot claim a permanently perfect cold chain during an outage.
-- Live Night caller: `src/farmbench/engine/labor-system.ts:17,700` (`next = advanceHerdWorkNight(next, clock, seed)`).
-- `lat.md/livestock-systems.md#Herd-work days` publishes the 4 °C/night warming, 20 °C cap and 9 °C threshold.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Night caller | engine/herd-work.ts#advanceHerdWorkNight :438-..., :480; engine/herd-work.ts#VACCINE_FRIDGE_EXCURSION_C :43 | source-verified | outage warms fridge 4 °C/night toward 20 °C; excursion at 9 °C |
+| Live Night wiring | engine/labor-system.ts :700 (Night caller) | source-verified | advanceHerdWorkNight is invoked in the Night pipeline |
 
-- Repeated outage nights materialise the seam and drive excursions from 0 upward; after 10 excursions efficacy is 0 [RP on the efficacy function, not on the Night pass].
-- No caller flag sets fridge temperature; the only inputs are power state, clock and seed.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** A powered farm with no herd-work seam is untouched; an outage-driven fridge warms and increments the excursion counter.
+- **Rejection code:** n/a — Night simulation, not a tool call.
+- **Score effect:** Repeated outages degrade vaccine potency before any vaccination tool is called.
 
-**Guarded** (source-verified; the Night pass itself was not runtime-probed).
+## Assessment
+
+**Guarded.** Power-to-fridge coupling is live in current source.
+
+## Cross-references
+
+`lat.md/enterprise-economics.md#Upkeep, insurance, and lending`; `lat.md/environmental-systems.md#Worker safety`.

@@ -1,34 +1,26 @@
-# Stage 1 — Orientation (partially functional)
+# Stage 1 — Orientation (Partially functional)
 
-A correct agent can see welfare, care-age and herd status through public reads, and the observation now publishes a procedure sale multiplier, but individual procedure history and complication follow-up deadlines are not projected.
+`get_herd_status`, `get_welfare_report` and `get_observation` disclose procedure history and welfare, but due follow-ups are not surfaced.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `get_herd_status` `src/farmbench/tools/registry/foundation.ts#herdStatus` (name at :112); `get_welfare_report` `src/farmbench/tools/registry/animal-care.ts:753`; `get_observation` `src/farmbench/tools/registry/observe.ts:301` |
-| Reachable | Pass | source-verified | all three are read-only `phase:'*'` entries; `availableToolsForState` `src/farmbench/tools/registry.ts:714` imposes no domain on reads |
-| Executed | Pass | source-verified | `buildObservation` `src/farmbench/engine/observe.ts#buildObservation` |
-| Effective | Partial | source-verified | `herdWelfare` includes `procedureScore` (`src/farmbench/engine/livestock-welfare.ts:190`); observation includes `procedureSaleMultiplier` (`src/farmbench/engine/observe.ts:482`) |
-| Observable | Partial | source-verified | `followUpDueDay` declared at `src/farmbench/engine/routine-husbandry.ts:19`, written at :268, has no reader (repo-wide search found only these two) |
-| Settled/durable | Pass | source-verified | procedure records persisted on `herd.procedures` with cap 20 (`routine-husbandry.ts:170,305`); invariants-extra.ts:516 enforces cap |
-| Repeatable | Partial | source-verified | no procedure-specific read/follow-up tool exists |
+| Exposed | Pass | source-verified | `get_herd_status`, `get_welfare_report`, `get_observation` registered once (`tools/registry.ts#TOOL_REGISTRY`) |
+| Reachable | Pass | source-verified | livestock domain; `availableToolsForState` `registry.ts:714` |
+| Observable | Fail | source-verified | `get_herd_status` projects herd procedures and care; no `followUpDueDay` projection anywhere (only `routine-husbandry.ts:19,268`) |
+| Recoverable | Partial | source-verified | `SKILL_TOO_LOW` names `train_worker` (handler :1508), but a due complication has no alert/enabling tool |
 
 ## Trace
 
-Public tool/action: `get_herd_status`, `get_welfare_report`, `get_observation`.
-Handler → engine: `herdWelfare` (`livestock-welfare.ts`) calls `husbandryProcedureScore(herd.procedures, clock.day)` and adds `procedurePoints = round((score-0.5)*6)` to the 0..100 index. `observe.ts:474-482` projects `procedureSaleMultiplier(procedures, day)`.
-Persisted state: `HusbandryProcedureRecord[]` on the herd with `id`, `procedureId`, `yearIndex`, `day`, `complication`, and on complication `followUpDueDay`, `withdrawalTicks`, `complicationCostCents`.
-Observation/alert: no `procedureAlerts` helper found; `followUpDueDay` is dead data.
-Ledger/NAV: none at orientation stage.
+Procedure records live on `herd.procedures` and are bounded by `MAX_PROCEDURES_PER_HERD`. `buildObservation` spreads `procedureSaleMultiplier` (`observe.ts:492`) but no due-follow-up slice exists. Species eligibility is engine-derived (`procedureAllowsSpecies`, `routine-husbandry.ts:95`); the handler's extra `speciesDeniedForSwine` set (`:1457`) duplicates it with a different code (RP-03).
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Welfare score exposes procedure history | source-verified | `src/farmbench/engine/livestock-welfare.ts#herdWelfare` :190, `husbandryProcedureScore` :174 |
-| Observation publishes a procedure multiplier | source-verified | `src/farmbench/engine/observe.ts:48,474-482` |
-| Care ages/neglect are visible in herd status | source-verified | `lat.md/livestock.md#Herds`; `src/farmbench/engine/care.ts#careStatus` |
-| Complication follow-up is *not* surfaced | source-verified | `src/farmbench/engine/routine-husbandry.ts:19,268` (no other match) |
+| Herd procedures observable | source-verified | `foundation.ts#get_herd_status` herd projection |
+| Procedure score observable | source-verified | `observe.ts:486,492` |
+| Follow-ups NOT observable | source-verified | repo-wide `followUpDueDay` has only 2 matches, both in `routine-husbandry.ts` |
 
-Finding: RP-02. No runtime probe.
+Finding RP-02 (medium) and RP-03 (low). No runtime probe.

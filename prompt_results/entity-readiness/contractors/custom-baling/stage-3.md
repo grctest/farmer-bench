@@ -1,16 +1,33 @@
-# Stage 3 — Seasonal capacity windows
+# Stage 3: Seasonal capacity windows
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **seasonal capacity windows** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Pool draw | `contractorPoolCrewDays` `contractor-capacity.ts:121-142` bases 0.85–1.15 variation | source-verified |
+| Booked share | `contractorBookedShare:150-175` Gaussian around peak week with 3-week spread | source-verified |
+| Hint | `nextWeekWithCapacityFor:238-260` verifies the hinted week can absorb requested crew-days | source-verified |
+| Exhaustion | `CONTRACTOR_UNAVAILABLE` from `bookContractor:409-414` and handlers `machinery.ts:2369-2383,2528-2542` | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Peak 24, spread 3, pool 30 × 0.85–1.15 | `contractor-capacity.ts:74,86,89-99,121-142,150-175` | source-verified | Present |
-| Booked share visible; peak exhaustion → `CONTRACTOR_UNAVAILABLE` | `machinery.ts:531-581,2483-2497`; `contractor-capacity.ts:400-414` | source-verified | Present |
-| 9-week scan finds a curing window | `machinery.ts:2275-2307`; `contractor-capacity.ts:238-260` | source-verified | Present |
 
-## Trace
-`contractorBookedShare` peaks at week 24 with sigma 3 (`contractor-capacity.ts:162-175`); the 30-crew-day pool can fill at the peak. The nine-week market view discloses `availableCrewDays`, `remainingCapacityPct` and `nextAvailableWeek` (`machinery.ts:558-578`), so an agent can compare a curing forecast against capacity. Too early means baling a wet swath: `baleForage` refuses above `WET_BALING_SEVERE_MOISTURE_PCT` and discounts quality when not `ready` (`forage.ts:665-672,694-695`). Too late means rain hits that lower quality (`forage.ts:405-422`).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Pool draw | `contractorPoolCrewDays` | source-verified |
+| Booked share | `contractorBookedShare:150-175` | source-verified |
+| Hint | `nextWeekWithCapacityFor:238-260` | source-verified |
+| Exhaustion | `CONTRACTOR_UNAVAILABLE` | source-verified |
 
-## Verdict
-**Partially functional** — capacity mechanics real; quote count drift (BA-01).
+## Findings raised by this stage
+
+None.

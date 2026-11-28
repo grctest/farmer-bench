@@ -1,9 +1,27 @@
-# Stage 6 — Baseline gate
+# Stage 06: Baseline gate — does nightly regression feed V1-V9?
 
-Is baseline regression evidence evaluated and does it feed the V1–V9 decision via `evaluateValidityGates`?
+Audit lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** Baseline regression is evaluated separately by `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` via `scripts/validity-gates.ts#runSelfCheck:222-224` / `#runCollection:339-346`; runtime probes show it reports concrete mismatches and fails the command. `scripts/validity-gates.ts#runCollection:373-375` calls `validityReleaseReport` and computes `publishable` from gate results.
+## What works
 
-**What is broken [S].** The nightly `BlockingReport.blocked` is never an input to `src/farmbench/validity/gates.ts#evaluateValidityGates:188-244`. `ValidityEvidence:151-166` has sections v1–v10 but no nightly field; there is no `ValidityVerifiers` hook (`gates.ts:93-100`) for a nightly report. `runNightly:145-176` and `runCollection:292-395` are separate branches of `main` (`scripts/validity-gates.ts:78-90`) and never exchange data. So a nightly regression is outside V1–V9 entirely. The baseline gate is likewise folded into the command exit code, not into `release.results`.
+`evaluateValidityGates` (`gates.ts:190-247`) supports V1-V9 plus conditional V10; `evaluateFairness` recomputes the seed-set commitment when a verifier is supplied (`:278-339`) ([S]). `production-verifiers.ts:37-58` recomputes the season seed commitment from the operator seed ([S]).
 
-**Fix.** Add a `nightly?: { blocked: boolean; seedSetHash: string; failures: readonly string[] }` section to `ValidityEvidence` and a gate (e.g. V11) that fails closed on `blocked` or missing evidence; merge `baselineGate.pass` into `publishable`.
+## What is broken or missing for an AI agent
+
+There is no nightly evidence section in `ValidityEvidence` (`:152-168`), no nightly verifier hook in `ValidityVerifiers` (`:93-101`), and `runNightly`/`runCollection` are disjoint branches of `main` (`:94-107`) ([S]). Probe: `--collect` output contains no nightly field and no `baselineGate` unless `--baseline` is passed ([R], `collect.json`).
+
+## How to fix it
+
+Add `nightly?: { blocked, reportHash, seedSetHash }` to `ValidityEvidence` and a gate that fails closed on `blocked:true` or missing evidence; merge `baselineGate.pass` into `publishable` ([S]).
+
+## Evidence
+
+Source verification of evidence type and branch structure ([S]); runtime `collect.json` fields ([R]).
+
+## Design references
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.

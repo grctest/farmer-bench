@@ -1,30 +1,29 @@
 # Stage 7 — Daily management chores
 
-**Verdict: Mostly functional.** Daily husbandry chores bind labour and post wages once; sheep-specific FAMACHA/scrapie are generic care/procedure seams. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SH-06 (Low, terminology mapping).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `CARE_TASK_SPECS` feed/water/deworm/shear/vet/inspect with hours/cost/health | `src/farmbench/engine/care.ts:19-35`, `:54-135` | source-verified |
-| Chore ledger distinguishes performed vs neglected | `care.ts:1-16`, `:374`, `:603` | source-verified |
-| Species chores incl. `parasite_check` / `hoof_check` for small ruminants | `src/farmbench/engine/species-husbandry.ts:100-143` | source-verified |
-| Workforce binds qualified workers by task hours | `src/farmbench/engine/workforce.ts:254`, `:874-910` | source-verified |
-| Idempotence: duplicate chore in a phase detected | `src/farmbench/engine/species-husbandry.ts:65-95` (`choreOrdinal` stamp) | source-verified |
+| `CARE_TASK_SPECS` includes feed/water/deworm/foot_trim | `engine/care.ts:54-135` | source-verified |
+| `ROUTINE_PROCEDURES` includes sheep-relevant husbandry | `engine/routine-husbandry.ts` | source-verified |
+| `SPECIES_CHORES.parasite_check` (FAMACHA equivalent) | `engine/species-husbandry.ts:129-135` | source-verified |
+| Chores bind worker capacity and charge wages once | `engine/care.ts:603`, `engine/task-assignments.ts:791` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `husbandry_task` for `CARE_TASK_SPECS` tasks; `perform_species_chore` for `SPECIES_CHORES`; work orders for seasonal shearing.
-- **Registration / availability.** Provider-visible care/livestock domains; worker capacity required.
-- **Handler / engine mutation.** Each care task posts `labor`/`cash` once and records the task on the herd; `parasite_check` stamps `lastParasiteCheck*` and records a `deworm` care task (`species-husbandry.ts:283-287`).
-- **Scheduler/Night caller.** `advanceHerdForTick` reads care staleness for health penalty; `careStatus` feeds `herdWelfare` (`livestock-welfare.ts:142-168`).
-- **Persisted state + invariants.** `herd.care.recentTasks`, `speciesDetail` stamps; bounded task records.
-- **Observation / alert.** `buildObservation` and species-chore alerts name the next enabling tool; blocked chores leave a recoverable unperformed state.
-- **Ledger / NAV settlement.** Care wages charged once; no feed/animal minting (`care.ts` task costs are fixed).
-- **Exact source symbols.** `CARE_TASK_SPECS` `care.ts:54`; `SPECIES_CHORES` `species-husbandry.ts:100`; `careStatus` `care.ts`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `husbandry_task`/`care` actions with `task` ids; `manage_grazing`; `perform_species_chore`.
+- **Registration/availability:** care tools require an owned herd and (for wage-charged chores) qualified worker capacity.
+- **Handler:** `performCare`/`performSpeciesChore` validates spec, resolves worker, mutates reserves/health, posts wages once.
+- **Engine mutation:** feed/water reserves, `lastParasiteCheckDay`, health; shear relief (`shearReliefActive`).
+- **Scheduler/Night:** recurring procedures run through `advanceHerdDetail` (`engine/livestock-detail-tick.ts`) and `advanceHerdForTick` via `runTick`.
+- **Persisted state/invariants:** stamps and reserves; duplicate-in-tick idempotency in `care.ts`; `state/invariants.ts:104`.
+- **Observation/alert:** due-care alerts (`engine/observe-alerts.ts`, `engine/care.ts:284-306`).
+- **Ledger/NAV:** wage once per chore; skipped chore posts nothing and stays recoverable.
+- **Exact symbols:** `CARE_TASK_SPECS` `care.ts:54`; `ROUTINE_PROCEDURES` `routine-husbandry.ts`; `SPECIES_CHORES` `species-husbandry.ts:100`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Annual shear is a real task (`CARE_TASK_SPECS.shear`, cost 2000, hours 1.5) plus the `shearWool` production path (stage 8), with an annual gate.
-- "FAMACHA scoring" and "scrapie ID tagging" are **not** literal exposed task ids; the live equivalents are `parasite_check`/`deworm` and husbandry procedures. SH-06 (Low).
+Sheep-relevant chores are live, not advisory (pass). Skipped chore leaves observable recoverable state (pass at source). No double-claim in a tick (pass). FAMACHA/scrapie literal ids absent but mapped (SH-06).

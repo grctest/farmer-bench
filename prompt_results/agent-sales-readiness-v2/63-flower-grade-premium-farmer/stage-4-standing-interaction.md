@@ -1,15 +1,11 @@
 # Stage 4 — Standing interaction
 
-Intent: `directPremiumPct`/`directSalePriceCents` must scale the grade-adjusted bunch price by standing, clamped into 0..100 (`lat.md/marketing-channels#Direct channels`, `lat.md/community-welfare#Counterparty reputation`).
+**Stage verdict: works, but the prompt-named helper is advisory here.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO`). Source-verified below.
+Intent: `lat.md/community-welfare.md#Community and welfare#Counterparty reputation`.
 
-**Source symbols inspected:** `directPremiumPct`/`directSalePriceCents`/`clampStanding` (`engine/direct-channels.ts:92-112,208-210`), `buyerStandingPriceMultiplier`/`buyerStanding` (`engine/apiary-quality.ts:443,457`), live callers from the caller map (`market-channels.ts:928`; `apiary-quality.ts:891`; `observe-views.ts:858`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` with two standing scores; fixed seed 1.
+- Observed ledger delta: no fresh probe (Bun absent); committed proxy delta 8,947c seed 3 (**committed-artifact**) has no standing arms.
+- Source symbols inspected: `engine/direct-channels.ts#directPremiumPct` (`:92-98`), `#directSalePriceCents` (`:101-112`), `#clampStanding` (`:208-210`); `tools/registry/market-channels.ts:728-729,928`; `engine/apiary-quality.ts#buyerStandingPriceMultiplier` (`:443`, honey-only callers at `:891` and `observe-views.ts:858`).
 
-- `directPremiumPct` scales the headline premium by `standing/100` clamped to 0..100 (`direct-channels.ts:96-97`); `directSalePriceCents` rounds `base × (1 + premium/100)` (`:101-112`).
-- Live chain for a direct bunch sale: `getBuyerStanding(state, channelId).score` (`market-channels.ts:728-729`) → `channelPremiumPct(channel.price_premium_pct)` → `directSalePriceCents` (`:928-932`) → `settledLotPriceCents` (`:933-944`), where the grade haircut is applied. The combined price is returned in the tool response.
-- `buyerStandingPriceMultiplier` has only two callers: the honey sale path (`apiary-quality.ts:891`) and a read-only observation (`observe-views.ts:858`). It is **not** the florist standing-to-price path (F-02, citation drift).
-
-**Verdict:** `works` for standing-scaled bunch price via `directSalePriceCents`; the prompt-cited `buyerStandingPriceMultiplier` is `advisory-only` on this lens.
-
-**Findings:** F-02.
+Standing scales the grade-adjusted bunch price through `directPremiumPct`; `buyerStandingPriceMultiplier` is the mis-cited honey helper (F-02).

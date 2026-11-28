@@ -2,43 +2,38 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified) as a gate; avoided-cost economics not measured.
 
 ## Scope
 
-Sprays expiring releases as advertised and avoided REI/drift/resistance/coverage/fuel costs being real rather than narrative.
+Verify sprays expire releases as advertised and that avoided REI, drift, resistance, coverage and fuel costs are real rather than narrative.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Spray expiry | `applySprayWorkOrder` filters `field.beneficials` with `isActiveBeneficialRelease` and writes only the surviving list | source-verified |
-| No phantom mutation | When no release is removed, the field record is left unchanged | source-verified |
-| Constraint gates | `checkApplicationLabel`, `reiEntryOutcome` remain the spray-side gates | source-verified |
-| Cost reality | Spray costs are posted by the spray work-order path; avoided costs are counterfactual, not automatically credited to a release | source-verified |
-| Suppression after spray | `fieldPestSuppression` reads the pruned records on the next Night tick | source-verified |
-| Observation | Active-release view drops sprayed-off records from the field projection | source-verified |
-| Ledger / NAV | No release credit is posted for avoided sprays; any "savings" are analytic only | source-verified |
+| Exposed | Spray tool and label-check reads are registrations | source-verified |
+| Reachable | Cash/certification prerequisites apply | source-verified |
+| Executed | `applySprayWorkOrder`, `reiEntryOutcome`, `checkApplicationLabel` are live callers | source-verified |
+| Effective | Spray works through label/REI gates; release records remain date-bounded | source-verified |
+| Observable | Label/rejection codes disclosed | source-verified |
+| Settled | Spray costs post to ledger | source-verified |
+| Repeatable | Recovery via specific rejection codes | source-verified |
 
 ## Positive path
 
-A spray clears active releases and the next quality tick no longer claims biological suppression; the agent sees the updated empty list.
+A legal spray works; a skipped spray leaves beneficials active and avoids its posted cost.
 
 ## Negative / guard path
 
-A field with no releases is unchanged by the pruning branch. The "avoided REI/drift/fuel cost" promise is a counterfactual framing, not a settled cash benefit — reported as an economic caveat, not a wiring defect.
+Label violations and REI breaches are refused non-destructively. Avoided-cost magnitudes are traced but not measured for this persona (see stage 7).
 
 ## Exact source citations
 
 - src/farmbench/engine/crop-operations.ts#applySprayWorkOrder
 - src/farmbench/engine/crop-interventions.ts#reiEntryOutcome
 - src/farmbench/engine/application-constraints.ts#checkApplicationLabel
-- src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

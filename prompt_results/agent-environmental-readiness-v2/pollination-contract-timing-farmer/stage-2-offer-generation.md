@@ -1,7 +1,12 @@
 # Stage 2 — Offer generation (pollination-contract timing)
 
-**Intent.** Are offers generated with real timing, and from what window?
+**Intent.** Offers should be generated from real crop flowering, not a generic season window (`lat.md/events-markets.md`, `lat.md/crops.md`).
 
-**Source-verified chain.** `pollinationOffers` (`registry-apiary-contracts.ts:67`) filters fields by `pollinationSensitivity(stand.cropId) > 0` and computes `dailyGdd` from `gddForDay` with live `weatherForRunDay` (`:87-101`). Start/end offsets target 50 %/70 % of `stand.gddTarget` minus accrued GDD (`:102-116`); `stageForGdd` supplies `settlementRisk` text (`:117-138`). When any such field exists, offers are field-specific with `fieldId`, `cropId`, `acres`, `requiredHives = ceil(acres * requiredHivesPerAcre)` (`:184-199`). Only with no field match does it fall back to `nectar_season_start_day/end_day` from the apiary catalog (`:144-215`), marked `observationOnly` when the window has begun.
+**Source-verified [S].** `nextPollinationOffer` (`registry-apiary-contracts.ts:66-214`) builds `bloomWindows` from fields whose stand stage/GDD projects flowering (`:79-137`), labels them "crop in bloom" or "projected bloom from <stage>" (`:133-137`), and returns those offers first (`:184-199`). Only when no fields exist does it fall back to `rules.nectar_season_start_day`/`end_day` labeled "calendar bloom fallback" (`:144-155`, `:201-214`).
 
-**Finding (Medium).** Offer IDs embed the computed `startDay-endDay` (`:186,204`), so as GDD accrues the same field-year produces a different ID. The previous ID then fails `accept_contract` and returns `STALE_OFFER` with a `freshOfferId` (`:330-348`) — functional recovery, but an agent that cached the first offer must retry, and a late acceptance can be refused with `POLLINATION_WINDOW_ELAPSED` (`:369-383`). **Fix:** make `offerId` stable per field-year and carry the shifting window in the payload.
+**Explicit gap check result:** the prompt's suspected gap ("offers follow a nectar-season window rather than crop flowering") **no longer reproduces** when fields exist — confirmed live this run.
+
+**Findings.**
+- **Medium (F38-03) [S]** — `offerId` embeds mutable start/end days (`registry-apiary-contracts.ts:186,204`), so a GDD-driven window revision changes the ID and yields `STALE_OFFER`/`POLLINATION_WINDOW_ELAPSED`. **Fix:** stable identity + mutable window payload.
+
+**Resolved:** crop-bloom-timed offer generation is live.

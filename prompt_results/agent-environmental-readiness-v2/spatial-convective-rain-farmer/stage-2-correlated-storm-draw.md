@@ -1,11 +1,11 @@
 # Stage 2 — Correlated storm draw
 
-**Verdict: FUNCTIONAL in the standard per-field path; NOT distance-decayed in the grid path.**
+Convective cells must produce distance-decayed rain across nearby fields.
 
-- `src/farmbench/engine/calibrated-weather.ts#convectiveRainCorrelation` (`:244-251`) returns `exp(-distanceKm / convectiveRainDecayKm)` with decay 8.5 km (`SPATIAL_WEATHER_CORRELATION`:237-241). `src/farmbench/engine/weather.ts` re-exports it (`:12-16`) and imports it into `fieldWeather` (`:23`).
-- Daily cell centroid and intensity: `weather.ts#convectiveCellForDay` (`:280-296`) draws x/y in ±10,000 m and intensity from the isolated `weather` stream, so nearby fields sample a common storm centre.
-- Per-field `fieldWeather` (`:750-758`) computes distance from the field centroid to the cell, then sets `precipFactor = stratiformShare × residual + convectiveShare × (0.2 + 1.6 × correlation)`. On a convective wet day a field near the cell gets up to ~1.8× regional rain and a distant field ~0.2× — genuine correlated exposure.
-- **Finding:** in the promoted `realism_v1` grid, `src/farmbench/engine/spatial/weather-field.ts#cellDelta:127-128` sets `precipFactor = 0.9 + 0.2 × uniform(...)` per cell — an independent jitter with no distance term. `cellWeatherInputs` (`:156-171`) then applies that factor. The grid therefore does **not** reproduce the calibrated distance decay even though the docs cite `cellWeatherInputs` for field weather (`lat.md/weather.md#Field weather`).
-- No tool exposes the cell centroid or correlation value; `src/farmbench/tools/registry/quotes.ts:904` uses `convectiveRainCorrelation` only to price a contract quote, not to report rain exposure.
+**Design intent:** `lat.md/weather.md#Field weather` specifies `exp(-d/8.5 km)` correlation via `convectiveRainCorrelation`; `lat.md/design-decisions.md#Determinism first` requires seed-keyed storms.
 
-Design intent: `lat.md/weather.md#Field weather` (convective correlation decays as exp(-d/8.5 km)).
+**What works (source-verified + runtime-probed):** `convectiveRainCorrelation` (`calibrated-weather.ts:244-251`) and `SPATIAL_WEATHER_CORRELATION.convectiveRainDecayKm = 8.5` (`:237-241`) are live; runtime probe returned 1.0000 at 0 km, 0.3679 at 8.5 km and 0.1353 at 17 km. `convectiveCellForDay` (`weather.ts:280`) supplies a seeded centroid and `fieldWeather` (`:749-752`) multiplies regional rain by the distance-decayed factor.
+
+**What is broken (source-verified, High):** the grid path `cellDelta` (`spatial/weather-field.ts:112-149`) still sets `precipFactor = 0.9 + 0.2 * uniform(...)` with no distance-to-cell term, and `grid-tick.ts:565,575` calls `cellDelta`/`cellWeatherInputs` for realism_v1. The calibrated decay is used only by `fieldWeather` and the dead `standardCellWeatherFor` (`:193`, `:231`). Grid and field paths therefore draw different storm geometries (F-1).
+
+**Verdict:** decay is real and calibrated on the field path; the grid path drops it.

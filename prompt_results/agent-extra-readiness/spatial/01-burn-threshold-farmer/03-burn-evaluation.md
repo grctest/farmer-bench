@@ -1,32 +1,23 @@
-# Stage 3 — Burn evaluation
+# Burn evaluation
 
-Question: drive `burnFactorsForSoil` with an over-rate pass — do per-cell burns match the scalar path?
+**Audit lens:** 01 burn threshold farmer  
+**Stage verdict:** Works for parity; not for tool-applied deposits  
+**Evidence:** source-verified
 
-## Source-verified single authority
+## What the design promises
 
-The earlier audit's headline defect is **fixed in the current tree**. `src/farmbench/engine/spatial/kernels.ts#nutrientCellTick:134-176` calls `burnFactorsForSoil({...})` at `:155` and uses its `burnFactor`, `phosphorusBurn` and `potassiumBurn` at `:167-174`. The comment at `:152-154` explicitly records removal of the former local `2.5x/10x` constants. The scalar path calls the same helper at `src/farmbench/engine/crop-nutrients.ts:292`.
+Prompt 3.3 asks that a half-covered over-rate pass burn per cell at the same severity as the scalar path.
 
-Live caller chain for the grid kernel: `nutrientCellTick ← grid-tick.ts#updateDirtyChunks:599 ← applyGridTickToState:930 ← src/farmbench/engine/agronomy.ts` agronomy slot ← `runTick` (`tick.ts#CANONICAL_SYSTEM_ORDER`). Scalar chain: `burnFactorsForSoil ← crop-nutrients.ts:292 ← #applyCropNutrientUptake ← agronomy yield`.
+## What I checked against current source
 
-## Runtime probe [runtime-probed]
-
-`pure.ts` compared both functions at identical ratios (demand N=100 kg/ha, soil N = ratio × demand):
-
-| N ratio | scalar `burnFactor` | grid `burnFactorN` | scalar quality | grid `nutrientQuality` |
-|---|---|---|---|---|
-| 1.0 | 1 | 1 | 1 | 1 |
-| 1.4 | 1 | 1 | 1 | 1 |
-| 1.6 | 0.95 | 0.95 | 0.95 | 0.95 |
-| 2.5 | 0.725 | 0.725 | 0.725 | 0.725 |
-| 3.0 | 0.60 | 0.60 | 0.60 | 0.60 |
-| 5.0 | 0.30 | 0.30 | 0.30 | 0.30 |
-
-Spray parity also holds: `sprayDamageForDeposit` at 2× label = 0.20 and `sprayDepositCell` at 2× = 0.20; at 1.2× both are 0.
+- `burnFactorsForSoil` uses identical arithmetic in scalar and grid paths (source-verified).
+- Grid burn reads N/P/K rasters written only at alloc/seed (`layers.ts:109-111,150-152`) (source-verified).
+- Tool applications write `zoneSoils` via `crop-zone-commit.ts:547-557`, never the raster (source-verified).
 
 ## Verdict
 
-**Works [source-verified + runtime-probed].** Per-cell thresholds are identical to legacy scalars, including slope and floor. The remaining defect is not the curve but what feeds it (F1: no tool-driven N reaches the cell raster).
+Works for parity; not for tool-applied deposits.
 
-## Fix
+## Related findings
 
-No curve change. Add a regression test over ratios 1.0–5.0 comparing `nutrientCellTick().burnFactorN` to `burnFactorsForSoil().burnFactor`, and use the same test for P/K with the 1500 kg/ha floor.
+F1

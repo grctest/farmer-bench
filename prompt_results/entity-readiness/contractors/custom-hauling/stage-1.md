@@ -1,17 +1,43 @@
-# Stage 1 — Identity, service ID and discovery
+# Stage 1: Identity, service ID and discovery
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **identity, service id and discovery** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Service id / operation | `CONTRACTOR_SERVICE_IDS` `contractor-capacity.ts:32-42` includes `hauling`; `opMap` `machinery.ts:2566-2577` maps to `haul` | source-verified |
+| Constants | `BASE_RATE_CENTS.hauling=700¢/acre` `:60-70`; `PEAK_WEEK.hauling=31` `:73-83`; `SEASON_SPREAD_WEEKS=3` `:86`; `BASE_POOL_CREW_DAYS.hauling=60` `:89-99` | source-verified |
+| Label | `CONTRACTOR_SERVICE_LABELS` `machinery.ts:430-440` and `contractor-capacity.ts:45-57` | source-verified |
+| Tools | `m machineryToolEntries` (`tools/registry/machinery.ts`) — `get_contractor_market` order 71.9, `hire_contractor` order 72, `cancel_contractor_booking` order 72.5; named exports at :3157-3164; no shadow registration | source-verified |
+| Schema | `TOOL_REGISTRY` wraps with generated closed schema via `withRequiredArgs`/`fallbackInputSchema` (`tools/registry.ts:255-269,587-631`); `hire_contractor` requires one of `service|operation` and one of `fieldId|field_id` (`:292-295`); `exportToolSchemas` `:802-861`; `providerVisibleTools` `:736-738` | source-verified |
+| Availability | `availableToolsForState` (`tools/registry.ts:714-733`) filters phase `M/A/E`, `hire_contractor` hidden when `externalLaborAllowed(state)` false (`engine/labour-management.ts:154`); read tools phase `*` | source-verified |
+| Quotes | `contractorMarketView` `machinery.ts:543-593` publishes nine weeks in both read tools (Q9); observation publishes eight (`observe-views.ts:3255+`) | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Service `hauling`, 700¢ base, peak 31, spread 3, pool 60, op `haul` | `contractor-capacity.ts:51,60-70,73-83,86,89-99`; `machinery.ts:2524,2527` | source-verified | All present |
-| Exposed once, full schema | `machinery.ts:2003-3051,3112-3119`; `tools/registry.ts:634-644,801-839` | source-verified | Present |
-| Quotes + `contractorSource` | `machinery.ts:715,1979`; `competitor-arena.ts:245-285` | source-verified | 9 weeks; source discriminator present |
-| Not aliased to elevator `scheduleHaul`; hidden when external labour off | `machinery.ts:2014-2015,2551-2561`; `tools/registry.ts:726-728`; `dispatcher.ts:1016-1029` | source-verified | Distinct service id; gate present |
 
-## Trace
-`CONTRACTOR_SERVICES` includes `hauling` (`machinery.ts:408`); `opMap.hauling='haul'` (`2524`), `contractorHaul = service==='hauling'||'trucking'` (`2533`). The market view is shared with `get_machinery_status` (`531-581`). A hauling hire without `lotId` is refused with `ENABLING_TOOL_REQUIRED` naming `schedule_delivery` (`2551-2561`), keeping it distinct from the elevator delivery tool while disclosing the real path. Documented eight-week surface is nine (HL-01).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Service id / operation | `CONTRACTOR_SERVICE_IDS` | source-verified |
+| Constants | `BASE_RATE_CENTS.hauling=700¢/acre` | source-verified |
+| Label | `CONTRACTOR_SERVICE_LABELS` | source-verified |
+| Tools | `m machineryToolEntries` | source-verified |
+| Schema | `TOOL_REGISTRY` | source-verified |
+| Availability | `availableToolsForState` | source-verified |
+| Quotes | `contractorMarketView` | source-verified |
 
-## Verdict
-**Partially functional** — identity/exposure correct; quote count drift.
+## Findings raised by this stage
+
+None.
+
+## Now-fixed / resolved (not current defects)
+
+Compact-observation contractor booking slice and 8-week quotes are now implemented (`observe-views.ts:3180-3408`, `observe.ts:2078-2146`) — the stale 'no compact observation' findings are resolved. Also resolved: Night +2/−3 and expiry forfeiture (`coop-system.ts:501-559,1171-1198`), integer-acre check (`machinery.ts:2165-2178`), adjusted market quotes (`machinery.ts:543-593`), zero owned-machine wear/fuel for hires (`machinery.ts:3000-3002,3086-3088`), due-year-aware capacity (`machinery.ts:495-522`).

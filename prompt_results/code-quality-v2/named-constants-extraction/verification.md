@@ -1,29 +1,19 @@
-# Verification — named constants extraction
+# Verification ledger — named constants extraction
 
-## Environment
+All commands read-only, run 2026-11-28.
 
-`bun`: MISSING. `node`: v26.13.1. `typescript`: 6.0.3. `lat` CLI: `node_modules/.bin/lat`. `git status --short`: clean before and after.
+| # | Command / method | Outcome | Evidence label |
+|---|---|---|---|
+| 1 | `node_modules/.bin/tsc --noEmit` | exit 0 | runtime-probed |
+| 2 | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| 3 | `node_modules/.bin/lat check` | All checks passed, exit 0 | runtime-probed |
+| 4 | `lat_check` tool | "Check failed"; CLI authoritative | runtime-probed |
+| 5 | `command -v bun` | not found | runtime-probed |
+| 6 | `bun run check / reference:check` | NOT RUN | blocker |
+| 7 | `catalog/crops.ts` literal scan | `DAYS_PER_CROP_YEAR` used; no bare `365` | source-verified |
+| 8 | `engine/agronomy.ts` literal scan | `365` ×6, spray-drift `21` at :488 | source-verified |
+| 9 | CLI seed-cap grep | `128` in `run.ts:19`, `smoke.ts:17` | source-verified |
+| 10 | Catalog literal grep | `24` in `labour.ts:50`, `40` in `loader.ts:531` | source-verified |
+| 11 | Frozen-anchor existence check | all six present with original values | source-verified |
 
-## Runtime-probed
-
-```
-$ ./node_modules/.bin/lat check
-All checks passed in 29.7s
-(exit 0)
-
-$ ./node_modules/.bin/tsc --noEmit
-(exit 0, no output)
-
-$ ./node_modules/.bin/biome check src tests scripts
-(exit 0; 464 non-fatal warning lines)
-```
-
-## Static scan
-
-616 `.ts` files parsed with the TypeScript compiler API; 1,295 numeric literals in comparison positions (excluding 0/1) were enumerated, then filtered by hand against the frozen sets in `lat.md/design-decisions.md`, `lat.md/core-primitives.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md` and `lat.md/error-model.md`. Candidate sites were opened in source before proposals were written.
-
-## Not run
-
-`bun run types`, `bun run lint`, `bun run check`, `bun run reference:check`, `bun run golden`, all CLI probes. No runtime probe of the reference year or golden hashes was performed; no seed-dependent reproduction was attempted. No live model provider was invoked.
-
-No repository file was modified, so there is no post-extraction tree to verify. Proposed symbols do not yet exist in source, which is why no new wiki links were added (they would fail `lat check`).
+No file was edited outside `prompt_results/code-quality-v2/named-constants-extraction/`. Fixed seed `--seed 1`; no live model provider invoked.

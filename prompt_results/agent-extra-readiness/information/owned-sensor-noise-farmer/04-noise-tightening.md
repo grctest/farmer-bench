@@ -1,13 +1,8 @@
 # Stage 4 — Noise tightening
 
-**Question:** does `sensorNoiseMultiplier` actually drop once the sensor is owned?
+`sensorNoiseMultiplier` and the irrigation-specific multiplier both drop when a sensor is owned. **Works.** [source-verified] [runtime-probed]
 
-**Source-verified — yes.** `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (lines 161-174) multiplies the `noiseMultiplier` of every active sensor matching the requested kinds and field, clamped to `[0.15, 1]`. A `farm_weather_station` has catalog multiplier 0.5, a `soil_moisture_probe` 0.62, a `rain_gauge` 0.72.
-
-**Live consumers:**
-
-- `src/farmbench/tools/registry/info-economy.ts#scout_field_visit` (line 585) computes `sensorMultiplier` from `info.sensors` for the focus's sensor kinds, multiplies it with `scoutingSubscriptionMultiplier`, floors at 0.15 and passes it into `createScoutingRecord` (line ~600). The returned noisy `observation` and `record` therefore genuinely change with ownership.
-- `src/farmbench/tools/registry/info-advice.ts:430-435` uses `weatherSensorMultiplier`/`marketSensorMultiplier` for weather and price topics; those helpers are thin wrappers over `sensorNoiseMultiplier` (`info-sensors.ts:204-216`).
-- `get_sensors` reports the active records (stage 1).
-
-**Verdict:** functional. The only observation gap is that `get_sensors` does not publish the resulting multiplier (stage 1). No separate finding here.
+- `sensorNoiseMultiplier(sensors, kinds, fieldId, current)` multiplies active matching sensors' `noiseMultiplier`, floor 0.15 (`src/farmbench/engine/info-sensors.ts:160-174`). `weatherSensorMultiplier`/`marketSensorMultiplier` are thin wrappers (`:203-217`).
+- `weatherSensorMultiplier(createInstalledSensor('farm_weather_station'), day 10) = 0.5` (catalog multiplier) — probe. [runtime-probed]
+- Irrigation path uses `moistureNoiseMultiplier` on `state.sensors`, which derives `accuracy = 1 - noiseMultiplier` and returns `max(0.2, min(1, 1.2 - accuracy + drift))` (`src/farmbench/engine/sensor-irrigation.ts:31-61`); probe soil probe → `0.82` (finding F2).
+- Design intent: `lat.md/information-programs.md#Sensors and subscriptions`. [committed-artifact]

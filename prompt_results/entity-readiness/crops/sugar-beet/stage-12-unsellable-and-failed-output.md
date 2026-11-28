@@ -1,30 +1,49 @@
-# Stage 12 — Unsellable and failed output (sugar_beet)
+# Stage 12 — Unsellable and failed output
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify fallback factor, storability, decay and invariants prevent cash mint and double sale.
 
-Rejected lot cannot become cash or be sold twice.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_*`, `contractSettlementMode` paths |
+| Registration + availability predicate | market registry; invariants at tick |
+| Handler | timing-curves.ts#contractSettlementMode:1027; crop-quality.ts#advanceStoredCropQuality:1005; state/invariants.ts#assertStateInvariants |
+| Engine mutation | Unsigned lot is a priced 0.8 fallback; rejected work leaves lot/stand intact |
+| Scheduler / Night caller | Night settlement and invariant checks |
+| Persisted state + invariants | Ledger postings and inventory stamps gate double posting |
+| Observation / alert | Specific rejection codes |
+| Ledger / NAV settlement | No cash mint on hard stop |
+| Exact source symbols | timing-curves.ts:1016-1036; invariants.ts / invariants-extra.ts |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| No double sale | source-verified | inventory lot removal at sale handlers; invariants on graded lots | settle paths | lot consumed once |
-| Fallback factor | source-verified | timing-curves.ts#contractSettlementMode / #CONTRACT_FALLBACK_FACTOR | contract-gated crop sale | 0.8, no mint |
-| State invariants | source-verified | engine/state/invariants.ts#assertStateInvariants; invariants-extra.ts#assertHistoryAndGradedLots | end of tick | bounded lots |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 0.8 fallback is priced, not a hard no-sale | timing-curves.ts:1027-1036 | source-verified | PASS |
+| 2 | Double-sale guarded by inventory/lot removal | market sale paths + invariants | source-verified | PASS |
+| 3 | Rejected work rolls back | work-order queue paths | source-verified | PASS |
+| 4 | Rejected lot never becomes cash at full contract price | market-sale-paths.ts:221-229 zero-quote guard | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | PARTIAL | not run |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-The hard-stop 'nothing can be sold' path is expressed as zero payable price in settledLotPriceCents when the quote is <=0; no explicit SUGAR_BEET_UNSELLABLE code was found.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 12 verdict: failure paths are fail-closed in source.

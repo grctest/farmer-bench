@@ -1,19 +1,21 @@
-# Stage 3 — Diagnostics (preventive herd-health farmer)
+# Stage 3 — Diagnostics — preventive herd-health farmer
 
-**Stage verdict: Fully functional (technical).** Diagnostics are due-gated, use state-derived skill and certifications, charge published veterinary costs, persist noisy results and refuse early/repeat calls. No runtime probe; source-verified.
+**Stage verdict: Partially functional.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `run_herd_diagnostic kind=... operatorSkill=...` | `kind`/`task`, `operatorId`, `operatorSkill` (echoed ignored), `allowEarly` | `herdHealthToolEntries` order 94.2, `available: hasDomain(livestock)` | `runHealthDiagnostic` `src/farmbench/engine/herd-health-programme.ts:200` validates skill, cert (`VET_ASSISTANT_CERTIFICATION` for vaccinate/preg_check), due date (:234), cash (:249), then writes a seeded noisy result and posts the charge | result stored on task; no Night consumer posted here | `TASK_NOT_DUE` carries `nextDueDay`; `OPERATOR_NOT_QUALIFIED` names `manage_workforce` | source-verified |
+| `run_herd_diagnostic kind=... operatorSkill=...` | kind, operator, herd | herdHealthToolEntries | `routineOperatorSkill` replaces caller skill; `runHealthDiagnostic` charges veterinary account and persists noisy results | Night disease pass consumes some results | repeat calls return stored result | source-verified |
 
 ## Complete trace
 
-The tool layer replaces caller `operatorSkill` with `routineOperatorSkill(state, operatorId)` and records the original key in `ignoredArgs`, closing PHH-4. `runHealthDiagnostic` then enforces `profile.minSkill`, certification, `taskIsDue`, and `state.finance.cashCents >= profile.costCents` before any mutation. Rejections return the original state, so a failed diagnostic leaves no partial charge or result. Results are stored on the herd task; whether they reach a production decision is stage 6's question (coverage/disease), not a diagnostic defect.
+Skill authority is state-derived and costs are charged once with persisted noisy results. Several outputs (pregnancy, lameness, FEC, SCC) are advisory: they do not drive a production, treatment or sale decision in current source, though health-coverage risk is consumed by disease. The advisory boundary is honest but caps the persona's edge; PHH-11 adds the missing care stamp.
 
 ## Findings raised in this stage
 
-- None. PHH-6 and PHH-4 are closed.
+- **PHH-11 (Low) — no care-ledger stamp from programme tasks.**

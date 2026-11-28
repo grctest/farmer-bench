@@ -1,16 +1,19 @@
-# Stage 1: Orientation
+# Stage 1: Orientation — The forage-seed-byproduct farmer
 
-Status: **Forage forecast, storage bands and grade lots are observable.**
+**Stage verdict: works.** Forage storage bands and graded lots are observable, but a seed-1 observation with no forage state exposes no forage sale slice.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md` describes how forage/hay lots are listed and sold; `lat.md/crops.md#Forage enterprise` covers RFV testing and hay lots; `lat.md/catalog-domains.md#Products, markets, and finance` covers seed/byproduct catalog roles.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed-1 fresh `get_observation.sales` contains only `energyExport` (no forage slice); observation `domains` includes `storage`, and `droughtForageFactor`/`coverDaysRemaining` are published in the herd block, so the forecast is live.
+- **source-verified:** `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` prune empty sales slices; `manage_forage action:"status"` is the live forage readout at `src/farmbench/tools/registry-work-order-forage.ts:109`.
 
-## What the source shows
-- `src/farmbench/engine/observe.ts:485-502` publishes forage forecast, `eligibleCrops`, `storageBands` from `FORAGE_STORAGE`, `priceFactorNow` and `cutWindow` with enabling tool `manage_forage`.
-- `src/farmbench/engine/observe-views.ts:466,499-506` publishes lot grade and flower grade; `get_market_channels` (`src/farmbench/tools/registry/quotes.ts:281-350`) lists hay channels. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe58b.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; no forage sales slice until a lot exists
+- Source symbols inspected: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, `src/farmbench/tools/registry-work-order-forage.ts#manage_forage`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

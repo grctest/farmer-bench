@@ -1,25 +1,17 @@
-# Stage 3 — Fill engine
+# Stage 3 — Fill engine — limit-order-price-provenance farmer
 
-FIXED: a live Night fill engine settles at the engine close..
+**Status: WORKS — a real fill engine is wired at Night; its price authority differs from `sell_spot`.**
 
 ## What works
+- `settleLimitOrdersNight` (`engine/market-system.ts:1252-1404`) evaluates resting orders at the Night close: it rejects ornamental lots, applies lien/identity/finished-good/severe-moisture gates, fills when `quoteCents >= limitCents` via `sellSpotLot`, posts `LIMIT_ORDER_FILLED`, updates buyer standing, and expires unfilled orders. It is called on the live nightly path (`market-system.ts:329`). (**source-verified**)
+- Design anchor: `lat.md/events-markets.md` (limit fills are night-only work). (**source-verified**)
 
-- `settleLimitOrdersNight` filters resting `limit_order` items, finds a saleable bushel lot, compares `quoteCents = marketPrice(market, crop)` to the stored limit, and calls `sellSpotLot` at `quoteCents`, posting cash, recording buyer standing and emitting `LIMIT_ORDER_FILLED` (`market-system.ts:1252-1376`); it is called on every Night (`:329`).
-- Rejected fills emit `LIMIT_ORDER_REJECTED` with an enabling tool; unfilled due orders emit `LIMIT_ORDER_EXPIRED` (`:1323-1401`).
+## Broken / missing
+- The fill price is `quoteCents = marketPrice(market, crop)` (`:1300-1302`) passed directly to `sellSpotLot` (`:1346-1357`), bypassing `engine/markets.ts#spotQuoteForLot`, which applies grade and buyer-standing adjustments for `sell_spot`. The same lot can settle at two different prices by sale path. (**source-verified**)
+- No stop trigger exists. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Only sell-limit semantics exist (`quoteCents >= limitCents`); there is no stop, trailing-stop or buy-limit fill logic.
-- `spotQuoteForLot` grade/reputation adjustment is not applied at the fill price: the fill uses raw `marketPrice`, so a limit fill can pay more than a grade-adjusted spot sale of the same lot.
-
-## How to fix
-
-- Use `spotQuoteForLot` as the fill price authority; add explicit stop semantics if required.
+## Fix
+- Route limit fills through `spotQuoteForLot` (or a shared `settledLotPriceCents` helper) so one grade-adjusted price authority serves spot, limit and futures paths.
 
 ## Evidence
-
-- Source-verified: `market-system.ts:1252-1404,329`; `markets.ts:721-791`.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `engine/market-system.ts#settleLimitOrdersNight` (caller `#createMarketSystem` at `:329`) vs `engine/markets.ts#spotQuoteForLot`, `#sellSpotLot`.

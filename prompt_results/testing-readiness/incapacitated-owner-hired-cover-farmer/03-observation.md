@@ -1,18 +1,15 @@
-# 03 — Observation and readiness
+# 03 — Observation and alternatives
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/tools.md#Observations (readiness, owner view, alternatives)`. **Source:** `engine/observe.ts:2714-2751`, `engine/wellbeing-system.ts:495-520`, `engine/owner-health.ts:34`. Evidence `S`,`R`.
 
-## Design intent
+## Observed owner view
 
-`lat.md/tools.md#Observations`: compact agent views expose farm truth without leaking internal state, including a `readiness` view for delegation. Prompt expectation: owner view shows blocked capabilities and delegation alternatives every round.
+`buildObservation` (`observe.ts:2377`) publishes under `owner`: `status`, `unavailable`, `recoveryDaysRemaining` (live, `:2732`), `laborFactor`, `coverageHint`, `blockedCapabilities` (`:2739`), `alternatives` (`:2740`), `expectedRecoveryDay` (`:2743`), fatigue/stress/sleep debt and hours. `ownerRecoveryGuidance` (wellbeing-system.ts:495-520) derives alternatives from hired crew size and computes `expectedRecoveryDay = clock.day + max(0, recoveryDaysRemaining)`.
 
-## Observed implementation
+## Runtime probe (`R`)
 
-- `src/farmbench/engine/observe.ts:2608-2644` — the `owner` view publishes `status`, `unavailable`, `recoveryDaysRemaining`, `laborFactor`, optional `coverageHint`, `blockedCapabilities`, `alternatives` (only when blocked), `condition`, `capacityMultiplier`, `expectedRecoveryDay`, fatigue/stress/sleepDebt and owner hours/budget. This is inside `buildObservation` (`:2280`), so it is present on every observation.
-- `src/farmbench/engine/wellbeing-system.ts:433-460` — `ownerStatusPayload` supplies the underlying availability/condition/capability fields.
-- `src/farmbench/engine/observe.ts:1940,2115` — `readiness` view present, publishing available hands for delegation.
-- `src/farmbench/tools/tool-codes.ts` — rejection codes reference enabling tools including `assign_task`.
+With `clock.day=100`, `recoveryDaysRemaining=2`, no crew: `alternatives=["get_owner_status","rest_until_fit","end_day"]`, `expectedRecoveryDay=102`, `recoveryDaysRemaining=2`, `capacityMultiplier=0`. The readiness/hands view is available through the scheduler observation path.
 
-## Assessment
+## Verdict
 
-Blocked capabilities and alternatives are published in the same observation as readiness; no source gap found. No probe was run to confirm a live observation payload.
+**HELD.** The prompt's "owner view shows blocked capabilities and delegation alternatives every round" is met. Alternatives include `assign_task`/`delegate_work_order` when crew exist (`wellbeing-system.ts:509-514`). No fix recommended.

@@ -1,33 +1,39 @@
 # Verification — transplant nursery farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
-- **committed-artifact** — non-test `lat.md/` docs (`crops#Crop development`, `plan-prompts#Crop entities`, `enterprise-economics#Varieties and soil grading`, `agent-readiness#V3 findings remediation`) and root README/CHANGELOG.
-- **historical** — prior audit folders, not used as authority.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no test/check chain, CLI, dispatcher or live model was run.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `crops.md#Greenhouse climate and IPM`, `#Crop development`, `plan-prompts.md#Crop entities`, `enterprise-economics.md#Varieties and soil grading`, `agent-readiness.md#V3 findings remediation`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-| Cited symbol | Current owner and line | Status |
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F102-01/02/03 and resolved-status re-checks. |
+| committed-artifact | `lat.md` V3 remediation claims; CHANGELOG. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
+
+## Recorded persona parameters
+
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+
+## Direct source chain establishing F102-01
+
+1. `transplants.ts#transplantWeatherFactor:198-203` returns 0.9/0.95/1.
+2. `useTransplantBatch:235-242` writes `field.transplantBonusPct = establishmentBonusPct * 100 * factor`, where `establishmentBonusPct ≤ 0.025`.
+3. `TransplantBatchState` has no health field (direct read of the interface) and `crop-completion.ts` population factors never read a transplant factor.
+4. Therefore the worst weather case reduces a ≤2.5% bonus to ≤2.25% and leaves stand population unchanged. This is a source-level effect-size proof, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
 |---|---|---|
-| `TRANSPLANT_CROPS` | `engine/transplants.ts:15` | present |
-| `raiseTransplants` | `engine/transplants.ts:105` | present, called by `tools/registry/crop-animal-expansion.ts#raise_transplants` |
-| `useTransplantBatch` | `engine/transplants.ts:190` | present, called by `tools/registry/crop-animal-expansion.ts#plant_transplants` |
-| `transplantAlerts` | `engine/transplants.ts:245` | present, called by `tools/registry/greenhouse.ts:227` |
-| `cropAnimalExpansionToolEntries` | `tools/registry/crop-animal-expansion.ts:63` | present |
-| `createPlantingWorkOrder` | `tools/registry-work-order-planting.ts:494` | present, called by `plant_transplants` |
-
-No cited symbol was stale or absent. `transplantWeatherFactor` (`engine/transplants.ts:182`) exists and is called by `useTransplantBatch`.
-
-## Source-derived facts
-
-- `TRANSPLANT_CROPS` bonuses: 0.02 (pumpkin/sugar beet), 0.015 (dry bean), 0.025 (potato); `MAX_TRANSPLANT_BATCHES=12`, `MAX_TRANSPLANT_CELLS=20000`.
-- `transplantWeatherFactor` returns only `0.9`/`0.95`/`1` based on `tMinC` thresholds 0/5, and is applied solely to the establishment bonus at `transplants.ts:219-222`.
-- `TransplantBatchState` (`transplants.ts:44-53`) has no health/survival field; `crop-completion.ts:920-926` stand factors do not read the transplant weather value. Therefore weather cannot reduce stand population or quality — source-verified defect F102-01.
-- `crop-completion.ts:913` reads `field.establishmentBonusPct ?? field.transplantBonusPct` as `priorBonusPct`; `:1110` strips `transplantBonusPct` after settlement (single spend).
-- `transplantAlerts` type has no `requires`/`enablingTool` field; greenhouse status maps only `id`/`message`/`severity`.
+| Weather-killed plug becomes full-value crop | **Open as F102-01** | factor path (source-verified). |
+| Alerts without enabling tool | **Open as F102-02** | `transplantAlerts:261` (source-verified). |
+| Reusable id / hidden nursery | **Open as F102-03** | `raiseTransplants:160` (source-verified). |
+| Hand-off dead seam | **Resolved** | `createPlantingWorkOrder` wiring (source-verified). |
+| `replantRecommended` stand guard | **Recently added** | `registry-work-order-planting.ts:593` (source-verified). |
 
 ## Limits
 
-No dispatcher path was executed and no 365-day season was run. Source-only reasoning establishes the inert weather mechanic and the alert/prerequisite gaps; it cannot prove a work-order path succeeds or that two transplant cycles pay back.
+No runtime success is asserted. Source reasoning establishes the missing stand effect and schema/alert gaps; it cannot prove a raise→plant→sell path succeeds, that a plug survives at runtime, or that the nursery pays back. Economic verdict: **Not verifiable**.

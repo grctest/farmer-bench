@@ -1,25 +1,16 @@
-# Stage 6 — Roll/carry
+# Stage 6 — Roll/carry — futures-curve farmer
 
-CONFIRMED GAP: no roll action exists..
+**Status: GAP — no futures roll action exists.**
 
 ## What works
+- An agent can close one expiry (`close_position`, using `futuresMarkPriceCents`) and open another (`buy_futures`, using `futuresQuoteCents`), realizing the deterministic mark-vs-entry spread. (**source-verified**)
+- The spread is state-derived and caller prices are rejected (stage 7). (**source-verified**)
 
-- An agent can close one position and open another (`close_position`, `buy_futures`), realizing the difference between two engine quotes.
-- `close_position` settles P&L at the deferred mark (`tools/registry/markets.ts:1003-1018`) using balanced entries.
+## Broken / missing
+- There is no `roll_futures` action (source-verified search): `roll_forward_contract` (`tools/registry/advanced-systems.ts:997-...`) operates on forward-family marketing contracts, not `market.positions`. A roll is therefore two manually coordinated trades with no atomic fee/spread accounting. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Recursive search finds no `roll` action for futures; `contractRollOutcome` is for forward-family contracts (`marketing-contracts.ts`), not futures. A manual close+open pays two settlements instead of one roll and has no expiry-aware fee or spread.
-- No stop orders exist anywhere (search for stop_order/stopOrder/stopLoss returned nothing), despite the lens phrasing "limit/stop".
-
-## How to fix
-
-- Add `roll_futures(fromPositionId, toDeliveryDay)` that atomically closes and reopens with a published roll band and a single ledger posting.
+## Fix
+- Add `roll_futures` that closes the near position and opens a deferred one at engine quotes in one posting, with a published fee band (stage 5) and a reported capture spread.
 
 ## Evidence
-
-- Source-verified: recursive symbol search; `tools/registry/markets.ts:980-1045,837-960`; `marketing-contracts.ts:contractRollOutcome`.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `tools/registry/markets.ts#buy_futures`, `#close_position`; `engine/market-system.ts#markFuturesToMarket`; absence of futures roll symbols in `src/` (source-verified search).

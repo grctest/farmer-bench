@@ -1,16 +1,11 @@
 # Stage 3 — Grade preservation
 
-Intent: the finished bouquet inherits the source flower grade, and a cull-input bouquet must price below a sound-input bouquet (`lat.md/flowers#Quality, storage, and postharvest`, `lat.md/crops#Crops and soil#Crop quality and rotation memory`).
+**Stage verdict: works.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO` in CLI modules before dispatch). The numeric check below is a **runtime-probed pure-helper execution** (not a dispatcher probe, no ledger effect).
+Intent: `lat.md/flowers.md#Quality, storage, and postharvest` and `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths`.
 
-**Source symbols inspected:** `processValueAddedBatch` (`engine/value-added-processing.ts:762-770`), `GRADE_DISCOUNTS`/`CANONICAL_GRADE_DISCOUNTS`/`DEFAULT_GRADE_DISCOUNT` (`engine/grade-discounts.ts:21-83`), `qualityAdjustedPriceCents` (`engine/market-sale-paths.ts:158-166`), `GRADE_MULTIPLIERS`/`gradeMultiplier` (`:305-320`), `FLOWER_GRADES` (`engine/flower-contract.ts:33-39`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1`; fixed seed 1.
+- Observed ledger delta: none obtained (Bun absent); no committed per-grade split exists for lens 61 — the 5,946c seed-3 proxy delta is **committed-artifact** and grade-agnostic.
+- Source symbols inspected: `engine/flower-quality.ts#flowerHarvestGrade` (`:53-64`) stamps `florist_a/b/c/cull` from persisted stand health; `engine/flower-contract.ts#FLOWER_GRADES` (`:33-39`); `engine/grade-discounts.ts#GRADE_DISCOUNTS` (`:61-64`) charges 0 / 0.08 / 0.22 / 0.65; `engine/market-sale-paths.ts#qualityAdjustedPriceCents` (`:158-166`) and `#settledLotPriceCents` (`:205-290`, grade read from lot at `:208-211`, booked value capped at `:270-281`).
 
-- For `flowerSource` lots with a non-null grade, the output lot's `grade` is `source.grade`; non-flower lots take `profile.grade` (`value-added-processing.ts:762-767`). Ornamental `storageQuality` is also copied (`:768-770`).
-- Runtime probe result: `GRADE_DISCOUNTS === CANONICAL_GRADE_DISCOUNTS === true`; florist rates `florist_a=0, florist_b=0.08, florist_c=0.22, cull=0.65`; default `0.05`. Applied to the bouquet register price 4,200c/kg this yields 4,200 / 3,864 / 3,276 / 1,470c/kg through `qualityAdjustedPriceCents` — a strict monotone ladder, not the default.
-- Caller chains: `qualityAdjustedPriceCents` is called by `settledLotPriceCents` (`market-sale-paths.ts:215`) and `marketing-contracts.ts:1142`; `GRADE_DISCOUNTS` is read by `crop-quality.ts:782` (flower value factor), `elevator.ts:302`, `crop-zones.ts:978` and `quotes.ts:376`.
-- Stale comment: `market-sale-paths.ts:119-122` still says the table covers "grain … apiary and grain handling" and omits ornamentals, although the object it aliases contains the four florist keys. Doc drift only; no functional defect (F-05, Low).
-
-**Verdict:** `works` for inheritance and haircut ordering; the suspected "all flower grades fall to 5% default" defect is **not present**.
-
-**Findings:** F-05 (stale doc comment), plus F-02 for the uncalibrated price base.
+The flower grade ladder is real and monotone; a cull-input bouquet prices below a sound-input bouquet. The prompt's literal `florist_cull` key is the implemented `cull` key (F-06 in pack 63).

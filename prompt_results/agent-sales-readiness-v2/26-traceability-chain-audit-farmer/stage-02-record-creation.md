@@ -1,24 +1,27 @@
-# Stage 2: Record creation
+# Stage — Record creation
 
-**Auditor question.** Call recordChainAudit; is it exposed and does it mutate a durable record?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-A recorded duty should persist and change downstream traceability state.
+Is `recordChainAudit` exposed and does it mutate a durable record?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/chain-audit.ts#recordChainAudit` (`:115-189`) validates chain/duty ids and evidence tool, derives `status` from `dutyEvidenceFor` (`:97-112`) so a caller cannot self-certify, dedupes by year/day/duty, retains 64 rows, and stamps `lastAuditYearIndex`/`lastAuditDay`. Dispatcher exposure: `tools/registry/foundation.ts:900`; also written by `tools/livestock/registry-livestock-followups.ts:118,326,434,709,766,815,872` and `registry-apiary-harvest.ts:332`.
+`src/farmbench/engine/chain-audit.ts#recordChainAudit:115`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-Source-verified caller chain; not dispatcher-probed in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS — records are persisted state and the enabling tool is published.
 
-**WORKS — exposed, evidence-derived and durable.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

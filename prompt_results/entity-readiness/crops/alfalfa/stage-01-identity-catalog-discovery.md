@@ -1,29 +1,49 @@
-# Stage 1 — Identity, catalog and discovery (alfalfa)
+# Stage 1 — Identity, catalog and discovery
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify catalog ID, display name, per-cut basis, null N fields and specialty membership.
 
-Verify catalog identity, per-cut GDD, null N fields and hay profile.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | catalog/crops.ts#loadCropCatalog / #findCropDefinition |
+| Engine mutation | Catalog read only |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | Catalog row; CROP_IDS schemas.ts:57 |
+| Observation / alert | get_crop_guide publishes window/stages |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | catalog/data/crops/alfalfa.json:1-85; catalog/schemas.ts:57; seed-populations.ts:69,106 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Catalog row | source-verified | catalog/data/crops/alfalfa.json:2-84 | loadCropCatalog / findCropDefinition | 5/30 C per_cut 1000, months [5,6,8,9], null N, 0.5 stand, 17.5 lb/ac |
-| Specialty membership | source-verified | catalog/crops.ts# SPECIALTY_CROP_IDS:207-217 | isSpecialtyCrop | alfalfa included |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | CROP_IDS and row present | schemas.ts:57; alfalfa.json:1-85 | source-verified | PASS |
+| 2 | per_cut 5/30 °C, 1,000 °C-days | alfalfa.json:4-9 | source-verified | PASS |
+| 3 | N credit and N reference both null | alfalfa.json:44,84 | source-verified | PASS |
+| 4 | harvest months [5,6,8,9] published | alfalfa.json:36-39 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-AF-01/AF-02/AF-03: stand-age rate, base price and RMA deadline differ from the prompt.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 1 verdict: identity is fully resolvable; no gap.

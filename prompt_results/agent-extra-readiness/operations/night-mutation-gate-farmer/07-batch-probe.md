@@ -1,21 +1,24 @@
 # 7. Batch probe
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified; stale premise resolved).**
+
+## Contract / docs
+
+`lat.md/tools.md#Dispatcher sessions` — `invokeBatch` runs multi-call rounds transactionally with rollback; `lat.md/runner-internals.md#Session snapshots and perturbation` — each atomic call re-enters guards.
 
 ## Evidence
 
-- `src/farmbench/runner/dispatcher.ts:1606-1697` — `invokeBatch` iterates calls through `invokeToolInternal`, each re-entering `invokeToolCore`.
-- `dispatcher.ts:1635-1667` — snapshot/rollback on first failure; `MAX_TOOL_CALLS_PER_ROUND = 12`.
+- **source-verified** — `src/farmbench/runner/dispatcher.ts:1666-1670` `invokeBatch` calls `invokeToolInternal(session, call.name, call.args, ...)` for every call; `invokeToolInternal` calls `invokeToolCore`, where the Night gate lives. Failure rolls back via `restoreSessionMutable` and the transcript is restored with the batch.
+- **source-verified** — `MAX_TOOL_CALLS_PER_ROUND = 12` and `end_phase`/`end_day` must be last (`dispatcher.ts:1641-1655`).
 
 ## What works
 
-- Each atomic call is gated independently; a failing batch leaves no partial mutation.
+A batch cannot inherit a one-time allow decision: each atomic call re-enters all guards, and the first refused mutation rolls the whole batch back.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+The prompt's suspicion that a batch can slip a mutation past the gate is stale (NG-03 resolved). No code defect.
 
 ## Fix
 
-- No source-level change required.
-
+No code change; keep a Night-batch regression test.

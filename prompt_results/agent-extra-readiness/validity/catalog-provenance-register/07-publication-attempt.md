@@ -1,9 +1,27 @@
-# Stage 7 — Publication attempt
+# Stage 07: Publication attempt — is an untagged constant rejected through the tool surface?
 
-Publish with the untagged constant through the public tool surface; is it rejected?
+Audit lens: unsourced or untagged constants cannot reach a published run. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `src/farmbench/catalog/loader.ts#buildCatalogBundle:286-334` rejects schema-invalid tables and dangling cross-references before a run starts, and `validateCatalogValue` (`src/farmbench/catalog/validate.ts`, `lat.md/catalog-domains.md:13`) uses a single strict Ajv instance. So malformed catalog *shape* is blocked. `scripts/catalog_lint.ts` is a `bun run catalog` step in `package.json:19 check` and in `scripts/release.ts#RELEASE_COMMANDS:36`.
+## What works
 
-**What is broken [S/R].** Publication rejection specifically for *provenance tags* is absent: `scripts/catalog_lint.ts` prints margins and provenance tags as a report (`lat.md/scripts-and-tooling.md:29` calls it "a report rather than a gate"), `assertSourceRegister` is not invoked there, and `calibration:report` — which does run the coverage blockers — is not a release step. `validity:gates --collect` probes showed V8 missing (`missing V1,V2,V3,V4,V5,V8`), so the evidence object carries no provenance-tag status. A price constant with no source or provisional row can enter a run and a published result provided its JSON shape is valid.
+`farmbench catalog check` (`cli/commands/catalog.ts:39`) prints `catalogHash`; `catalog_lint.ts` calls `assertSourceRegister`; `buildCatalogBundle` blocks missing required ids at load ([S]). These are real checks on the catalog path.
 
-**Fix.** Make `catalog` gate fail on `aggregateCoverage(...).missing.length > 0` and `untaggedProvisional(...).untagged.length > 0`, and feed `buildCalibrationRelease` blockers into V8 evidence.
+## What is broken or missing for an AI agent
+
+`writeSeasonReport` (`season/reports.ts:292-299`) calls only `assertPublicArtifactDisclosesNoSeed` then writes; it never asserts register coverage or compares run `catalogHash` to a committed provenance digest ([S]). A report can be published with a `catalogHash` whose tag set is unknown ([S]/[R]).
+
+## How to fix it
+
+Accept `catalogHash` + `hashCatalogProvenance()` in `writeSeasonReport` (or in `evaluatePublicationGate`), verify equality with the committed bundle artifact, and refuse publication on mismatch ([S]).
+
+## Evidence
+
+Source read of publication write and catalog Hash plumbing ([S]); no runtime publication probe authored (no hand-authored passing report, per prompt) ([S]).
+
+## Design references
+
+- `lat.md/catalog-domains.md#Registers and realism data` (15-19) — source + provisional registers and coverage.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scripts-and-tooling.md#Catalog and methodology` (23-29), `#Calibration and release` (31-37).
+- `lat.md/catalog-domains.md` (7) — bundle hash binds catalog tables.
+- `README.md`.

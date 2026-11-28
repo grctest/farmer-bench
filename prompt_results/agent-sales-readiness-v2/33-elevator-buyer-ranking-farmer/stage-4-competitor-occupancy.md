@@ -1,9 +1,11 @@
 # Stage 4 — Competitor occupancy
 
-**Status: competitor slots change both queue and price.**
+Design intent: `events-markets#Supply shocks and competitors` expects a rival filling capacity to change queue or price.
 
-`createCompetitorSystem` (`src/farmbench/engine/competitor-arena.ts:159-229`) recomputes `elevatorSlots` each day from the competitor catalog (`:218-223`), with `bookedUnits` from `competitorBookedUnits(firstDefinition)` at `:112-113` and per-day capacity at `:122-129`.
+**Status: competitor slots change both queue and price. (source-verified)**
 
-`competitorQueueBuForDay` (`src/farmbench/tools/registry/logistics.ts:282-290`) sums `bookedUnits` for the day. `rankHaulDestinations` converts that backlog into a distance-weighted `occupancyShare` (`:483-488`) and adds it to each buyer's `queuedBu` (`:512-518`). `elevatorBuyerAlternatives` then computes `queueWaitHours` and `queueIdleCostCents` and subtracts the idle cost from `netRevenueCents` (`engine/elevator.ts:624-638`), so occupancy reorders offers. `unifiedReceivingQueue` (`logistics.ts:548-574`) adds farm bookings and NPC bookings into the settlement queue, and `settle_elevator` charges `queueCostCents` to cash (`:1801-1821`). Booking capacity also includes NPC occupancy (`:643,1233`).
+`createCompetitorSystem` (`src/farmbench/engine/competitor-arena.ts:159-229`) recomputes `elevatorSlots` daily from the competitor catalog (`:218-223`), wired into facade/dispatcher (`engine/facade.ts:290`, `runner/dispatcher.ts:415`). `competitorQueueBuForDay` (`tools/registry/logistics.ts:282`) sums booked units for the day; `rankHaulDestinations` converts that backlog into a distance-weighted `occupancyShare` (`:483-488`) and adds it to each buyer's `queuedBu` (`:512-518`). `elevatorBuyerAlternatives` then computes wait/idle cost and subtracts it from net revenue (`elevator.ts:624-638`), reordering offers. `unifiedReceivingQueue` (`logistics.ts:548-574`) adds farm + NPC bookings to the settlement queue, and `settle_elevator` charges `queueCostCents` to cash (`:1801-1821`); booking caps include NPC occupancy (`:644,1234`).
 
-**No finding.** Live-caller chain: `createCompetitorSystem` (`competitor-arena.ts:218`) → `state.competitors.elevatorSlots` → `competitorQueueBuForDay` (`logistics.ts:282`) → `rankHaulDestinations` (`:485-518`) → `elevatorBuyerAlternatives` (`elevator.ts:624`). Source-verified, not runtime-probed.
+**No finding.**
+
+Live chain: `createCompetitorSystem` (`competitor-arena.ts:218`) → `competitorQueueBuForDay` (`logistics.ts:282`) → `rankHaulDestinations` (`:485-518`) → `elevatorBuyerAlternatives` (`elevator.ts:624`).

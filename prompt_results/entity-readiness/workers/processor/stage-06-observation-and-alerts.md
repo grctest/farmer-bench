@@ -1,44 +1,38 @@
-# Stage 6: Observation and alerts
+# Stage 6 — Observation and alerts
 
 ## Claim under audit
 
-Verify the status tools and `buildObservation` disclose processor standing band, next enabling tool and any consequential notice.
+Do the status tool and `buildObservation` disclose processor standing band, the next enabling tool, and the quote actually applied at sale?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` tool | source-verified | `get_reputation` (`community.ts:289-352`) is a `domain:'community'`, `phase:'*'` tool accepting `counterpartyId`/`counterparty_id`/`id`; for a plain id it returns the persisted record plus `band` (`:332-341`); for `neighbour:<id>` it overrides `score` with `neighbour.standing` (`:304-330`). With no id it returns `reputationReport(state)` plus `communityReport(state)` (`:343-350`). |
-| `buildObservation` standing slices | source-verified | `buildObservation`'s sales view publishes a `buyerStanding` slice built from every persisted counterparty with `score`, `band`, `priceMultiplier` and `enablingTool:'get_market_standing'` (`observe-views.ts:1019-1028`); the full `reputation` slice is included in the observation payload (`:3112-3125,3458`). A `get_market_standing` tool is registered at `tools/registry/market-channels.ts:311`. |
-| `observe-views.ts:854-871` builds a culls slice with `readQuoteCentsPerHead` derived from the processor band and `enablingTool:'send_to_processing'`. | source-verified | Processor standing is visible in the sales observation slice. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `observe-views.ts:1030-1042` | source-verified | generic counterparty slice exposes every `state.reputation.counterparties` entry (includes `processor`) |
+| `observe.ts#SalesObservation.saleableLots:1483-1485` | source-verified | reputation/grade-adjusted payable quotes are exposed |
+| `observe.ts#SalesCullObservation:1469-1479` | source-verified | cull candidacy + `readQuoteCentsPerHead` + `enablingTool` |
+| `markets.ts#get_processor_queue:1506-1512` | source-verified | queue and remaining daily slot capacity |
+| `markets.ts:1065-1072` | source-verified | `BUYER_SUSPENDED` discloses `enablingTool:'appeal_contract_default'` |
+| `markets.ts:1425-1426` | source-verified | sale `data` discloses score and price multiplier actually used |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Observation | `get_reputation`, `get_market_standing` (phase `*`) | single entries, provider-visible | `getCounterpartyReputation` / `getBuyerStanding` | none | read-only | `get_reputation` band + observation `buyerStanding`/`culls` slices | none | `community.ts#communityToolEntries`, `observe-views.ts#buildObservation` | source-verified |
+| Observable | `observe`, `get_processor_queue`, `get_market_prices` | observe domain, phase `*` | read-only | n/a | n/a | counterparty slice, cull quote, queue notices | n/a | `observe-views.ts#...`, `markets.ts#get_processor_queue` | source-verified |
+| Recoverable | suspended buyer / no slot notices | n/a | non-destructive returns | n/a | state untouched on rejection | `enablingTool` in `data` | no cash movement | `markets.ts:1065,1186` | source-verified |
+
+The stale "observation uses only a band-derived quote" claim is **partially resolved**: saleable-lot quotes are now reputation-adjusted and the sale result discloses the live multiplier, but the cull read quote is not built from the same `getBuyerStanding` resolver (P-05, Low).
 
 ## Verdict
 
-**Partially functional (observation).** Standing, band, multiplier and the next enabling tool are disclosed source-verified; no processor-specific deadline or alert exists. No runtime probe.
-
-## Findings raised by this stage
-
-### P-05 — Low — Observation uses a band-derived quote, not the live multiplier
-
-`observe-views.ts:858` uses `buyerStandingPriceMultiplier(band)` for culls, while settlement uses `getBuyerStanding(...).priceMultiplier` (`registry/markets.ts:1345`). Within a band the two can differ, so the displayed quote may not equal the realized one.
-
-**Fix:** Use `getBuyerStanding(state, COUNTERPARTY.processor).priceMultiplier` in the culls slice.
-
-**Positive regression:** Assert displayed and realized per-head quote match for a mid-band score.
-
-**Negative regression:** Set a mid-band score where the two helpers differ and assert the observation is stale; test must fail after fix.
+**Partially functional (source).** Standing band and enabling tools are visible; exact applied multiplier is not consistently disclosed. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: lower processor score to 'watch' and see the band, multiplier and `send_to_processing` enabling tool in observation. Negative: query an unseen counterparty and expect the neutral fallback, not processor's record.
+Positive: an observation at a mid-band processor score shows the same multiplier the sale applies. Negative: displayed and realized quotes diverge; test must fail after P-05 fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

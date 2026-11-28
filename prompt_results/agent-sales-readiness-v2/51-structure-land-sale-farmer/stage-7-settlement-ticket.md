@@ -1,13 +1,7 @@
 # Stage 7 — Settlement ticket
 
-**Question.** Is cash posted and the engine quote authoritative? **Verdict: WORKS.**
+Both land and structure sales post balanced entries with engine-derived quotes and ignored caller prices.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `sell_land` posts cash debit, `professional_fees` debit, `land` credit and `other_income` credit for gains (`leases.ts:868-898`), then removes the parcel and refreshes `finance.cashCents` (`:899-910+`). `sell_structure` posts cash debit, `structures` credit and `other_income`/`losses` balancing lines (`structures.ts:205-240+`). Seed-1 probes confirmed both paths with caller-supplied price keys present but ignored.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `leases.ts:868-898` posts a balanced ledger: cash debit `netCashCents`, `professional_fees` debit closing costs, `land` credit book basis, `other_income` credit gain; `:899-913` recomputes `finance.cashCents` and removes the parcel and its fields.
-- `[SV]` `salePriceCents`/`costBasisCents` caller keys are collected into `ignoredArgs` (`:776-784`) and reported with `callerPricing.status` at `:928-932`.
-- `[SV]` `parcel-cost basis` comes from catalog per-acre price plus closing costs or recorded market value (`parcel-transfers.ts:93-116`), not from caller input.
-
-No settlement defect.
+**Fix.** None.

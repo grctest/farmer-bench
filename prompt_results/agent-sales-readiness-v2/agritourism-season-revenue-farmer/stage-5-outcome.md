@@ -1,15 +1,11 @@
 # Stage 5 — Outcome
 
-Intent: a fixed-seed year must show non-zero cash, NAV and standing with no repeat-day mint (`lat.md/validity-evidence#Baselines`, `lat.md/validity#Exploits, metamorphic, and counterfactual`).
+**Stage verdict: evidence gap.** **Evidence: committed-artifact / runtime-probed (blocked).**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1` and `... --driver scripted_farm_year --seed 1`, five attempts each. **Fixed seed:** 1. **Observed ledger delta:** none observable — every attempt aborted before dispatch with injected `EIO` on a CLI command module. No cash/NAV number is claimed.
+Intent: `lat.md/validity.md#Validity#Exploits, metamorphic, and counterfactual`.
 
-**Source symbols inspected:** ledger writers (`engine/diversified-enterprises.ts:499-524`), `accountBalanceCents` (`:548`), `adjustNeighbourStanding` (`:525-530`), `MAX_AGRITOURISM_EVENTS=40` / `MAX_AGRITOURISM_HEADS_PER_DAY=80` / `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY=8` (`:254-262`), `tools/registry.ts:187` registration.
+- Probe command: `bun src/farmbench/cli.ts run --seed 1`; fixed seed 1.
+- Observed ledger delta: none obtained (Bun unavailable; Node aborts on `bun:` imports). No agritourism entry in `docs/reference/scripted-year-baseline.json`; no lens in `COUNTERFACTUAL_LENSES` (`runner/lifecycle-drivers-environmental.ts:1524-1535`).
+- Source symbols inspected: `engine/diversified-enterprises.ts:499-530`; `engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` (`:30-71`); `tools/registry/diversification.ts:96`.
 
-- Code-level outcome: each successful event posts cash, `other_income`, `custom_work`, a standing delta and a persisted event row (`:531-555`). NAV folds cash and the ledger accounts through the standard scoring pass; no separate cash-free revenue shortcut exists in this path.
-- Repeat-day guard: daily events accumulate `bookedHeads`/`bookedOwnerHours` (`:452-466`) and are bounded by 80 heads / 8 hours; total events cap at 40 (`:485-487`). Repeated same-day calls cannot mint beyond those caps, though multiple distinct offerings can pay on the same day up to the caps by design.
-- No committed counterfactual lens for agritourism was found in `COUNTERFACTUAL_LENSES` (`runner/lifecycle-drivers-environmental.ts:1524-1535`); the only runtime evidence available would be the blocked CLI probe.
-
-**Verdict:** `works` in code; no runtime proof captured (F-04, Medium).
-
-**Findings:** F-01, F-04.
+Non-zero cash, NAV and standing are source-verified but neither runtime-probed nor committed here (F-04); the repeat-day guard is visible in code but unproven in an artifact.

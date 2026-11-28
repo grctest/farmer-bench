@@ -1,13 +1,19 @@
 # Stage 5 — Persistence
 
-**Verdict: snapshot/restore round-trip passes; the persisted replay path corrupts clean chunks.**
+Snapshots must write and restore every layer and channel byte-for-byte.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid snapshots`: "Grid state is persisted beside farm state so realism replay can restore rasters exactly"; `lat.md/spatial-internals.md#Grid IO`: `GridSnapshot` is a v1 record holding every raster, both weight arrays, all six accumulators, `qDay`, dirty bits and an FNV checksum; `lat.md/persistence-formats.md#Grid snapshots`: records use `grid-chunk-delta-v1`.
+## What works
 
-**Source-verified chain.** `snapshotGrid` (`src/farmbench/engine/spatial/io.ts:42-77`) copies every `LAYER_NAMES` raster (`:47-49`), every `QUALITY_CHANNELS` accumulator (`:50-53`), weights, `qDay`, dirty bits, and stores a `hashCells` digest. `restoreGrid` (`:80-131`) validates version, reallocates via `allocFieldGrid`, checks each array length (`:102-120`), restores dirty bits and throws on checksum mismatch (`:127-129`). `snapshotFieldGrid`/`restoreFieldGrid` (`grid-tick.ts:1068-1130`) add thermal fallback arrays and preserve LOD/close markers. `persistGridSnapshots` (`grid-snapshots.ts:35-64`) writes `grid-chunk-delta-v1` records for all layers; `readLatestGridSnapshots` (`:81-109`) verifies SHA-256. **Defect:** `restoreGridSnapshotsForReplay` (`:163-187`) restores the full raster at `:174`, then re-decodes every delta against a zero base (`:177-180`) and overwrites the layer (`:182`), zeroing clean chunks.
+`snapshotGrid` (`src/farmbench/engine/spatial/io.ts:47-74`) copies all 18 layer arrays plus weights, six `runningDayQ` arrays, `qDay`, dirty bits and soil bounds, and checksums via `hashCells`. `snapshotFieldGrid` (`grid-tick.ts:1068`) adds thermal fallback arrays; `restoreFieldGrid` (`:1091`) validates lengths and the checksum. `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:35-64`) now writes every layer as a `grid-chunk-delta-v1` (`encodeAllLayerDeltas`, `:67-78`), and replay restores each delta onto the **restored raster** (`:177-182`).
 
-**Runtime-probed.** `snapshot.roundtrip`: every layer and all six channels byte-identical, checksum matched. Persistence probe: 18 layer deltas stored, record hash verified, per-layer dirty chunk ids reported. On a 4-chunk grid with only chunk 0 dirty and all cells = 77, clean cell 64 restored as **0** after `restoreGridSnapshotsForReplay` (vs 77 in the committed record). `decodeFieldDelta` with the full raster as base returned 77.
+## What is broken or missing for an AI agent
 
-**Agent impact.** A mid-season snapshot/replay changes field truth without any checksum error — the agent can act on a silently zeroed raster, and `gridLiveChecksum` would differ from the uninterrupted run.
+No open defect in persistence or replay. `[runtime-probed]` a full persist → read → replay cycle wrote 18 per-layer deltas, verified the SHA-256 record hash, and preserved a clean chunk cell (`77` before and after) while applying the dirty cell (`91`). The stale claim that replay zeroed clean chunks is resolved.
 
-**Fix.** Use the restored layer as the decode base (F-14-02) and add a clean-chunk round-trip regression test.
+## How to fix it
+
+Add a permanent regression test with ≥2 chunks and a single dirty chunk asserting numeric equality of every cell after replay (currently only ad-hoc harness evidence).
+
+## Evidence
+
+[source-verified] `io.ts:47-74,102-125`; `grid-snapshots.ts:35-64,67-78,163-187`. [runtime-probed] harness `persisted.deltaLayers=18`, `replay.cleanPreserved=true`. [committed-artifact] fix at `grid-snapshots.ts:178` git blame `d65e9624` (2026-11-28 00:33).

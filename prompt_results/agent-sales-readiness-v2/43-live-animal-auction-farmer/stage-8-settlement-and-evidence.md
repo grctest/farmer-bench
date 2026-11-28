@@ -1,29 +1,9 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show auction proceeds and unsold loss landing?
+**Committed artifact (committed-artifact).** `docs/reference/scripted-year-baseline.json` has `livestock_cull_auction`, but `src/farmbench/runner/scripted.ts:1216-1226` calls `cull_livestock`, not `manage_livestock action:auction`. No committed scenario drives the sealed-bid tool, so there is no artifact for reserve-met cash deductions or reserve-failed loss (finding F-02).
 
-## Design intent
+**Verified reality.** The sold path is real: runtime-probed net cash 337c after commission/shrink/yardage, with the animal removed and a ledger post. The unsold path is a genuine defect (F-01, HIGH): no cash, no loss, no state change. The mechanic is therefore partly cosmetic — precisely the reserve-failure half.
 
-lat.md/validity-evidence#Baselines.
+**Fix (F-02).** Add `livestock_sealed_auction` with a reserve-met run (assert `cash` delta = net, herd reduced, fee breakdown) and a reserve-failed run (assert an unsold marker, a real loss posting and unchanged herd).
 
-## Source-verified evidence
-
-- The baseline's `livestock_cull_auction` scenario calls `cull_livestock` (`scripted.ts:1216-1226`) rather than `manage_livestock action:auction`; no seeded auction ladder/reserve comparison is committed.
-- Proceeds posting is source-verified (`registry-livestock-depth.ts:407-418`); unsold loss is absent (stage 6).
-- Fixed-seed probe blocked by EIO (README Probe note).
-
-## Verdict
-
-GAP — no committed artifact exercises the sealed-bid auction tool.
-
-## Finding (MEDIUM)
-
-No reference-year scenario drives `manage_livestock action:auction`, so neither proceeds nor unsold loss has artifact evidence.
-
-**Evidence:** scripted.ts:1216-1226; scripted-year-baseline.json
-
-**Fix:** Add `livestock_sealed_auction` with reserve-met and reserve-failed runs; assert cash/herd deltas and the new unsold loss posting.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/cli-and-operations.md` (reference year), `lat.md/scoring.md`, `lat.md/livestock.md`.

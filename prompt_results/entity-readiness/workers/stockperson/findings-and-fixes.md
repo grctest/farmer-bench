@@ -1,19 +1,21 @@
 # Findings and fixes — Stockperson
 
-Evidence classes: every finding is **source-verified** unless marked otherwise. No runtime probe was executed; nothing here is claimed as runtime-probed.
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
-| ID | Severity | Finding | Source evidence |
-|---|---|---|---|
-| SP-01 | High | `stockperson` has no `SPECIALTY_FOR_OPERATION` entry; it gates care tasks only, so 'work-order binding by specialty' is unsupported. | `engine/scheduler/index.ts:234` |
-| SP-02 | Medium | BCS/FEC/quarantine/movement diagnostics are documented but not all backed by distinct state writes. | `engine/care.ts; workforce.ts` |
-| SP-03 | High | Night −12 recovery is conditional and night-work exposure adds fatigue. | `labor-system.ts:1015-1025` |
-| SP-04 | Medium | Night settles to `wagesPayableCents`; cash only via `pay_payroll`. | `labor-system.ts:1052` |
-| SP-05 | High | No fixed-seed 365-day run authorized; stockperson profitability unprobed. | `source-only` |
+| ID | Severity | Status | Evidence class | Finding | Source evidence |
+|---|---|---|---|---|---|
+| SP-SEAM | Low | open | source-verified | Production specialty/comp/authority state persists on `state.workerSeams[].specialty`, not on `WorkerState` as the prompt wording implies; `WorkerState` carries role/skill/wage/fatigue/hire stamps only. | `src/farmbench/engine/workforce.ts:247-249,930-950`; `src/farmbench/engine/labor.ts:23-72` |
+| SP-03 | Medium | partially-fixed | source-verified | Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is still skipped for overtime workers (`cycle.overtimeHours > 0`), injured hands, and hands with outstanding `nightWorkExposure` (`+5` per exposure instead). The earlier claim that *any* booked order hours suppress recovery is fixed. | `src/farmbench/engine/labor-system.ts:876-893,1010-1044`; `src/farmbench/engine/labor.ts:104-108,143` |
+| SP-04 | Medium | open | source-verified | Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extendedSystems.labourManagement`, not posted; however injury comp claims are now posted to ledger/insurance at Night (a recently fixed nuance). | `src/farmbench/engine/labor-system.ts:1052-1056,1107-1154,1193-1221`; `src/farmbench/tools/registry/labor-payroll.ts:19` |
+| SP-05 | High | open | source-only | No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts are dated evidence, not proof of today's source. | `source-only; no runtime evidence` |
+| SP-01 | Medium | partially-fixed | source-verified | `stockperson` is absent from `SPECIALTY_FOR_OPERATION`, so a work order does not require it; however health-sensitive care tasks DO require it through `SPECIALTY_FOR_CARE_TASK` (vaccinate/deworm/foot_trim/vet/inspect/shear). The prompt's work-order-binding claim is unsupported; the care-duty binding is now implemented. | `src/farmbench/engine/scheduler/index.ts:234-254`; `src/farmbench/engine/workforce.ts:104-119` |
+| SP-02 | Medium | open | source-verified | BCS/FEC/quarantine/movement diagnostics are partly backed by care-record state writes (`recordCareTask`, disposal clearance) but some are reported via herd views rather than distinct persisted diagnostic values. | `src/farmbench/engine/care.ts:368,561,583`; `src/farmbench/engine/workforce.ts:104-119` |
 
 ## Fix proposals and regression scenarios
 
-- **SP-01** — Fix: Add a stock operation mapping or correct the doc. Positive regression: A vaccinate duty requires stockperson. Negative regression: A plain work order does not require stockperson.
-- **SP-02** — Fix: Implement or downgrade claims. Positive regression: A care duty persists a care ledger record. Negative regression: No phantom diagnostic value is created.
-- **SP-03** — Fix: Apply recovery unconditionally to surviving hands. Positive regression: An 11h hand sheds 12 fatigue. Negative regression: An injured hand stays unavailable.
-- **SP-04** — Fix: Document two-phase settlement. Positive regression: `pay_payroll` debits cash once. Negative regression: Zero payable posts nothing.
-- **SP-05** — Fix: Authorize a seeded probe. Positive regression: Seeded run reaches terminal state. Negative regression: Guard paths fail safely.
+- **SP-SEAM** — Fix: Correct the doc/prompt wording to cite `workerSeams.specialty`; do not fabricate a `WorkerState.specialty` field. Positive regression: `manage_workforce` specialty assignment writes the seam and a mapped operation binds. Negative regression: No `specialty` key is written onto the raw `WorkerState` object.
+- **SP-03** — Fix: If unconditional recovery is desired, apply `NIGHT_FATIGUE_RECOVERY_POINTS` to all surviving employed hands at Night and charge night-work exposure as a separate additive debit. Positive regression: An 11h (non-overtime) hand sheds 12 fatigue at Night; an overtime hand does not. Negative regression: An injured or night-exposed hand is not returned to availability by the −12 rule.
+- **SP-04** — Fix: Document the two-phase settlement (accrue at Night, debit at `pay_payroll`) and the comp-claim posting in the design doc. Positive regression: One `pay_payroll` call moves the payable to cash exactly once. Negative regression: A second `pay_payroll` call with zero payable posts no cash change.
+- **SP-05** — Fix: Obtain operator authorization for a minimal fixed-seed public-dispatcher probe and record seed/ruleset/opening scenario/horizon. Positive regression: A seeded run reaches terminal state with intact invariants. Negative regression: Guard paths fail with specific codes and no harness fault.
+- **SP-01** — Fix: Either add stock-mapped operations to `SPECIALTY_FOR_OPERATION`, or correct the prompt to cite `SPECIALTY_FOR_CARE_TASK` for duty binding. Positive regression: A vaccinate duty requires the stockperson seam. Negative regression: A plain field work order does not require stockperson.
+- **SP-02** — Fix: Implement or downgrade the remaining diagnostic-specific claims; persist a care ledger record for each claimed reading. Positive regression: A care duty persists a care ledger record. Negative regression: No phantom diagnostic value is created.

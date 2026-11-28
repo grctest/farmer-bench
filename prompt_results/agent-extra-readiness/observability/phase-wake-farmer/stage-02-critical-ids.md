@@ -1,9 +1,20 @@
 # Stage 2 — Critical ids
 
-**Claim under test:** trace `criticalAlertIds` to see which alert ids are tagged wake-worthy.
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS — critical ids derive from the wake filter and reach wake output..
 
-**Source-verified.** `src/farmbench/runner/phase-controller.ts#criticalAlertIds` (lines 73–75) is `criticalWakeAlerts(state).map(a => a.id)`. **Live callers:** `src/farmbench/runner/phase-advance.ts` lines 290 and 332, where the ids populate the sleep outcome `{reason:'critical_alert', alertIds}`. `SleepWakeReason` is declared at phase-controller.ts lines 42–45. `lat.md/runner-internals.md#Phase control and reflection` line 21 confirms this chain.
+## What works
+- `src/farmbench/runner/phase-controller.ts#criticalAlertIds` (73–74) returns `criticalWakeAlerts(state).map(a => a.id)`.
+- Live callers: `runner/phase-advance.ts#advanceSleepDays` (290, 332) include the ids in `wakeReason.alertIds`.
 
-**Runtime-probed.** In the realism-style `--seed 1` state, `criticalAlertIds(state)` returned exactly `['ZONE_STRESS_ALERT:F-001:Z1','PEN_HEALTH_ALERT:H-001:C1','WITHDRAWAL_ACTIVE:H-001']` — identical to `criticalWakeAlerts`. In the standard canonical opening it was empty (no zones/cohorts/treatments).
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — helper is live and ids are correct. No stale symbol.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `runner/phase-controller.ts#criticalAlertIds` -> `runner/phase-advance.ts#advanceSleepDays` (live caller).
+- runtime-probed: synthetic critical zone stress produced `criticalIds: ["ZONE_STRESS_ALERT:F-001:Z-STRESS"]`.
+
+## Stage verdict
+PASS — critical ids derive from the wake filter and reach wake output.

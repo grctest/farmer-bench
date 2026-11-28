@@ -1,21 +1,23 @@
 # 1. Orientation — status and operations visible
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Work orders` — a work order tracks operation, field/zone, progress, status and resume conditions; `lat.md/tools.md#Observations` — work orders reach the agent via `buildObservation`.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:1737, 1764` — `workOrderCount`, `workOrderIds`; observation work-order records carry `status`.
-- `src/farmbench/tools/registry/observe.ts:413-432` — `get_work_orders` returns full work-order rows (including `status`, `coverage`).
+- **source-verified** — `src/farmbench/engine/observe.ts#buildObservation` projects `workOrders` and `workOrderIds`; `src/farmbench/tools/registry.ts#availableToolsForState` gates work-order tools by phase/state; `src/farmbench/tools/input-schema-fallbacks.ts` publishes argument keys for native callers.
 
 ## What works
 
-- An agent can see each order's current status before acting.
+The agent can see each order's status and the work-order tool surface before acting.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No orientation defect for this lens.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

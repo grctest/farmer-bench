@@ -1,23 +1,28 @@
-# Stage 07 — Storm, flood and weather damage — fence
+# Stage 07 — Storm, flood and weather damage (fence)
 
-**Verdict: Partial (source-verified).** Flood damage reaches the asset; storm damage does not, because the live caller passes no asset ids.
+**Intent.** A storm or flood damages the fence through the same condition/service gates, capped and idempotent, not a parallel book.
+
+## End-to-end trace
+
+| Gate | Current source (source-verified) | Result |
+|---|---|---|
+| Public tool | `protect_flood_assets` (`tools/registry/infrastructure.ts`, order 60) accepts a comma-separated `assetId` list; no tool applies storm damage directly (event-driven) | Pass with F-05 |
+| Storm authority | `engine/infrastructure-assets.ts#applyStructureWeatherDamage` lines 751-866: `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (line 101); per-event `lastStormDamageEventId` idempotency; accepts `assetIds`/`fieldId` | Pass in isolation |
+| Storm caller gap | `engine/events.ts` lines 621-635 passes only `{eventId, severity, clock, seed}` for `STORM_DAMAGE_EVENT_IDS`; with no asset ids or field id the asset loop returns every asset untouched (lines 811-817). `STRUCTURE_DAMAGE_EVENT_IDS` has no caller | F-02 |
+| Flood caller | `events.ts` line 650 calls `applyFloodAssetExposure` (lines 1142-1290), capped at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (line 104) and per-event idempotent — flood DOES reach the fence | Pass |
+| Protection tool gap | `protect_flood_assets` builds `knownIds` from structures/machines only and rejects fence ids with `UNKNOWN_ASSET`; result omits `protectedInfrastructureAssetIds` | F-05 |
+| Persisted state / invariants | Damage writes `conditionPct`, `stormDamagePct`, `lastStormDamageEventId`/`lastFloodDamageEventId`, then `applyInfrastructureServiceDerates` | Pass for flood |
+| Observation | `STRUCTURE_STORM_DAMAGE` / `FLOOD_ASSET_DAMAGE` notices published with enabling tools (`repair_structure`/`protect_flood_assets`) | Pass |
+| Ledger / NAV | Damaged condition feeds the single NAV bucket; no second pricing path | Pass |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Storm mutator supports `assetIds`, cap 40 | source-verified | infrastructure-assets.ts:751-866 |
-| Flood mutator hits all assets, cap 15 | source-verified | infrastructure-assets.ts:1142-1290 |
-| Live storm caller passes no asset ids | source-verified | events.ts:609-623 |
-| Live flood caller exists | source-verified | events.ts:624-644 |
-| `STRUCTURE_DAMAGE_EVENT_IDS` has no live caller | source-verified | definition at infrastructure-assets.ts:92-98 only |
-| `protect_flood_assets` rejects infrastructure ids | source-verified | infrastructure.ts:745-756 |
+| Claim | Symbol | Evidence | Status |
+|---|---|---|---|
+| 40% storm cap | `applyStructureWeatherDamage` line 101, 773-778 | source-verified | Pass |
+| 15% flood cap | `applyFloodAssetExposure` line 104, 1148-1153 | source-verified | Pass |
+| Live storm caller omits asset ids | `events.ts` lines 623-628 | source-verified | F-02 |
+| Flood reaches assets | `events.ts` line 650 | source-verified | Pass |
+| Protection id rejection | `infrastructure.ts` lines 745-756 | source-verified | F-05 |
 
-## Trace
-
-- `applyStructureWeatherDamage` accepts `assetIds` and damages infrastructure assets by `damagePct = round(min(40, severity*40))` (:773-778, :807-831), with per-event id stamping (:821). But `events.ts:611-616` calls it with `{eventId, severity, clock, seed}` only — no `assetIds`/`fieldId` — so with `input.assetIds === undefined` and `input.fieldId === undefined` every asset is returned untouched (:811-817). Storm damage cannot reach this fence asset (F-02).
-- `applyStructureWeatherDamage` is reached for `STORM_DAMAGE_EVENT_IDS` (events.ts:73-77: storm, derecho, hail, blizzard, winter_storm, wind); the exported `STRUCTURE_DAMAGE_EVENT_IDS` (fire, hail, derecho, blizzard, winter_storm) is stale/unused. Fire is handled separately by writing `state.structures` condition directly.
-- `applyFloodAssetExposure` maps ALL infrastructure assets (no id filter), caps loss at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, consumes protection stamps and dedupes per event id (:1215-1245). It is live at events.ts:638-643 for an active, overdue flood. Flood therefore does change this asset's condition.
-- `protectAssetsFromFlood` *can* stamp infrastructure assets (infrastructure-assets.ts:1106-1116), but the `protect_flood_assets` tool's `knownIds` set includes only structures and machines (infrastructure.ts:745-748), so an agent passing a fence asset id gets `UNKNOWN_ASSET` (F-05).
-
-A damaged asset feeds the same condition/failure gates (F-02 means storm simply never triggers them; flood does).
+**Findings:** F-02 (High), F-05 (Medium). **Regression:** positive — a seeded storm on the fence's field reduces condition by <= 40 and the theft gate reads it; sandbagging during a flood window protects the fence. Negative — replayed event id or protected asset produces no second damage; unknown protection id -> `UNKNOWN_ASSET`.

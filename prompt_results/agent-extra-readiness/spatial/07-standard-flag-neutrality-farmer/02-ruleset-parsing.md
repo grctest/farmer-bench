@@ -1,10 +1,15 @@
-# 2 — Ruleset parsing
+# Stage 2 — Ruleset parsing
 
-`parseRulesetId` fails closed on unknown values and is reached from the CLI boundary; `standard` resolves exactly as documented.
+`src/farmbench/engine/run-config.ts#parseRulesetId:98-103` accepts only `standard` and `realism_v1` and fails closed with `RangeError('--ruleset must be one of standard, realism_v1.')`. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/run-config.ts:82,98-103`: `VALID_RULESETS = {'standard','realism_v1'}`; anything else throws `RangeError('--ruleset must be one of standard, realism_v1.')`. `resolveRunConfig:251-254` independently rejects unknown rulesets with `unknown ruleset: …`.
-- `[PROBE]` `parseRulesetId('standardish')` → `RangeError: --ruleset must be one of standard, realism_v1.`; `parseRulesetId('standard')` returns `'standard'`.
-- `[SOURCE]` Live caller chain: `src/farmbench/cli/commands/run.ts:265-268` dynamically imports and calls `parseRulesetId(ruleset)` only when the flag is present; `resolveRunConfig` is called by `createRun` via `facade.ts:121-150`. `parseSpatialCellM` (`run-config.ts:113-119`) admits only `1|5|10` and is called at `cli/commands/run.ts:270`.
-- `[SOURCE]` `isCanonicalStandardConfig` (`run-config.ts:318-335`) gates whether a resolved config is stamped onto hashed state; its live caller is `facade.ts:160`.
+## `--seed 1` probe [RUNTIME]
 
-**Works:** rejection is loud and the canonical default is accepted. **Broken for an agent:** no tool exposes a `parse_ruleset` probe; a malformed flag is a CLI error, not an observable tool result. **Fix:** mirror the parser in a read-only `get_run_config` tool so an agent can preflight flags before committing a season.
+`parseRulesetId('bogus')` threw exactly that message. `resolveRunConfig` also rejects unknown rulesets at `:256-258`, and unknown difficulty/observability labels at `:265-278`.
+
+## Caller chain
+
+`src/farmbench/cli/commands/run.ts#runCommand:268` → `parseRulesetId` → `createRun` (`facade.ts:96`) → `resolveRunConfig`. `[SOURCE]`
+
+## Verdict
+
+PASS — unknown rulesets are rejected and `standard` resolves exactly as documented. `lat.md/architecture.md#Rulesets and comparability` and `lat.md/design-decisions.md#Realism behind data presence` are honored at this boundary.

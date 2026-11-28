@@ -1,31 +1,31 @@
-# Stage 11 — Combine setup, header scope and harvest losses
+# Stage 11 — Combine Setup Header Scope And Harvest Losses
 
-**Stage verdict: Fully functional.** Harvest requires `headerCoversCrop` and settings within `COMBINE_SETTING_WINDOWS`; mismatches raise real lot loss modulated by `workerSkillFactor`.
+**Stage verdict: Functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | config tools |
-| Reachable | PASS | header check |
-| Executed | PASS | execution |
-| Effective | PASS | real loss |
-| Observable and recoverable | PASS | alerts |
-| Settled and durable | PASS | posted |
-| Repeatable and economical | PASS | persist |
+| Exposed | PASS | harvest tools once |
+| Reachable | PASS | header state reachable |
+| Executed | PASS | headerCoversCrop enforced |
+| Effective | PASS | settings cause loss |
+| Observable/recoverable | PASS | loss persisted on lot |
+| Settled/durable | PASS | persist |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `headerCoversCrop`, `COMBINE_SETTING_WINDOWS` consumed at execution | `engine/machinery.ts:797,1375` | source-verified |
-| `workerSkillFactor` modulates loss | `engine/workforce.ts:1114` | source-verified |
+| `headerCoversCrop` and combine setting windows consumed at execution | `src/farmbench/engine/machinery.ts:797; src/farmbench/tools/registry/field-work.ts:387` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `configure_combine`/header tools. _[source-verified]_
-- **Handler.** Out-of-window settings increase dockage/loss. _[source-verified]_
+- **Engine mutation.** `headerCoversCrop` (src/farmbench/engine/machinery.ts:797) and combine setting windows (field-work.ts:387). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Settings are not cosmetic; losses persist on the lot.
+Header scope and combine windows are consumed at execution with real harvest loss.

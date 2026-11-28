@@ -1,34 +1,18 @@
-# Stage 7 — Failure modes and recovery: Partially functional
+# Stage 7 — Failure modes and recovery (`grass_fed`)
 
-Scope: single entity audit of `grass_fed`. `grass_fed` — Grass-Fed, transition_years 1, audit 20%, premium 10%, fee 1,200¢/acre, annual_record_requirement 1, crop_ids corn/oats/barley/sorghum/alfalfa/cover_mix (certifications.json:76-87) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Partially functional.**
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Ineligibility / ineligible crop | certification.ts:143-150; certifications.ts:184-191, 312-379 | source-verified | Recoverable | PASS |
-| Missed deadline / lapsed record | certifications.ts:176-181; auditCertificationsNight:592-694 | source-verified | Recoverable | PASS |
-| Caller-forged premium | no caller premium arg; state-derived | source-verified | Recoverable | PASS |
-| Duplicate enrolment / payment | ALREADY_ENROLLED:85-99; night audit marker:605-615 | source-verified | Recoverable | PASS |
-| Fraud fine posts once, non-destructive | settleCertificationFraudFines:510-574 | source-verified | Recoverable | PASS |
+| Case | Source symbol / code | Class | Result |
+|---|---|---|---|
+| No grazing/forage | `certification.ts:143-150` → `FIELD_PRACTICE_INELIGIBLE` | source-verified | no fee |
+| In-year claim | `certification.ts:122-142` → `CONFIRM_REQUIRED` | source-verified | no in-year premium |
+| Duplicate / funds | `certification.ts:85-99,151-157` | source-verified | no double fee / pre-ledger guard |
+| Lapsed record | `certifications.ts:979-1013` | source-verified | premium withheld + audit suspension/fine |
+| Caller-forged premium | no caller premium arg | source-verified | engine-derived rate |
+| Evidence-free record | `certification.ts:254-263` | source-verified | OK + counter bump (CER-05) |
 
 ## Complete trace
 
-- **Public tool / action & schema:** Certification tools `apply_certification`, `log_certification_record`, `get_certifications` (certification.ts:43-439); sale tools carry no premium argument (premium is state-derived).
-- **Registration & availability predicate:** One entry per tool in `certificationToolEntries`; phase M/A/E (reads `*`); domain `certification`; no placeholder/shadow registration (certification.ts:42-440).
-- **Handler:** `apply_certification` (66-206), `log_certification_record` (237-334), `get_certifications` (347-437); sale handlers call `resolveCertificationSale` (see stage 4).
-- **Engine mutation:** certifications.ts#createCertificationApplication (697-734), #recordCertificationPractice (737-772), #suspendCertification (775-797), #auditCertificationsNight (592-694), #resolveCertificationSale (884-1048).
-- **Scheduler / Night caller:** `auditCertificationsNight` called from finance/lending-night.ts:132; no certification system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43).
-- **Persisted state & invariants:** `CertificationState` on `extendedSystems.certifications`; status derived from clock by `certificationStatus` (69-95) / `certificationStatusFromState` (104-130); night markers in `programsState.applications` (605-615).
-- **Observation / alert:** `get_certifications` (certification.ts:338-439); `buildObservation` credentials slice (observe.ts:1521-1545) built at observe-views.ts:905-934; notice `CERTIFICATION_PREMIUM_WITHHELD` (certifications.ts:1014-1029).
-- **Ledger / NAV settlement:** Fee posts debit `marketing` / credit `cash` (certification.ts:158-174); fraud fine posts debit `fines` / credit `cash`+`accounts_payable` (certifications.ts:510-574); premium rides the paid price into cash at every sale path.
-- **Exact source symbols:** certifications.ts#certificationStatus, #certificationUnreachableThisRun, #certificationCoversCrop, #certificationPremiumPct, #certificationRecordsComplete, #resolveCertificationSale, #certificationPracticeReady, #certificationEvidenceCorroborated, #certificationAuditFires, #auditCertificationsNight, #recordCertificationPractice, #ORGANIC_TRANSITIONAL_DEFINITION; certification.ts#certificationToolEntries; observe.ts#buildObservation; observe-views.ts#buildSalesObservationSlices; tick.ts#runTick.
-- **Evidence class:** All rows source-verified by direct read; committed-artifact used for catalog terms; no runtime probe was executed.
-
-## Findings implicated at this stage
-
-(no stage-specific finding; see findings-and-fixes.md for cross-cutting items). Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+All rejection branches precede ledger writes; reinstatement helper exists (`certifications.ts:819-860`). No runtime probe.

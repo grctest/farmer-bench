@@ -1,27 +1,16 @@
-# Stage 5 — Sale gate and price authority (postharvest lines)
+# Stage 5 — Sale gate and price authority
 
-Verdict: **partially functional** (PH-04 is a stale-claim finding, not a live exploit). Evidence class: **source-verified**.
+Verifies engine-controlled pricing and identical gates at every outlet.
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol |
+| Claim | Evidence | Class |
 |---|---|---|
-| Graded-lot price | `gradedLotPriceCentsPerKg = round(valueCents/quantity)` from persisted lot | `engine/value-added-processing.ts:314–320` |
-| Graded-lot gate | `gradedLotSaleGate` blocks `EXPIRED_PRODUCT` and `WITHDRAWAL_ACTIVE` | `value-added-processing.ts:332–358` |
-| Market ceiling | `settledLotPriceCents` pays the lower of book value and grade-adjusted quote | `engine/market-sale-paths.ts#settledLotPriceCents` lines 205–290 |
-| Finished-good price | `finishedGoodPriceCentsPerKg` maps `processed_<kind>` to the line register | `value-added-processing.ts:195–203` |
-| Outlet parity | `sell_direct` (market-channels.ts:384, 636–682, 933–944) and `sell_product` (markets.ts:125, 171, 654–700) both read engine prices and echo ignored caller price keys | source-verified |
-| PH-04 | Register price is **per line**, not per grade; graded crop lots price from booked value | value-added-processing.ts:195–203 vs prompt section 3.5 |
+| Register price is engine-derived | `engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:195-203` reads `PROCESSING_LINES[kind].salePriceCentsPerKg` | source-verified |
+| Graded crop price from persisted value | `#gradedLotPriceCentsPerKg:314-320` = `round(valueCents/quantity)` | source-verified |
+| `sell_direct` uses register and gate | `tools/registry/market-channels.ts:384,675-699` (gate, ignored caller keys) | source-verified |
+| `sell_product` uses same authority | `tools/registry/markets.ts:125,171` (`finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`) | source-verified |
+| Specialty outlet parity | `tools/registry/markets-specialty.ts:995` calls `finishedGoodSaleGate` | source-verified |
+| Cash capped at grade-adjusted quote | `engine/market-sale-paths.ts#settledLotPriceCents:205-290` takes `min(bookedValue, gradeAdjustedQuote)` | source-verified |
+| Prompt's "grade-dependent ¢/kg" absent for these four lines | No per-grade register in `PROCESSING_LINES`; doc drift — **PH-04** | source-verified |
 
-## Complete trace
-
-- **Tool/schema**: `sell_direct { channel, crop, quantity, … }` and `sell_product { product, qty, … }`; `FINISHED_GOOD_PRICE_ARGS` price keys are collected and echoed in `ignoredArgs` (`market-channels.ts:683–697`, `markets.ts:671–683`).
-- **Reachable**: requires a live direct/contract channel or elevator standing; graded lots require a non-spoiled, traceable, withdrawal-free record.
-- **Executed**: settlement uses `channelPrice = directSalePriceCents(register, premium, standing)`, then `settledLotPriceCents` with `grade: directEffectiveGrade` for graded lots (market-channels.ts:928–944); finished goods omit the grade so the default `US No. 1` applies.
-- **Effective**: no caller price can raise cash above the engine quote; buyer standing moves the price within the published `reputationPriceMultiplier` band (`markets.ts#reputationPriceMultiplier`, source-verified).
-- **Observation**: status tools expose `salePriceCentsPerKg`, `expectedRevenueCents`, `enableTool:'sell_direct'`.
-- **Settled once**: `sellSpotLot` posts cash/inventory/revenue once; `lienSaleGuard` gates liened lots (`markets.ts:139`).
-- **Evidence limitation**: no dispatcher probe; caller-price rejection is a code-path finding only.
-- **PH-04 fix target**: stage-5 prompt text should read "line register price for `processed_*`; booked-value price for `-GRADED` lots" rather than "grade-dependent ¢/kg".
-
-All functional gates pass; PH-04 is documentation/schema drift (Low).
+**Trace:** `sell_direct`/`sell_product` → catalog channel → `finishedGoodSaleGate`/`gradedLotSaleGate` → `finishedGoodPriceCentsPerKg`/`settledLotPriceCents` → `postLedgerEntry` → cash/receivables → NAV. Caller price/grade keys appear in `ignoredArgs`.
+**Verdict:** PASS with PH-04 (documentation drift only; price is caller-proof).

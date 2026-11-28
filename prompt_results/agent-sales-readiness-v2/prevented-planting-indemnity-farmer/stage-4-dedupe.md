@@ -1,39 +1,34 @@
-# Stage 4 — Dedupe
+# Stage 4 — Dedupe — prevented-planting indemnity farmer
 
-**Question:** Does `preventedPlantingClaimKey` allow one indemnity per policy, event and year across a multi-day event?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+One indemnity per policy, event and year must survive a multi-day qualifying event, and the marker must not pollute the money map.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Status |
+| Gate | Symbol | Current source | Evidence |
 |---|---|---|---|
-| Key is `policyId:eventId:yearIndex` with URI encoding | `src/farmbench/engine/insurance-engine.ts#preventedPlantingClaimKey` lines 339–345 | source-verified | Pass |
-| Claim handler writes the key as a funds marker and refuses repeats | `src/farmbench/tools/registry/insurance.ts` lines 537–551 (`ALREADY_FILED`), 566–572 (`funds[claimKey]=1`) | source-verified | Pass |
-| Same-day duplicate is also caught by scheduled id | `registry/insurance.ts` line 536 builds `itemId` with day; line 543 checks `scheduled.some(id === itemId)` | source-verified | Pass |
-| Event must be a live, allowed prevented-planting event in the current year/window | `registry/insurance.ts` lines 479–494 (`PREVENTED_PLANTING_EVENT_IDS`, `startTick`/`expiresAtTick`, `UNLINKED_EVENT`) | source-verified | Pass |
-| Acreage must be filed and within filed/insured acres | `registry/insurance.ts` lines 499–521 (`ACREAGE_REPORT_MISSING`, `INVALID_ACRES`) | source-verified | Pass |
-| Night settlement removes the scheduled item but keeps the dedupe marker | `engine/insurance-engine.ts#settleDuePreventedPlanting` lines 348–404 (filters `scheduled` only, never `funds`) | source-verified | Pass |
+| Key derivation | `engine/insurance-engine.ts#preventedPlantingClaimKey` | :339–345 — `pp_claim:<policy>:<event>:<yearIndex>`, deliberately day-independent | source-verified |
+| Live caller | `tools/registry/insurance.ts:537` | Key used on every filing attempt | source-verified |
+| Duplicate guard | `tools/registry/insurance.ts:542–551` | Rejects if scheduled id exists OR `funds[claimKey] > 0`, returning `ALREADY_FILED` | source-verified |
+| Marker storage | `tools/registry/insurance.ts:566–572` | Writes `funds[claimKey] = 1` | source-verified |
+| Status reader | `tools/registry/observe.ts:1161–1164` | Reads non-crop claim counts from the same `funds` map | source-verified |
 
 ## Trace
 
-- **Tool/action:** `claim_prevented_planting` (phase `M/A/E`, domain `insurance`).
-- **Handler:** resolves the policy from `policyId`, requires a catalog-listed active event, requires filed acreage report, computes indemnity from persisted guarantee, builds `itemId`/`claimKey`, checks both dedupe paths, then appends a scheduled item and writes `programsState.funds[claimKey] = 1`.
-- **Engine mutation:** `state.scheduled` append; `programsState.funds` marker write. No cash moves at filing time.
-- **Persisted state:** scheduled item with `kind = PREVENTED_PLANTING_KIND` (`insurance-engine.ts:331`), `amountCents`, `dueDay`, `dueYearIndex`.
-- **Observation:** `get_programs` returns applications/funds; `get_insurance_status` returns the seven-day hold.
+- **Exposed / reachable:** `file_prevented_planting_claim` is registered in the insurance domain; gates precede any write.
+- **Executed:** the claim handler writes one scheduled item plus one marker atomically; a second attempt fails closed.
+- **Effective:** the day-independent key correctly blocks a multi-day event from paying repeatedly.
+- **Observable:** `ALREADY_FILED` returns both `itemId` and `claimKey`, so rejection is specific.
+- **Settled / durable:** settlement removes the scheduled item but the marker persists (`insurance-engine.ts:348–404`).
+- **Repeatable:** guard paths fail safely; no duplicate cash posting found.
+- **Shape risk:** `funds` is polymorphic between cents balances and boolean markers (INS-03). No live bug is proven, but a future funds sweep could misread a marker as money.
 
 ## What works
-
-The key deliberately omits the day, so a multi-day qualifying event cannot generate a fresh claim each day. The scheduled-id check independently blocks a same-day re-file, and the funds marker survives Night settlement. The event is state-derived (id, year, tick window, catalog allow-list) rather than caller-named, and acres are capped by both the filed acreage report and the policy's insured acres.
+Day-independent dedupe is correct and engine-owned; caller cannot override the key.
 
 ## What is broken or missing
+INS-03 (Low) — claim markers share the money map with balances.
 
-The dedupe marker lives in `programsState.funds`, a map otherwise used for monetary program balances (`get_insurance_status` reads `noncrop_claims_*` from the same map). Storing a boolean flag there makes the shape polymorphic (`number | 1`) and risks a future funds-sweep or display treating a claim marker as cents. The `itemId` includes the day while the claim key does not; an agent reading scheduled items sees one row per filed day but the marker semantics are hidden.
-
-## Fix
-
-Move claim markers to a dedicated `programsState.claimMarkers` (or `insurance.claimedEvents`) set keyed by `preventedPlantingClaimKey`, keep the `funds` map numeric-only, and include the key in the `ALREADY_FILED` response (already partly done) plus an enabling note that the event is a single-use claim.
-
-## Regression scenarios
-
-- **Positive:** filing on day 100 and again on day 102 of the same multi-day event yields `OK` then `ALREADY_FILED` with the same `claimKey`.
-- **Negative:** a caller supplies a plausible `eventId` that is not in `PREVENTED_PLANTING_EVENT_IDS`, or files for a different year, and receives `UNLINKED_EVENT` with no scheduled item or marker.
+## How to fix
+Introduce `programsState.claimMarkers: string[]` (or `insurance.claimedEvents`), key it with `preventedPlantingClaimKey`, update the `ALREADY_FILED` read path, and leave `funds` numeric-only.

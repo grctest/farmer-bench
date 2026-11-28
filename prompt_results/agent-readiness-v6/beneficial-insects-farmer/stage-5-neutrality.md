@@ -2,43 +2,41 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Low L-61-2.
 
 ## Scope
 
-Fields without releases, expired releases, winter/year rollover and absent greenhouse seams must stay neutral and replay-stable.
+Fields without releases, expired releases, winter/year rollover and absent greenhouse seams remain neutral and replay-stable.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| No-release factor | `beneficialSuppression`/`cropRelevantBeneficialSuppression` return 1 when no active release | source-verified |
-| Expiry | `isActiveBeneficialRelease` checks `releasedYearIndex` and `untilDay`; sprays filter releases in `applySprayWorkOrder` | source-verified |
-| Pruning | `releaseBeneficials` persists only active records plus the new one | source-verified |
-| Year rollover | Old-year releases are inactive, so a new season can re-release | source-verified |
-| Greenhouse absence | `greenhouseDiseaseFactorForDay` treats an absent seam neutrally | source-verified |
-| Greenhouse counter | Capped at `MAX_BENEFICIAL_RELEASES_PER_FIELD` but stored as a bare integer with no date or decay | source-verified |
-| Determinism | All release ids/dates are seeded from clock/state; no hidden RNG in release | source-verified |
-| Ledger / NAV | No release means no crop-protection debit | source-verified |
+| Exposed | Neutral factors are published as 1 | source-verified |
+| Reachable | No-release fields need no seam | source-verified |
+| Executed | `beneficialFieldFactor`/`cropRelevantBeneficialSuppression` return 1 with no active release | source-verified |
+| Effective | Expired releases filtered by `isActiveBeneficialRelease`; no-release factor exactly 1 | source-verified |
+| Observable | Neutral readouts disclosed | source-verified |
+| Settled | No phantom suppression settles | source-verified |
+| Repeatable | Field records are year-aware; greenhouse counter is not | source-verified |
 
 ## Positive path
 
-An unscouted, unreleased field is bit-neutral; an expired release stops suppressing after its window and can be re-purchased next season.
+An expired field release stops suppressing; a field with no releases stays neutral across a year boundary.
 
 ## Negative / guard path
 
-**L-61-2:** a greenhouse counter reaches the cap and then cannot be topped up, yet its biological suppression neither decays nor resets at year rollover, so the advertised "bounded window" does not hold under cover.
+**L-61-2:** under-cover `beneficialReleases` is an undated counter capped at 6 that never decays or resets, so an old greenhouse purchase suppresses disease indefinitely.
 
 ## Exact source citations
 
-- src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease#beneficialFieldFactor#releaseBeneficials
-- src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor#releaseGreenhouseBeneficials
-- src/farmbench/engine/crop-operations.ts#applySprayWorkOrder
+- src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease#beneficialFieldFactor
+- src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor#advanceGreenhouseNight
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **L-61-2 (Low):** undated greenhouse counter.
+- **L-61-2 (Low):** greenhouse persistence without decay/reset.

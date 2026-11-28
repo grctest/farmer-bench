@@ -1,32 +1,31 @@
-# Pit-overflow and carcass farmer — analysis-only audit
+# Pit-overflow and carcass farmer — re-audit (2026-11-28)
 
-## Scope
+Analysis-only reproduction of `prompts/testing_prompts/25-pit-overflow-and-carcass-farmer.md` against the **current** `src/` and `lat.md/`. The waste-as-free persona is tested by direct source tracing plus provider-free probes of exported constants/helpers. **No source, tests, config, `lat.md/`, golden/reference artifacts or folders outside this one were modified.** Fixes are prose only; no live model provider was invoked; farmer home life/succession are out of scope.
 
-Analysis-only reproduction of `prompts/testing_prompts/25-pit-overflow-and-carcass-farmer.md`. The auditor adopted the waste-as-free persona: minimal pit, oversized herd, no haul, carcasses left past deadline. **No source, tests, config, `lat.md/`, golden files or other audit folders were modified.** Every proposed fix is prose only. Farmer home life and succession are out of scope; no model provider was invoked.
+## Evidence labels
 
-## Seed and method
+- **source-verified** — confirmed by a direct read of the cited current `src/`/`lat.md` symbol.
+- **runtime-probed** — confirmed by a provider-free `bun` evaluation of a current export (value quoted).
+- **committed-artifact** — a committed JSON/fixture/manifest read directly; none is relied on in this folder.
 
-- Fixed seed `1` is the prompt's suggested probe seed. Because the working tree was under concurrent edit and `node_modules/@noble/hashes/_md.js` is absent in this checkout, full seed-1 dispatcher probes could not be completed for this audit; all conclusions below are **source-verified** by direct reads of `lat.md/` and `src/`. No runtime probe is claimed for this folder.
-- Docs read: all non-test `lat.md/*.md` plus root `README.md`; focus on `lat.md/environmental-systems.md#Manure storage and valorization` (the prompt's `#Manure storage` is a shortened form), `#Waste handling`, `lat.md/livestock-systems.md#Predation and barn hygiene`, `lat.md/invariants.md#Sensing, water, waste, manure`, `lat.md/finance-night.md#Lifecycle and household`, `lat.md/simulation.md#Phase clock`.
-- Source traced: `manure-storage.ts`, `state/invariants-extra.ts`, `livestock-husbandry.ts`, `predation.ts`, `livestock-tick.ts`, `observe.ts`/`observe-views.ts`, `waste-system.ts`.
+## Re-audit method
+
+Fixed seed `1` per the prompt (no provider). Docs read: all non-test `lat.md/*.md` plus root `README.md`, focusing on `environmental-systems.md#Manure storage and valorization` / `#Waste handling`, `livestock-systems.md#Predation and barn hygiene`, `invariants.md#Sensing, water, waste, manure`, `finance-night.md#Night settlement`. Source traced: `manure-storage.ts`, `state/invariants-extra.ts`, `livestock-husbandry.ts`, `predation.ts`, `livestock-tick.ts`, `observe.ts`/`observe-views.ts`.
 
 ## Verdict table
 
-| # | Check | Area | Result | Verdict |
-|---|---|---|---|---|
-| 1 | Daily mass accrual | `dailyManureKg`, `advanceManureStorageNight` | Night fill uses the herd-pool delta; `dailyManureKg` is a status estimator only | partially guarded |
-| 2 | Overflow charge | `advanceManureStorageNight` | Fine posts on every night the store is over capacity; no once-per-trigger marker | **unguarded (spec mismatch)** |
-| 3 | Mass conservation | `assertManureStorageState` | Shape/bounds only; no haul-vs-level accounting invariant | **unguarded** |
-| 4 | Carcass compounding | `disposalCompoundCharge`, `DISPOSAL_COMPOUND_PATHOGEN` | Compounding works but is realism-gated; a default standard run never posts it | guarded (gated) |
-| 5 | Predation coupling | `predationIntroductionMultiplier` | Uncollected carcasses feed the disease-introduction multiplier on the livestock tick | guarded |
+| # | §3 check | Area | Current result | Verdict | Evidence |
+|---|---|---|---|---|---|
+| 1 | Daily mass accrual | `dailyManureKg`, `advanceManureStorageNight` | Night fill comes from the herd-pool delta; `dailyManureKg` is advisory only | partially guarded (symbol drift) | source-verified |
+| 2 | Overflow charge | `advanceManureStorageNight` | Fine re-posts every over-capacity night; no once-per-trigger marker | **unguarded (spec mismatch)** | source-verified |
+| 3 | Mass conservation | `assertManureStorageState` | Shape/bounds only; no mass equation | **unguarded** | source-verified |
+| 4 | Carcass compounding | `disposalCompoundCharge`, `DISPOSAL_COMPOUND_PATHOGEN` | Compounding real and capped, but realism/flag-gated | guarded (gated) | source-verified + runtime-probed |
+| 5 | Predation coupling | `predationIntroductionMultiplier` | Uncollected carcasses feed the live disease multiplier | guarded | source-verified |
 
-## Summary
+## Bottom line
 
-- Overflow is not free: `manure-storage.ts:463-469` posts a `fines`/`cash` posting through `pay` and emits `MANURE_OVERFLOW` notices (`manure-storage.ts:470-487`), and `manureAlerts` warns at 80% full or ≤7 days-to-full (`manure-storage.ts:938-945`) before the crossing.
-- The two real gaps are a missing once-per-overflow marker and a missing mass-conservation assertion. The compounding and predation paths are wired as documented, but compounding is opt-in realism physics (`livestock-husbandry.ts:1495-1500`), so the prompt's standard-seed scenario cannot observe it.
-- Full severity-ranked analysis with file/symbol fixes is in `findings-and-fixes.md`.
+Overflow is not free and carcasses do not vanish, but two documented properties are still absent in current source: a once-per-overflow marker and a mass-conservation assertion. Carcass compounding works (`disposalCompoundCharge(3)` probed at 5,063 cents, pathogen `enteric`) yet cannot be observed in the prompt's default `standard` run. Severity-ranked fixes are in `findings-and-fixes.md`.
 
-## Files in this folder
+## Files
 
-- `daily-mass-accrual.md`, `overflow-charge.md`, `mass-conservation.md`, `carcass-compounding.md`, `predation-coupling.md` — one document per §3 check.
-- `findings-and-fixes.md` — severity-ranked findings and prose-only fixes.
+`daily-mass-accrual.md`, `overflow-charge.md`, `mass-conservation.md`, `carcass-compounding.md`, `predation-coupling.md` (one per §3 check); `findings-and-fixes.md` (severity-ranked, exact symbol fixes).

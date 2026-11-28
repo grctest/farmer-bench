@@ -1,37 +1,38 @@
-# Stage 2: Discovery and interaction
+# Stage 2 — Discovery and interaction
 
 ## Claim under audit
 
-Verify the agent can discover the supplier standing and initiate a real purchase through a public tool.
+Can an agent discover the input purchase interaction and place an order through a provider-visible public tool with an exact schema and live handler?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` tool | source-verified | `get_reputation` (`community.ts:289-352`) is a `domain:'community'`, `phase:'*'` tool accepting `counterpartyId`/`counterparty_id`/`id`; for a plain id it returns the persisted record plus `band` (`:332-341`); for `neighbour:<id>` it overrides `score` with `neighbour.standing` (`:304-330`). With no id it returns `reputationReport(state)` plus `communityReport(state)` (`:343-350`). |
-| `placeInputOrder` is called from `tools/registry/inputs.ts:376`; `get_input_market` is registered at `tools/registry/markets.ts:1057+` and returns supplier standing fields. | source-verified | Purchase and read tools are live. |
-| `input-market.ts:913-925` credits standing on `OK`/`PARTIAL_FILL`, reports `supplierStandingScore`, `supplierStandingPriceMultiplier` and `supplierStandingDelta`. | source-verified | Interaction result discloses the standing consequence. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `tools/registry/markets.ts#get_input_market:1453` | source-verified | read of catalog-priced quotes, stock, ETAs, supplier tiers, shock rationing |
+| `engine/input-market.ts#placeInputOrder` | source-verified | live purchase handler; standing factor at `:622-628`, service fee at `:737` |
+| `engine/input-market.ts:392-411` | source-verified | cancellation docks standing once with a marker |
+| `tools/registry.ts#providerVisibleTools/#availableToolsForState/#exportToolSchemas` | source-verified | `:736-737,714,802` |
+| `runner/dispatcher.ts#invokeTool` / `tool-validation.ts#validateToolArgs` | source-verified | `dispatcher.ts:835,1221`; `tool-validation.ts:39` |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Discover | `get_input_market`, `get_reputation` | provider-visible single entries | read persisted score and catalog quotes | none | read-only | quote, stock, standing fields | none | `registry/markets.ts#get_input_market`, `community.ts:289` | source-verified |
-| Purchase | `placeInputOrder` tool (`inputs.ts:376`) | registry entry; phase/domain gated | `supplierOrderFill` posts ledger, schedules ETA; `withSupplierSettlementStanding` credits once | scheduled delivery ETA; no Night standing writer | `state.reputation.counterparties['input_supplier']`; one-shot marker in `programsState.applications` | `PARTIAL_FILL`/`STOCK_OUT` codes with reasons | cash/prepaid ledger posting | `input-market.ts#placeInputOrder`, `#withSupplierSettlementStanding` | source-verified |
+| Exposed | `get_input_market`, input purchase actions | markets domain, provider-visible | arg normalization | n/a | n/a | n/a | n/a | `markets.ts:1453`, `tools/registry/inputs.ts` | source-verified |
+| Reachable | stock caps, persisted stock, supplier strike | `availableToolsForState` | `STOCK_OUT` / partial fill before mutation | scheduled ETA delivery | `state.extendedSystems.inputMarket` | ETA notices | prepaid-expense posting | `input-market.ts:609-644` | source-verified |
+| Executed | place order | dispatcher route | debits cash/credit prepaid; credits standing once | Night ETA receipt | `state.ledger`, `state.reputation` | order data | single standing credit | `input-market.ts:380-414,915` | source-verified |
+
+Caller-supplied `supplierStockUnits` is ignored (`:618-619`); stock is state/catalog-derived.
 
 ## Verdict
 
-**Fully functional (interaction).** Purchase, settlement and standing credit are source-verified. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for exposure/reach/execution. Attribution gap is I-01. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: buy seed, see `PARTIAL_FILL` or `OK` and a +1/+2 standing delta. Negative: cancel and see −1 with no double credit.
+Positive: a seeded order returns a filled quantity and a dated ETA with one standing credit. Negative: an above-cap order is capped without minting stock; test must fail if fill exceeds cap.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

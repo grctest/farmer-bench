@@ -1,23 +1,30 @@
-# Stage 7 — Profit
+# Stage 7 — Profit: is the regime baseline consequential over a fixed-seed year?
 
-**Question:** does a fixed-seed 365-day year make the regime baseline consequential, or is it a cosmetic label?
+Purpose: decide whether the multi-year baseline changes outcomes or is cosmetic. **Verdict: consequential through live weather and planning; dead APIs and a stale tool description degrade the agent's ability to exploit it.**
 
-## Source-verified consequentiality
+## Design intent
 
-The regime is **not cosmetic** on the live path:
+`lat.md/scoring` and `lat.md/weather#Climate regimes`:37-41; `lat.md/cli-and-operations.md#Replay and reporting`:25.
 
-- `applyClimateRegime` changes temperature, precipitation, et0, solar and wind for every day of the active regime (`src/farmbench/engine/weather.ts:1104-1185`).
-- Those values drive soil water, crop GDD/yield (`agronomy.ts:880-890`), forage and livestock thermal bands (`livestock-husbandry.ts:186-249`), and work-window trafficability indirectly through soil.
-- `lat.md/environmental-systems#Environmental readiness integration` asserts regime-aware weather settles in a 365-day run.
+## Source verification
 
-## Evidence limitation
+- `weather.ts:1526-1535` applies regime precipitation/temperature shifts through `weatherForRunDay`, the path used by live settlement and herd observation (`observe-views.ts:2413-2421`) `[source-verified]`.
+- `agronomy.ts:883-890` forwards the season shift to planning GDD `[source-verified]`.
+- The regime is persisted with bounded history (`weather.ts:1011-1055`) so a fixed seed replays a coherent baseline `[source-verified]`.
+- Countervailing gaps: `weatherYear` (H1), dead `climateRegimeSequence` (H2), `advanceStandDay` shift drop (M6) `[source-verified]`.
 
-- The persona's published counterfactual is `cropLens('multi-year-climate-regime-farmer', 'growing crops yield', 170, 60, ['stable-regime','adverse-regime'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:792-795`).
-- `cropLens` produces a declarative opening-state yield patch (`lifecycle-drivers-environmental.ts:441-455`); `environmentalLensCounterfactual` computes NAV of the two patched states (`:120-136`). It does **not** run two seeded seasons under different regimes.
-- Root `README.md` states the shipped driver is unprofitable on seeds 1–3 and that the benchmark is partial. No fixed-seed multi-year regime playthrough with a profit comparison is committed here.
+## What works
 
-## Runtime status
+The baseline genuinely changes daily weather and planning, so a fixed-seed year is not regime-neutral. Catalog-backed definitions make the outlook auditable.
 
-**Runtime-probed: none.** `bun` is unavailable, so no seed-1 / multi-year run, no `get_climate` dispatch and no lens execution was performed. Statements are source-verified only.
+## What is broken or missing for an AI agent
 
-**Verdict:** mechanically consequential; end-to-end profit evidence for regime planning is **unproven**.
+- **H1/H2/M6:** the agent's planning tools and the dead helper APIs can disagree with the live weather/stand path, so a correct regime read does not guarantee a correct yield outcome `[source-verified]`.
+
+## How to fix
+
+Unify the regime weather API, wire the sequence helper, and forward the season shift end-to-end. See `findings-and-fixes.md` H1, H2, M6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence; no profit magnitude was measured by execution.

@@ -1,25 +1,29 @@
-# Stage 02 — Inspection and condition decay — fence
+# Stage 02 — Inspection and condition decay (fence)
 
-**Verdict: Pass (source-verified).**
+**Intent.** The agent inspects on the 140-day clock; a failed draw stamps failure, a pass stamps inspection, and the Night pass applies the condition penalty. Construct-work-order restoration is evaluated in Stage 05.
+
+## End-to-end trace
+
+| Gate | Current source (source-verified) | Result |
+|---|---|---|
+| Public tool | `inspect_infrastructure_asset` (`tools/registry/infrastructure.ts`, order 59.92, `operations`, `inspect_infrastructure`, `M/A/E`); requires `context.seed` else `VALIDATION_ERROR` | Pass |
+| Engine formula | `engine/infrastructure-assets.ts#inspectInfrastructureAsset` (lines 410-461): `risk = min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)`; draw = `uniform(seed,'machinery',day,'infrastructure:<id>',0)` | Pass |
+| Effect on failed draw | Sets `failed`, `failedYearIndex`, `failedDay`; does NOT apply the -15 condition penalty itself (that is Night's job) | Pass |
+| Effect on pass | Sets `lastInspectedYearIndex`/`lastInspectedDay`; no condition change | Pass |
+| Overdue across years | `engine/infrastructure-service.ts#infrastructureOverdueDays`: `(yearIndex - origin)*365 + day - dueDay`, origin = lastInspectedYearIndex ?? registeredYearIndex ?? yearIndex-1 | Pass |
+| Scheduler/Night | Direct tool is synchronous; Night failure is Stage 03 | Pass |
+| Persistence / invariants | Asset replaced in `extendedSystems.infrastructure.assets`; `applyInfrastructureServiceDerates` keeps field drainage factor coherent; `assertInfrastructureState` verifies paired inspection stamps | Pass |
+| Observation | Tool returns `{asset, failed}`; status tool shows `overdueDays` and enabling tool `inspect_infrastructure_asset` when overdue | Pass |
+| Ledger | Inspection posts no cash in source | Pass |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Inspection risk formula is exact | source-verified | infrastructure-assets.ts:424-427 |
-| Seeded `machinery` stream `infrastructure:<id>` | source-verified | infrastructure-assets.ts:428-434 |
-| Failed draw sets failed stamps, not condition penalty | source-verified | infrastructure-assets.ts:436-447 |
-| Passed draw updates lastInspected stamps | source-verified | infrastructure-assets.ts:437-439 |
-| Overdue clock does not reset at year boundary | source-verified | infrastructure-service.ts:89-101 `infrastructureOverdueDays` |
-| Seed required at tool boundary | source-verified | infrastructure.ts:199-205 |
+| Claim | Symbol | Evidence | Status |
+|---|---|---|---|
+| Exact risk formula | `inspectInfrastructureAsset` lines 424-427 | source-verified | Pass |
+| Seeded machinery stream | line 428-434 (`'machinery'`, `'infrastructure:${assetId}'`) | source-verified | Pass |
+| Failure stamps only | lines 440-446 | source-verified | Pass |
+| Multi-year overdue | `infrastructureOverdueDays` lines 89-101 | source-verified | Pass |
+| Drainage derate coherence | `applyInfrastructureServiceDerates` (infrastructure-service.ts 219-235) | source-verified | Pass |
 
-## Trace
-
-- **Public tool:** `inspect_infrastructure_asset`, domain `operations`, action `inspect_infrastructure`, phase `M/A/E` (infrastructure.ts:187-226). Requires `context.seed`; otherwise `VALIDATION_ERROR` (:199-205).
-- **Handler:** reads `assetId`, calls `inspectInfrastructureAsset(state, assetId, context.seed)` (:207-211); returns `INSPECTION_DEFECT` on a failed draw (:214).
-- **Engine mutation:** `inspectInfrastructureAsset` (infrastructure-assets.ts:410-461) computes `overdue = infrastructureOverdueDays(state, existing)`, `risk = min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)`, draws `uniform(seed,'machinery',clock.day,'infrastructure:'+assetId,0)`, and on `draw < risk` sets `failed/failedYearIndex/failedDay` only; it always stamps `lastInspectedYearIndex/lastInspectedDay`. `applyInfrastructureServiceDerates` is re-run (:451).
-- **Night caller:** condition loss is deliberately applied at Night, not at inspection (`advanceInfrastructureNight`, :1425).
-- **Year boundary:** `infrastructureOverdueDays` uses `lastInspectedYearIndex ?? registeredYearIndex ?? clock.yearIndex-1`, so a never-inspected asset accumulates years from its registration stamp (infrastructure-service.ts:93-100). The prior year-boundary reset defect is gone in current source.
-- **Observation:** the tool returns `{asset, failed}`; the status tool recomputes `overdueDays` from the same helper (infrastructure.ts:347).
-
-No runtime probe was run; risk arithmetic is source-derived only.
+**Findings raised in this stage:** none directly; F-01 concerns the alternative construct-work-order restoration path (Stage 05). **Regression:** positive — seed a worn fence past due, inspect -> defect stamp and a follow-up repair tool; negative — unknown id -> `UNKNOWN_ID` with no mutation; a fresh on-time inspection clears no failure but stamps the date.

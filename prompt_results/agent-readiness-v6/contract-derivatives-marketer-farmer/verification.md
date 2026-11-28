@@ -1,73 +1,56 @@
-# Verification
+# Verification — contract and derivatives marketer
 
-Documents and symbols consulted for the contract and derivatives marketer.
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks).
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`
+- `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/community-welfare.md`, `lat.md/scoring.md`, `lat.md/invariants.md`
+- Root `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY/providerVisibleTools/exportToolSchemas/availableToolsForState`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/markets.ts#marketsToolEntries` / `sign_marketing_contract` / `price_hta:495`
+- `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` / `get_options:167` / `openOptionTool:673-745` / `settleOptionTool:860-988` / `roll_forward_contract:1000` / `cancel_forward_contract:1147` / `claim_force_majeure:1292`
+- `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` / `get_market_standing:311` / `appeal_contract_default:141`
+- `src/farmbench/tools/registry/observe.ts#get_market_prices:832`
+- `src/farmbench/tools/registry/info-economy.ts#record_marketing_plan:935` / `submit_forecast:1021`
+- `src/farmbench/tools/registry/market-rhythm.ts#manage_markets:24`
+- `src/farmbench/engine/marketing-contracts.ts#signForwardContract:398` / `#forwardOfferPriceCents:382` / `#settleDueForwardContracts:754` / `#settleDueCollections:310` / `#contractRollOutcome:1397` / `#contractCancelOutcome:1463` / `#clearBuyerDefaultMarkers:295` / `#appealEvidenceSatisfied:168`
+- `src/farmbench/engine/options.ts#openOptionPosition:201` / `#optionPremiumCentsPerUnit:136` / `#optionMarginCents:186` / `#settleOptionPosition:390-405` / `#optionSettlementCashFlowCents:469-487`
+- `src/farmbench/engine/market-system.ts#futuresSettlementEntries:918` / `#markOptionsToMarket:1540` / `#postOptionMarginCalls:1575` / `#createMarketSystem`
+- `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight:83`
+- `src/farmbench/engine/marketing-plan.ts#createMarketingPlanRecord:165` / `#evaluateMarketingPlan:224` / `#createForecastSubmission:299`
+- `src/farmbench/engine/negotiation.ts#createNegotiationSession:280` / `#submitNegotiationOffer`
+- `src/farmbench/engine/markets.ts#sellSpotLot`; `market-sale-redirect.ts#cropSaleRedirectFor`; `lender.ts#lienSaleGuard`
+- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#computeNav/#scoreFarmRun`
+
+## Method
+
+Traced `TOOL_REGISTRY` → visibility/schema/availability → validation/normalization → `invokeTool` → handler → engine mutation → Night → observation → ledger/NAV → invariants by direct reads. Re-opened every prior finding's exact symbol; the `settle_option` double-post path was verified by source arithmetic across handler and engine helpers (no runtime probe).
 
 ## Evidence classes used
 
-- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+## Re-status of prior audit findings
 
-- **historical** — earlier audit folders, consulted only as leads after source analysis.
+- **V35-01 — STILL OPEN (Critical):** repeated settlement re-posts margin for a closed short.
+- **V35-02 — STILL OPEN (Medium):** hedge constraint not enforced.
+- **V35-03 — STILL OPEN (Low):** stale owner citations.
 
-- **runtime-probed** — none; no probe was authorized or performed.
+## Unresolved checks / blockers
 
-## Design documents read
+- No fixed-seed 365-day dispatcher run; terminal ledger, receivables, margin, both NAV bases and persona profitability not runtime-probed.
+- The Critical defect means any unrepaired persona profit figure would be unreliable.
+- No `bun test`, check chain, script or live provider was run.
 
-- `lat.md/marketing-channels.md`
-- `lat.md/enterprise-economics.md`
-- `lat.md/events-markets.md`
-- `lat.md/finance.md`
-- `lat.md/community-welfare.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- root `README.md`, root `CHANGELOG.md`
+## Caveat
 
-## Source files read / symbol-traced
-
-- `tools/registry/markets.ts`
-- `tools/registry/advanced-systems.ts`
-- `tools/registry/market-channels.ts`
-- `tools/registry/info-economy.ts`
-- `tools/registry/market-rhythm.ts`
-- `tools/registry/market-sale-redirect.ts`
-- `tools/input-schema-fallbacks.ts`
-- `tools/registry.ts`
-- `runner/tool-validation.ts`
-- `runner/dispatcher.ts`
-- `engine/markets.ts`
-- `engine/marketing-contracts.ts`
-- `engine/calibrated-finance.ts`
-- `engine/options.ts`
-- `engine/negotiation.ts`
-- `engine/market-system.ts`
-- `engine/market-rhythm.ts`
-- `engine/marketing-plan.ts`
-- `engine/lender.ts`
-- `engine/observe.ts`
-- `engine/state/invariants.ts`
-- `engine/scoring.ts`
-
-## Checks performed
-
-- All 47 prompt §4 symbol/file pairs exist.
-- Caller search: signForwardContract→markets.ts:454; forwardOfferPriceCents→markets.ts:539 and observe.ts:1580; settleDueForwardContracts→market-system.ts:322; settleDueCollections→marketing-contracts.ts:944; contractRollOutcome/CancelOutcome→advanced-systems.ts:1046/1186; buyerDefaultKey/clearBuyerDefaultMarkers/appealEvidenceSatisfied→market-channels.ts:168/240; openOptionPosition/settleOptionPosition→advanced-systems.ts:725/898; markOptionsToMarket/postOptionMarginCalls→market-system.ts:330/331.
-- `settle_option` tool (advanced-systems.ts:872-898) checks only that the position exists, not `position.status`.
-- `settleOptionPosition` (options.ts:398-405) returns zero cash for a non-open position, but `optionSettlementCashFlowCents` (:469-487) still returns `marginReleaseCents` for a short position and a negative settlement delta for an exercised short.
-- `open_option` (advanced-systems.ts:685-745) validates catalog contract/side/quantity/strike but has no physical-grain/inventory gate.
-- Caller underlying price and exercise flag are ignored at settlement (advanced-systems.ts:883-897).
-
-## Limits and unresolved checks
-
-- No runtime probe of the double-settle money-mint path or Night margin calls; the finding is source-derived arithmetic, not a claimed probe.
-- No persona-specific 365-day profitability measurement.
+Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.

@@ -1,32 +1,41 @@
-# Stage 07 — Per-zone quality and unique lot ids (`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`)
+# Stage 07 — Per-zone quality and unique lot IDs (flower field zones (`flower_field_zones`))
+
 **Stage verdict:** Partially functional
+
 ## Scope
-florist grade, lot identity, cut number.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `flower-quality.ts#evaluateFlowerQuality` derives florist_a/b/c/cull from persisted stand health (53-115) and crop-zone-commit.ts:352-387 uses it as the lot's grade, not a caller label (source-verified).
-- BUT lot id `L-${fieldId}-${zoneId}-${cropId}` (crop-zones.ts:995) omits the cut ordinal, ZoneCommodityLot has no cut field, and appendZoneHistory is skipped for non-final cuts (1031) (F-07) (source-verified).
+Verify each cut mints a unique lot id encoding zone/cut and keeps grade provenance.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `flower-quality.ts` derives florist grade from persisted stem quality; `harvestZone` stores an immutable `storageQuality` snapshot with grade (`crop-zones.ts:963-972,977`) (source-verified).
+- BUT `lotId = L-${fieldId}-${zoneId}-${cropId}` (995) omits the cut ordinal and `ZoneCommodityLot` (1020-1024) has no cut field — F-07 (source-verified).
+- `appendZoneHistory` is skipped for non-final cuts (1031), so per-cut history and grade provenance are lost — F-07 (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| State-derived grade | engine/flower-quality.ts#evaluateFlowerQuality; crop-zone-commit.ts:352-387 | source-verified | yes |
-| Unique lot id | engine/crop-zones.ts:995 | source-verified | F-07 |
+| Florist grade snapshot | engine/crop-zones.ts#harvestZone:963-978; engine/flower-quality.ts#flowerGrade | source-verified | yes |
+| Unique per-cut lot id | engine/crop-zones.ts#harvestZone:995 | source-verified | no — F-07 |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: florist grade, lot identity, cut number.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify each cut mints a unique lot id encoding zone/cut and keeps grade provenance.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PARTIAL | F-07 grade provenance lost across cuts |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PARTIAL | F-07 duplicate lot ids |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-07: Flower zone lot ids omit the cut ordinal; per-cut history and cross-zone parity are absent
-- F-08: There is no flower-cut work-order operation or crew specialty binding
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- F-07: Flower-zone cut lots reuse one id across cuts; no per-cut history and no enforced four-cut parity
+
 ## Conclusion
-`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+flower field zones (`flower_field_zones`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

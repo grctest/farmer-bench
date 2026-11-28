@@ -1,26 +1,17 @@
-# Stage 3 — Time value
+# Stage 3 — Time value — options-pricing farmer
 
-WORKS: a real sqrt-of-days-to-expiry factor from persisted dates..
+**Status: WORKS with a synthetic-window caveat.**
 
 ## What works
+- `optionTimeValueCents` (`engine/options.ts:282-315`) uses `sqrt(remaining / totalDays)` with a sign for long/short and a volatility factor (default 20%). Probe: 90 days remaining on a 365-day window → 2c on a 25c premium unit. (**source-verified** + **runtime-probed**)
+- Nightly marks reuse the same helper via `optionMarkValueCents` (`:317-328`) and `optionNightMark` (`:346-366`), so premium decay and marks share a curve. (**source-verified**)
+- Design anchor: `lat.md/enterprise-economics.md#Options and negotiation` (sqrt-of-time value). (**source-verified**)
 
-- `optionTimeValueCents` computes `premium × quantity × sqrt(remaining/total) × volatility/100`, signed for short positions (`options.ts:282-315`); `quoteOptionPremiumCents` reuses it on a unit long position (`:91-106`).
-- Default volatility 20%; total/remaining days derive from opened/expires year/day (`:297-305`).
+## Broken / missing
+- `quoteOptionPremiumCents` (`:93-105`) constructs a synthetic unit position opened day 1 / expiry day 365 and passes `365 − daysRemaining` as the elapsed day, so the premium's time decay can diverge from a real contract whose opened/expiry dates differ from that window. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `quoteOptionPremiumCents` reconstructs a synthetic openedDay=1/expiresDay=365 and passes `max(1, 365 - daysRemaining)` as the current day (`options.ts:93-105`), so its time factor is approximate for contracts whose real window is not 365 days.
-- No volatility surface is catalog-sourced; 20% is a literal.
-
-## How to fix
-
-- Compute time value from the position’s real opened/expiry dates and register volatility as a provisional catalog constant.
+## Fix
+- Compute the premium time factor directly from the actual `openedDay`/`expiresDay` (or pass the real contract dates into the helper) so premium and nightly marks use the same denominator.
 
 ## Evidence
-
-- Source-verified: `options.ts:91-106,282-315`.
-- Runtime-probed: unit time value 2 at 90 days remaining vs 4 at 200 days remaining (25c premium, 20% vol).
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `engine/options.ts#optionTimeValueCents`, `#quoteOptionPremiumCents`, `#optionMarkValueCents`, `#optionNightMark`.

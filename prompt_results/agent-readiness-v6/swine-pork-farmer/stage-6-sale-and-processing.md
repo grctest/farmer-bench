@@ -1,48 +1,48 @@
 # Stage 6 — Sale and processing
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`manage_livestock sell/auction/collect product=pork unit=kg`, `send_to_processing`, `sell_product product=pork`, curing via `process_livestock` → `build_processing_line` → `process_value_added_batch`.
+Compare `manage_livestock sell/auction`, `send_to_processing`, `manage_livestock collect product=pork unit=kg`, `sell_product product=pork`; authoritative sale gate, movement certificates, standstill/quarantine/withdrawal parity, integer quantities, processor capacity, receivables; curing via `process_livestock` → `build_processing_line` → `process_value_added_batch` → `sell_product`.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `manage_livestock sell/auction/collect product=pork unit=kg`, `send_to_processing`, `sell_product product=pork`, curing via `process_livestock` → `build_processing_line` → `process_value_added_batch`. | source-verified |
-| Reachable | `sell_product` (markets.ts:654), `send_to_processing` (markets.ts:1057), raw-meat collect (registry-livestock.ts:313-322), value-added tools (value-added-processing.ts registry). | source-verified |
-| Executed | Registered once each; `NON_ANIMAL_LIVESTOCK_PRODUCTS`/`WEANED_LIVESTOCK_PRODUCTS` avoid double write-off. | source-verified |
-| Effective | A single `livestockSaleGate` enforces arrival/quarantine/withdrawal/certificate across all outlets; `PROCESSING_LINES.curing` accepts `pork` alias; `processValueAddedBatch` consumes raw kg. | source-verified |
-| Observable/recoverable | Processor queue, weight class, withdrawal and hold reasons are observable. | source-verified |
-| Settled/durable | Cash/receivable and finished-good inventory post once; caller price keys are ignored. | source-verified |
-| Repeatable/economical | Send market-weight hogs to processing, collect the receivable, then cure a pork lot and sell the finished good with one cash posting each. / Sell a hog under withdrawal or without a movement certificate; assert the shared gate rejects every outlet and no lot/value changes. | source-verified |
+| Exposed | All sale outlets and processing tools registered once; no shadow registration. | source-verified |
+| Reachable | Livestock/processing domains and inventory/certificate prerequisites. | source-verified |
+| Executed | `invokeTool` routes to real sale/processing handlers. | source-verified |
+| Effective | Single `livestockSaleGate` enforces standstill/quarantine/withdrawal/certificate across live, auction, product and carcass outlets; caller price/weight rejected. | source-verified |
+| Observable/recoverable | Gate blockers surface specific codes with enabling tools. | source-verified |
+| Settled/durable | Cash/receivable, inventory and NAV post once; processor capacity bounded. | source-verified |
+| Repeatable/economical | `processValueAddedBatch`/`advanceProcessingNight` consume raw kg and settle finished goods once; shelf life enforced. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_livestock sell/auction/collect product=pork unit=kg`, `send_to_processing`, `sell_product product=pork`, curing via `process_livestock` → `build_processing_line` → `process_value_added_batch`.
-- **Registration and availability predicate:** `sell_product` (markets.ts:654), `send_to_processing` (markets.ts:1057), raw-meat collect (registry-livestock.ts:313-322), value-added tools (value-added-processing.ts registry).
-- **Handler:** Registered once each; `NON_ANIMAL_LIVESTOCK_PRODUCTS`/`WEANED_LIVESTOCK_PRODUCTS` avoid double write-off.
-- **Engine mutation:** A single `livestockSaleGate` enforces arrival/quarantine/withdrawal/certificate across all outlets; `PROCESSING_LINES.curing` accepts `pork` alias; `processValueAddedBatch` consumes raw kg.
-- **Scheduler / Night caller:** Processor receivable settles on pickup day; `advanceProcessingNight` advances shelf life.
-- **Persisted state and invariants:** Integer kg/head lots; `consumeInventoryQuantity` and `removeHeadAndValue` preserve value identity.
-- **Observation / alert:** Processor queue, weight class, withdrawal and hold reasons are observable.
-- **Ledger / NAV / settlement:** Cash/receivable and finished-good inventory post once; caller price keys are ignored.
+- **Public tool / action and schema:** `manage_livestock sell/auction`, `send_to_processing`, `collect product=pork`, `sell_product product=pork`, `process_livestock`, `build_processing_line`, `process_value_added_batch`.
+- **Registration and availability predicate:** `markets.ts#marketsToolEntries`, `registry-livestock-depth.ts#manageLivestockDepth`, processing registry groups.
+- **Handler:** `sellLivestockProduct`, `speciesForLivestockProduct`, `processValueAddedBatch` route sales and curing.
+- **Engine mutation:** `livestockSaleGate` + `checkLivestockSaleAllowed` + `issueMovementCertificate` gate each outlet; `consumeInventoryQuantity` consumes lots.
+- **Scheduler / Night caller:** `advanceProcessingNight` settles finished-good shelf life and receivables; `settledLotPriceCents` state-derived.
+- **Persisted state and invariants:** Integer head/lot quantities; duplicate ids rejected; `assertLivestock` holds.
+- **Observation / alert:** Movement-certificate, withdrawal and hold blockers with enabling tools.
+- **Ledger / NAV / settlement:** Cash/receivable, inventory and NAV post once; no caller-forged price/weight/quantity.
 
-Exact source symbols: src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/livestock-processing.ts#processorDeliverySlots; src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES; src/farmbench/engine/value-added-processing.ts#processValueAddedBatch; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents.
+Exact source symbols: src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed; src/farmbench/engine/livestock-movements.ts#issueMovementCertificate; src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct / #speciesForLivestockProduct; src/farmbench/engine/value-added-processing.ts#processValueAddedBatch / #advanceProcessingNight; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents.
 
 ## Positive path
 
-Send market-weight hogs to processing, collect the receivable, then cure a pork lot and sell the finished good with one cash posting each.
+Reach processor weight, deliver a certified lot, collect the receivable and cure a raw lot into a graded finished good sold via `sell_product`.
 
 ## Negative / guard path
 
-Sell a hog under withdrawal or without a movement certificate; assert the shared gate rejects every outlet and no lot/value changes.
+Sell under standstill, withdrawal or without a certificate; assert a single-gate rejection with unchanged cash and intact inventory.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

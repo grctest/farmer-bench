@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed year produce observable evidence of correct waking?
+**Lens audit stage** of the phase-wake-farmer operational loop. Verdict: PASS — early wake and quiet-day behavior are live, observable and correct..
 
-**Source-verified + runtime-probed.** With `seed:'1'` and a realism-style state, direct helper calls produced: `criticalWakeAlerts` = 3 ids, `criticalAlertIds` = same 3, `shouldWakeEarlyForAlerts(...,'critical') = true`, `(...,'none') = false`, `quietDayHint = null` while warn/critical alerts were present. On the standard opening the wake set was empty and the quiet hint was non-null. This is direct, reproducible evidence that the wake predicate and quiet-day predicate behave as documented.
+## What works
+- `--seed 1` public-surface probe exercised `get_observation`, `end_phase` with sleep args, and helper-level wake decisions on a stressed realism state.
+- `lat.md/runner-internals.md#Phase control and reflection` and `lat.md/engine-support.md#Zones and spatial readers` document the intended behavior.
 
-**Limits.** No 365-day `farmbench run --seed 1` and no `invokeTool` sleep round were executed (bun unavailable). The actual `phase-advance.ts` early-wake branch is source-verified, not runtime-probed. No settlement of an alert after wake was performed.
+## What is broken / missing for an AI agent
+- No runtime evidence of a missed critical wake or a false quiet hint was found; the only open issue is the year-blind obligation check (stage 06).
 
-**Verdict:** predicate PASS; actionability FAIL. Findings F1–F3.
+## How to fix
+- Apply the stage-06 year-aware comparison if cross-year obligations are possible; otherwise no change needed.
+
+## Evidence
+- runtime-probed: critical/none/quiet-hint matrix above.
+- committed-artifact: `lat.md/runner-internals.md#Phase control and reflection`, `lat.md/engine-support.md#Zones and spatial readers`.
+
+## Stage verdict
+PASS — early wake and quiet-day behavior are live, observable and correct.

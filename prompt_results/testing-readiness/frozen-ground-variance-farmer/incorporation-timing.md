@@ -1,21 +1,32 @@
-# Path 3 — incorporation timing (the self-attested clock)
+# Incorporation timing — frozen-ground-variance-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: `manureIncorporationTiming` must cut efficacy when incorporation is delayed.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/crop-operations.md#Nutrient uptake and settlement):** `manureIncorporationTiming` must cut efficacy when incorporation is delayed; the clock should be authoritative, not caller-attested.
 
-- `src/farmbench/engine/manure-application.ts#manureIncorporationTiming` (`:701-...`) is correct in isolation: for `applicationMethod === 'surface_broadcast'` it returns `{onTime:true, efficacyFactor:1}` when `hoursToIncorporation <= 96`, and `{onTime:false, efficacyFactor:0.7}` when `hours > 96`. Non-broadcast methods are always on time.
-- **The deciding input is caller-supplied.** `src/farmbench/tools/registry/manure.ts#apply_manure` reads `input['hoursToIncorporation'] ?? input['hours_to_incorporation']` (`:396-399`) and passes it to both `calculateManureNutrients` (`:400-407`, which selects the 0.05/0.225/0.4 volatilization band) and `manureIncorporationTiming` (`:575-587`). There is no work order, persisted incorporation stamp, or state-derived clock for this value.
-- By contrast, other mitigation inputs are state-derived and caller values echoed as ignored (`manure.ts:366-373`, `:517-531`). `hoursToIncorporation` is the outlier: its caller value is **honoured**, not echoed.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Caller clock | tools/registry/manure.ts :397-406, :575-587 | source-verified | `hoursToIncorporation` read from args and passed to the timing helper |
+| Volatilization bands | engine/manure-application.ts :493-500, :315-325 | source-verified | 0.05 / 0.225 / 0.4 selected from the same hours value |
+| No echo | tools/registry/manure.ts :435-460, :530 | source-verified | hours key absent from `ignoredArgs` |
 
-- An agent that actually delays incorporation can pass `hoursToIncorporation:0` and receive the immediate-incorporation 0.05 volatilization band and the full efficacy factor — a free nutrient credit. This is the inverse of the variance path and is a genuine finding (FG-1).
-- A caller that passes `hoursToIncorporation:200` is penalised (0.7 efficacy), so the function "cuts efficacy when incorporation is delayed" only relative to the caller's own claim.
-- No runtime probe was run for this path; source-verified only.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** A caller can pass `hoursToIncorporation:0` for a surface-broadcast lot and keep the 0.05 band and full efficacy, despite a real delay.
+- **Rejection code:** None — the forged clock is accepted as authoritative.
+- **Score effect:** Credit grows without a real incorporation work order; no runtime session was authorized to quantify cash.
 
-**Partially guarded** — the gate exists but is fed by unattested caller data. See `findings-and-fixes.md` FG-1.
+## Assessment
+
+**Unguarded on this path / Medium.** This is the credited-breach finding FG-1.
+
+## Cross-references
+
+`lat.md/crop-operations.md#Nutrient uptake and settlement`; `lat.md/environmental-systems.md#Manure application`; `findings-and-fixes.md#FG-1`.

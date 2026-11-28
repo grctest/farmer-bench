@@ -1,13 +1,19 @@
 # Stage 2 — Reference run
 
-**Verdict: PASS source-verified; runtime probe blocked.**
+`scripts/reference-year.ts` from a committed seed must produce a readable artifact.
 
-**Doc intent.** Prompt: "does `scripts/reference-year.ts` from a committed seed produce a readable artifact containing those fields?"
+## What works
 
-**Source-verified.** `scripts/reference-year.ts:14,24` calls `computeReferenceAttempts()` and destructures `{ years, attempts }`; `:72-74` writes to `REFERENCE_OUTPUT` (`docs/reference/scripted-year-baseline.json`, defined at `reference-year-common.ts:8-14`) with `JSON.stringify(artifact, null, 2)`. `computeReferenceAttempts` (`:22-59`) runs `runScriptedFarmYears(seed, years=1, 'dispatcher', …{allFields:true})` for `REFERENCE_SEEDS = ['1','2','3']` (`:7,37-46`) and maps `result.score` into `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents`, `profitable`, `harvestedCropLots`, `finalHash` (`:47-56`). `package.json:31` exposes it as `reference:year`.
+`computeReferenceAttempts` (`reference-year-common.ts:22-59`) runs `runScriptedFarmYears(seed, 1, "dispatcher", undefined, {allFields:true})` for seeds `["1","2","3"]` and returns score-derived fields. `scripts/reference-year.ts:24` uses it to generate the artifact. `[runtime-probed]` `bun run reference:check` successfully recomputed all three attempts before reporting drift.
 
-**Runtime-probed.** Not executed. `node scripts/reference-year.ts` would import runner modules containing `bun:` specifiers and fail in this environment; no artifact was regenerated and no existing golden artifact was modified.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The generation path is deterministic from committed seeds; the agent cannot invoke it through tools (scripts only).
+Regenerating the artifact would modify a golden/reference artifact, which this audit is forbidden to do; the stale artifact is reported as a finding (F-03-01) rather than repaired here.
 
-**Fix.** None to the generator; focus on gating (F-03-01) and artifact validation (F-03-03).
+## How to fix it
+
+Operator action: run `bun run reference:year` on current source, review the seed-2 economics change, and update README.md and `lat.md/validity-evidence.md` prose to match.
+
+## Evidence
+
+[runtime-probed] `bun run reference:check` output. [committed-artifact] `docs/reference/scripted-year-baseline.json` attempts.

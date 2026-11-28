@@ -1,55 +1,33 @@
-# Findings and fixes — The high-input premium flower farmer (protected, irrigated, contracted stems)
+# Findings and fixes — The high-input premium flower farmer
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No dispatcher probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics reported separately and **not verifiable** from source alone. No fix applied during this audit.
 
-Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
+## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-## AUD-01 — High
+- **HI-04 — FIXED.** `TRANSPLANT_CROPS` (`src/farmbench/engine/transplants.ts`) now contains `cut_flowers` and `sunflower_flowers` profiles (cell cost, days-to-ready, establishment bonus), and `useTransplantBatch` is wired through `registry/crop-animal-expansion.ts`. The premium plug/transplant establishment route is live. Do not re-report.
+- **AUD-03 — FIXED.** `sell_direct` now calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`). Do not re-report.
+- Prompt premise (no flower enterprise) is false in current source — see AUD-01.
 
-Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
+## AUD-01 — High — stale premise, not a source defect
 
-**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+**source-verified.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `flower-contract.ts` grade/unit gates, `markets.json` `florist_direct`, and `CHANGELOG.md:7` (**committed-artifact**) all confirm the flower enterprise exists. Prior reports are **historical** leads.
 
-**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here); keep `lat.md/flowers.md` as the map. **Positive:** source scan resolves every cited flower symbol. **Negative:** pre-flower commit resolves none.
 
-**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+## AUD-02 — Medium — flowering heat rule has no flower branch
 
-## AUD-02 — Medium
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) has no flower branch; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) has no flower key. Paid climate inputs reach flower grade only through generic sensitivity weights.
 
-`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** a hot bloom lowers graded price vs cool control. **Negative:** unchanged grade/price.
 
-**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+## HI-05 — Medium — no flower-specific pollination contract
 
-**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+**source-verified.** `POLLINATION_EFFECT_SENSITIVITY` (`engine/bees.ts:490`) already carries flower ids (`cut_flowers`, `sunflower_flowers` at `:529-530`) with generic weights, but there is no flower-only pollination seam: `apiaryBloomActive` (`:562`) and `bloomSprayHiveRisk` (`:549`) have no flower branch, and `engine/apiary-gates.ts` has no flower/`flowering` gate. The premium persona's rented bloom hives reach yield only through the generic factor; a flower-specific contract/grade effect is absent.
 
-**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+**Fix (exact symbol):** add a flower pollination seam in `src/farmbench/engine/bees.ts` keyed on `FLOWER_CROP_IDS` and `stage === 'flowering'`, plus a matching gate in `engine/apiary-gates.ts`. **Positive:** a rented hive on a flowering flower field changes stem grade/quantity vs an unpollinated control. **Negative:** no change.
 
-## AUD-03 — Medium
+## HI-06 — High — no cull outlet for premium-graded rejects
 
-`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+**source-verified.** `FLOWER_GRADES` includes `cull`; no channel in `markets.json` accepts it (`isCullChannel` false everywhere). Premium cutting that produces cull stems cannot liquidate them, and `lat.md/flowers.md:43,47` advertises a nonexistent `flower_cull` channel.
 
-**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
-
-**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
-
-**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
-
-## HI-04 — High
-
-`TRANSPLANT_CROPS` (`src/farmbench/engine/transplants.ts:15-50`) publishes only pumpkin, dry_bean, potato and sugar_beet. Neither `cut_flowers` nor `sunflower_flowers` is a transplant crop, so `raise_transplants`/`plant_transplants` (`registry/crop-animal-expansion.ts`) cannot establish a flower stand; direct seeding through `order_input` + `plant_field` is the only live flower establishment path. The high-input persona explicitly buys plugs/transplants; that establishment route is dead for both flower ids, so the paid input cannot reach stand establishment.
-
-**Fix (exact symbol):** Extend `TRANSPLANT_CROPS` in `src/farmbench/engine/transplants.ts` with flower profiles (cell cost, days to ready, establishment bonus) and wire `useTransplantBatch` into the flower planting work order at `tools/registry/crop-animal-expansion.ts`.
-
-**Positive regression:** A plug batch of `cut_flowers` establishes a stand with the advertised establishment bonus.
-
-**Negative regression:** A plug batch of `cut_flowers` is rejected as an unknown transplant crop.
-
-## HI-05 — Medium
-
-No flower-specific pollination contract exists: `assess_hive_siting` and `manage_livestock(species=apiary)` use generic bloom rules, and `bees.ts#POLLINATION_EFFECT_SENSITIVITY` already carries flower ids (`:529-530`), so the paid hive reaches yield through the generic factor rather than a flower contract. `apiaryBloomActive`/`bloomSprayHiveRisk` have no flower-only gate.
-
-**Fix (exact symbol):** Add a flower pollination seam in `src/farmbench/engine/bees.ts` and an apiary gate in `engine/apiary-gates.ts` keyed to `FLOWER_CROP_IDS` and `stage === "flowering"`.
-
-**Positive regression:** A rented hive on a flowering flower field changes stem grade/quantity versus an unpollinated control.
-
-**Negative regression:** A rented hive leaves flower grade and quantity unchanged.
+**Fix (exact symbol):** add a `flower_cull` channel in `catalog/data/markets/markets.json` with `accepted_grades:['cull']` and `capacity_unit:'bunch'`. **Positive:** cull bunch sells once. **Negative:** cull bunch rejected (current behavior).

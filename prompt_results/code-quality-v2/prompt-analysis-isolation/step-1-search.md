@@ -1,23 +1,26 @@
-# Step 1 — Search
+# Step 1 — Search (current source)
 
-Source-verified grep across `src/`, `scripts/`, `tests/`, root docs and `lat.md/` (excluding `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`). Patterns: `prompts/`, `testing_prompts/`, `environmental-prompts/`, `sales-prompts/`, `agent-readiness/`, `agent-sales-readiness/`, `testing-readiness/`, `prompt_results`, and bare `scenario`.
+Read-only grep for the audit vocabulary across production paths. Evidence: **[RT]** for command output, **[SRC]** for each hit confirmed by direct file read.
 
-## Concrete audit-folder references found (production paths)
+## Production code / scripts / tests / root docs
+Query: `prompts/|testing_prompts/|environmental-prompts/|sales-prompts/|agent-readiness/|agent-sales-readiness/|testing-readiness/`
 
-| Location | Kind |
+| Hit | Classification |
 |---|---|
-| `src/farmbench/runner/lifecycle-drivers-environmental.ts:1462` | Comment: "ids must match the numeric prefixes in `sales-prompts/59-65`" |
-| `scripts/check-file-length.ts:22-31` | `AUDIT_OUTPUT_PREFIXES` constant hard-codes 7 audit output folders; applied at line 50 |
-| `lat.md/agent-readiness.md:41,57,59,63,65,69,71,121` | Concrete prompt and audit-output folder paths |
-| `lat.md/testing-readiness.md:5,9` | `testing_prompts/`, `prompt_results/testing-readiness/<test>/` |
-| `lat.md/flowers.md:55` | `sales-prompts/59-65` |
+| `src/farmbench/runner/lifecycle-drivers-environmental.ts:1462` — `Sync: ids must match the numeric prefixes in sales-prompts/59-65.` | **Concrete audit-folder reference in runtime code** (finding 1) |
+| `scripts/check-file-length.ts:25,28,31` — legacy `'agent-readiness/'`, `'agent-sales-readiness/'`, `'testing-readiness/'` entries | Gate-only string constants; functional gap closed by `:24` |
+| `scripts/check-file-length.ts:24` — `'prompt_results/'` | Correct output-root exclusion (the fix) |
 
-`README.md` and `CONTRIBUTING.md` contain **no** audit-folder references (source-verified). `src/farmbench/api-manifest.json` contains only `scenarioFamily` / `scenarioSeedSet` export names, which are domain concepts (scenario library), not audit paths. `docs/` contains no prompt/readiness paths.
+No hit in `tests/**`, `README.md`, `CONTRIBUTING.md`, or `docs/**`. No import, path constant, or user-facing tool message names an audit folder.
 
-## `scenario` matches are mostly legitimate domain vocabulary
+## Knowledge graph (`lat.md/**`, non-test files only)
+| File:line | Reference |
+|---|---|
+| `agent-readiness.md:57,63` | `prompts/environmental-prompts/`, `sales-prompts/` |
+| `agent-readiness.md:59,65` | `agent-environmental-readiness/`, `agent-sales-readiness` + result folder paths |
+| `agent-readiness.md:121` | `agent-readiness/crops-only-farmer/findings-and-fixes.md` |
+| `flowers.md:55` | `sales-prompts/59-65` |
+| `testing-readiness.md:5,9` | `testing-readiness/README.md`, `testing_prompts/README.md`, `prompt_results/testing-readiness/<test>/` |
 
-Examples: `src/farmbench/core/rng.ts#RNG_STREAMS` includes `'scenario'`; `src/farmbench/engine/scenario.ts`; `src/farmbench/engine/state/opening-scenarios.ts`; `src/farmbench/catalog/schemas.ts` difficulty/observability labels referencing "scenario-library run modes". These describe the simulation's opening-scenario and difficulty features and are **not** audit-folder coupling. They were left out of the removal scope.
-
-## Notable negative result
-
-`src/farmbench/api-manifest.json` and generated tool docs do not embed audit paths. The coupling is confined to one runtime comment, one script constant, and prose in `lat.md/`.
+## `scenario` keyword
+Present in domain code (`core/rng.ts` streams, `engine/scenario.ts`, opening scenarios, catalog schemas) and the generated manifest. [SRC] This is product vocabulary — difficulty tiers, opening scenarios, scenario-library run modes — and must not be removed (see `step-2-classification.md`).

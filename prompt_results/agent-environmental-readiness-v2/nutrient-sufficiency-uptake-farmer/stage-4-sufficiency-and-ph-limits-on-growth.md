@@ -1,11 +1,11 @@
 # Stage 4 — Sufficiency and pH limits on growth
 
-**Verdict: FUNCTIONAL — suboptimal pools and pH really reduce growth, but the agent cannot see the limiting factor.**
+Suboptimal pools or pH must really reduce growth and yield.
 
-- `src/farmbench/engine/crop-nutrients.ts:266-270` computes per-nutrient sufficiency via `soil.ts#nutrientSufficiency:751-761` (N uses `nitrogenStressFactor`), and `:303-319` combines the **Liebig minimum** of N/P/K sufficiency with burn factors and `nitrogenFruitSetFactor` into `nutrientQuality`.
-- `src/farmbench/engine/agronomy.ts:1508-1510` multiplies that by `soil.ts#phQualityFactor:690-697` (1.0 at pH 6-7, floor 0.7 outside) and passes it as the stand's `nutrientQuality`, which accumulates into `cumulativeQuality` and thus graded harvest value.
-- Single-writer comment at `crop-nutrients.ts:263-265` confirms the nitrogen channel is not double-multiplied downstream.
-- **Finding:** although the live computation is physiological, `get_nutrient_status` publishes only crude "adequate/excessive" strings (`observability.ts:2371-2377`), so the agent cannot tell whether N, P, K or pH is limiting. `nutrientUptakeProfile` (`nutrient-demand.ts:712`) would answer this but has no tool caller.
-- **Fix:** have `get_nutrient_status` call `nutrientUptakeProfile` with the stand's GDD state and return the rows plus `limitingNutrient` and `phQuality`.
+**Design intent:** `lat.md/crops.md#Soil` lists `nutrientSufficiency` and `phQualityFactor` as growth limits; `lat.md/crops.md#Yield and harvest` defines settlement.
 
-Design intent: `lat.md/crops.md#Nutrients and fertilizer` ("P/K sufficiency uses Liebig min"); `lat.md/nutrient-herd-detail.md#Uptake shapes`.
+**What works (source-verified):** `phQualityFactor` (`soil.ts`) is applied at `agronomy.ts:1510`; Liebig `min` over N/P/K gates daily quality (`crop-nutrients.ts:303-319`); `nutrientUptakeProfile` (`nutrient-demand.ts:758-760`) reports `nutrientQuality` (= min uptake fraction) and `phQuality`, and `get_nutrient_status` publishes them (`observability.ts:2392-2399`). Growth and yield are genuinely capped.
+
+**What is broken (source-verified, Low):** the legacy strings at `observability.ts:2395-2397` still present a second sufficiency definition (F-4), so an agent may act on `'adequate'`/`'excessive'` strings rather than the profile's Liebig min.
+
+**Verdict:** physiology caps growth for real; conflicting strings remain.

@@ -1,27 +1,19 @@
 # Path parity
 
-**Verdict: DIVERGENT (top finding).** The direct engine path and the dispatcher report different winning codes for the same four-way collision.
+**Docs:** `lat.md/design-decisions.md#Evidence over claims`, `lat.md/runner-internals.md#Guards, limits, and validation`. **Source:** `runner/invoke-guards.ts:6-18`, `runner/dispatcher.ts:933,995,1150`, `tools/tool-codes.ts#canonicalToolCode:897`. Evidence `S`,`R`.
 
-## Design intent
+## Intended behaviour
 
-The prompt expects "a stable, identical winning code across paths"; [[lat.md/design-decisions.md#Evidence over claims]] says publication requires collected artifacts rather than prose assertions, so the divergence must be reported rather than explained away.
+Direct and dispatcher paths must report the same winning code for the same collision.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/runner/invoke-guards.ts:10-17` explicitly records the two orders (quoted in [simultaneous-guards.md](simultaneous-guards.md)) and says "a full `advanceOnce` unification must reconcile precedence deliberately because which code wins when several guards trip is observable behavior."
-- Dispatcher first branch: `src/farmbench/runner/dispatcher.ts:930` returns `ROUND_BUDGET_EXHAUSTED` once `roundsUsed` reaches the phase limit; this precedes unknown-tool (`:992`) and bankrupt (`:1147`).
-- Direct path first branch: `invoke-guards.ts:11-12` tests `UNKNOWN_TOOL` before `BANKRUPT` and `PHASE_NOT_ALLOWED`, with `ROUND_BUDGET_EXHAUSTED` last.
-- [[lat.md/runner-internals.md#Guards, limits, and validation]] confirms: "Guard *order* is deliberately different on the two paths... a full `advanceOnce` unification is deferred."
-- `src/farmbench/tools/tool-codes.ts#canonicalToolCode` is opt-in and never rewrites codes on the wire (`:897-902`), so the two different codes both reach the agent unchanged.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Compare precedence tables | `invoke-guards.ts:10-17` publishes two different orders: direct `UNKNOWN_TOOL → BANKRUPT → reflection → PHASE_NOT_ALLOWED → ROUND_BUDGET_EXHAUSTED`; dispatcher `ROUND_BUDGET_EXHAUSTED → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED` `S` | gap |
+| Same call, two winners | Budget spent + unknown tool + bankrupt + Night phase → dispatcher reports `ROUND_BUDGET_EXHAUSTED` (`:933`), direct reports `UNKNOWN_TOOL` — **F-1** `S` | gap |
+| Canonicalization | `canonicalToolCode('UNKNOWN_TOOL') = 'NOT_FOUND'` `R`, but the dispatcher deliberately leaves legacy codes on the wire (`tool-codes.ts:887-897`), so both codes reach the agent `S` | gap |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Collision state (budget spent, unknown tool name, bankrupt, night phase):
-  - dispatcher winner: `ROUND_BUDGET_EXHAUSTED`.
-  - direct winner: `UNKNOWN_TOOL`.
-- Both are registered codes (`tool-codes.ts`), so neither becomes `HARNESS_ERROR`; the divergence is a parity break, not a classification failure.
-- No state mutation on either path. `needs runtime confirmation` for a live dual-path probe; the source precedence is unambiguous.
-
-## Assessment
-
-High severity: a client that branches on the rejection code can behave differently depending on how it reaches the same engine mutation. Fix by unifying precedence in a shared `invokeOnce` guard function used by both paths, with a regression asserting identical winning codes for the four-way collision.
+**GAP — F-1 (High).** The divergence is explicitly documented as deferred, not accidental; a parity fix is a behavioural change requiring an evidence review.

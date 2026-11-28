@@ -1,23 +1,25 @@
 # Stage 7 — Profit
 
-Question: does a fixed-seed 365-day year reward high-radiation years and punish low ones, or is solar revenue cosmetic?
+Question: does a fixed-seed 365-day year reward high-radiation years and punish low ones?
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals on a fixed seed; `lat.md/season-workflows.md` fixes the season horizon at 365 days.
+The prompt lens asks for settled-revenue evidence over a full season under a fixed seed.
 
-## What works (source-verified)
+## What works (source-verified + runtime-probed)
 
-- The engine itself is radiation-consequential (stages 2/5): a pure-function runtime probe gave distinct first-year solar cash across seeds 1/2/3 and a ~14% spread between the high- and low-radiation seeds, so a longer run with real settlement would reward radiation.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_SPECS` has an entry with id `solar-radiation-generation-farmer` (`:919-925`), arms `['sunny','low-radiation']`, and `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (`:788-826`) replays the two arms on one seed and checks `deltaCents > 0`.
+- The underlying mechanics are seed-sensitive: **runtime-probed** season solar 5548.6 / 5614.7 / 5558.1 MJ for seeds 1/2/3, which settlement turns into roughly proportional kWh and revenue.
+- Committed counterfactual infrastructure exists (`runner/scenario-library.ts#runLensCounterfactual`, `runAllLensCounterfactuals`).
 
 ## What is broken / missing for an AI agent
 
-- **High:** that entry is `powerLens(...)` (`:522-559`), not a solar driver. It sets `extendedSystems.power.availabilityFactor` (1 vs 0.5) — a field read only by NAV scoring (`src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`, `:449-456`) — and injects a synthetic `electricity` inventory lot worth 80,000 vs 10,000 cents. It never calls `convert_field_to_energy` or `settle_energy_contracts`, so the published delta does not prove radiation changes settled revenue.
-- **High:** `runLensCounterfactual(lensId, seed?, days = 1)` defaults to **one day**, and `runAllLensCounterfactuals` (`:830-838`) calls it with no `days` argument. The committed evidence is therefore not a 365-day season.
-- No `solar_year` lifecycle driver or radiation-varying scenario exists in `src/farmbench/runner/lifecycle-drivers.ts`; the scripted year only exercises a digester (`lat.md` notes this, and no solar step was found in current source).
+- **F-01 (High):** the committed lens evidence is a 1-day power/NAV proxy. `powerLens` (`lifecycle-drivers-environmental.ts:522`) backs this id (`:919-925`), patches `availabilityFactor` and a synthetic lot, and never converts or settles energy. `runLensCounterfactual` defaults `days = 1` (`:791`), and `runAllLensCounterfactuals` (`:830-838`) does not override it.
+- Consequence: there is no committed artifact showing that radiation changes *settled* cash across a 365-day season for this persona.
 
 ## How to fix
 
-- Add a 365-day `solar_year` driver with `convert_field_to_energy` + `settle_energy_contracts` on seeds 1/2/3, publish cash/NAV per seed, and require careful > control on realized **cash** from settlement.
-- Replace the `powerLens` proxy entry for this id with that driver-backed spec; keep the proxy only if explicitly marked `proxy: true` and excluded from profitability claims.
+Replace the proxy spec with a 365-day `solar_year` driver that converts a field and settles contracts on seeds 1/2/3, reporting realized settlement cash and NAV.
+
+## Previously-reported-now-fixed
+
+None in this stage: the 1-day proxy finding still reproduces exactly as before.

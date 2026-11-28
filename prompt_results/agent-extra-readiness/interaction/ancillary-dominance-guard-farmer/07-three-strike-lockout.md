@@ -1,17 +1,16 @@
 # Stage 7 — Three-strike lockout
 
-Repeated capped calls must not lock the agent out of ancillary tools.
+Do repeated capped calls wrongly accumulate strikes and lock the agent out of ancillary tools?
 
 ## Intent (docs)
 
-`lat.md/error-model.md` — three identical failing calls lock for the phase with `LIMIT_REACHED`.
+`lat.md/error-model.md`: three failed calls trigger `LIMIT_REACHED`; `lat.md/enterprise-economics.md`: capped calls are accepted, not rejected.
 
 ## Source-verified
 
-- `src/farmbench/runner/dispatcher.ts#invokeToolInternal:1562-1572`: `ok = status === 'ok' || 'queued' || 'partial'`; only `!ok` increments `failureCounts` keyed by `${name}:${argsText}` (`:970`), and `count >= 3` adds the key to `lockedCalls` (`:1567-1569`). A successful call clears the counter (`:1571`).
-- `availableTools` / guard checks consult `lockedCalls` for `LIMIT_REACHED` (`dispatcher.ts:1186-1191`, `:1261`); counters are cleared on phase rollover (`:724-725, 1329-1330, 1388-1389, 1527-1528, 1553-1555`).
-- Because `record_ancillary_income` returns `OK` for capped calls (Stage 6), identical capped calls never enter the failure branch. The three-strike lock can only be reached by genuinely failed calls such as repeated `NO_OFFER` or `CAPACITY_EXCEEDED`.
+- Cap exhaustion envelopes carry `code:'OK'` (`finance.ts:2210-2227`, `:2363`), so `runner/dispatcher.ts#invokeToolInternal` does not count them as failures and `failureCounts`/`lockedCalls` are untouched. **[source-verified]**
+- Only genuine rejections (`CAPACITY_EXCEEDED`, `NO_WORK_EVIDENCE`, `OWNER_CAPABILITY_BLOCKED`, etc.) produce `ok:false` envelopes and feed the strike path. **[source-verified]**
 
 ## Verdict
 
-**Functional.** No wrongful lockout from legitimate capped work; the lockout mechanics themselves are live and correctly scoped to identical call signatures and phases.
+**Works.** The suspected "cap classified as rejection → three-strike lockout" seam does not exist in current source. No lockout finding; the zero-cash `OK` code remains an explicitness defect (F2).

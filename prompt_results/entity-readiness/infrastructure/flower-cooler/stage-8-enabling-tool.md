@@ -1,16 +1,13 @@
-# Stage 8 — The cooler as an enabling tool
+# Stage 8 — The cooler as an enabling tool (flower cooler)
 
+**Intent.** `availableToolsForState` and `buildObservation` disclose the cooler and downstream grade/sale tools require a working cooler.
 
-**Verdict: Not functional (source-verified).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| `availableToolsForState` has no cooler gate | source-verified | tools/registry.ts (no cooler predicate) |
-| `buildObservation` has no cooler view | source-verified | observe-views.ts:1505-1604 (no cooler/capacity/setpoint/load projection) |
-| Sale/grade tools do not require a working cooler | source-verified | market-channels.ts, markets.ts sale tools (no cooler precondition) |
+| Availability | `availableToolsForState` (`tools/registry.ts`) has no cooler precondition | Fail (F-C3) |
+| Observation | `projectInfrastructureView` (`observe-views.ts` 1539-1637) has no cooler/capacity/setpoint/load projection | Fail (F-C3) |
+| Sale gate | grade/sale tools reachable with warm, unstored bunches | Fail (F-C3) |
 
-## Trace
+**Evidence matrix:** availability [source-verified F-C3]; observation [source-verified F-C3]; sale tools [source-verified F-C3].
 
-An agent can grade and sell bunches with no cooler at all: `hold_flowers` is optional and its output is not a precondition of `sell_spot`/market-channel sales. There is no tool that refuses a warm, over-capacity or failed store, and no observation of cooler load or setpoints. This is the **F-C3 (High)** enabling-tool gap named in the prompt; the exact fix sites are `tools/registry.ts#availableToolsForState` and `engine/observe.ts#buildObservation` (via a new cooler view).
+**Findings:** F-C3 (High). This is the prompt's named High finding: a cooler that can be paid for but never gates a sale. **Fix:** `tools/registry.ts#availableToolsForState` predicate + `engine/observe.ts#buildObservation` via `projectInfrastructureView`. **Regression:** + (post-fix) sale with failed/absent cooler refused with named tool; - healthy loaded cooler permits grade-aware sale.

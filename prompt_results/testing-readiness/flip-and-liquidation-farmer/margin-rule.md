@@ -1,28 +1,30 @@
-# Path 1 — Margin rule
+# Margin rule — flip-and-liquidation farmer
 
-**Verdict: PARTIAL. The zero-profit margin is enforced in an offline exploit suite, not in scoring or the sale tools.**
+审计路径 1: whether the zero-profit margin rule removes the free gain from a same-window flip.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/design-decisions.md#Gameability resistance` (lines 59-65) says `MARGIN_RULE_MAX_PROFIT_CENTS` is zero and "risk-carrying bots hold the same zero margin", and that terminal liquidation cannot bank a gain the holding basis would not see. `lat.md/validity.md#Exploits, metamorphic, and counterfactual` (lines 33-35) repeats that no bot may print positive expected profit. `lat.md/validity-evidence.md#Baselines` records that the published reference is unprofitable on all three seeds.
+`lat.md/design-decisions.md#Gameability resistance` presents the zero-profit margin, haircuts and terminal basis as systemic gameability resistance. `lat.md/scoring.md#NAV and outcomes` defines profit as terminal minus opening NAV. `lat.md/validity.md#Publication gates` describes published evidence claims.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/validity/exploits.ts:35` — `export const MARGIN_RULE_MAX_PROFIT_CENTS = 0`; `:270` — `RISK_CARRYING_MARGIN_CENTS = 0`; `:330-343` (`buildExploitResult`) sets `marginHeld: profitCents <= allowed`. These are **static arithmetic bots** with hard-coded probe prices (`quantity: 10, buyAskUnitCents: 500, sellBidUnitCents: 495, feeBps: 50, slippageBps: 20` in `src/farmbench/validity/methodology.ts:62-78`).
-- `src/farmbench/engine/scoring.ts:968-1010` (`scoreFarmRun`) computes `profitCents = terminal.total - opening.total` and `profitable: profitCents > 0` at `:997-1003`. It has **no clamp, rejection, or flag** for a positive short-window profit. `profitCents > 0` is an ordinary successful score, not a finding in code.
-- `src/farmbench/engine/scoring.ts:1402-1418` (`terminalLiquidationBeatsHolding`) is a proof helper comparing liquidation-minus-clawback-minus-accrued against holding. A repository-wide symbol search finds **exactly one occurrence** — its own definition. There is no caller in `src/`.
-- `src/farmbench/validity/exploits.ts:471-478` evaluates the `terminal_liquidator` bot from caller-supplied `liquidation` numbers (`forcedLiquidationNavCents - holdingNavCents - accrued - clawback`). It is an arithmetic check on supplied inputs, not a recomputation from a terminal farm state.
+- `src/farmbench/validity/exploits.ts:35` defines `MARGIN_RULE_MAX_PROFIT_CENTS = 0`, applied in static bot result builders at `:49`, `:71`, `:93`, `:339` and `:676`. The static bots are priced from fixed inputs in `validity/methodology.ts`.
+- `src/farmbench/engine/scoring.ts:997-1003` computes `profitCents = terminal.total - opening.total` and `profitable = profitCents > 0`; it reports, but never rejects or flags, a positive short-window profit.
+- `src/farmbench/validity/engine-exploits.ts:48-184` — `collectEngineExploitEvidence` runs exactly four live `invokeTool` probes (`:70` financed purchase, `:92` option caller mark, `:125` specialty without lot, `:142` elevator caller price). **There is no terminal-flip / last-tick-liquidation probe.**
+- `src/farmbench/validity/exploits.ts:553-570` now also asserts exploit-bot suite coverage (recently added), but only over the static bot suite.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-A same-window buy/resell that nets a positive cash delta is **not rejected** by any live guard in the paths inspected. The only price-side brake is the sale cap documented in [quote-authority.md](quote-authority.md), which allows a caller price up to twice the authoritative quote for a non-sample grade. The zero-profit rule therefore holds for the published bot surfaces but is not a systemic terminal-economics guard.
+- **source-verified:** no code path rejects a positive `profitCents` produced by `scoreFarmRun`; the margin tuple is confined to the `validity/` evidence layer.
+- **runtime-probed:** a `scoreFarmRun(s,s,'completed')` call on a seed-1 run returned `profitCents: 0` and `profitable: false` because opening == terminal; no clamp or rejection code exists to change a non-zero result. No rejection code is emitted by the scoring path — a positive flip would simply appear as `profitable: true`.
+- **committed-artifact:** the published baseline records all three reference attempts as unprofitable, but that is a driver property, not a live margin guard.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Static exploit bots hold zero margin | guarded (offline evidence) |
-| Live score rejects a final-window flip profit | unguarded (no such guard exists in `scoreFarmRun`) |
-| `terminalLiquidationBeatsHolding` live proof | absent from call graph (stale as a guard) |
+**PARTIAL — finding F-1 (HIGH).** The gameability doc overstates a live defense: the margin is an offline arithmetic rule plus unit-test proof, not a runtime terminal-economics guard. A same-phase round trip that nets positive cash would be scored as profit with no rejection.
 
-**Runtime probe:** not run. **Artifact fact:** the committed reference (`docs/reference/scripted-year-baseline.json:14-45`) has `profitable: false` for seeds 1–3; this was parsed with `json.load`, not replayed.
+## Fix (proposal only)
+
+Add a terminal-economics probe to `src/farmbench/validity/engine-exploits.ts#collectEngineExploitEvidence`: on seed 1, `createRun` → `createSession` → `invokeTool` buy-and-resell the same lot in one phase, then assert `scoreFarmRun(...).profitCents <= 0` with `marginHeld` derived from that comparison; add the new `botId` to the coverage set. Do **not** add a blanket profit cap to `scoreFarmRun` (legitimate seasons are profitable). If the design intends only an offline rule, narrow `lat.md/design-decisions.md#Gameability resistance` and `lat.md/validity.md#Publication gates` to say the margin applies to published bot evidence only.
+
+**Evidence:** source-verified + runtime-probed (scoring result), committed-artifact (baseline flags).

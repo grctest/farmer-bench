@@ -1,10 +1,20 @@
-# Species-chore steward farmer — agent-readiness audit (v6)
+# species-chore steward farmer — agent-readiness audit (v6, re-run)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional** (six paid chores, registration, alerts and a live Night pass exist and mutate persisted state; two seams are partially dead/truncated). Economic viability is **not verifiable** by this source-only audit — no fixed-seed 365-day run was performed, and egg collection books accrued units rather than minting inventory.
+Overall verdict: **Partially functional**. Technical support is **partially functional (six paid chores, free registration, alerts and a live Night pass mutate persisted state; two seams are dead/truncated)**. Economic viability is **Not verifiable by a source-only audit — no fixed-seed 365-day run was performed, and egg collection books accrued units rather than minting inventory**.
 
-Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
 
-Scope: the narrow chore-steward tech tree only — poultry, small-ruminant and guardian-dog chores and their live consumers. Home life, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
+
+## Persona
+An agent running a full 365-day season through the public tool surface: register each eligible herd, perform every chore on its interval, track litter/egg/care effects, and answer due-work alerts. It does not diagnose disease, formulate rations, or market.
+
+## Scope
+Species chores and their live consumers only (poultry, small-ruminant, guardian-dog chores). Home life, succession, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
 
 ## Stage documents
 | Stage | File | Technical verdict |
@@ -18,16 +28,19 @@ Scope: the narrow chore-steward tech tree only — poultry, small-ruminant and g
 | 7 Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
 ## Supporting documents
-- findings-and-fixes.md — ranked findings with exact fixes and positive/negative regression scenarios.
-- verification.md — evidence classes, symbol-location audit, gates, and probe limitations.
+- `findings-and-fixes.md` — ranked findings, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
+- `verification.md` — evidence classes, symbol-location audit, gate coverage, and probe limitations.
 
 ## Key symbol index (current owners)
 | Symbol | Current location |
 |---|---|
-| `SPECIES_CHORES`, `performSpeciesChore`, `speciesChoreAlerts`, `registerSpeciesDetail`, `advanceSpeciesChoresNight`, `guardianWalkReduction`, `withoutGuardianWalkStamp` | `src/farmbench/engine/species-husbandry.ts` |
-| `CARE_TASK_SPECS`, `careStatus`, `herdIsNeglected`, `recordCareTask` | `src/farmbench/engine/care.ts` |
-| `registerPredation`, `predationRisk`, `assignedGuardianReduction`, `assignGuardian`, `installPredatorControl`, `advancePredationNight`, `predationAlerts`, `predationRiskView` | `src/farmbench/engine/predation.ts` |
-| `runNightDomainPasses`, `createLaborSystem` | `src/farmbench/engine/labor-system.ts` |
-| `speciesHusbandryToolEntries`, `predationToolEntries` | `src/farmbench/tools/registry/*.ts` |
+| `SPECIES_CHORES / registerSpeciesDetail / performSpeciesChore / speciesChoreAlerts / advanceSpeciesChoresNight / guardianWalkReduction / withoutGuardianWalkStamp` | `src/farmbench/engine/species-husbandry.ts (:100, :513, :177, :450, :535, :387, :436)` |
+| `CARE_TASK_SPECS / careStatus / herdIsNeglected / recordCareTask` | `src/farmbench/engine/care.ts` |
+| `registerPredation / predationRisk / assignedGuardianReduction / assignGuardian / installPredatorControl / advancePredationNight / predationAlerts / predationRiskView` | `src/farmbench/engine/predation.ts (:268, :399-401, :300, :440)` |
+| `runNightDomainPasses / createLaborSystem` | `src/farmbench/engine/labor-system.ts (:701 calls advanceSpeciesChoresNight)` |
+| `speciesHusbandryToolEntries / predationToolEntries` | `src/farmbench/tools/registry/species-husbandry.ts:17 / predation.ts:23` |
 | `livestockToolEntries` | `src/farmbench/tools/livestock/livestock.ts` |
-| `livestockNavValueCents` | `src/farmbench/engine/zone-observability.ts` (imported by `scoring.ts`) |
+| `livestockNavValueCents` | `src/farmbench/engine/zone-observability.ts:305 (imported scoring.ts:63, used :446)` |
+
+## Re-run summary
+Findings carried forward (all re-verified source-verified): 6. Now-fixed/resolved: see `findings-and-fixes.md`. Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).

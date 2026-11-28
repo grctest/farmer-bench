@@ -1,39 +1,40 @@
-# Stage 01 — Identity, catalog and discovery (Lime-capable spreader)
+# Stage 1: Identity, catalog and discovery
 
-**Verdict:** Fully functional (source-verified)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `lime_capable_spreader` (Lime-capable spreader). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-`parseEquipmentCatalog` validates the single row, rejects duplicate ids and orphan implements, and `machineryToolEntries` publishes the catalog through `get_machinery_status`. All prompt literals were checked against the shipped JSON and match exactly.
-
-
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | Pass | source-verified |
+| Effective | Pass | source-verified |
+| Observable/recoverable | Pass | source-verified |
+| Settled/durable | n/a | source-verified |
+| Repeatable/economical | n/a | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Exposed | source-verified | catalog/equipment.ts#parseEquipmentCatalog (177-210); tools/registry/machinery.ts#machineryToolEntries (690) | One catalog entry; no duplicate ID; `parseEquipmentCatalog` throws on duplicate IDs (185-187) and on orphan implements (248-266). | Pass |
-| Reachable | source-verified | tools/registry.ts#providerVisibleTools (736); #availableToolsForState (714) | Non-placeholder tool visible to providers; no active-domain gate on machinery tools. | Pass |
-| Executed | source-verified | catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS (8-30) | All catalog literals and capabilities match the prompt exactly; operation is a real enum member. | Pass |
-| Effective / Settled | source-verified | tools/registry/machinery.ts#get_machinery_status (694-858) | Status tool publishes `equipmentCatalog` with id/name/kind/tier/lead/prices/capabilities/cropScope. | Pass |
-| Observable / repeatable | source-verified | tools/registry.ts#TOOL_BY_NAME (633-640) | Registry asserts unique tool names at construction; no shadow registration. | Pass |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `lime_capable_spreader` ('Lime-capable spreader'), spreader / T1, 75 hp, 12.2 m, (catalog publishes no ac/h), capabilities `fertilize`, crop scope (no crop scope published); prices 2,400,000¢ / 1,260,000¢ / 54,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
+- Catalog: `src/farmbench/catalog/data/equipment.json` has exactly one `id: lime_capable_spreader` row (`Lime-capable spreader`, kind `spreader`, T1, 75 hp required, 12.2 m, catalog rate null (rate set by lime tool), capabilities [fertilize], crop_scope [] (none published), purchase 2,400,000¢, used 1,260,000¢, lease 54,000¢/month, lead 7 days).
+- Loader: `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (line 177) validates the row; `EQUIPMENT_OPERATIONS` (line 8) contains every cited operation.
+- Registration: `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (line 702) publishes the machinery tools provider-visible; `providerVisibleTools` filters placeholders (registry.ts:736-738) and `exportToolSchemas` publishes the closed schema (registry.ts:802-820).
+- No shadow entry: `TOOL_REGISTRY` enforces unique names; `configureToolEntries` is an explicit alias (machinery.ts:128), not a second registration.
 
-## Entity-specific analysis
+## Findings touching this stage
 
-No additional entity-specific deviation from the shared machinery chain was found in current source.
-
-## Findings for this stage
-
-No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

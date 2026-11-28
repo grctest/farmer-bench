@@ -1,46 +1,51 @@
-# Flower cutter — individual-entity readiness audit (index)
+# Entity readiness — `flower_cutter`
+**Overall verdict: Partially functional.** Technical support: the flower enterprise and no-combine fallback are source-verified present, but the advertised `cut_flowers` work-order operation and the prompt's worker-skill/calibration-grade seams are not implemented. Economic viability: not evidenced by a per-entity fixed-seed path.
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Audit frame (declared, not executed)
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Scope guardrails
 
-- **Entity:** `flower_cutter`, the crew-operable flower-cutting implement (catalog display name **"Flower cutting bar and bunching wagon"**).
-- **Persona:** an agent playing one 365-day season whose goal includes owning/hiring the cutter, cutting `cut_flowers`/`sunflower_flowers` at the flowering window, holding bunches and keeping/selling the implement.
-- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening fleet (no `flower_cutter` pre-owned); **horizon:** 365 days / 1,460 ticks.
-- **Authorization:** no dispatcher probe, `bun test`, full check chain, or live model provider was run. Claims are **source-verified** or **committed-artifact**; none are runtime-probed.
+Only the flower cutter and systems it directly depends on (tractor, cutting crew, work order, flower field, cooler, florist buyer) are in scope. Grain combines, headers, livestock, bees, orchard, greenhouse and processing are out of scope except as refused substitutes.
 
-## Overall verdict
+## Findings summary
 
-**Partially functional.**
-
-- **Technical support: partially functional (source-verified).** A `flower_cutter` catalog entry **does exist** (the prompt's "no entry" premise is stale), with the exact two-crop scope, 7-day lead and buy/lease triplet. The no-combine fallback is explicitly implemented at activation, including against an acknowledged header mismatch. Crew and per-cut labour are enforced as a booked harvest-crew capacity gate. However, `cut_flowers` is not a schedulable work-order operation or specialty, and there is no `stemCutRate` or flower-specific cut-height calibration.
-- **Economics: not verifiable** source-only.
-
-## Top findings
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| FC-01 | High | `cut_flowers` is in `EQUIPMENT_OPERATIONS` but absent from `WORK_ORDER_OPERATIONS` and `SPECIALTY_FOR_OPERATION`; the advertised operation is not schedulable under its own name (generic `harvest` is the live path). |
-| FC-02 | Medium | Prompt's "no `flower_cutter` entry" premise is stale; actual name, operation list and rate symbols differ from the prompt. |
-| FC-03 | Medium | Per-cut labour is a booked custom-crew capacity gate (`HAND_HARVEST_LABOUR`), not a worker-skill/fatigue/wage-posting path; no `stemCutRate` symbol exists. |
-| FC-04 | Medium | No flower-specific cut-height/blade calibration; generic `mower` 365-day interval only. |
-| FC-05 | Low | Cutter has no on-board tank; diesel is burned by the bound tractor, not debited against the cutter. |
+| FC-01 | High | `cut_flowers` is not a schedulable work-order operation or specialty |
+| FC-02 | Medium | Prompt premise stale: catalog entry exists; names and rates differ |
+| FC-03 | Medium | Crew/per-cut labour is booked custom crew, not worker-skill wage |
+| FC-04 | Medium | No flower-specific cut-height/blade calibration with a live grade consequence |
+| FC-05 | Low | No on-board fuel tank; diesel belongs to the tractor |
+| FC-06 | Medium | Entity economics not evidenced |
+
+## Now-fixed items
+
+The prompt's "no catalog entry / Critical absence" premise is stale and the no-combine fallback is verified present; see `findings-and-fixes.md`.
 
 ## Stage index
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1 Identity, catalog, discovery | `stage-1-identity-catalog.md` | Functional (premise stale) |
-| 2 Acquisition, lead, used condition | `stage-2-acquisition.md` | Functional |
-| 3 Crop scope / no-combine fallback | `stage-3-crop-scope-no-combine-fallback.md` | Functional at activation; op gap |
-| 4 Crew operability and per-cut labour | `stage-4-crew-and-per-cut-labour.md` | Partially functional |
-| 5 Best/worst field conditions | `stage-5-field-conditions.md` | Functional |
-| 6 Settings and calibration | `stage-6-settings-calibration.md` | Partially functional |
-| 7 Operation, capacity, buffers, refuel | `stage-7-operation-capacity-refuel.md` | Functional |
-| 8 Wear, service, breakdown | `stage-8-wear-service-breakdown.md` | Functional |
-| 9 Repair and parts | `stage-9-repair-parts.md` | Functional |
-| 10 Winter lay-up and cold start | `stage-10-layup-cold-start.md` | Functional |
-| 11 Crop and enterprise interaction | `stage-11-crop-enterprise-interaction.md` | Functional |
-| 12 Resale, auction, NAV | `stage-12-resale-auction-nav.md` | Functional |
-| 13 Failure modes and recovery | `stage-13-failure-recovery.md` | Partially functional |
-| 14 Profit, invariants, repeatability | `stage-14-profit-invariants-repeatability.md` | Not verifiable (economics) |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Identity, catalog and discovery](stage-1-identity-catalog.md) | Partially functional | FC-02 |
+| 2 | [Acquisition: cash, lease, lead time and used condition](stage-2-acquisition.md) | Functionally supported in source | none |
+| 3 | [Crop scope and the no-combine-fallback rule](stage-3-crop-scope-no-combine-fallback.md) | Partially functional | FC-01 |
+| 4 | [Crew operability, qualification and per-cut labour](stage-4-crew-and-per-cut-labour.md) | Partially functional | FC-03 |
+| 5 | [Best and worst field conditions](stage-5-field-conditions.md) | Functionally supported in source | none |
+| 6 | [Settings and calibration](stage-6-settings-calibration.md) | Partially functional | FC-04 |
+| 7 | [Operation, capacity, buffers and refuel](stage-7-operation-capacity-refuel.md) | Partially functional | FC-05 |
+| 8 | [Wear, service and breakdown](stage-8-wear-service-breakdown.md) | Functionally supported in source | none |
+| 9 | [Repair and parts](stage-9-repair-parts.md) | Functionally supported in source | none |
+| 10 | [Winter lay-up and cold start](stage-10-layup-cold-start.md) | Functionally supported in source | none |
+| 11 | [Interaction with the crop and enterprise served](stage-11-crop-enterprise-interaction.md) | Functionally supported in source | none |
+| 12 | [Resale, auction and NAV](stage-12-resale-auction-nav.md) | Functionally supported in source | none |
+| 13 | [Failure modes and recovery](stage-13-failure-recovery.md) | Functionally supported in source | none |
+| 14 | [Profit, invariants and repeatability](stage-14-profit-invariants-repeatability.md) | Partially functional | FC-06 |
 
-`verification.md` records every cited symbol's status and evidence class.
+## Artifacts
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

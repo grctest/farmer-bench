@@ -2,46 +2,37 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-`plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and `companionId`/`companion_id`: one active companion per field, engine-priced seed, initial forage and rejection of an existing active companion.
+`plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and closed `companionId`/`companion_id` (`clover`, `vetch`, `cereal_rye`); one active companion per field, engine-priced seed, initial forage, rejection when a prior companion is active.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry / phase | Single `plant_intercrop` entry, order 151, domain `field_work`, phase `M/A/E` | source-verified |
-| Schema / aliases | `stringArgAny(input,'fieldId','field_id')`, `stringArgAny(input,'companionId','companion_id')` | source-verified |
-| Closed id set | `isIntercropId` over `INTERCROP_PROFILES`; current profiles are clover, vetch, cereal_rye, oats_nurse, cover_mix | source-verified |
-| Dispatcher validation | Unknown id → `UNKNOWN_PRODUCT` before engine call; night mutation lock via `invokeToolCore` | source-verified |
-| Engine mutation | `plantIntercrop` posts seed debit/cash credit via `pay`, sets `field.intercrop` and adds `profile.forageKgHa` | source-verified |
-| Re-pricing | `costCents = max(1, round(field.acres * profile.seedCostCentsPerAcre))`; no caller cost argument | source-verified |
-| Guard paths | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `PRECONDITION_FAILED` for active companion, `INSUFFICIENT_FUNDS` | source-verified |
-| Persisted state / invariant | `field.intercrop` is a bounded state seam checked by the invariant hub | source-verified |
-| Ledger / NAV | One ledger entry per plant; cash recomputed from `accountBalanceCents` | source-verified |
-| Observation | New companion visible through `get_intercrop_status` and field status | source-verified |
+| Exposed | Single `plant_intercrop` entry, order 151, phase `M/A/E`, domain `field_work` | source-verified |
+| Reachable | No hidden prerequisite; active `field_work` domain | source-verified |
+| Executed | Direct mutation via `plantIntercrop`, not a work order | source-verified |
+| Effective | Seeds cost from `INTERCROP_PROFILES[companionId]`, one active companion guard, initial `forageKgHa` | source-verified |
+| Observable | Companion appears in `get_intercrop_status` and observation projection | source-verified |
+| Settled | Seed cost posts through the handler's cash/ledger path | source-verified |
+| Repeatable | Second companion on same field refused until prior terminated | source-verified |
 
 ## Positive path
 
-An affordable, valid id on a bare or terminated field posts one seed debit and creates standing forage with no work order.
+An agent plants clover on a bare field: seed cost is engine-priced, initial forage is set, and the field reports one active companion.
 
 ## Negative / guard path
 
-An active, unterminated companion returns `PRECONDITION_FAILED` with state unchanged; an unknown id returns `UNKNOWN_PRODUCT`. The companion set is a **superset** of the prompt's three ids (adds `oats_nurse`, `cover_mix`), which does not block the persona.
+Unknown field/companion returns a specific code with unchanged state; a still-active prior companion is refused. No caller-supplied credit or forage value is accepted (values are state/profile-derived).
 
 ## Exact source citations
 
 - src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 151)
-- src/farmbench/engine/intercropping.ts#plantIntercrop#INTERCROP_PROFILES#isIntercropId#pay
-- src/farmbench/engine/ledger.ts#postLedgerEntry#accountBalanceCents
-- src/farmbench/engine/state/field-state.ts#IntercropState
+- src/farmbench/engine/intercropping.ts#plantIntercrop#INTERCROP_PROFILES
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None at this stage; the registration and mutation are live.
+**source-verified** throughout; no **runtime-probed** claim.

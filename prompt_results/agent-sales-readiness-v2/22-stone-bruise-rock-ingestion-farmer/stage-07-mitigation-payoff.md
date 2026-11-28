@@ -1,24 +1,27 @@
-# Stage 7: Mitigation payoff
+# Stage — Mitigation payoff
 
-**Auditor question.** Under --seed 1, compare a stony uncaught-rock year with a clean year; cash must differ.
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-The agent should be able to engage a rock trap and avoid the bill; otherwise mitigation is unavailable.
+Does a stony uncaught-rock year differ in cash from a clean year under `--seed 1`?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`crop-completion.ts:1899-1902` reads `effectData.rockTrapEngaged`, the `rockTrapEngaged` argument or `harvestMachine.rockTrap.engaged`. A `src/`-wide search finds `rockTrap` only in `engine/state/land-state.ts:82`, invariants and this read — **no public tool or work-order writer sets it**. The only reachable mitigation is choosing a low-stone field, which is observable (`observe-views.ts:1692-1702`).
+`src/farmbench/engine/harvest.ts:414`; `crop-completion.ts:1899`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Pure-helper probe shows the trap would zero the bill, but the trap cannot be set through the dispatcher; no seed-1 counterfactual was executed for this lens.
+## Verified result
 
-## Verdict
+FAIL for mitigation — `effectData.rockTrapEngaged` and a `rockTrapEngaged` work-order param exist, but no public tool writes them and `rockTrap.engaged` has no assignment anywhere in `src/`; the agent cannot choose mitigation.
 
-**PARTIAL — clean-vs-stony field choice is reachable, but the named trap mitigation is a dead lever.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01)
 
-Add a `configure_machine`/work-order `rockTrapEngaged` argument that persists to `machine.rockTrap`, expose it in observation, and add a seeded trap-on/trap-off cash counterfactual.
+## Fix pointer
 
+Expose trap engagement through `configure_machine` or a harvest work-order effect argument and surface it in observation.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

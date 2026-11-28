@@ -1,11 +1,13 @@
 # Stage 1 — Orientation (drought-heat at bloom)
 
-**Intent.** Before committing hives the agent must see the climate regime, drought state and heat forecasts (`lat.md/weather.md#Climate regimes`, `#Work windows`; `lat.md/events-markets.md#Events`).
+**Intent.** Before committing hives the agent must see climate regime, drought state and heat forecasts (`lat.md/weather.md#Climate regimes`, `lat.md/events-markets.md#Events`).
 
-**Source-verified caller chain.** `get_apiary_quality` → `tools/registry/foundation.ts#apiaryQuality:563` returns per-colony grade, health, population, honeyKg, miteLevel, queenStatus, feed ETA, withdrawal, placement, winterRisk and `forageDearthTicks`. `get_field_status` is registered at `tools/registry/observability.ts:435`; forecast/field/climate are built by `engine/observe.ts#buildObservation:2280`. The weather slice (`observe.ts:1905-1939`) publishes daily tMin/tMax/precip/RH, `smokeIndex`, `workWindow` statuses, `heatDome {armed, hotDayStreak, triggerTempC, requiredHotDays}` and `climate {regime, enabledExtremePack}`. `observe-alerts.ts:1041-1051` publishes a flowering-heat alert with projected flowering day and `enablingTool: 'get_field_status'`; `validateRegisteredToolReference` (`:425`) validates it, and `get_field_status` is registered — the older "unregistered tool" claim is stale.
+**Source-verified chain [S].** `get_apiary_quality` (`foundation.ts#apiaryQuality:609-663`) is registered and reports grade, health, population, `miteLevel`, `winterRisk`, `forageDearthTicks`, `placement`. `get_field_status` is a registered tool; observation carries regime/climate/heat-dome and drought-forage views (`observe.ts:1905-1939`, `observe-alerts.ts:1041-1051`) with `enablingTool` hints. `workWindowForDay` is auto-enabled by the climate system (`weather.ts:1081`).
 
-**Gap (Medium).** `get_apiary_quality` does not expose drought severity, smoke taint, siting hazard or `varroaSeasonFactor`; those live only in the `ApiaryObservation` slice (`observe.ts#ApiaryObservation:948`) reached through `get_observation`. An agent that orients only with `get_apiary_quality` cannot see drought/heat risk on the hive. **Fix:** add `smokeTaintPct`, `sitingHazardFactor`, `droughtSeverity` and `varroaSeasonFactor` to `apiaryQuality`'s returned row.
+**Runtime probe [R].** Seed 1 year 1 draws `neutral` with the shipped catalog, `drought` via the no-catalog fallback (`weather.ts:856`) — the regime the agent sees depends on catalog availability (F34-03).
 
-**Runtime probe (pure functions).** Seed-1 climate-regime draw `uniform('1','weather',0,'climate-regime',0)=0.0715`; the no-catalog fallback maps this to `drought`, while the shipped catalog (neutral 0.50 first, `regimes.json:10,25`) maps it to `neutral` — a fallback/authority divergence worth flagging in stage 2.
+**Findings.**
+- **Medium (F34-06) [S]** — `get_apiary_quality` omits drought severity, smoke taint, siting hazard and varroa season that `ApiaryObservation` (`observe.ts:948`) exposes; the agent cannot read the drought/heat hive state from the primary quality tool. **Fix:** add the four fields to the quality row.
+- **Low (F34-07) [S]** — food-safety observation honey view (`observe.ts:543-557`) reads stale `moisturePct`/`floralPurityPct`, so it reports default 18 %/90 % instead of persisted `honey*` values. **Fix:** read persisted field names.
 
-**Verdict:** perception exists and is registered, but is split across two read tools; no blocker.
+**Resolved (verified, no longer a finding):** regime/heat-dome observations are registered and reachable before loss.

@@ -1,38 +1,17 @@
-# Stage 1 — Identity, catalog and acquisition — Row-crop tractor (150 hp) (`row_crop_tractor_150`)
+# Stage 1 — Identity, catalog and acquisition — Row-crop tractor (150 hp)
 
-Gate classification: **Fully functional (Exposed/Reachable/Executed/Effective)**.
+Gate classification: **Fully functional**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: catalog row row_crop_tractor_150 — T2, 150 hp, 14 L/h, 250 L, transport_machine | `catalog/data/equipment.json` |
-| source-verified: catalog load and operation union | `catalog/equipment.ts#parseEquipmentCatalog:177, #EQUIPMENT_OPERATIONS:8` |
-| source-verified: machine validation at catalog load | `catalog/equipment.ts#validateMachine:213` |
-| source-verified: status tool | `tools/registry/machinery.ts#machineryToolEntries:694 (get_machinery_status)` |
-| source-verified: acquisition/lease/sale helpers | `engine/equipment-acquisition.ts#buyMachine:53, #leaseMachineCostCents:107, #sellMachine:83` |
-| source-verified: starting fleet: condition 55 / 5,800 h / 3,800,000¢ resale | `catalog/data/equipment.json#starting_fleet` |
+| source-verified: T2/150 hp/14 L per h/250 L/7-day lead/`transport_machine`; 7M/3.675M/157.5k | `catalog/data/equipment.json` |
+| source-verified: catalog load, operations union, validation | `catalog/equipment.ts#parseEquipmentCatalog:177`, `#EQUIPMENT_OPERATIONS:8`, `#validateMachine:213` |
+| source-verified: status tool, T2 certification gate | `tools/registry/machinery.ts:694`; `engine/equipment-acquisition.ts#machineTierAllowedFor:38-50` |
+| source-verified: used mint 58/2,000 h, delivery stamp | `tools/registry/machinery.ts:938,1204-1205` |
+| source-verified: starting fleet condition 55/5,800 h/3,800,000¢ | `catalog/data/equipment.json#starting_fleet` |
 
-## Full implementation trace
+## Trace
 
-**Public tool/action.** `buy_machine` (machine tool entry `tools/registry/machinery.ts#machineryToolEntries:864`), `get_machinery_status` (:694), `sell_machine` (:1493). Catalog authority is `catalog/data/equipment.json` row `row_crop_tractor_150` — `Row-crop tractor (150 hp)`, `T2`, `150 hp`, 14 L/h, 250 L tank, capabilities `transport_machine`; starting fleet: condition 55 / 5,800 h / 3,800,000¢ resale.
-
-**Schema/registration.** One entry per name asserted by `TOOL_REGISTRY`; provider-visible via `registry.ts#providerVisibleTools:736` / `#exportToolSchemas:802`; closed generated schemas plus declared aliases. No placeholder entry.
-
-**Availability.** `registry.ts#availableToolsForState:714` filters by phase/domain; machine tools are `M/A/E`, status `*`. Tier access is state-derived through `machineTierAllowedFor` (`equipment-acquisition.ts:38`); cash and delivered-state gates are handler-side.
-
-**Handler → engine mutation.** `buy_machine` resolves the catalog row, charges new 7,000,000¢ / used 3,675,000¢ / lease 157,500¢ per month from state, stamps `availableYearIndex`/`availableDay` from the published 7-day-day lead (`machinery.ts#dayOrdinal:545`), and mints a used unit at `USED_MACHINE_CONDITION` 58 and 2,000 h (`machinery.ts:1192`) with resale via `realisticResaleValueCents` (`machinery.ts:1197`). `buyMachine` (`equipment-acquisition.ts:53`) adds the asset and records purchase basis; ledger posting recomputes cash once.
-
-**Scheduler/Night.** Delivery is gated by `machineDelivered` (`machinery.ts:567`); expired leases are repossessed at Night by `repossessExpiredLeases` (`machinery-system.ts`).
-
-**Persisted state/invariants.** Machine condition, engine hours, full-condition value basis, resale, tank and delivered stamp persist; `invariants-foundation.ts` bounds condition and tank fields.
-
-**Observation/alert.** `get_machinery_status` publishes condition, hours, cold-start risk (`machinery.ts:800-804` uses `coldStartFailureRisk(machine.winterDiesel === true, freezing)`, matching the Night roll) and delivery/lease stamps.
-
-**Ledger/NAV/settlement.** Acquisition posts equipment↔cash once; NAV reads `resaleValueCents` via `scoreFarmRun`; a used unit is minted at the engine sale-quote basis so NAV cannot be inflated at purchase.
-
-## Conclusion
-
-Catalog identity, all three prices, the 7-day-day lead and the used mint are state-derived and live. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+`buy_machine`/`get_machinery_status`/`sell_machine` are single provider-visible entries (`tools/registry/machinery.ts#machineryToolEntries`). One registry row is authoritative; T2 requires saved `equipment_training` (or `operatorQualifiedTiers`), checked from state, never a caller argument. `buyMachine` adds the asset and records basis; the handler charges 7,000,000¢/3,675,000¢/157,500¢ from the catalog, stamps a 7-day delivery, and mints used at condition 58 / 2,000 h. Cash and NAV post once; delivery is gated by `machineDelivered` and late leases repossessed at Night. Status publishes condition/hours and cold-start risk. Evidence class: **source-verified**; no dispatcher probe.

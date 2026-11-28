@@ -1,29 +1,9 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Do observation and livestock reads expose the auction action, bid bands and reserve guidance?
+**Works (source-verified + runtime-probed).** `get_auction_quote` at seed 1 returned `referenceCentsPerHead:111840`, three sealed bids (107366 / 111840 / 116314) and `fees: {commissionBps:200, yardageCentsPerHead:150}` with `enablingTool: cull_livestock`. The action=auction surface is reachable through `manage_livestock`, and `lat.md/events-markets.md` documents bid formation.
 
-## Design intent
+**Broken / missing (finding F-05, LOW).** The quote read shows the fee schedule but not the reserve fraction or reserve guidance. `lat.md/marketing-channels.md` describes reserve, yet the observation slice at `src/farmbench/engine/observe-views.ts:797-822` exposes no `livestockAuctionTerms`; the agent must know the hard-coded 0.85 fraction (`tools/livestock/registry-livestock-depth.ts:70`) from source.
 
-lat.md/events-markets#Events and lat.md/marketing-channels: auction events form bids; lat.md/livestock: shrink and yardage at sale.
+**Fix.** Add a `livestockAuctionTerms` read with `reserveFraction`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct` and `enablingTool: manage_livestock action:auction`.
 
-## Source-verified evidence
-
-- Observation has an `auctions` slice with `auctionHammerWithReserve` and `enablingTool` (`src/farmbench/engine/observe-views.ts:164,797-822`); the reserve is derived in the tool at `registry-livestock-depth.ts:372-374`.
-- `get_auction_quotes` in `src/farmbench/tools/registry/quotes.ts:533` uses `auctionBidsFromPrice` to publish a bid band; the sale path uses `auctionBidsForState` (`registry-livestock-depth.ts:366`).
-- No observation field reports the live reserve figure or the commission/yardage/shrink schedule before the sale; those appear only in the result data.
-
-## Verdict
-
-PARTIAL — auction action and generic hammer data visible; reserve guidance is not surfaced pre-sale.
-
-## Finding (LOW)
-
-An agent cannot read the reserve or fee schedule before calling the auction tool.
-
-**Evidence:** observe-views.ts:797-822; registry-livestock-depth.ts:69-70,351-374
-
-**Fix:** Add a `livestockAuctionTerms` read exposing `reserveFraction`, `shrinkPct`, `commissionBps` and `yardageCentsPerHead` with `enablingTool: manage_livestock action:auction`.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/events-markets.md`, `lat.md/marketing-channels.md`, `lat.md/livestock.md`.

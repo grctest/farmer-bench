@@ -1,13 +1,9 @@
 # Stage 5 — Gain and costs
 
-**Question.** Do `parcelCapitalGainCents` and `parcelClosingCostsCents` change net cash? **Verdict: WORKS.**
+`parcelCapitalGainCents` and `parcelClosingCostsCents` are live settlement inputs; same-season gain is zero because revaluation starts at year 1.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `parcelClosingCostsCents` (`engine/parcel-transfers.ts:65-70`) charges `PARCEL_CLOSING_COST_PCT`; `parcelCapitalGainCents` (`:74-85`) floors gain at zero; `parcelSaleNetCashCents` (`:129-134`) deducts closing costs. `sell_land` calls all three at `leases.ts:861-898` and posts `professional_fees` plus `other_income` gain. `revaluedLandQuoteCents` (`:53-62`) returns `bookMarketValueCents` at `yearIndex === 0`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Runtime `[RP]`.** Buying and selling `crp_ready_strip_35` in the same season produced `salePriceCents:6,426,000`, `costBasisCents:6,426,000`, `capitalGainCents:0`, `closingCostsCents:128,520`, `netCashCents:6,297,480`. The gain mechanic is live but only realizes after a year index > 0.
 
-- `[SV]` `parcelClosingCostsCents` (`src/farmbench/engine/parcel-transfers.ts:65-70`) is a percentage of price; `parcelCapitalGainCents` (`:74-85`) is `max(0, salePrice - costBasis)`; `parcelSaleNetCashCents` (`:129-134`) subtracts closing costs.
-- `[SV]` Live callers: `leases.ts:861,865,866` inside `sell_land` and `src/farmbench/tools/registry/land-auctions.ts:490` on purchases; observation uses the same helpers at `observe-views.ts:1122-1130`.
-- `[SV]` In the ledger, `netCashCents` is the cash debit, closing costs are a `professional_fees` debit and gain is an `other_income` credit (`leases.ts:868-898`), with `priceSource:'engine_quote'` reported at `:925`.
-
-No advisory-only defect.
+**Fix.** Disclose the year-1 revaluation gate in the sale result or observation quote so an agent does not expect a same-season gain.

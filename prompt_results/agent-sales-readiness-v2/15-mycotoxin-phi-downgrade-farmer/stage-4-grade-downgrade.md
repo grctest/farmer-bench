@@ -1,19 +1,9 @@
 # Stage 4 — Grade downgrade
 
-Check: Confirm `GRADE_DISCOUNTS` is applied to the settled price of a downgraded lot.
+Design intent: `GRADE_DISCOUNTS` must be applied to the settled price of a downgraded lot.
 
-## What works
+Current source: the canonical table is `engine/grade-discounts.ts:21-65` with `sample: 0.15` (`:45`); `market-sale-paths.ts:128-129` re-exports it. `qualityAdjustedPriceCents` (`:158-166`) computes `price × (1 - rate)` and is called by `settledLotPriceCents` at `:215-218`; the payable price is the graded quote (`:271-284`). The downgrade gate is `effectiveGradeForLot` (`drying.ts:803-831`), used by `spotQuoteForLot` (`markets.ts:742`) and `sell_spot` (`markets-tool-sell-spot.ts:513-553`).
 
-Yes. `GRADE_DISCOUNTS` (`grade-discounts.ts:21-65`) is forwarded through `market-sale-paths.ts:128-129`; `qualityAdjustedPriceCents` (`:158-166`) reads it and `settledLotPriceCents` calls it at `:215`. `spotQuoteForLot` (`markets.ts:721-791`) uses that price and `sellSpotLot` pays it (`:857-910`). `sample` = 0.15, `processing` = 0.6, `sprout_damaged` = 0.25 (`grade-discounts.ts:45,44,48`).
+Runtime probe: `GRADE_DISCOUNTS['sample']=0.15`, `qualityAdjustedPriceCents(10000,'sample')=8500`, `gradeMultiplier('sample')=0.85`. [runtime-probed]
 
-## What is broken or missing for an AI agent
-
-Specialty-contract downgrades can end with `_downgraded`, absent from the table and therefore priced at the 5% default (`lat.md/marketing-channels#Specialty contracts`), so some downgrades are worth less than the named sample band. No seed-1 cash delta was measured.
-
-## How to fix
-
-Add every emitted downgrade label to `GRADE_DISCOUNTS` or relabel contaminated lots to `sample`, and assert the settled price delta in a counterfactual test.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works** — a downgraded lot pays less in real cash. [source-verified + runtime-probed]

@@ -1,16 +1,14 @@
-# Stage 7 — Inspection, failure, repair and weather
+# Stage 7 — Inspection, failure, repair and weather (flower cooler)
 
+**Intent.** The cooler runs on live inspection/Night/repair and weather damage ticks; failure blocks work and spoils bunches faster.
 
-**Verdict: Not functional (source-verified).** The infrastructure lifecycle helpers are live for other kinds but cannot reach a cooler.
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| `inspectInfrastructureAsset` / `advanceInfrastructureNight` / `repairInfrastructureAsset` live | source-verified | infrastructure-assets.ts:410-461,1394-1496,498-555; automation.ts:382-385 |
-| `applyStructureWeatherDamage` / `protectAssetsFromFlood` live | source-verified | infrastructure-assets.ts:751-866,1070-1135; events.ts:611 |
-| No cooler asset to inspect/damage/repair | source-verified | stage 1 evidence |
+| Lifecycle helpers | `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset`, `clearLinkedStorageFailure` are live for registered kinds | Pass generically |
+| Cooler applicability | no `flower_cooler` kind, so none of these touch a cooler | Fail (F-C1/F-C5) |
+| Weather | `applyStructureWeatherDamage`/`applyFloodAssetExposure` reach structures/registered assets; no cooler asset to damage | Fail (F-C5) |
+| Failure consequences | `failedInfrastructureKinds`/`infrastructureBlocksField` have no cooler kind; spoilage factor is bin/silo only | Fail (F-C5) |
 
-## Trace
+**Evidence matrix:** lifecycle helpers [source-verified Pass generic]; no cooler kind [source-verified F-C1]; weather/spoilage scope [source-verified F-C5].
 
-Because no `flower_cooler` kind or structure exists, there is no asset for the inspection clock, Night failure, `clearLinkedStorageFailure`, `INFRASTRUCTURE_SERVICE_DERATES`, `failedInfrastructureKinds` or weather damage to act on. Stored bunches cannot be spoiled faster by a failed cooling asset (`failedStorageSpoilageFactor` is limited to `grain_bin`/`silo`, infrastructure-assets.ts:700-719). **F-C5**.
+**Findings:** F-C1 (Critical), F-C5 (Medium). **Regression:** + (post-fix) damaged cooler blocks work and spoils bunches faster; - rejection non-destructive, repair clears damage only at full condition.

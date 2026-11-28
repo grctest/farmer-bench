@@ -1,40 +1,31 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — solo do-it-yourself farmer
 
-**Question:** Does the solo owner see hours, fatigue, blocked capabilities, payable wall, queue state, resume conditions and next enabling tools without a crew view?
+**Verdict: Fully functional. Evidence: source-verified.**
+
+The solo owner must see hours, fatigue, blocked capabilities, payable wall, queue state, resume conditions and next enabling tools without a crew view.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
-|---|---|---|---|
-| `get_observation` registered, phase `*` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified | Pass |
-| `get_action_capacity` registered | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified | Pass |
-| `get_owner_status` registered | `observeToolEntries` (`name: 'get_owner_status'`) | source-verified | Pass |
-| `get_work_orders` registered | `observeToolEntries` | source-verified | Pass |
-| `get_profit_levers` registered | `tools/registry/profit-levers.ts#profitLeversToolEntries` | source-verified | Pass |
-| Owner wellbeing and blocked capabilities are published | `engine/observe.ts#buildObservation` publishes owner work capability when injury active; `engine/owner-exposure.ts#ownerStatusPayload` | source-verified | Pass |
-| Payable wall / 14-day cash runway published | `lat.md/tools.md#Observations` | source-verified | Pass |
+| Gate | Tool / action | Registration & availability | Engine / observation | Evidence |
+|---|---|---|---|---|
+| Exposed | `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`, `get_profit_levers` | registered across observe/scheduler/labor groups | `engine/observe.ts#buildObservation`, `wellbeing-system.ts#ownerStatusPayload` | source-verified |
+| Owner readout | `get_owner_status` | phase-free | `recoveryDaysRemaining`, `condition`, `blockedCapabilities`, `capacityMultiplier` (`:434–492`) | source-verified (SOLO-02 resolved) |
+| Capacity | `get_action_capacity` | registered | `engine/scheduler/capacity.ts#capacityResourcesForState` from owner hours + serviceable fleet | source-verified |
+| Queue | `get_work_orders` | registered | resume conditions and `autoCancelPausedDays` (`registry/scheduler.ts:1099,1128`) | source-verified |
+| Advice | `crewHint` / opportunities | `engine/profit-opportunities.ts` | may point at `hire_worker` without `optionalAdvice` flag (SOLO-05) | source-verified |
 
 ## Trace
 
-- **Public tools:** the five named reads plus `get_observation({mode:'delta'})` and `get_notices`.
-- **Schema:** read-only; `get_observation` supports cursor/limit and `mode`.
-- **Handler:** engine observation builders; no mutation.
-- **Observation:** owner fatigue/hours, `blockedCapabilities`, work orders with `resumeConditions`, payable wall, opportunities with `tool`/`requires`.
-- **Settlement:** none.
+- **Exposed / reachable:** all orientation tools provider-visible and phase-free; no crew prerequisite.
+- **Executed / effective:** read-only; capacity and owner state derived from persisted truth.
+- **Observable / recoverable:** payable wall, queue and resume conditions published; rejection codes specific.
+- **Settled / durable / repeatable:** no mutation; stable across ticks.
 
 ## What works
-
-A solo agent has a complete read surface for its own constraints. `buildObservation` includes owner capability when an injury is active, so a blocked tool is discoverable rather than a silent rejection. The payable wall and queue state are available without hiring a foreman.
+Owner recovery disclosure is now complete; no hidden fatigue state blocks planning.
 
 ## What is broken or missing
+No orientation-stage finding. `crewHint` optionality (SOLO-05) is a profit-lever issue (stage 7).
 
-The owner capability map is separately owned by `owner-exposure.ts` (`OWNER_CAPABILITY_TOOLS` at line 137), and the dispatcher consumes it through an owner-injury guard (`tools.md#Dispatcher sessions`). If a tool name drifts from that map, a hazardous call can be blocked or wrongly allowed without a test signal. `crewHint` points at `hire_worker`, which is deliberately out of scope for this persona and can mislead an agent that treats it as a prerequisite.
-
-## Fix
-
-Add a `blockedReason`/`enablingTool` to each `blockedCapabilities` entry and label `crewHint` as `optionalAdvice: true` in observation so a no-hire agent can ignore it safely.
-
-## Regression scenarios
-
-- **Positive:** an injured owner observation names the blocked tool and `rest_until_fit` as the enabling tool.
-- **Negative:** a non-injured owner sees no blocked capabilities and a `crewHint` labelled optional.
+## How to fix
+See SOLO-05 (label `crewHint` entries `optionalAdvice: true`).

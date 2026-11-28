@@ -1,9 +1,27 @@
-# Stage 2 — Harness invocation
+# Stage 02: Harness invocation — are the counts actually executed?
 
-Run `--nightly`: are `NIGHTLY_EXAMPLE_COUNT` examples and `NIGHTLY_DRIVER_SAMPLES` driver samples actually executed?
+Audit lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** `scripts/validity-gates.ts#runNightly:145-176` calls `runNightlyHarness({masterSeed, examples: NIGHTLY_EXAMPLE_COUNT, driverSamples: NIGHTLY_DRIVER_SAMPLES, days: 1})` (`:150-155`) and returns exit 1 when `report.blocked`. `runNightlyHarness:250-346` executes `runRandomizedExamples(masterSeed, examples)` (`:263`), `checkEndToEndExample` (`:288`), `runMetamorphicSuite` (`:291`), per-seed exploit suites (`:269-287`) and `runLifecycleDriver` twice per day-granularity driver (`:304-318`) for determinism and band checks. Runtime probe: `bun run validity:gates -- --nightly --master-seed 1 --pretty` → exit 0, `examples:20000`, `driverSampleCount:2`, `driverSamples:20` (2 seeds × 10 day-granularity drivers), `exampleFailures:0`.
+## What works
 
-**What is broken [S].** `runNightly` does **not** pass `requireMinimums: true`, although it passes full counts. `runNightlyHarness:320-323` only sets `belowMinimums` when that flag is true; the doc (`lat.md/validity.md:17`) says "the release nightly gate passes true". If the counts in `runNightly` were lowered (e.g. for a fast CI job), `blocked` would not flip and the script would still exit 0. Also `days: 1` is hard-coded, so `horizonsSampled` is always `[1]` despite the report exposing a horizon field.
+`scripts/validity-gates.ts#runNightly:162-191` parses `--examples`/`--driver-samples` via `countOption`, reads `--require-minimums`, and calls `runNightlyHarness({masterSeed,examples,driverSamples,days:1,requireMinimums})` ([S]). Probe printed `examples:4`, `driverSampleCount:2`, `requireMinimums:true` and a `seedSetHash` in the report ([R], `nightly.json`).
 
-**Fix.** Pass `requireMinimums: true` in `runNightly`, and expose `--days` so a release nightly can sample a full horizon.
+## What is broken or missing for an AI agent
+
+Production defaults are available via `NIGHTLY_EXAMPLE_COUNT`/`NIGHTLY_DRIVER_SAMPLES` but are only used when the CLI flags are omitted ([S]). No release command invokes the harness, so the default run occurs only when an operator manually calls `validity:gates -- --nightly` ([S]).
+
+## How to fix it
+
+Register the nightly command in `RELEASE_COMMANDS` with defaults and persist the emitted counts/hash in `dist/release.json` ([S]).
+
+## Evidence
+
+Probe output fields ([R]); `runNightly` source ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.

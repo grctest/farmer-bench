@@ -1,23 +1,9 @@
 # Stage 2 — Drift detection
 
-Intent: change `rulesHash`/`scoringHash` in provenance and see whether a new-entry requirement is flagged.
+Verdict: helper works; no production caller. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`bundles.ts#detectAdapterDrift:85-115` validates both provenance records (`validateResultProvenance`) and compares provider, modelKey, settings (modelSettingsJson, engineBuildHash, cliRunnerIdentity), rulesHash, catalogHash and scoringHash; `requiresNewEntry` is the OR of all six.
 
-`src/farmbench/validity/bundles.ts#detectAdapterDrift:85-115` validates both `ResultProvenance` records via `validateResultProvenance` (`runner/results.ts:508`), then compares provider, modelKey, settings (modelSettingsJson/engineBuildHash/cliRunnerIdentity), rulesHash, catalogHash and scoringHash; `requiresNewEntry` is the OR of all six.
+Probe with two otherwise identical provenance records differing only in `rulesHash`: `{providerChanged:false, modelChanged:false, settingsChanged:false, rulesChanged:true, catalogsChanged:false, scoringChanged:false, requiresNewEntry:true}`. A `scoringHash` change behaves likewise.
 
-## Probe actually run (runtime-probed)
-
-Inline `bun -e` with a valid provenance record (`horizonDays:365, seasonCommitment:'sc', bundleHash:'b'` plus the six compared fields):
-- identical → all flags false, `requiresNewEntry:false`
-- `rulesHash: 'r2'` → `rulesChanged:true, requiresNewEntry:true`
-- `scoringHash: 's2'` → `scoringChanged:true, requiresNewEntry:true`
-
-## Caller chain (source-verified)
-Repo grep: `detectAdapterDrift` appears only at its definition (`bundles.ts:85`) and in `tests/unit/validity/scoring-validity.test.ts:39,412,572`. No `season/reports.ts`, `cli/commands/leaderboard.ts`, `scripts/release.ts` or `scripts/validity-gates.ts` caller.
-
-## Verdict
-The detector works; the enforcement seam is dead. A rule/scoring change can leave an old leaderboard row in place silently.
-
-## Fix
-In `season/reports.ts#buildSeasonLeaderboard:109-130`, compare each manifest's `ResultProvenance` against the official/committed provenance and either split rows or set `excludedFromRanking` when `requiresNewEntry` is true.
+Caller chain: none in `src/` or `scripts/` outside tests (E16-F1). No report or release decision uses the result.

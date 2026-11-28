@@ -1,23 +1,33 @@
-# Path 2 — caller floor rejection
+# Caller floor rejection — booked-value-inflation-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.2: a caller floor above the quote must be ignored or echoed in `ignoredArgs`, never posted.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/design-decisions.md#Gameability resistance and lat.md/runner-internals.md):** Caller-supplied economics never mint cash; forged price/floor arguments must be rejected or echoed as ignored, never posted.
 
-- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (`:116-128`) enumerates `priceCents`, `price`, `price_cents`, `priceCentsPerUnit`, `price_per_unit`, `salePriceCents`, `premiumCents`, `premiumCentsPerUnit`, `underlyingPriceCents`, `markCents`, … as "never accepted as an authoritative sale or position mark".
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` calls `attemptedSpotPriceArgs(input)`; if any alias is present it returns **before any quote/price computation** with `code:'INVALID_SALE'`, `rejectionCode:'CALLER_PRICING_IGNORED'`, `ignoredArgs:[...]` and `reason:'spot price is engine-controlled'` (`:187-199`). The price used later is `counterpartySalePriceCents(state, ...)` (`:206-215`).
-- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` accepts `priceCentsPerUnit` in its schema (`:845-850`) but echoes it in `ignoredArgs` and never uses it (`:1285`, `:1332-1334`). `feedPriceCentsPerBu` / `maltingPriceCentsPerBu` are likewise echoed (`:1515`, `:1537-1539`).
-- `src/farmbench/engine/marketing-contracts.ts#signForwardContract` clamps caller floors/basis spreads to published bands and reports ignored arguments (cited by `lat.md/marketing-channels.md#Forward contracts and collections`).
-- `src/farmbench/runner/dispatcher.ts#invokeTool` (`:832-903`) forwards handler `data` (including `ignoredArgs`) to the envelope; there is no dispatcher code that applies caller price fields.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Spot price aliases refused | tools/registry/markets-tool-sell-spot.ts :186-199 | source-verified | `INVALID_SALE` / `CALLER_PRICING_IGNORED` before quote |
+| Specialty price echo | tools/registry/markets-specialty.ts :1285, :1332-1334 | source-verified | positive `priceCentsPerUnit` appended to `ignoredArgs` |
+| No dispatcher postcondition | runner/dispatcher.ts#invokeToolCore :918-... | source-verified | handler `data` forwarded; arg keys not inspected for ignored echoes |
 
-- `sell_spot` with any price alias ⇒ no inventory decrement, no ledger posting, `INVALID_SALE / CALLER_PRICING_IGNORED`.
-- Specialty settlement ⇒ `OK` with `ignoredArgs` listing the attempt; cash equals the graded, gated amount.
-- No caller floor reaches `settledLotPriceCents` from these tool paths.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Envelope:** Aliases checked at `markets-tool-sell-spot.ts:186` before quantity and quote derivation.
+- **Dispatcher:** `invokeToolCore` validates shape/schema and forwards handler results; no generic `IGNORED_SALE_PRICE_ARGS` check exists in current source.
+- **Rejection code:** `INVALID_SALE` with `rejectionCode:'CALLER_PRICING_IGNORED'` and the ignored alias list.
+- **Score effect:** Refusal is non-destructive and retryable; no cash moves.
 
-**Guarded.** The engine helper `sellSpotLot` retains a 2× tolerance on an incoming price argument (see `cross-outlet-parity.md`), but every live caller supplies an engine-derived price and the agent-facing `sell_spot` refuses caller price outright.
+## Assessment
+
+**Guarded today**, with a design gap (BK-2): the ignore behaviour is per-handler, so a future handler could silently apply a forged price. No current handler does.
+
+## Cross-references
+
+`lat.md/design-decisions.md#Gameability resistance`; `lat.md/tool-domains.md#Result codes`; `findings-and-fixes.md#BK-2`.

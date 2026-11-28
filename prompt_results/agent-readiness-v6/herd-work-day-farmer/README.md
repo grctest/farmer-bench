@@ -1,27 +1,27 @@
-# Herd-work-day farmer — agentic readiness audit (v6)
+# Herd-work-day farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** The mustered-session loop is live: booking charges and records a session, weigh uses a seeded reading, drench ignores caller-forged FEC in favor of a diagnostic-derived value, and the vaccine fridge warms without power at Night. No full-season probe was run, so profitability and second-cycle behavior remain unverified.
+**Partially functional.** Weigh, hoof-trim, drench and fridge-warming mechanics are live with owner-only Night callers and species-specific weight baselines. Booking still creates only a muster record (no scheduler work order), caller skill is echoed only on rejection, and drench withdrawal ticks remain a hard-coded constant.
 
-- **Technical support:** Partial-to-strong. All five herd-work helpers have live registry/Night callers; operator qualification and diagnostic prerequisites are enforced; condition and cold-chain effects reach status and disease consumers.
-- **Economic viability:** Not demonstrated. Session cost, drench treatment/withdrawal, power and follow-up effects are modeled, but no fixed-seed 365-day result was probed. Technical support and economic viability are reported separately.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/54-herd-work-day-farmer.md` §3 stages 1–7: orientation, booking, weigh sessions, drench decisions, cold chain, condition follow-through, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config livestock present, no herd-work seam, 365-day season horizon.
+Prompt `prompts/scenario-prompts/54-herd-work-day-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening with a detailed livestock herd, herd-work/livestock/labor domains active; horizon: 365 days / four phases; herd-work Night pass runs owner-only.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Source-first reading of every prompt section 4 symbol, then focused lat.md/README/CHANGELOG cross-check. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
-| 0 | 0 | 2 | 2 |
+| 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
@@ -37,9 +37,13 @@
 
 ## Top open issues
 
-1. HW-01 — Booking creates only a muster record, not a scheduler work order
-2. HW-02 — Operator qualification silently drops caller skill arguments
-3. HW-03 — Drench withdrawal ticks are a hard-coded constant rather than a product rule
-4. HW-04 — feedHazardTrigger has no production caller outside a local helper
+1. HW-01 — [Medium] Booking creates a muster record, not a scheduler work order
+2. HW-02 — [Medium] Operator qualification echoes caller skill only on rejection
+3. HW-03 — [Low] Drench withdrawal ticks are a hard-coded constant
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- HW-04 (feed-hazard wired)
+- HW-05 (weight/fridge/efficacy wiring)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

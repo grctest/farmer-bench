@@ -1,48 +1,48 @@
 # Stage 5 — Work-order interaction
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-Competing `plant_field`/`harvest_field`/forage/livestock chores; activation, priority, carry-over, pause/resume, overdue auto-cancel.
+Competing `plant_field`, `harvest_field`, forage and livestock chores; activation, scheduler priority, preemption, carry-over, pause/resume and overdue auto-cancel without losing an enterprise's work.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | Competing `plant_field`/`harvest_field`/forage/livestock chores; activation, priority, carry-over, pause/resume, overdue auto-cancel. | source-verified |
-| Reachable | Scheduler tool group (scheduler.ts#schedulerToolEntries) and work-order variants. | source-verified |
-| Executed | Registered once each; `autoResumeDecision` is called by night scheduler, scheduler tools and carry-over helper. | source-verified |
-| Effective | `runScheduler` indexes fields/machines once, applies capability gates to dispatch and paused resume, and binds completion to `recordCompletedWorkOrder`. | source-verified |
-| Observable/recoverable | Paused orders surface alerts naming both repair and activation enabling tools. | source-verified |
-| Settled/durable | No phantom charge on a proposed order; activation binds capacity before charging. | source-verified |
-| Repeatable/economical | Compete two field orders for one machine; assert one active, one queued, and resume after capacity frees. / Cancel an overdue order; assert no orphaned charge and the other domain's work survives. | source-verified |
+| Exposed | field-work and scheduler tools registered once. | source-verified |
+| Reachable | Field/capacity prerequisites; pause/resume conditions. | source-verified |
+| Executed | `runScheduler` activates orders; `autoResumeDecision` handles carry-over. | source-verified |
+| Effective | Shared resource contention resolved; queued activation works. | source-verified |
+| Observable/recoverable | Work-order status and resume conditions observable. | source-verified |
+| Settled/durable | Carry-over costs post once; orders persist across ticks. | source-verified |
+| Repeatable/economical | Overdue auto-cancel non-destructive; both domains' work preserved. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** Competing `plant_field`/`harvest_field`/forage/livestock chores; activation, priority, carry-over, pause/resume, overdue auto-cancel.
-- **Registration and availability predicate:** Scheduler tool group (scheduler.ts#schedulerToolEntries) and work-order variants.
-- **Handler:** Registered once each; `autoResumeDecision` is called by night scheduler, scheduler tools and carry-over helper.
-- **Engine mutation:** `runScheduler` indexes fields/machines once, applies capability gates to dispatch and paused resume, and binds completion to `recordCompletedWorkOrder`.
-- **Scheduler / Night caller:** Night scheduler runs paused/overdue decisions; `setResumeConditions` requires explicit resumability.
-- **Persisted state and invariants:** Work-order lifecycle persists across phases; settlement faults are recorded rather than illegal transitions.
-- **Observation / alert:** Paused orders surface alerts naming both repair and activation enabling tools.
-- **Ledger / NAV / settlement:** No phantom charge on a proposed order; activation binds capacity before charging.
+- **Public tool / action and schema:** `plant_field`, `harvest_field`, forage work, scheduler activation/pause/resume tools.
+- **Registration and availability predicate:** `fieldWorkToolEntries`, `schedulerToolEntries`; capacity/field prerequisites.
+- **Handler:** Scheduler handlers create/activate/resume work orders.
+- **Engine mutation:** `runScheduler` binds resources; `autoResumeDecision` resumes/cancels.
+- **Scheduler / Night caller:** Canonical scheduler and Night composer.
+- **Persisted state and invariants:** `assertStateInvariants` holds across orders.
+- **Observation / alert:** Work-order status and enabling tools.
+- **Ledger / NAV / settlement:** Work cost posts once.
 
-Exact source symbols: src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries.
+Exact source symbols: src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries; src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries.
 
 ## Positive path
 
-Compete two field orders for one machine; assert one active, one queued, and resume after capacity frees.
+Queue competing orders and confirm scheduler activation, priority and carry-over preserve both domains' work.
 
 ## Negative / guard path
 
-Cancel an overdue order; assert no orphaned charge and the other domain's work survives.
+Pause an order across a phase change; assert resume via `autoResumeDecision` with no silent work loss.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

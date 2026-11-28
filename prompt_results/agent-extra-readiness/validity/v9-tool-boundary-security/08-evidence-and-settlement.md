@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — is V9 cosmetic?
 
-Does a stub V9 record get rejected and a real boundary breach block release, or is V9 cosmetic?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** A real boundary breach is detected when measured inputs are provided (probe: undeclared tool → `pass:false`), a real secret is detected when supplied (probe: `exposedSecrets:['sk-live-123']` → `pass:false`), and missing V9 evidence fails closed (`gates.ts:522-524`). The gate reports an evidence string naming the observed values (`:509`).
+## What works
 
-**What is broken [S/R].** In the shipped paths, a stub `declaredToolsOnly:true` with empty arrays does pass V9 (runtime probe), and no production caller supplies secrets or public payloads to the measured collector. `--self-check` prints the stub in `capabilities` even though `release.v9` is measured; `--collect` prints only the measured-with-no-secrets version. `assertSeedDisclosure`/`promptParityGate` are unreachable. There is no release artifact that proves a secret scan actually ran with real values — V9 is partially cosmetic: boundary measurement is live, secret disclosure is not.
+Observable effects on the script paths: measured secret scan flags real leaks ([R]), boundary measurement flags undeclared tools ([R]), and self-check prints a measured capabilities record ([R]). These can change `harnessPass` via `capabilities.pass` ([S]).
 
-**Fix.** Supply real secrets/artifacts to the collector, remove the stub from `runSelfCheck`, wire the disclosure helpers into `evaluatePublicationGate`, and persist the measured V9 record (with its inputs' hashes) in `dist/release.json` and the validity report.
+## What is broken or missing for an AI agent
+
+At the **gate** seam V9 trusts evidence ([R]); seed-disclosure/parity helpers are unreachable ([S]); and the declared allowlist is self-referential ([S]). A stub record can pass V9 in a caller that bypasses the scripts ([R]).
+
+## How to fix it
+
+Recompute V9 in the gate, wire disclosure/parity into publication, commit a tool allowlist, and persist V9 evidence in the release artifact ([S]).
+
+## Evidence
+
+Probe + artifact/caller evidence ([R]/[A]/[S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

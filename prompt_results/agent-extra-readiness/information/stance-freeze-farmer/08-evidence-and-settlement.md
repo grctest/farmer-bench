@@ -1,17 +1,15 @@
 # Stage 8 — Evidence and settlement
 
-Does the named probe show stance changing fairness evidence only, never tool payloads or settlement?
+**Question:** does the named probe show the stance changing fairness evidence only, never tool payloads or settlement?
 
 ## What works
 
-- `runPersona` produces a `ConductProfile` via `deriveConductProfile` (`personas.ts:465`) — a measurable conduct artifact per labelled persona. **[source-verified]**
-- `buildStanceSeparabilityReport` can combine those samples into a measured `separable` boolean (`conduct.ts:505-538`). **[source-verified]**
+- In source, stance is prompt-only and V1 now has a place for the measured verdict. **[source-verified]**
 
 ## What is broken / missing
 
-- `runPersona` does not use the stance prompt line (03-persona-runs.md), so its `stance` labels describe personas rather than prompt conditions; the computed separability would measure behaviour probes, not stance prompt effects. **[source-verified]**
-- The verdict is not published or gated (04, 07), and no runtime probe was run. **[environment-verified]**
+- No runtime probe was executed (bun unavailable, no provider authorization), and the evidence producer is missing (F1) while the named harness cannot vary the label alone (F2). Verdict: settlement frozen, separability evidence not produced. **[source-verified]**
 
-## Fix
+## How to fix
 
-Build the fairness evidence from `runProviderDay` runs where the *only* difference is `stance`, feed their `ConductSample[]` into `buildStanceSeparabilityReport`, and publish the report in the sealed bundle with a fail-closed gate.
+- Implement the Stage 3 fix (stance sweep via `runProviderDay` with a scripted adapter) and the Stage 4 fix (feed the report into evidence), then commit the resulting fairness bundle as a `[committed-artifact]`.

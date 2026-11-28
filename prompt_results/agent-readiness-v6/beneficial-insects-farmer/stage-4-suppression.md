@@ -2,43 +2,41 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium M-61-1.
 
 ## Scope
 
-Active releases through pest-specific suppression, crop quality, agronomy ticks, harvest yield and settlement; non-target guilds must not be accidentally suppressed.
+Trace active releases through pest-specific suppression, crop quality, agronomy ticks, harvest yield and settlement; verify non-target guilds are not suppressed.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Pest-specific math | `beneficialSuppression(field, pestId, clock)` uses only releases whose profiles target that id | source-verified |
-| Crop-aware math | `cropRelevantBeneficialSuppression` min-reduces over `cropRelevantPestIds(cropId)` and returns exactly 1 with no relevant guild / no release | source-verified |
-| Optional narrowing | Same helper accepts `activePestIds` to narrow to pressure actually present | source-verified |
-| Live settlement caller | `fieldPestSuppression` delegates to the crop-aware helper with three arguments (no `activePestIds`) | source-verified |
-| Quality path | `fieldPestQuality` applies `withBeneficials` to reduce existing damage by the factor | source-verified |
-| Agronomy caller | `createAgronomySystem` passes `fieldPestSuppression(field, cropId, clock)` into `fieldPestQuality` | source-verified |
-| Strongest efficacy | Efficacy is maxed per pest and floored at `MIN_SUPPRESSION = 0.4` | source-verified |
-| No-release neutrality | With no active release, factor is exactly 1 | source-verified |
+| Exposed | Suppression factor published as `qualityFactor`/field projection | source-verified |
+| Reachable | Active release seam required | source-verified |
+| Executed | `createAgronomySystem` calls `fieldPestQuality` with `fieldPestSuppression(...)` | source-verified |
+| Effective | `cropRelevantBeneficialSuppression` takes strongest efficacy over crop-relevant guilds, exactly 1 with none; but no `activePestIds` passed | source-verified |
+| Observable | Active releases and factor disclosed | source-verified |
+| Settled | Quality feeds crop sale gates | source-verified |
+| Repeatable | Year-aware active-window math | source-verified |
 
 ## Positive path
 
-A lady-beetle release on an aphid-pressured soybean field lowers the factor to 0.65 and improves quality-driven yield; a parasitic-wasp release covers corn rootworm.
+A release matched to an actively pressured guild improves `fieldPestQuality`, yield and sale eligibility.
 
 ## Negative / guard path
 
-A release never suppresses a non-target guild (per-pest matching). **M-61-1:** production does not use the supported `activePestIds` narrowing, so the reported suppression can reflect a guild with no active pressure; actual quality gain is still proportional to real damage. The earlier catalog-wide minimum (H-61-1) is **closed**.
+No release stays exactly 1; non-target guilds are excluded by `cropRelevantPestIds`. **M-61-1:** a release can report suppression on a crop-relevant guild with no active pressure because the optional narrowing is never supplied.
 
 ## Exact source citations
 
-- src/farmbench/engine/beneficials.ts#beneficialSuppression#cropRelevantBeneficialSuppression#cropRelevantPestIds#MIN_SUPPRESSION
 - src/farmbench/engine/agronomy.ts#fieldPestSuppression#fieldPestQuality#createAgronomySystem
-- src/farmbench/engine/pests.ts#PEST_PROFILES
+- src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression#beneficialSuppression#cropRelevantPestIds
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **M-61-1 (Medium):** settlement omits active-pressure narrowing.
+- **M-61-1 (Medium):** missing active-pest narrowing at settlement.

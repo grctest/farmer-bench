@@ -1,24 +1,27 @@
-# Stage 4: Rock ingestion
+# Stage — Rock ingestion
 
-**Auditor question.** Trace rockIngestionOutcome; does hitting rock without a trap cause real damage and repair cost?
+Audit lens: Stone load docks root-crop value and rock without a trap bills repair and downtime.
 
-## Design claim
+## What this stage checks
 
-An untrapped rock strike should debit cash and damage machine condition.
+Does hitting rock without a trap cause real damage and repair cost?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/harvest.ts#rockIngestionOutcome` (`:410-424`) returns `damageCostCents=25,000` and `downtimeDays=2` when `rockPresent && !trapEngaged`. Live caller `engine/crop-completion.ts:1897-1903` derives `trapEngaged` from effect data or `harvestMachine.rockTrap.engaged`; `crop-completion.ts:2494-2503` posts `repairs`/`cash` for the ingestion bill. A second seed-rolled stone strike at `:2446-2480` posts another repair and applies `withRecomputedResale` condition loss.
+`src/farmbench/engine/harvest.ts#rockIngestionOutcome:414`; `crop-completion.ts:1898-1901,2446-2480,2494-2503`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`.
 
-Pure-helper probe: no-trap `{"damageCostCents":25000,"downtimeDays":2}`; trapped `{"damageCostCents":0,"downtimeDays":0}`. Runtime-probed pure helper; no dispatcher-observed harvest in the seed-1 year.
+## Verified result
 
-## Verdict
+WORKS — untrapped rock rolls damage and posts a real repair entry; `trapEngaged` short-circuits damage.
 
-**WORKS — real damage bill, real condition write-down and real downtime.**
+## Findings
 
-## Fix
+Linked findings: [F-01 (mitigation)](findings-and-fixes.md#f-01 (mitigation))
 
-None for damage itself; see stage 7 for the mitigation lever.
+## Fix pointer
 
+No change to damage path; add a public trap writer.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

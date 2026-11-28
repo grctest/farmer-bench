@@ -1,38 +1,40 @@
-# Stage 04 — Best and worst field conditions (Lime-capable spreader)
+# Stage 4: Best and worst field conditions
 
-**Verdict:** Fully functional (source-verified)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `lime_capable_spreader` (Lime-capable spreader). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-Weather wear bands, condition bands and observation disclosure are source-verified.
-
-`weatherWearMultiplier` (`machinery.ts:152-175`) applies 2.5 mud / 1.6 frozen / 1.5 forced and the Night pass pause-on-freeze (`machinery-system.ts:259-265, 426-435`). `machineGrounded`/`machineWorkRateFactor` read persisted condition (`machinery.ts:286-293, 578-580`; scheduler `index.ts:945-948`). `buildObservation` publishes trafficability and the lime status/staleness (`observe.ts:748, 769, 809`).
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | Pass | source-verified |
+| Reachable | Pass | source-verified |
+| Executed | source-only | source-verified |
+| Effective | Pass | source-verified |
+| Observable/recoverable | Partial | source-verified |
+| Settled/durable | n/a | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Exposed / reachable | source-verified | engine/observe.ts#buildObservation (2280); observe.ts:738-748 | Trafficability, stone/ceiling, lime status and weather disclosed before booking. | Pass |
-| Executed | source-verified | machinery.ts#weatherWearMultiplier (152-175); machinery-system.ts:309-382 | 2.5 mud, 1.6 frozen, 1.5 forced; cold-season wearFactor 2 vs 0.5 in season; live per-tick wear. | Pass |
-| Effective | source-verified | machinery.ts#machineWorkRateFactor (286-293), #machineGrounded (578-580) | Condition bands and <40 grounding read persisted condition; scheduler applies factor. | Pass |
-| Recoverable | source-verified | machinery-system.ts:259-265, 426-435 | Late freeze pauses the order with `FROZEN_GROUND` notice naming `get_field_status`. | Pass |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| Weather multipliers 2.5/1.6/1.5 and cold-season wearFactor 2 | `engine/machinery.ts#weatherWearMultiplier (152), constants 136/138/140/146` | source-verified | Pass |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `lime_capable_spreader` ('Lime-capable spreader'), spreader / T1, 75 hp, 12.2 m, (catalog publishes no ac/h), capabilities `fertilize`, crop scope (no crop scope published); prices 2,400,000¢ / 1,260,000¢ / 54,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
+- `weatherWearMultiplier` (machinery.ts:152-175): ×2.5 mud (MUD_WEAR_MULTIPLIER line 136), ×1.6 frozen (line 138), ×1.5 forced (FORCED_WORK_WEAR_MULTIPLIER line 146); cold-season `COLD_WEAR_MULTIPLIER = 2` (line 140) vs in-season 0.5 at the wear caller.
+- `machineGrounded` (machinery.ts:578) and `machineWorkRateFactor` (286-293: 1 at condition ≥70, 0.8–0.9 at 40–69, 0 below 40) read persisted condition.
+- `isTrafficable`/`soilTrafficabilityReason` and field condition reach `buildObservation` (engine/observe.ts); these are source-verified reads, not runtime probes.
 
-## Entity-specific analysis
+## Findings touching this stage
 
-`weatherWearMultiplier` (`machinery.ts:152-175`) applies 2.5 mud / 1.6 frozen / 1.5 forced and the Night pass pause-on-freeze (`machinery-system.ts:259-265, 426-435`). `machineGrounded`/`machineWorkRateFactor` read persisted condition (`machinery.ts:286-293, 578-580`; scheduler `index.ts:945-948`). `buildObservation` publishes trafficability and the lime status/staleness (`observe.ts:748, 769, 809`).
-
-## Findings for this stage
-
-No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

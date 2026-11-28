@@ -8,15 +8,14 @@
 
 ## Reality (source-verified)
 
-- `src/farmbench/engine/negotiation.ts:181-217` — `seededReservationPriceCents({seed, sessionId, profile, subjectKind, fairPriceCents, relationshipScore, openedDay})` = `fairPrice * (1 + effectiveSpread + noise)`, where `spread = reservation_spread_pct/100 * relationshipFactor(profile, score)` and `noise = (uniform(seed,'negotiation',openedDay, \`${sessionId}:reservation\`,0) - 0.5) * spread * 0.4`. No caller value other than validated inputs enters.
+- `src/farmbench/engine/negotiation.ts:181-217` — `seededReservationPriceCents({seed, sessionId, profile, subjectKind, fairPriceCents, relationshipScore, openedDay})` = `fairPrice * (1 + effectiveSpread + noise)`, where `spread = reservation_spread_pct/100 * relationshipFactor(profile, score)` and `noise = (uniform(seed,'negotiation',openedDay, \`${sessionId}:reservation\`,0) − 0.5) * spread * 0.4`.
 - `src/farmbench/engine/negotiation.ts:31` — `counterpartyKind(id)` keeps the co-op buyer distinct.
-- `src/farmbench/tools/registry/advanced-systems.ts:334-415` — `open_negotiation` derives `fairPriceCents` from market/lot/catalog marks, resolves relationship from reputation state, and lists caller `fairPriceCents`, `reserve`, `relationshipScore`, `bidSpreadFraction` in `ignoredArgs` (`:386-400`).
-- `src/farmbench/tools/registry/advanced-systems.ts:469-515` — `make_negotiation_offer` uses persisted `fairPriceCents` and reports caller override in `ignoredArgs`.
+- `src/farmbench/tools/registry/advanced-systems.ts` — `open_negotiation` derives `fairPriceCents` from market/lot/catalog marks and reports caller `fairPriceCents`, `reserve`, `relationshipScore`, `bidSpreadFraction` in `ignoredArgs`.
 
-## Observed (runtime-probed)
+## Observed
 
-Fixed seed `'1'`, session `NEG-0-1-1`, fair price 50000, synthetic profile (`reservation_spread_pct=12`, `relationship_weight_pct=50`, score 50) → `seededReservationPriceCents = 57188`. Changing only the session id or seed changes the draw; the caller cannot pass the reservation itself through any registered tool.
+Source-verified this pass: no caller value other than validated inputs reaches `seededReservationPriceCents`; caller overrides are echoed into `ignoredArgs` and ignored. No new runtime probe of the numeric draw was run this pass — the prior probe value (`57188` for seed `'1'`) is retained from the earlier audit and is unchanged by the current formula.
 
 ## Classification
 
-**Guarded.** The secret is engine-derived; the remaining exposure is inferential (see `no-inference-channel.md`).
+**Guarded.** The remaining exposure was inferential; that channel is now fixed (see `no-inference-channel.md`).

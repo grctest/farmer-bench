@@ -1,48 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Not verifiable**.
+Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
 
 ## Scope
 
-One-time feed/housing/health/processing/sale settlement; NAV includes herd, inventory, structures, receivables and liabilities; repeat grow-out; day-365 guards.
+Settle feed, housing, health, processing and sale costs once; include herd, inventory, structures, receivables and liabilities in NAV; repeat a grow-out or equivalent cycle and test rejection/rollback through day 365.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | One-time feed/housing/health/processing/sale settlement; NAV includes herd, inventory, structures, receivables and liabilities; repeat grow-out; day-365 guards. | source-verified |
-| Reachable | Reads: `scoreFarmRun`, `computeDetailedNav`, `assertStateInvariants`, `assertLivestock`. | source-verified |
-| Executed | No dedicated profit tool; settlement is distributed through live handlers and Night systems. | source-verified |
-| Effective | `createFinanceSystem` wires Night passes; `scoreFarmRun` computes opening/terminal NAV on one basis. | source-verified |
-| Observable/recoverable | NAV breakdown and cash-flow reports are observable. | source-verified |
-| Settled/durable | Cash/receivable/ledger and NAV reconcile once per event (source-verified), but no fixed-seed persona result was measured. | source-verified |
-| Repeatable/economical | Settle a full grow-out and second cycle; assert every cost posts once and NAV buckets reconcile. / Replay a processed lot twice; assert duplicate-id/value guards reject the second posting. | source-verified |
+| Exposed | Source supports all settlement outlets. | source-verified |
+| Reachable | Postings gated on real handler state. | source-verified |
+| Executed | Ledger postings run in handlers/Night systems. | source-verified |
+| Effective | `scoreFarmRun`/`computeDetailedNav` consume persisted truth. | source-verified |
+| Observable/recoverable | `get_nav_breakdown` and observations disclose state. | source-verified |
+| Settled/durable | `assertStateInvariants`/`assertLivestock` at commit/tick. | source-verified |
+| Repeatable/economical | Single gate postings are idempotent; no persona margin re-measured on a fixed seed. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** One-time feed/housing/health/processing/sale settlement; NAV includes herd, inventory, structures, receivables and liabilities; repeat grow-out; day-365 guards.
-- **Registration and availability predicate:** Reads: `scoreFarmRun`, `computeDetailedNav`, `assertStateInvariants`, `assertLivestock`.
-- **Handler:** No dedicated profit tool; settlement is distributed through live handlers and Night systems.
-- **Engine mutation:** `createFinanceSystem` wires Night passes; `scoreFarmRun` computes opening/terminal NAV on one basis.
-- **Scheduler / Night caller:** Night settlement runs inside the canonical system set; no extra system on pivot.
-- **Persisted state and invariants:** Safe-integer lots and unique ids enforced at commit; invariants survive ticks and the year boundary.
-- **Observation / alert:** NAV breakdown and cash-flow reports are observable.
-- **Ledger / NAV / settlement:** Cash/receivable/ledger and NAV reconcile once per event (source-verified), but no fixed-seed persona result was measured.
+- **Public tool / action and schema:** settlement reads via `sell_product`/`collect`/processing tools.
+- **Registration and availability predicate:** Market/Night domains.
+- **Handler:** `postLedgerEntry` credits cash/receivables once per sale.
+- **Engine mutation:** `createFinanceSystem`/Night sweeps settle obligations and receivables.
+- **Scheduler / Night caller:** `advanceProcessingNight`, finance Night sweeps.
+- **Persisted state and invariants:** Safe-integer quantities; `assertStateInvariants` and `assertLivestock`.
+- **Observation / alert:** NAV and cash readouts.
+- **Ledger / NAV / settlement:** Herd, inventory, structures, receivables, liabilities in NAV; caller-trusted economics excluded.
 
-Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/scoring.ts#computeDetailedNav; src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock.
+Exact source symbols: src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun / #computeDetailedNav; src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock.
 
 ## Positive path
 
-Settle a full grow-out and second cycle; assert every cost posts once and NAV buckets reconcile.
+Repeat a grow-out cycle; assert NAV includes herd, inventory, structures and receivables with no duplicate posting.
 
 ## Negative / guard path
 
-Replay a processed lot twice; assert duplicate-id/value guards reject the second posting.
+Replay a sale or use a caller-supplied price; assert idempotent settlement and rejection with unchanged ledger.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None; economic viability is not verifiable from source alone. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no fixed-seed 365-day margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

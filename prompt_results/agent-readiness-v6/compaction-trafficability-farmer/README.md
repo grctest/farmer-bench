@@ -1,27 +1,27 @@
-# Compaction-and-trafficability farmer — agentic readiness audit (v6)
+# Compaction and trafficability farmer — agentic readiness audit (v6, re-run against current source)
 
 ## Overall verdict
 
-**Partially functional.** Trafficability gating, tile drainage, tillage policy and work windows are live with Night callers and scheduler enforcement. The wait-or-go decision is only partly unified: different operations use different gates, and compactionUplift is a state increment rather than a price.
+**Partially functional.** Trafficability reads and the priced trafficOverride path are live; drainage, tillage, compaction state increments and work windows have Night callers. The traffic gate is not uniform across every operation, the override carries no state-based severity bound, and work-window enable has no public disable/reset.
 
-- **Technical support:** Partial-to-strong. isTrafficable/soilTrafficabilityReason, tile-drainage helpers, tillage-policy, work-window Night and scheduler override paths all have live callers; observation and scheduler share the trafficability authority in the main crop paths.
-- **Economic viability:** Not demonstrated. Waiting, drainage capital/repair, tillage fuel/wear, compaction drag and yield effects are modeled, but no fixed-seed profitability result was probed.
+- **Technical support:** Partial.
+- **Economic viability:** Not demonstrated. Reported separately; no fixed-seed season was executed.
 
-## Scope
+## Scope and evidence frame
 
-`prompts/scenario-prompts/59-compaction-trafficability-farmer.md` §3 stages 1–7: orientation, wait-or-go, drainage assist, tillage interaction, compaction pricing, windows, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config fields with soil/water state, no tiles, 365-day season horizon.
+Prompt `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario: standard opening fields, field-work/scheduler/infrastructure/water-ops/work-windows domains active; horizon: 365 days / four phases; work-window and drainage Night passes run owner-only.
 
 ## Method and evidence labels
 
-- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
-- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
-- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
+Source-first over every prompt section 4 symbol, then focused lat.md/README/CHANGELOG. Prior folder text used only as a lead. No bun test, check chain, dispatcher probe or live model (no operator authorization); runtime not re-probed.
 
-## Severity counts
+Labels used: **source-verified** (current code read this session), **committed-artifact** (dated committed evidence such as CHANGELOG/lat.md state), **historical** (prior report, status not inherited), **runtime-probed** (none in this audit). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+
+## Severity counts (open findings)
 
 | Critical | High | Medium | Low |
 | --- | --- | --- | --- |
-| 0 | 0 | 2 | 2 |
+| 0 | 0 | 2 | 1 |
 
 ## Stage documents
 
@@ -37,9 +37,12 @@
 
 ## Top open issues
 
-1. CT-01 — Trafficability gate is not uniform across all field operations
-2. CT-02 — trafficOverride is caller-supplied and not bounded by an economic or risk check
-3. CT-03 — Tile blowout probability is seeded but repair is a separate tool with no overdue notice
-4. CT-04 — Work-window enable state is cached by default with no explicit public reset
+1. CT-01 — [Medium] Trafficability gate is not uniform across field operations
+2. CT-02 — [Medium] trafficOverride is caller-supplied with no state-based severity bound
+3. CT-04 — [Low] Work-window enable is terminal with no public reset
+
+## Now-fixed since the prior v6 audit (source-verified)
+
+- CT-03 (tile-blowout notice)
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

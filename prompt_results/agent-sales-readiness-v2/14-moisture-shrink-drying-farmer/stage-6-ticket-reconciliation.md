@@ -1,19 +1,7 @@
 # Stage 6 — Ticket reconciliation
 
-Check: Does `buildSettlementTicket` deduct shrink weight and drying cents from the amount actually paid?
+Design intent: `buildSettlementTicket` must deduct shrink weight and drying cents from the amount actually paid.
 
-## What works
+Current source: `buildSettlementTicket` is exported at `engine/elevator.ts:871` (also wrapped at `:281,1202`). Registry callers: `logistics.ts:824,1838` and `community.ts:572,915`, with shrink/fee inputs computed immediately before (stages 5). `settledLotPriceCents` (`market-sale-paths.ts:205-290`) resolves the per-unit price; `market-sale-paths.ts:215` applies the grade haircut, and `markets.ts:838-910` posts the resulting cash/receivable. The logistics ticket also prints `canonicalGradeHaircutCents` (`logistics.ts:1735-1739`) and a moisture preview (`:1756-1763`), labelled as preview-only.
 
-For ticket-based paths, yes: `buildSettlementTicket` (`elevator.ts:871-934`) pushes `moisture_shrink` as `-round(shrinkBu * price)` (`:876-885`) and `drying_charge` (`:887`) into deductions, and `netCents = gross + deductions` (`:933`). `ticketGradeDiscountCents` (`:1077-1084`) reconciles a raw gross against the discounted paid value; `settlementCashReconciliation` (`:1087-1092`) compares ticket net to cash received.
-
-## What is broken or missing for an AI agent
-
-For the primary `sell_spot` path, reconciliation lives in `sellSpotLot` (`markets.ts:857-910`) rather than `buildSettlementTicket`: paid bushels and fee are embedded in `grossRevenueCents`/`revenueCents`. `elevatorSettlementCents` (`:274-281`) delegates to the ticket only for object input; its legacy numeric form subtracts flat discount/drying cents and is not the live spot path.
-
-## How to fix
-
-Emit one canonical ticket from `sellSpotLot` and have the numeric `elevatorSettlementCents` overload delegate to it.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Shrink and drying are deducted on the live ticket; the moisture preview line is informational and now disclosed. [source-verified]

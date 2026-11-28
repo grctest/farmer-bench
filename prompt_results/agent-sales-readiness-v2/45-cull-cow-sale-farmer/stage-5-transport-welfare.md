@@ -1,14 +1,9 @@
 # Stage 5 — Transport welfare
 
-**Question.** Does poor transport welfare change the sale outcome? **Verdict: MOSTLY WORKS; one echo-only field.**
+`transportWelfare` changes the payout and records violations, but its mortality figure never reaches herd state.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `transportWelfare` (`engine/livestock-welfare.ts:320-365`) derives `transportScore` from condition and journey hours, then returns a `payoutMultiplier` that folds in shrink and mortality risk plus `violation` and `welfareDelta`. `sellLivestock` applies it at `registry-livestock.ts:2323-2337` and records a welfare violation via `recordWelfareViolation` at `:2341-2343`. `cull_livestock` applies the same multiplier at `animal-care.ts:908-947`. Caller transport labels are validated at `:2295-2321`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Broken `[RP]`.** With seed 1, a `sellLivestock` call with `transport:'poor', transportHours:30` reported `transportMortalityHead: 1` and `welfareViolation:true`, but herd head went from 60 to 55 (exactly the 5 sold head), not 54. The number is only echoed in `data` at `registry-livestock.ts:2421` (and `animal-care.ts:1002`); no death movement or disposal task is written. Contrast `engine/livestock-processing.ts:864`, which does apply `transport.mortalityHead` to processed head — the live-head sale path does not.
 
-- `[SV]` `transportWelfare` (`livestock-welfare.ts:320-360+`) derives score from condition/hours (`:328-336`), shrink and mortality (`:337-345`) and `payoutMultiplier` (`:352-358`).
-- `[SV]` Live call at `registry-livestock.ts:2323-2328`; multiplier applied to `netRevenueCents` at `:2335-2337`; violation calls `recordWelfareViolation` at `:2341-2343`; shrink not double-subtracted (`:2329-2331`).
-- `[SV]` `cull_livestock` forces `standard`/4 h and ignores caller transport marks (`animal-care.ts:902-913,946-947`).
-- `[SV]` `transportMortalityHead` is echoed at `registry-livestock.ts:2421`, but the mutation at `:2364-2371` removes only sold `head`.
-
-**Finding (MEDIUM).** Poor hauls can leave dead animals recorded as live head. **Fix:** deduct `transport.mortalityHead` in the `:2364-2371` write with a disposal record, or rename the field `mortalityEstimateHead`.
+**Fix.** Deduct `transport.mortalityHead` from the sold herd in the same state write, append a `death` movement and route it to the disposal seam, and report `netHeadRemoved = head + mortalityHead` so cash and herd state reconcile.

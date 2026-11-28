@@ -1,23 +1,9 @@
-# Stage 5: Queue
+# Stage 5 — Queue
 
-Is `get_processor_queue` observable and does queue depth change when a load is sent?
+**Works (source-verified + runtime-probed).** `get_processor_queue` (`src/farmbench/tools/registry/markets.ts:1506-1514`, `readOnly: true`) invokes `manageProcessorQueue` (`tools/livestock/registry-livestock-depth.ts:79-119`), which returns the slot plan from `processorDeliverySlots` plus `dailyCapacityHead`, `usedToday`, `remainingToday`, `capacityBasis` and `ignoredArgs`. Seed-1 output is quoted in stage 1.
 
-## Design intent
+**Broken / missing (finding F-02, LOW).** The read reflects slot capacity and the accepted herd list but not the *booked processing items* (`state.scheduled` entries with `kind:'processing'`) that carry the due day and receivable amount. After `send_to_processing`, an agent cannot read "which load is due on which day for how much" from this tool; it must infer from notices/state.
 
-lat.md/marketing-channels#Elevator and freight: queue reads should reflect booked loads.
+**Fix.** Extend `manageProcessorQueue` to map due `kind:'processing'` scheduled items into `bookings: [{id, herdId, dueDay, dueYearIndex, amountCents}]` and keep caller overrides in `ignoredArgs`.
 
-## Source-verified evidence
-
-- `get_processor_queue` (`markets.ts:1506-1516`) → `manageProcessorQueue` (`registry-livestock-depth.ts:79-118`) builds a state-derived slot plan and ignores caller `dailyCapacityHead`/`usedToday` (`:84-88`).
-- `send_to_processing` increments `processorDeliveryUsage` (`markets.ts:1400-1405`), which `processorCapacityForState` reads as `usedToday`, so remaining capacity does fall after a send.
-- There is no count of scheduled `kind: 'processing'` receivables in the read payload (see stage 1 finding).
-
-## Verdict
-
-PARTIAL — capacity usage changes observably; the booked queue itself is not returned.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/tool-domains.md`, `lat.md/livestock.md`, `lat.md/scheduler.md`.

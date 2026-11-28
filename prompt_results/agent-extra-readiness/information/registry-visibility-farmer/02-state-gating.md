@@ -1,17 +1,15 @@
 # Stage 2 — State gating
 
-Does `availableToolsForState` filter by phase and farm state without hiding callable tools?
+**Question:** does `availableToolsForState` filter by phase and farm state without hiding callable tools?
 
 ## What works
 
-- `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) narrows `toolsForPhase(phase)` by `tool.available(state)`, `prerequisite` domain, the `hire_contractor` external-labour rule and `LIVESTOCK_ONLY_TOOLS`. **[source-verified]**
-- Neither `get_info_network` nor `scout_field_visit` declares `available`, `prerequisite`, or a livestock-only name, so no state predicate hides them. **[source-verified]**
-- Live caller chain: `availableToolsForState` → `dispatcher.availableToolsForSession` (`src/farmbench/runner/dispatcher.ts:491-508`) and `dispatcher.availableTools` (line 1580). **[source-verified]**
+- `src/farmbench/tools/registry.ts#availableToolsForState:714-733` applies `toolsForPhase(phase)` then each entry's `available(state)` predicate, `prerequisite` domain check, the `hire_contractor` rule and `LIVESTOCK_ONLY_TOOLS`. Because the two info tools carry none of these gates, they survive in every phase/state. `lat.md/tool-domains.md#Registry groups` documents this as the second filter. **[source-verified]**
 
 ## What is broken / missing
 
-- `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) filters only `placeholder === true`; it does not call `availableToolsForState`. A consumer using that helper directly sees tools that are not callable in the current phase/state. **[source-verified]**
+- No residual defect: gating matches what providers are shown because text discovery, native schemas and dispatcher admission all call `availableTools(session)` → `availableToolsForState`. **[source-verified]**
 
-## Fix
+## How to fix
 
-Document `providerVisibleTools` as "all non-placeholder declarations" and add `providerVisibleToolsForState(state, phase)` for consumers that need the discoverable/callable set.
+- None at this stage.

@@ -1,36 +1,41 @@
-# Stage 11 — Sale, capital gain and lien (dads_place_240)
+# Stage 11 — Sale, capital gain and lien (dad's place 240 (`dads_place_240`))
+
 **Stage verdict:** Partially functional
+
 ## Scope
-Trace lien guard, quote/basis/gain, net cash, NAV removal and idempotence.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `leases.ts#sell_land` calls `lienSaleGuard` and returns SALE_REQUIRES_LIEN_RELEASE with enablingTool release_lien (lines 754-768) (source-verified).
-- Quote = `parcelSaleQuoteCents`/`revaluedLandQuoteCents`, basis = `parcelCostBasisCents`, gain = `parcelCapitalGainCents` floored at zero (parcel-transfers.ts:65-134; leases.ts:832-866) (source-verified).
-- Ledger posts cash debit, fees, land credit and one other_income gain; parcel and its fields are removed after a single posting (leases.ts:868-914) (source-verified).
-- A second sale of the same id returns UNKNOWN_PARCEL (line 751) (source-verified). F-01 qualifies the gain magnitude and horizon.
+Verify sell_land honours the lien guard, posts once, releases the lien and removes NAV.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `lender.ts#lienSaleGuard` (655-688) gates sales with `SALE_REQUIRES_LIEN_RELEASE` (`core/errors.ts:52,98`); `leases.ts#sell_land:761` enforces it (source-verified).
+- `parcelSaleNetCashCents`/`parcelCapitalGainCents`/`#forcedLiquidationBreakdown`/`computeDetailedNav` are live; the sale removes the parcel and fields (leases.ts:907-912) and cannot be sold twice (source-verified).
+- Gain/quote behaviour remains F-01 (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Lien guard | tools/registry/leases.ts:754-768 | source-verified | yes |
-| Gain/quote/basis | leases.ts:832-866; parcel-transfers.ts | source-verified | F-01 |
+| Lien guard | engine/lender.ts#lienSaleGuard:655-688; tools/registry/leases.ts#sell_land:761 | source-verified | yes |
+| Single sale settlement | tools/registry/leases.ts#sell_land:868-912 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Trace lien guard, quote/basis/gain, net cash, NAV removal and idempotence.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify sell_land honours the lien guard, posts once, releases the lien and removes NAV.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
-| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PARTIAL | F-01 unpersisted year-1 revaluation |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
-- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
-- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
-- F-04: Rotation-quality helper chain has no live caller
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+- F-01: Capital gain is inert in the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+
 ## Conclusion
-dads_place_240: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+dad's place 240 (`dads_place_240`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

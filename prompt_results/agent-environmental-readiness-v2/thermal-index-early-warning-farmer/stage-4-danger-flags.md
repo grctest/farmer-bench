@@ -1,13 +1,19 @@
-# Stage 4 — Danger flags
+# Stage 4 — Danger flags (thermal early warning)
 
-**Question:** when do warnings fire, and do they agree with the loss bands?
+## Intent
 
-**Source-verified thresholds:**
-- `src/farmbench/engine/livestock-depth.ts:299-305` — `stressIsDangerous(index, 'heat')` uses fixed `HEAT_DANGER_THI = 80`; `stressIsDangerous(index, 'cold')` uses `COLD_DANGER_WINDCHILL_C = -12`.
-- `:279-282` — `heatStressDanger(tMax, rh)` uses the humidity-aligned threshold `heatStressThresholdForHumidity(rh)` (32 °C equivalent), **not** the fixed 80.
-- `observe-views.ts:2114-2123` publishes all three: `heatDanger` ( humidity-aligned), `coldDanger` (fixed −12), `thermalThreshold` (humidity-adjusted THI).
-- Settlement bands: `livestock-tick.ts:230-249` applies heat mitigation when `tMaxC >= 32` and a thermal health penalty exists; `thermalBandsForDay` (`livestock-tick.ts:197-201`) supplies `thermalHealthPenalty`/`thermalMortality`.
+`lat.md/livestock-systems.md` intends one authoritative danger threshold so warnings fire consistently.
 
-**Assessment:** Both flags are live and sourced from the same weather truth as losses. There is a **presentation mismatch** (LOW): the observation carries a fixed `heatDanger` from `heatStressDanger` and a `thermalThreshold` from the humidity-aligned function, while `stressIsDangerous(..., 'heat')` (exported at `livestock.ts:725`) uses 80 — an agent may see `heatDanger: true` while a fixed-80 check says false in a humid 30 °C day.
+## Verified implementation
 
-**Fix:** in `observe-views.ts`, set `heatDanger = stressIsDangerous(thi, 'heat') || heatStressDanger(tMax, rh)` with an explicit `basis` string, or publish both flags with distinct names.
+- `stressIsDangerous(thi,'heat')` uses fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:255,303`). `source-verified`.
+- `heatStressDanger(tMaxC, rhPct)` uses the humidity-aligned threshold `heatStressThresholdForHumidity(rhPct)` (`:280-281`). `source-verified`.
+- `observe-views.ts:2161-2168` publishes `heatDanger` (humidity-aligned) and `thermalThreshold` (humidity-aligned); `foundation.ts:443-451` publishes `heatDanger` plus `heatThreshold` and `coldThreshold`. `source-verified`.
+
+## Verdict
+
+**Partial.** Two heat-danger definitions coexist in one payload with no explanation. Finding **F3** (LOW): a threshold crossing under one definition can disagree with the other.
+
+## Fix
+
+Publish `heatDangerFixed80` and `heatDangerHumidityAligned` as separate fields, or pick one authority and document it in `lat.md/nutrient-herd-detail.md#Body condition and hazards`.

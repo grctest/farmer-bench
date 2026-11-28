@@ -1,16 +1,21 @@
-# Stage 3: Conversion
+# Stage 3: Conversion — The solar-wind-electricity farmer
 
-Status: **Real capital debit, structure, field seam and decommission payable.**
+**Stage verdict: works.** Conversion is a real capital debit that creates an income-bearing site and a decommission payable; a full-field conversion is unaffordable at seed-1 opening cash unless the agent sizes the site or borrows.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/land-water.md#Farm utilities` treats energy assets as capital with decommission treatment; `lat.md/enterprise-economics.md#Diversified enterprises` describes field conversion and payback.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (`:559`) posts the capital ledger entry, marks `field.energyUse`, creates a structure and appends an `energySites` record with `decommissionLiabilityCents`.
+- **runtime-probed:** seed 1, `convert_field_to_energy {technology:"solar", fieldId:"F-001", acres:1}` -> OK, cash -900,000, losses +90,000 (decommission payable), site `ENERGY-0-1`, `capitalCents:900000`, `annualRevenueCents:120000`, `decommissionLiabilityCents:90000`.
+- **runtime-probed:** the same call without `acres` on the 40-acre field is rejected `INSUFFICIENT_FUNDS` with `enablingTool:"borrow_operating_line"`. The enabling tool exists; the agent must size or finance the site.
+- **source-verified:** `diversificationToolEntries` exposes the tool at `src/farmbench/tools/registry/diversification.ts:134` and it is spread into the dispatcher at `src/farmbench/tools/registry.ts`.
 
-## What the source shows
-- `src/farmbench/engine/diversified-enterprises.ts:559-708` refuses cropped/already-converted fields (`:571-580`), charges capital (`:585-615`), records decommission payable (`:616-632`), writes `field.energyUse` (`:648-656`) and persists structure + site (`:663-685`).
-- Live caller `src/farmbench/tools/registry/diversification.ts:179` in `convert_field_to_energy` (order 131, `:134`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens53b.ts`
+- Seed: `1`
+- Observed ledger delta: cash -900,000; losses +90,000; site ENERGY-0-1 created
+- Source symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`, `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

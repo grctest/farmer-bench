@@ -1,23 +1,11 @@
-# Stage 2: Reservation
+# Stage 2 — Reservation
 
-Is `seededReservationPriceCents` derived from seed and state, never from caller input?
+**Works (source-verified).** `seededReservationPriceCents(input)` (`src/farmbench/engine/negotiation.ts:181`) derives the seller's reservation from seed and state (market mark, persisted lot value or catalog base); its live callers are inside `openNegotiation` (`:267`), a round helper (`:305`) and a status/validation path (`:402`). No tool passes a caller-supplied reservation: `open_negotiation` explicitly ignores `fairPriceCents` and reports it in `ignoredArgs` (`tools/registry/advanced-systems.ts:310,386,434`).
 
-## Design intent
+At seed 1 a call with `profileId:"buyer-1", kind:"counterparty"` returned `UNKNOWN_PROFILE`, showing the session opener validates against catalog profiles rather than accepting arbitrary caller identities.
 
-lat.md/events-markets#Markets and prices and lat.md/marketing-channels: engine-mark anchored hidden reservation.
+**Broken / missing.** No reservation-stage defect. The suspected "seededReservation advisory-only / caller can set it" seam is **resolved** by the three live callers and schema-level ignoring.
 
-## Source-verified evidence
+**Fix.** None.
 
-- `seededReservationPriceCents` (`negotiation.ts:181-217`) derives from `seed`, `sessionId`, catalog `profile.reservation_spread_pct`, `relationshipScore`, `subjectKind`, `fairPriceCents` and `openedDay` using `uniform(...)`; no caller price parameter exists.
-- Live callers: `createNegotiationSession` (`:280,305`) persists the value, and `submitNegotiationOffer` (`:400-409`) falls back to the same derivation.
-- `negotiationRelationshipFactor` (`:162-178`) clamps the score weight into 0.5–1.5, so the spread cannot be caller-inflated.
-
-## Verdict
-
-WORKS — reservation is seed/state-derived and opaque to the caller.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/events-markets.md`, `lat.md/marketing-channels.md`, `lat.md/providers.md`.

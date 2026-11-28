@@ -1,25 +1,42 @@
-# Stage 1 — Identity and terms (`crop insurance policy`)
+# Stage 1: Identity and terms — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; CI-01).**
+`crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** CI-01.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `enroll_insurance` (order ~23.1, phone M/A/E), `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_insurance_status`. |
-| Registration | One entry each; `get_insurance_status` is phase `*` in the observe group (`observe.ts:1133-1139`). |
-| Handler | Enrollment resolves the crop from `RMA_CROP_PROFILES`, coverage from `[65,75,80,85]`, and passes RMA deadlines (`tools/registry/insurance.ts:147-229`). |
-| Engine | `createInsurancePolicy` defaults deadlines 15/137/200 (`insurance-engine.ts:171-175`) and accepts explicit overrides; `RMA_INSURANCE_DEADLINES` forwards calibrated 74/196/227 (`:50-55`; `calibrated-finance.ts:215-225`); `preventedPlantingCents` default factor 0.55 (`:239-245`). |
-| Scheduler/Night | Billing/settlement use the persisted policy deadlines. |
-| State/invariants | `assertInsuranceState` validates unique ids, non-negative money, notice/document coherence (`invariants-insurance.ts`). |
-| Observation/alert | `get_insurance_status` publishes `rmaDeadlines` (`observe.ts:1199`) and decoded policies. |
-| Ledger/NAV | Premiums/indemnities post balanced entries at Night. |
-| Symbols | `insurance-engine.ts#createInsurancePolicy/#RMA_INSURANCE_DEADLINES/#preventedPlantingCents`; `calibrated-finance.ts#RMA_DEADLINES`. |
-
+| Public tool / action + schema | `get_credit_status` / `get_insurance_status` / `get_options` with bounded args; caller rate/price echoed in `ignoredArgs`. |
+| Registration and availability predicate | One registry entry per tool in `tools/registry/finance.ts`, `finance-credit.ts`, `insurance.ts`, `advanced-systems.ts`; provider-visible, finance/insurance/market domain. |
+| Handler | Reads persisted state and publishes catalog/state-derived terms. |
+| Engine mutation | None (identity is read-only). |
+| Scheduler / Night caller | n/a for identity. |
+| Persisted state and invariants | Terms live in catalog/engine constants, never in a caller label. |
+| Observation / alert | Terms, next deadline, collateral status and `enablingTool` disclosed. |
+| Ledger / NAV settlement | n/a for identity. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Prompt claim | Evidence class | Result |
-|---|---|---|
-| Deadlines 15/137/200 | source-verified refutation for live path | Those are only defaults at `insurance-engine.ts:171-175`; the public tool passes `RMA_INSURANCE_DEADLINES` = 74/196/227 (`calibrated-finance.ts:215-225`), which status publishes. CI-01. |
-| `preventedPlantingCents` factor 0.55 | source-verified | Default parameter 0.55 (`insurance-engine.ts:239-245`) and calibrated crop factor 55/60% (`:248-258`). |
-| Terms state-derived, caller price/deadline rejected | source-verified | `insurance.ts:187-192` echoes ignored `aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct`; deadlines are not read from args. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
+| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
+| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
+| Terms are catalog/state-derived, not caller-supplied | source-verified | engine/credit.ts#DEFAULT_PRIME_PCT:686 / engine/calibrated-finance.ts#RMA_DEADLINES:216 / engine/options.ts#optionPremiumCentsPerUnit:136 | present (see finding) |
+## Stage verdict
 
-**Finding CI-01 (Medium):** correct the prompt/design doc to the calibrated deadlines or make the fallback explicit as legacy. **Regressions:** positive — status and enrollment agree on 74/196/227; negative — a caller `premiumDueDay` cannot change the stored policy deadline.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

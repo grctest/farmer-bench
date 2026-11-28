@@ -1,13 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-**Verdict: PARTIAL.** The gate's fairness verdict is observable in-process and fails closed, but a fixed-seed season does not generate the pinned evidence and no season probe was run here.
+A fixed-seed 365-day year must produce observable fairness-pinning evidence.
 
-**Doc intent.** `lat.md/design-decisions.md#Evidence over claims` and `lat.md/validity.md#Publication gates`.
+## What works
 
-**Source-verified.** The V1 verdict string (`gates.ts:324-327`) names commitment verification, model count, `runKnobsPinned` and mismatched model keys — verdict is reviewable, not a bare boolean. It is consumed by `validityReleaseReport` → `evaluatePublicationGate` → CLI. `buildObservation` does not expose it. `collectAutomatedValidityEvidence` omits V1 (F-02-01).
+`scripts/validity-gates.ts#runCollection` reports `evidence`, `release`, `verifierResults`, `missing` and `publishable`; `disclosure.ts#assertSeedDisclosure` and `assertFairnessSettings` verify the commitment and knobs against the first model. `lat.md/validity-evidence.md:51-55` documents that sections are assembled, never invented.
 
-**Runtime-probed.** V1 passed/failed exactly with supplied knob values in the Node probe; null knob failed, complete record passed with real verifiers. No seed-1 season, no `bun run` command was executed (bun absent), so no claim about what a real season's evidence would contain.
+## What is broken or missing for an AI agent
 
-**Agent impact.** An agent cannot settle "my fairness is pinned" from play; it can only trust an operator-supplied artifact.
+The fairness section remains opt-in and has no in-repo producer; a season run alone does not generate it. No agent-visible tool reports which knobs were pinned.
 
-**Fix.** Automate collection and expose status (F-02-01/F-02-04).
+## How to fix it
+
+Wire a fairness collector into the automated evidence path and project the pinned knob set into the collection report so the evidence is both produced and observable.
+
+## Evidence
+
+[source-verified] `evidence.ts:123-151`; `disclosure.ts:125-152`; `lat.md/validity-evidence.md:51-55`.

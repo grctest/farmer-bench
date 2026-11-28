@@ -1,9 +1,16 @@
-# 7 — Replay
+# Stage 7 — Replay
 
-Persisted records restore a fresh world with a checksum equal to the live world; the public replay command reports rather than resumes.
+`src/farmbench/persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay:163-187` rebuilds live rasters from the newest persisted records into a fresh `createGridWorld()`, applies each layer's chunk deltas over the restored base (`:173-183`), and returns `{world, checksum, restored}`. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay:163-187` creates a fresh `createGridWorld()`, calls `restoreFieldGrid(record, seed, world)` for each newest record, re-applies `decodeFieldDelta` per layer, and returns `{world, checksum: gridLiveChecksum(world), restored:[fieldId...]}`. `src/farmbench/runner/dispatcher.ts#createSession:367-419` accepts `options.gridSnapshots` and restores them into the session's new `gridWorld` (`:391-394`), but repo-wide grep finds **no production caller** passing that option.
-- `[PROBE]` `restoreGridSnapshotsForReplay` after commit → `restored:['F-001']`, `persistedChecksumEqualsLive:true` (checksum equal to the pre-snapshot live world). This is runtime evidence of persisted replay fidelity, not a test-only assertion.
-- `[SOURCE]` `src/farmbench/cli/commands/replay.ts:80-129` opens the store read-only, calls `gridSnapshotStatus` and `restoreGridSnapshotsForReplay`, and emits `gridReplay:{snapshotId, restoredFields, checksum}`. It does **not** create a session, tick the farm, or compare final `stateHash` with an uninterrupted run. `[PROBE]` no 365-day resumed-run comparison was executed; only the checksum-level replay probe above was run.
+## `--seed 1` probe [RUNTIME]
 
-**Works:** rasters restore exactly and the checksum is observable in replay output. **Broken for an agent:** there is no public "stop and replay the season" path; the persona's final-stateHash comparison cannot be performed through tools. **Fix:** add `farmbench replay --resume --until-day N` that builds a session with `gridSnapshots`, runs ticks through the normal dispatcher, and emits both resumed and uninterrupted `stateHash` for comparison; wire `createSession`'s `gridSnapshots` option into it.
+- Normal 10 m field: `restored: ['F-001']`, `restoredEntryChecksum === record.checksum === 'abba862b'`, `replay.checksum === gridLiveChecksum(replay.world) === '362e6fae'`.
+- Forced coarsened field (maxGridMB 0.01 → `cellM:10`, warning "cellM 1m → 10m", 1,620 cells): `recordChecksum === restoredChecksum === '95b3b00d'`, mutated moisture cell preserved as `77`, live-world checksum `08697f4d`.
+
+## The remaining gap (F1)
+
+`src/farmbench/cli/commands/replay.ts#runReplay:76-129` stops after printing; it never calls `createSession(run, ..., {gridSnapshots})` and never ticks a resumed season. `dispatcher.ts#createSession:394-397` has the restore hook but no production caller passes `gridSnapshots`. Therefore "final `stateHash` matches the uninterrupted run" remains unproven through the public surface, even though the raster half is proven.
+
+## Verdict
+
+PARTIAL — persisted raster replay is live and verified; season resume is not. Fix: `farmbench replay --resume --until-day N` wired to the existing option.

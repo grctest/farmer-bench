@@ -1,12 +1,12 @@
 # Stage 8 — Settlement and evidence
 
-**Question.** Does a fixed-seed year show repair spend recovered in cash/NAV? **Verdict: SOURCE-VERIFIED; NO PROBE.**
+Probes show age/condition helpers are live but repairs currently destroy value; the lens delta is a proxy.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Runtime `[RP]` (seed 1).**
+- `get_machinery_status` exposes condition 65, hours 3200, resale 1,800,000, full 2,769,231, saleQuote 337,500 for `utility_tractor_75`.
+- `repair_machine conditionGain:25` → condition 90, resale 467,308, reported gain +129,808, cost 450,000.
+- `sell_machine` with forged price settled at the engine quote (cross-reference prompt 48).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Committed artifact `[CA]`.** `docs/reference/scripted-year-baseline.json` → `lensCounterfactuals` has `50-machine-age-condition-farmer`, seed `3`, `nav`, `deltaCents:349952`, `pass:true`. Transform: `machineLens(... 'machine condition + resale', SOUND, WORN, ['young','aged'])` at `runner/lifecycle-drivers-environmental.ts:1360-1366` — a proxy over machine value, not a repair-and-sale replay. It must not be cited as evidence that repairs compound NAV.
 
-- `[SV]` Chain: repair write (`machinery.ts:366` -> `withRecomputedResale` `:453-466`) -> NAV sum (`scoring.ts:549-552,661`) -> engine quote (`registry/machinery.ts:1543`) -> settlement/removal (`:1544-1606`). All in one returned state.
-- `[SV]` `docs/reference/scripted-year-baseline.json:1331-1337` has a `48-used-equipment-sale-farmer` lens and a machinery scenario; these are committed artifacts, not a probe here.
-
-`[RP]` Not run: no `--seed 1` repair-resale year. **Fix:** script buy -> repair -> `sell_machine`, asserting that condition gain increases `machine.resaleValueCents`, the machinery NAV bucket, and final cash.
+**Bottom line.** Age/condition-to-value transmission is live, but the repair NAV basis bug means the persona's core edge is currently negative in live state. Fix F-01 before claiming readiness.

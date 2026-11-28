@@ -1,22 +1,22 @@
-# Stage 7 — Profit (welfare-premium farmer)
+# Stage 7 — Profit — welfare-premium farmer
 
-**Stage verdict: Not verifiable.** Welfare premium and care mechanics are source-verified as live. Premium economics are not measured by a real counterfactual and were not runtime-probed.
+**Stage verdict: Not verifiable.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Question | Evidence source | Evidence class | Result |
-|---|---|---|---|
-| Does welfare score change a sale price? | `welfarePremiumMultiplier` consumers at `registry-livestock-sales.ts:827`, `livestock-processing.ts:771,854` | source-verified | Yes |
-| Does care feed cost cash? | `care.ts#creditCareReserves:456-520` | source-verified | Yes (WP-01 closed) |
-| Is there a real welfare counterfactual? | `lifecycle-drivers-environmental.ts:1191` `marketLens('24-welfare-premium-farmer', 'market.corn premium', 555, 300, ...)` | source-verified + committed-artifact | No; sets price by fiat |
-| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `computeNav` / `scoreFarmRun` | read-only scoring | scoring.ts:757,968 | premium cash and care costs in NAV | year boundary | nav breakdown | source-verified |
+| `V6_PERSONA_LENSES` | harness artifact | lifecycle-drivers-environmental.ts:1191,1589 | no welfare-building lane | committed baseline | no real premium delta | committed-artifact |
 
 ## Complete trace
 
-`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) sees premium cash through the ledger, but the published welfare lens transforms `market.corn premium` rather than invoking `welfareBand`/`farmMeetsWelfareStandard` and a welfare-gated sale. A careful-vs-neglected care-and-sale cycle crossing a year boundary was not executed, so the premium net of care/housing/transport cost cannot be asserted.
+Care, housing, training, transport, disposal and treatment costs are bookable, but no lane builds welfare bands through public tools. The committed lens writes the premium field directly. WP-02 is raised here.
 
 ## Findings raised in this stage
 
-- **WP-02 (High, design):** missing real welfare-premium counterfactual; see findings-and-fixes.md.
+- **WP-02 (High, design) — no persona counterfactual.**

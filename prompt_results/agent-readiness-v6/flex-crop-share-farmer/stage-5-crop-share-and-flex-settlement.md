@@ -1,21 +1,39 @@
 # Stage 5: Crop-share and flex settlement — flex and crop-share lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — settlement economics are state-derived and a single sale consumes delivered bushels; scheduled IDs can be reused.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| 50/50 share math | `cropShareSettlementCents` `leases.ts:34-48` → `cropShareSettlement` `lease-engine.ts:425-447` → `cropShareFiftyFiftyCents` `parcel-transfers.ts:167` | source-verified | pass |
-| Flex trigger/bonus math | `leaseStructureSettlement` `lease-engine.ts:470-534`, `flexLeaseRentWithTriggerCents` `parcel-transfers.ts:140`, floor at agreed rent `lease-engine.ts:1064-1068` | source-verified | pass |
-| Caller economics ignored | `ignoredArgs` list `registry/leases.ts:1215-1227`; price from `cropShareLotPriceCents` `:1346`, share hardcoded 0.5 `:1362` | source-verified | pass |
-| Single sale posting | `sellSpotLot` `lease-engine.ts:1117-1128` consumes delivered bushels once | source-verified | pass |
-| Scheduled id reuse | `CS-${year}-${day}-${scheduled.length+1}` `registry/leases.ts:1228`; Night removes item `lease-engine.ts:1173-1175` | source-verified | gap (F2) |
-| Flex amountCents label | scheduled `amountCents: agreement.annualRentCents` `registry/leases.ts:1276` vs recomputed `landlordCents` `lease-engine.ts:1050-1068` | source-verified | gap (F3) |
+| Bushels/price/share/input math | `engine/lease-engine.ts#leaseStructureSettlement / #cropShareSettlement` | source-verified | pass |
+| Flex trigger/bonus math | `engine/parcel-transfers.ts#flexLeaseRentWithTriggerCents` | source-verified | pass |
+| Scheduled settlement ids | `tools/registry/leases.ts:1228` | source-verified | partial: reuse (F2) |
+| Scheduled amount vs posted amount | `tools/registry/leases.ts:1276` | source-verified | partial: mismatch (F3) |
 
 ## Complete trace
-- **Tools**: `settle_crop_share` (leases, M/A/E) with declared closed schema `registry/leases.ts:1153-1188`.
-- **Night caller**: `settleDueCropShare` `lending-night.ts:128` in `settlementSweepsNight` `:105`.
-- **Ledger/NAV**: flex rent debit/cash credit; crop-share landlord rent debit/cash credit after sale credits `crop_sales`.
+- **Public tool/schema**: `settle_crop_share` (`leaseId`); scheduled `crop_share_settlement` items.
+- **Registration/availability**: Active crop-share/flex lease; scheduled item due.
+- **Handler**: Handler schedules item; Night `settleDueCropShare` posts split.
+- **Engine mutation**: Engine-derived bushels/price/share; caller economics bounded.
+- **Scheduler/Night caller**: `settlementSweepsNight` / `leaseRentNight` Night ordering.
+- **Persisted state/invariants**: Scheduled ids from array length (F2).
+- **Observation/alert**: Status shows scheduled amount (F3).
+- **Ledger/NAV settlement**: Split posts once to ledger.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective pass for engine-derived math; Settled partial (F2/F3).
+
+## Findings
+F2 (Medium), F3 (Medium). Source-verified.

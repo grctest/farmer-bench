@@ -1,17 +1,16 @@
 # Stage 1 — Orientation
 
-The agent should see the shared crew-day pool, booked share, weekly quote, penalty and enabling tools before reserving capacity.
+Does the status view surface the shared crew-day pool, booked share, quote and booking tools before reserving capacity?
 
 ## Intent (docs)
 
-`lat.md/machinery-labor.md#Contractor capacity` describes a shared weekly contractor crew-day pool; `lat.md/scheduler.md#Capacity` describes dispatch capacity.
+`lat.md/machinery-labor.md#Contractor capacity`: the physical pool is seeded per run and visible in the Morning briefing; standing is only a priority signal.
 
 ## Source-verified
 
-- `tools/registry/machinery.ts#contractorMarketView:531-565` (comment `:524-530`) is the single read model shared by `get_machinery_status` and `get_contractor_market`; each row includes `poolCrewDays`, `bookedCrewDays`, `seededBookedCrewDays`, `remainingCapacityPct`, `quotedRateCents`, `index`, `label`, `availableCrewDays` and `enablingTool` (`:558-565`).
-- Cancellation terms are published in the booking/cancel tool data: `cancellationPct: CONTRACTOR_CANCELLATION_PCT` and `cancellationPenaltyCents` (`machinery.ts:2467-2469`, `:3099`), and the cancel tool description states the 25% rate (`:3060-3061`).
-- `CONTRACTOR_SERVICE_LABELS` and `CONTRACTOR_SERVICE_IDS` are published in `engine/contractor-capacity.ts:31-57` for discovery.
+- `tools/registry/machinery.ts#contractorMarketView:543-560` publishes pool, booked share, remaining %, quoted rate and next bookable week for both `get_contractor_market` and `get_machinery_status`. **[source-verified]**
+- `get_contractor_market` / `book_contractor` / `cancel_contractor_booking` (`machinery.ts:3101`) are registered tools. **[source-verified]**
 
 ## Verdict
 
-**Works.** Pool, booked share, quotes and penalty are visible before booking; field-coverage docs are not used as crew-day evidence.
+**Works.** The agent can quote the shared pool and reserve it through public tools. No finding on this stage.

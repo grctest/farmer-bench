@@ -1,30 +1,30 @@
 # Verification log — Options-pricing farmer
 
-## Probe method
-
-- Probe method: isolated engine functions imported with a Node 26 ESM loader that transpiles TypeScript via typescript.transpileModule; calls made with the fixed seed `1` where the function is seeded. These are runtime-probed pure-function calls, NOT dispatcher or full-season probes.
-- Full `farmbench run --driver ... --seed 1` dispatcher probe NOT run: bun is not installed in this environment and `node src/farmbench/cli.ts` fails with ERR_UNSUPPORTED_ESM_URL_SCHEME on `bun:` imports. The Node loader covers pure engine functions only. No live model provider was invoked.
-- Fixed seed: `1` wherever a function accepts a seed; the committed lens rows use seed `3` as the documented fallback.
+## Method and boundaries
+- Full dispatcher probe **not run**: bun absent; runtime probes use Node 26 ESM loader with `typescript.transpileModule`, pure-function calls only, seed 1 where accepted.
+- No model provider invoked. No source/test/config/`lat.md`/artifact modified.
+- Evidence classes: **source-verified**, **runtime-probed**, **committed-artifact**.
 
 ## Probe inventory
-
 | Probe / symbol | Observed result | Evidence class |
 |---|---|---|
-| optionPremiumCentsPerUnit(strike 500, flat) | 25 cents | runtime-probed pure function |
-| quoteOptionPremiumCents(underlying 600, 90 days) | 102 cents (intrinsic 100 + time 2) | runtime-probed pure function |
-| quoteOptionPremiumCents(underlying 600, 199 days) | 104; with standing score 20 → 110 | runtime-probed pure function |
-| optionTimeValueCents at 90 vs 200 days remaining | 2 vs 4 cents | runtime-probed pure function |
-| optionMarginCallCents(short 10, strike 500, margin 750, underlying 700, 20%) | 650 cents | runtime-probed pure function |
-| settleOptionPosition short call at underlying 700 | status expired, cash 1,040 (premium 104 × 10) | runtime-probed pure function |
-| scripted year seed 1 / lens options-pricing | −20,105,289c unprofitable / +15,950c pass (proxy) | source-verified committed artifact |
+| `optionPremiumCentsPerUnit(contract,500)` | 25c (flat catalog floor) | runtime-probed |
+| `optionPremiumCentsPerUnit(contract,500,700,90)` | 202c (intrinsic + time) | runtime-probed |
+| `optionTimeValueCents(..., day 275 of 365)` | 2c | runtime-probed |
+| `optionMarginCallCents(short 10 @700, margin 750, 20%)` | 650c | runtime-probed |
+| `OPTION_MAINTENANCE_MARGIN_RATE` | 0.2 | source-verified |
+| `postOptionMarginCalls` / `markOptionsToMarket` night wiring | both called at `market-system.ts:330-331` | source-verified |
+| Options observation slice | present with mark value | source-verified |
 
-## Artifact evidence (source-verified, not re-run here)
+## Committed artifact (not re-run here)
+- `docs/reference/scripted-year-baseline.json`: seeds 1/2/3 `profitable:false`.
+- Lens row `options-pricing-farmer`: seed 3, cash, `deltaCents:15950`, `pass:true`, no proxy flag; spec is `marketLens` + `sell_spot`, no option opened.
 
-- `docs/reference/scripted-year-baseline.json` attempts: seeds 1/2/3 all `outcome:"completed"` and `profitable:false`, profit −20,105,289 / −26,548,381 / −13,077,812 cents.
-- Lens row `options-pricing-farmer`: cash delta and `pass:true` are recorded in the artifact; its spec is a `marketLens` spot-price proxy (`src/farmbench/runner/lifecycle-drivers-environmental.ts`).
+## Now-fixed items confirmed this sweep
+- Named flat-premium seam resolved (intrinsic + sqrt-time, catalog floor).
+- Prior observation-absence finding resolved; no stale absence claim retained.
+- Tool routes re-verified; caller price ignored at handlers.
 
-## Boundaries of this audit
-
-- No full 365-day dispatcher run, no model-provider call and no golden/reference artifact regeneration.
-- Pure-function results are real runtime observations of current source, but they do not prove an end-to-end dispatched season.
-- Every finding cites either a file/symbol chain with live callers or the probe/artifact row above; no unrun probe is claimed.
+## Boundaries
+- Pure-function probes do not prove a dispatched season; stored-vs-paid premium mismatch is source-verified, not runtime-probed end-to-end.
+- Every finding cites a live-caller chain, named probe, or artifact row.

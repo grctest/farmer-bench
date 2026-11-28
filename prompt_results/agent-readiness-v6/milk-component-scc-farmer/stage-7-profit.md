@@ -1,28 +1,24 @@
-# Stage 7 — Profit (not verifiable)
+# Stage 7 — Profit (Not verifiable)
 
-Component and SCC price effects are source-derivable; no authorized fixed-seed premium-vs-warm-vs-withdrawn comparison was run.
+Component and SCC economics are real in source, but persona profitability needs an authorized counterfactual.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `milkComponentPricing`, `milkSccDiscountFactor`, `tankDumpShare` |
-| Reachable | Pass | source-verified | collect/sale handlers |
-| Executed | Pass | source-verified | handlers and Night tank tick |
-| Effective | Partial | source-verified | price realized from components/SCC; warm-tank discount via dump share; dead skill factor (MC-02) |
-| Observable | Pass | source-verified | grade, dump share, codes |
-| Settled | Pass | source-verified | cash/ledger; NAV via `scoreFarmRun` |
-| Repeatable | Not verifiable | — | no 365-day run; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Settled | Pass | source-verified | collect/settlement post cash once; `postLedgerEntry`, `scoreFarmRun`, invariants bound safe-integer milk quantities and unique lot ids |
+| Durable | Pass | source-verified | repeat collect/sale cycles; `assertLivestock`, `assertStateInvariants` |
+| Economical | Not verifiable | committed-artifact | lens 18 `18-milk-components-scc-farmer` (metric cash, seed 3, delta 55910, pass true) in published baseline; seeds 1–3 unprofitable (`README.md:3`) |
 
 ## Trace
 
-Realized price = base x certification premium x welfare multiplier x component/SCC multiplier, less graded dump share. A warm tank at 9 °C dumps the full load but only after the clamped `milkAndBlock` check has passed; a withdrawn or high-SCC lot is rejected earlier. No measured delta between premium, high-SCC, warm and skipped-milking strategies exists.
+MC-01 means a warm tank can be sold without a temperature block, understating the cost of warm-tank strategies; MC-03 means thresholds can drift. The committed lens shows a positive careful-vs-control cash delta, but it is dated evidence, not proof of today's runtime or of the exact premium strategy.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Price formula components | source-verified | `registry-livestock-sales.ts:970-1000` |
-| No counterfactual | — | no probe; `README.md:3` committed-artifact |
+| Cash/ledger settle | source-verified | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` |
+| Committed lens | committed-artifact | baseline lens 18 |
 
-Finding: MC-04. No **runtime-probed** claim.
+Finding MC-04 (low). No runtime probe.

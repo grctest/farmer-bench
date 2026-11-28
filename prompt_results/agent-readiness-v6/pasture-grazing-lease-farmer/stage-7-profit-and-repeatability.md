@@ -1,18 +1,37 @@
 # Stage 7: Profit and repeatability — pasture and grazing-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially repeatable** (lease + two rotation/rest cycles mechanically possible); economic viability **Not verifiable**.
+Technical support: **Not verifiable**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Rent posts at due days | `leaseRentNight` `obligations-night.ts:282` (grazing structure ordinary rent) | source-verified | pass |
-| Rotation/repeat cycles | `rotate_pasture` + `restPaddockGrowth` + 21-day gate `grazing.ts:390` | source-verified | pass |
-| Terminal NAV | `scoreFarmRun` `engine/scoring.ts`; herd valuation via `livestockNavValueCents` | source-verified | pass |
-| Fixed-seed 365-day run | no probe | not re-probed | cannot claim |
+| Lease payment + two rotation/rest cycles in 365 days | `source structure only` | source-verified | not re-probed |
+| Rent/feed/condition/mortality/NAV | `engine/scoring.ts#scoreFarmRun` | source-verified | source-verified linkage only |
 
 ## Complete trace
-- **Persistence**: field/paddock/lease state survives ticks; year-boundary lease expiry handled by `sweepExpiredLandEnterprises` for land enterprises; grazing leases use lease engine term fields.
-- **Economics**: rent derived from clamped rates/AUM; no profitability claim from source alone.
+- **Public tool/schema**: Status reads.
+- **Registration/availability**: Documented fixed seed required (design default; no run).
+- **Handler**: Lease/rotation handlers.
+- **Engine mutation**: Persist across year boundary.
+- **Scheduler/Night caller**: Night grazing/lease passes.
+- **Persisted state/invariants**: Invariants from `invariants.ts:106`.
+- **Observation/alert**: Rotation/lease observable.
+- **Ledger/NAV settlement**: Ledger/NAV post once.
+- **Exact symbols/evidence**: Source-verified structure; runtime not re-probed.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Mechanical rotation cycles exist; leased-grass economics not re-probed.
+
+## Findings
+F1/F2/F3; economic viability Not verifiable. Source-verified; no run.

@@ -1,41 +1,37 @@
-# Stage 7: Profit
+# Stage 7 — Profit
 
-## Verdict
+**Stage verdict:** Not verifiable. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Not verifiable.** Costs and fees are source-verified but persona profitability cannot be established without a fixed-seed season run, which was not authorized.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Not verifiable | observe registry; schema: read-only reconciliation | source-verified |
+| Reachable | Not verifiable | * | source-verified |
+| Executed | Not verifiable | no single profit tool; Night caller: Night settlement + harvest settlement | source-verified |
+| Effective | Not verifiable | Filing/permit fees, storage overflow fines, haul freight, nutrient value via yield | source-verified |
+| Observable and recoverable | Not verifiable | Observation only; source symbols: observe registry | source-verified |
+| Settled and durable | Not verifiable | postLedgerEntry + computeNav; state/invariants: Cash/receivables/NAV through computeNav (engine/scoring.ts) | source-verified |
+| Repeatable and economical | Not verifiable | Filing fees ($250 initial, $15/AU with $15 min/$500 cap), overflow fines and freight are modeled, but no manure profitability band is published and no fixed-seed run was executed. A repeat storage-application-compost cycle is structurally supported; crossing a year boundary depends on the anniversary day. Technical support and economic viability reported separately; runtime not re-probed. source-verified. | source-verified |
 
-- **Public tool / action:** Aggregate reads: get_mmp_status, get_field_status, get_nutrient_status, NAV via scoring
-- **Exact schema / aliases:** Read-only aggregation of the prior six stages.
-- **Registration & availability predicate:** All tools already covered.
-- **Handler:** computeNav (scoring.ts:757).
-- **Engine mutation:** No direct mutation at this stage.
-- **Scheduler / Night caller:** All Night passes listed above.
-- **Persisted state & invariants:** ledger, receivables, inventory, field state.
-- **Observation / alert:** computeNav and field status.
-- **Ledger / NAV settlement:** postLedgerEntry once per event; computeNav includes fields/crops/inventory.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | N/A (aggregation). |
-| Reachable | N/A. |
-| Executed | N/A. |
-| Effective | Costs persist to ledger (source-verified). |
-| Observable | NAV visible (source-verified). |
-| Settled | Ledger-based (source-verified). |
-| Repeatable | Not probed; no profitability claim. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Filing/permit fees, registration and overflow fines modeled | source-verified | manure-management.ts:14-20; manure-storage.ts:265-287, :78-82 |
-| Scoring reads MMP filings and crop stands | source-verified | scoring-nav-helpers.ts:83; scoring.ts:1120 |
-| No manure profitability band published; no fixed-seed run | source-verified | absence of band in docs; no probe executed |
+| Public tool / action | terminal NAV reads, get_mmp_status, get_field_status | source-verified |
+| Exact schema (aliases / required / alternatives) | read-only reconciliation | source-verified |
+| Registration entry (exactly one) | observe registry | source-verified |
+| Availability predicate | * | source-verified |
+| Handler | no single profit tool | source-verified |
+| Engine mutation | Filing/permit fees, storage overflow fines, haul freight, nutrient value via yield | source-verified |
+| Scheduler / Night caller | Night settlement + harvest settlement | source-verified |
+| Persisted state and invariants | Cash/receivables/NAV through computeNav (engine/scoring.ts) | source-verified |
+| Observation / alert | Observation only | source-verified |
+| Ledger / NAV settlement | postLedgerEntry + computeNav | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-Report technical support and economic viability separately; do not infer profitability from seed 1 or the generic reference year.
+Filing fees ($250 initial, $15/AU with $15 min/$500 cap), overflow fines and freight are modeled, but no manure profitability band is published and no fixed-seed run was executed. A repeat storage-application-compost cycle is structurally supported; crossing a year boundary depends on the anniversary day. Technical support and economic viability reported separately; runtime not re-probed. source-verified.
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

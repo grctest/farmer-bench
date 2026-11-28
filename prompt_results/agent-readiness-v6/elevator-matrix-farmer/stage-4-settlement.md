@@ -1,40 +1,29 @@
-# Stage 4: Settlement
+# Stage 4 — Settlement (elevator-matrix farmer)
 
-Trace grade discounts, shrink, drying credits, cracked/mixing/inspection dockage, mycotoxin, malting/IP value and one inventory/cash posting; compare outlet gate parity.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`settle_elevator` (logistics.ts M/A/E) and `sell_spot` (sell-spot.ts E); `settledLotPriceCents` (market-sale-paths.ts:205) shared across outlets.
+`settle_elevator` (M/A/E) and `sell_spot` (E) post one inventory/cash posting with grade discounts, shrink, drying credit, cracked/mixing/inspection dockage, mycotoxin and malting/IP value. Caller price/basis/premium marks cannot bypass engine value or lien gates.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | logistics.ts; markets-tool-sell-spot.ts | source-verified | Pass |
-| Executed | logistics.ts#settledLotPriceCents:1627; buildSettlementTicket:1838 | source-verified | Pass |
-| Caller-price integrity | logistics.ts:1951-1955 ignoredArgs | source-verified | Pass |
-| Effective | gradeDiscountFromPriceCents→logistics.ts:1735 | source-verified | Pass |
-| Settled/durable | sellSpotLot inventory decrement | source-verified | Pass |
-| Dead seam | elevator.ts#elevatorSettlementWithReputation:1198 | source-verified | V30-01 |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `settle_elevator` (M/A/E) | `logistics.ts:1292` | source-verified |
+| `sell_spot` (E) | `markets-tool-sell-spot.ts:103` | source-verified |
+| Ticket / reputation terms | `elevator.ts#buildSettlementTicket:871`; `logistics.ts:1662-1665` | source-verified |
+| Caller-price integrity | `market-sale-paths.ts#settledLotPriceCents:205` / `#gradeDiscountFromPriceCents`; `lender.ts#lienSaleGuard:661` | source-verified |
+| Sale parity | `market-sale-redirect.ts#cropSaleRedirectFor`; `markets.ts#sellSpotLot` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `settle_elevator` (M/A/E), `sell_spot` (E); compare `settle_specialty_contract`, `sell_direct`, `sell_product` gates.
-- **Registration and availability predicate:** Require a hauled/staged lot at the elevator; lien release enforced by `lienSaleGuard` (logistics.ts:1370).
-- **Handler / dispatcher validation & normalization:** Caller `priceCentsPerBu`/basis/premium are ignored for lot sales (logistics.ts:1466-1473) and echoed in `ignoredArgs`.
-- **Engine mutation:** `buildSettlementTicket` produces one ticket; `sellSpotLot` decrements inventory and posts cash once.
-- **Scheduler / Night caller:** No duplicate settlement at Night.
-- **Persisted state and invariants:** Lot quantity and value reconciled to the ticket.
-- **Observation / alert / recovery:** `ignoredArgs` disclose caller marks; `ELEVATOR_REJECTED` gives enabling tools.
-- **Ledger / NAV settlement:** One cash posting per lot sale.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** two sales tools with ignore-args handling for caller price marks.
+- **Registration & availability:** `logistics.ts`/`markets-tool-sell-spot.ts`; gated by lot quantity and lien.
+- **Handler:** `settledLotPriceCents` derives price from engine market + buyer standing; `applyReputationTermsToSettlement` applied at `logistics.ts:1662` (V30-01 fixed); cracked/mixing dockage from ticket.
+- **Engine mutation:** lot quantity reduced, cash posted once.
+- **Scheduler/Night caller:** n/a for synchronous sale.
+- **Persisted state/invariants:** unique ticket IDs; lot quantity reconciliation; no-lot `settle_elevator` is calculator-only (not a sale).
+- **Observation/alert:** inspection defect reveal (`elevator.ts:743`) surfaces dockage.
+- **Ledger/NAV settlement:** one posting per lot; NAV consumes persisted cash/inventory.
+- **Exact source symbols:** `logistics.ts#settle_elevator`, `markets-tool-sell-spot.ts#sell_spot`, `elevator.ts#buildSettlementTicket`, `market-sale-paths.ts#settledLotPriceCents`.
 
-## Findings raised here
-
-- V30-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Sale-outlet gate parity and caller-price integrity are source-supported; the prior reputation-ticket gap is fixed.

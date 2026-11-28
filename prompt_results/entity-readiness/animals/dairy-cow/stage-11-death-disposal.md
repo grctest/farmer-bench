@@ -1,29 +1,29 @@
 # Stage 11 — Death, disposal and disease failure
 
-**Verdict: Mostly functional.** Mortality/withdrawal/heat-blocked stock cannot become cash; HPAI hold and tank dump are durable failures. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. DC-03 affects cull timing only.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Deadstock sale code + gate first | `src/farmbench/engine/livestock-cohorts.ts:1525-1537` | source-verified |
-| Disposal cost | `src/farmbench/engine/predation.ts:130-159`, `:519-551` | source-verified |
-| HPAI 14-day milk hold survives ticks | `src/farmbench/engine/livestock-reportable.ts` (`applyDairyHpaiMilkHold`) | source-verified |
-| Tank full dump posts real loss | `src/farmbench/engine/dairy-operations.ts:691-718` | source-verified |
-| Invariants reject receivable for blocked animal | `src/farmbench/engine/state/invariants.ts:104` | source-verified |
+| Dead/permanently withdrawn/failed-screen cow cannot become cash/inventory | `engine/livestock-cohorts.ts`, `livestock-sale-gate.ts:274`, `milkAndBlock` `dairy-operations.ts:487` | source-verified |
+| Mortality/disposal carry real cost | `engine/care.ts`, `engine/livestock-tick.ts`, `engine/ledger.ts` | source-verified |
+| Mastitis surge / HPAI hold / tank dump produce durable observable failure | `livestock-disease.ts:151`, `livestock-reportable.ts`, `dairy-operations.ts` | source-verified |
+| Ledger/invariants reject receivable for blocked cow | `state/invariants.ts:104`, `milkAndBlock` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_predation action=dispose`, `husbandry_task action=dispose`, milk collect/sale.
-- **Handler / engine mutation.** Death removes head/value; HPAI sets hold; tank dump books loss; sale gate refuses blocked states.
-- **Night caller.** Night predation/disease/tank advance.
-- **State + invariants.** Death movement ledger and hold stamps persist.
-- **Observation / alert.** Failure notices with next enabling tools.
-- **Ledger / NAV.** Disposal fee and dump loss, no receivable for dead cow.
-- **Exact source symbols.** `saleGateForHerd` `livestock-cohorts.ts:1493`; `dumpedMilkLossCents` `dairy-operations.ts:691`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `record_mortality`/`dispose`; `milk_and_block`/`ship_livestock` guarded by sale gate.
+- **Registration/availability:** disposal requires death record; shipping requires gate pass and `blockReason==='OK'`.
+- **Handler:** `advanceHerdDisease`/tick mortality reduces head; `milkAndBlock` blocks shipment after a blocking event.
+- **Engine mutation:** head reduced; receivable refused; rollback on post-event sale (source guard).
+- **Scheduler/Night:** mortality/disposal posted at Night (`tick.ts:80`, `ledger.ts`).
+- **Persisted state/invariants:** death stamps, hold state; `state/invariants.ts:104`.
+- **Observation/alert:** mortality/HPAI/tank-dump alerts in `observe-alerts.ts`.
+- **Ledger/NAV:** disposal cost once; blocked cow excluded from NAV.
+- **Exact symbols:** `advanceHerdDisease` `livestock-disease.ts:151`; `milkAndBlock` `dairy-operations.ts:461`; `livestockSaleGate` `livestock-sale-gate.ts:274`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Rollback for sale after blocking event: gate re-reads persisted state at call time (source-verified; runtime not probed).
-- Mastitis surge and positive screen are durable states (`herd.mastitis`, `scc`, settlement `rejected`). Pass.
+Dead/withdrawn/animal with failed screen cannot become cash (pass). Rollback on post-block sale (pass). Durable failure states live (pass). DC-03 only concerns cull classification, not death accounting.

@@ -1,19 +1,7 @@
-# Stage 12 — Profit, invariants and repeatability (feedlot)
+# Stage 12 — Profit, invariants and repeatability
 
-Intent: reconcile 365-day feedlot period to NAV; repeat pen proving phase/grade/alias memory; guards.
+Verdict: works at source level; economic viability unproven. Evidence: source-verified.
 
-## Evidence matrix
+Loop: `buyLivestock` debits 120,000¢/head and binds a facility → Night grain/hay ration, water, heat intake, phase gain and manure accrue weight without cash → `sell_product`/`send_to_processing` posts one graded-carcass receipt via `postLedgerEntry` → `scoreFarmRun:968` includes the pen and receivable in NAV → `assertStateInvariants` (`facade.ts:185,245,307`) validates each tick. `buildObservation` exposes herd status, withdrawal, heat windows, due chores and grade-relevant condition.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Ledger/NAV/score | source-verified | `ledger.ts#postLedgerEntry:141`, `scoring.ts#scoreFarmRun:968`, `tick.ts#runTick:80`. |
-| Observation/invariants | source-verified | `observe.ts#buildObservation:2280`, `invariants.ts#assertStateInvariants:104`. |
-| Fixed-seed run | not re-probed | none executed. |
-
-## Technical verdict
-Partially functional — settlement primitives live and state-derived.
-## Economic verdict
-Not verifiable from source alone; no profitability claim.
-
-## Fix / regression
-Seeded two-pen run: placement → grain/hay → graded-carcass sale → manure → NAV; guards over-capacity pen, broken phase sequence, grass-only grade hit, withdrawal sale.
+Repeatability: phase sequence, gain-penalty state, alias resolution and grade memory persist on the herd across the year boundary; guard paths (over-capacity, broken phase sequence, grass-only grade hit, withdrawal sale) fail safely with specific codes. No fixed-seed 365-day run was re-probed; pen profitability is not claimed.

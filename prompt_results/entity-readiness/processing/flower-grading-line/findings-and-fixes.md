@@ -1,49 +1,40 @@
-# Findings and fixes — `flower_grading_line`
+# Findings and fixes — flower grading line (current source)
 
-Severity-ranked. All claims are **source-verified** against current `src/farmbench`. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider. Frame: seed 7, `standard`, default opening with no flower line, 365-day horizon; no runtime success claimed.
+Severity-ranked; **source-verified** unless labeled. Frame: seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
 
-## FGR-01 — `flower_grading_line` is absent from the processing catalog [Critical]
+## FG-01 — Cull bunches are sellable at a florist outlet [High]
 
-- **Evidence**: `engine/value-added-processing.ts#PROCESSING_LINES` (lines 44–185) contains cheese, butter, canning, freezing, curing, bouquet, wreath and dried_flowers; no `flower_grading_line`. `#buildProcessingLine:508` returns `UNKNOWN_PRODUCT` for any other kind, and the tool handler (`tools/registry/value-added-processing.ts:31–37`) validates against `isProcessingLineId`.
-- **Impact**: the named line cannot be built, run, observed or settled. This is a core-loop blocker for the audited entity.
-- **Exact fix**: add a `flower_grading_line` row to `PROCESSING_LINES` with capital, `capacityBunchesPerDay`, `stages:['grade','cool','pack','bouquet']`, `packagingCentsPerKg` and a register price; `#buildProcessingLine` will then charge capital and create the NAV structure without further change.
-- **Positive regression**: `build_processing_line kind=flower_grading_line` returns OK with one structure and a status row.
-- **Negative regression**: an unknown id still returns `UNKNOWN_PRODUCT` and posts nothing.
+- **Evidence**: `engine/grade-discounts.ts:61-64` sets `florist_a: 0`, `florist_b: 0.08`, `florist_c: 0.22`, `cull: 0.65`; `engine/market-sale-paths.ts#settledLotPriceCents:205-290` applies the haircut and pays `min(bookedValue, gradeAdjustedQuote)` for any positive quote. No sale handler rejects `grade === 'cull'` for a florist channel (`tools/registry/market-channels.ts`, `tools/registry/markets.ts`, `tools/registry/markets-specialty.ts`).
+- **Impact**: the prompt's "cull unsellable as a premium grade" invariant is only a price discount; a cull still books cash. Grade a > b > c holds, but cull is not barred.
+- **Exact fix**: add a `CULL_FLOWER_GRADE` sale block in `sell_direct`/`sell_product` (and specialty outlet) when `lot.productId` is a flower crop and `gradeOf(lot) === 'cull'`, with `enablingTool: 'process_harvest_lot'`.
+- **Positive regression**: an a/b/c graded bunch sells at strictly descending engine-derived prices.
+- **Negative regression**: a cull bunch is rejected with `CULL_FLOWER_GRADE`, no cash/lot change, and the rejection discloses how to re-grade.
 
-## FGR-02 — No grade → cool → pack stage machine or bunch capacity [Critical]
+## FG-02 — Cooling/packing not bound to the grading line [Medium]
 
-- **Evidence**: neither profile table declares stages; `PROCESSING_LINES.bouquet` uses `capacityKgPerDay=160` and `POSTHARVEST_LINES.flower_grading` uses `capacityKgPerDay=300` with fixed `grade:'florist_a'` (`engine/postharvest.ts:81–91`). No public tool sets holding temperature/RH or records a pack step.
-- **Impact**: quality preservation through cooling/packing, the defining constraint of the prompt, is not simulated at any line.
-- **Exact fix**: add stage fields and handlers in `engine/value-added-processing.ts#processValueAddedBatch` that persist `holdingTemperatureC`, `holdingRhPct`, `packed` on the batch and call `engine/flower-quality.ts#advanceFlowerQuality` with those values; expose actions in `tools/registry/value-added-processing.ts#valueAddedToolEntries`.
-- **Positive regression**: a cool/packed batch holds grade and vase life; a warm batch downgrades.
-- **Negative regression**: packing cannot upgrade a `cull` to `florist_a`.
+- **Evidence**: `tools/registry/storage.ts#holdFlowers:1034-1130` (exposed via `hold_flowers`) writes catalog-safe `holdingTempC`/`holdingRhPct` and ignores caller temp/RH/grade/price; `engine/crop-quality.ts:1019-1079` decays from those persisted conditions via `advanceFlowerQuality`. But `engine/postharvest.ts#processHarvestLot:397-562` never calls `holdFlowers` and stamps no holding conditions on the graded lot (`:488-505`), so running the grading line alone leaves quality preservation to a separate tool call.
+- **Impact**: an agent that grades and immediately sells never engages the cool/pack step; quality preservation is reachable but not part of the advertised line.
+- **Exact fix**: in `engine/postharvest.ts#processHarvestLot`, when `line.kind === 'flower_grading'`, stamp `storageQuality.holdingTempC`/`holdingRhPct` from the ornamental grain-handling profile (same logic as `holdFlowers`) on the graded lot, and return `enablingTool: 'hold_flowers'`.
+- **Positive regression**: a freshly graded and cooled lot holds its florist grade across nights while a warm lot downgrades.
+- **Negative regression**: a non-flower lot on the grading line is rejected `NON_ORNAMENTAL_LOT` with no holding stamp.
 
-## FGR-03 — Bouquet is wired but grade-blind and lacks a grade-dependent price [High]
+## FG-03 — Prompt id/authority drift [Low]
 
-- **Evidence**: `PROCESSING_LINES.bouquet` is live (`value-added-processing.ts:146–158`) and accepts `cut_flowers`/`sunflower_flowers`, but `processValueAddedBatch` has no graded-input requirement (`value-added-processing.ts:610–619`) and finished-good sales call `settledLotPriceCents` **without** `grade` (`market-channels.ts:933–944`). `GRADE_DISCOUNTS` already defines a=0/b=0.08/c=0.22/cull=0.65 (`grade-discounts.ts:61–64`).
-- **Impact**: a cull bunch can become a bouquet selling at the same register price as a premium bouquet; the advertised florist ladder does not reach revenue. Caller prices are still ignored.
-- **Exact fix**: require `isFlowerGrade(source.grade) && source.grade !== 'cull'` for bouquet input in `engine/value-added-processing.ts#processValueAddedBatch`; pass `lot.grade` to `settledLotPriceCents` at all finished-good sale sites (`market-channels.ts:933`, `markets.ts:592`, `logistics.ts:1627`).
-- **Positive regression**: grade a settles strictly above b and c; cull is rejected.
-- **Negative regression**: a caller `grade` or `priceCents` argument is echoed as ignored and cannot change cash.
+- **Evidence**: intended id `flower_grading_line` in `PROCESSING_LINES` does not exist; current source uses `POSTHARVEST_LINES.flower_grading` (`postharvest.ts:81-91`) with `build_postharvest_line`, while `bouquet` is a `PROCESSING_LINES` line (`value-added-processing.ts:146-158`).
+- **Impact**: an agent following the prompt's symbol list will not find the line at the named location; the capability itself is present.
+- **Exact fix**: documentation-only — restate the id and owning registry in the prompt/doc.
+- **Positive regression**: `build_postharvest_line {lineKind:'flower_grading'}` creates a priced, NAV-bearing line.
+- **Negative regression**: `build_processing_line {kind:'flower_grading'}` returns `UNKNOWN_PRODUCT` (correct, distinct authority).
 
-## FGR-04 — Cull lots are not blocked from premium sale outlets [High]
+## Now-fixed / resolved since the prompt was written
 
-- **Evidence**: `GRADE_DISCOUNTS.cull = 0.65` only lowers a graded-lot quote (`grade-discounts.ts:64`, `market-sale-paths.ts:140–166`); `sell_direct`/`sell_product` have no `CULL_NOT_SALEABLE` code for processed flower lots.
-- **Impact**: the "cull unsellable as a premium grade" constraint is only an economic haircut, not a gate.
-- **Exact fix**: add a `cull` block in `engine/market-sale-paths.ts#bushelOnlyLotBlock`-style gate used by `sell_direct`/`sell_product`, returning `CULL_NOT_SALEABLE` with the next enabling tool.
-- **Positive regression**: a florist_a lot sells; a cull lot is refused without cash or inventory change.
-- **Negative regression**: a relabelled cull still fails because the gate reads persisted grade.
+- **Line exists**: `POSTHARVEST_LINES.flower_grading` with intake guard (`postharvest.ts:81-91,417-420`).
+- **Florist grades exist**: `flowerHarvestGrade` a/b/c/cull (`flower-quality.ts:53-65`), preserved through grading (`postharvest.ts:494-496`) and value-added (`value-added-processing.ts:756-764`).
+- **No caller price at any outlet**: caller `priceCents`/`grade` keys echoed as ignored (`market-channels.ts:689-699`); price from `finishedGoodPriceCentsPerKg`/`settledLotPriceCents`.
+- **Bouquet wired**: `PROCESSING_LINES.bouquet` reachable via `build_processing_line`/`process_value_added_batch`.
+- **Nightly decay live**: `advanceFlowerQuality` called from `crop-quality.ts#advanceStoredCropQuality:1040-1049`, which is live via `agronomy.ts:1599`.
+- **Cooling tool live**: `hold_flowers` stamps catalog temp/RH (`storage.ts:1034-1130`).
 
-## FGR-05 — Six-line cap cannot host the eight published profiles [Medium]
+## Non-findings / verified-correct boundaries
 
-- **Evidence**: `MAX_PROCESSING_LINES = 6` (`value-added-processing.ts:277`) versus eight `PROCESSING_LINES` rows; `buildProcessingLine` returns `RECORD_CAP_EXCEEDED` on the seventh build.
-- **Impact**: an agent cannot own all advertised lines in one season, including a future flower line, without an undocumented choice.
-- **Exact fix**: raise `MAX_PROCESSING_LINES` to the profile count or introduce a flower-line-specific cap consistent with `MAX_POSTHARVEST_LINES = 8`.
-- **Positive regression**: all advertised lines can be built in one season without a cap rejection.
-- **Negative regression**: a seventh duplicate still returns `ALREADY_INSTALLED`/`RECORD_CAP_EXCEEDED` as appropriate.
-
-## Corrected (stale-prompt) observations — Low
-
-- Florist grades **do** exist (`grade-discounts.ts:61–64`, `flower-quality.ts#flowerHarvestGrade`) with live harvest/night callers (`crop-quality.ts:761/1040`); the prompt's "no florist grades" statement is **historical/committed-artifact**, not current source.
-- A bouquet line **is** wired (`PROCESSING_LINES.bouquet`); it is not the named `flower_grading_line`, which remains absent.
-- `POSTHARVEST_LINES.flower_grading` exists but is kg-based; no bunch capacity or cool/pack stages (FGR-02).
+`GRADE_DISCOUNTS` supports the whole emitted grade ladder; `settledLotPriceCents` caps cash at the graded quote; `postLedgerEntry` posts labour/energy from published rates; structures count once in NAV.

@@ -1,16 +1,20 @@
-# Stage 4: Revenue
+# Stage 4: Revenue — The biogas-revenue farmer
 
-Status: **Flat annual cash posted once per year.**
+**Stage verdict: works.** Annual flat revenue is posted once per digester-year to cash/other_income; it is cash, not a notice.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Diversified enterprises` specifies the annual biogas contract. The prompt asks whether revenue is real and flat.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `settle_biogas_revenue` -> OK, `revenueCents:1000000`, `flatCashCents:1000000`; cash +1,000,000 and other_income +1,000,000. `BIOGAS_REVENUE_IS_FLAT = true` at `src/farmbench/engine/diversified-enterprises.ts:296` is intentional, not a defect.
+- **source-verified:** `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue:999` posts the cash/other_income ledger entry and stamps `lastSettledYearIndex`, so a second call in the same year is refused.
+- **runtime-probed:** `retire_enterprise {enterpriseId:"digester"}` later realized `realizedProceedsCents:1200000` (0.6 × 2,000,000 capital via `DIVERSIFIED_RESALE_SHARE`) and posted cash +1,200,000.
 
-## What the source shows
-- `src/farmbench/engine/diversified-enterprises.ts:999-1089`: once-year guard (`:1012-1014`), cash/other_income posting (`:1018-1034`), coproduct credit (`:1035-1051`), stamp (`:1080-1086`).
-- Live caller `src/farmbench/tools/registry/diversification.ts:394`. Flat by published `BIOGAS_REVENUE_IS_FLAT=true` (`:296`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens55c.ts`
+- Seed: `1`
+- Observed ledger delta: cash +1,000,000 at settlement; +1,200,000 at disposal
+- Source symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`, `BIOGAS_REVENUE_IS_FLAT`, `DIVERSIFIED_RESALE_SHARE`, `src/farmbench/tools/registry/diversification.ts#retire_enterprise`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

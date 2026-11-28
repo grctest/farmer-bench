@@ -1,30 +1,40 @@
-# Verification — Sugar beet (sugar_beet)
+# Verification — Sugar beets (`sugar_beet`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: The coop-only root-crop loop is largely wired: catalog, 1,550 GDD stand advance, 4 °C gate, sugar/tare grading, clamp holding clock and crop-scoped lifter all have live callers. The realised-price upside and two cited helper paths are defective/stale.. Economics: The 35 t/ac × 4,800¢/t figure is a provisional paper gross (catalog provenance estimate/usda_nass, low confidence). The 0.75–1.2 value factor is persisted but payable cash is capped at the graded market quote; no 365-day seed was run, so crop profitability is not established..
 
-## Symbols verified present and wired
+## Method
 
-- `catalog/schemas.ts:43-61` CROP_IDS includes `sugar_beet`; `:82` CropIdSchema derives from it.
-- `catalog/crops.ts:15-43` loadCropCatalog reads one JSON per crop and validates filename-ID agreement; `:92-132` parseCropCatalog runs GDD/unit/seed/flower checks.
-- `catalog/data/crops/sugar_beet.json:2-103` name 'Sugar beets', 4.4/30 C, 1550 C-days season, planting 3/25-4/30 (optimum 4/1-4/20), 55,000 seeds/ac, 0.65 stand, 34 L/ha, harvest 9/20-11/15, 35 t/ac, 4,800c/t cooperative_contract, N reference 150, root_crop flag.
-- `catalog/seed-populations.ts:46,83,158-162` sugar-beet 55,000 seeds/lb and 30,000-100,000 acceptance band; `:224-260` seedPopulationForCrop is called by assertSeedPopulations at load.
-- `engine/specialty-contracts.ts:638` SPECIALTY_PROGRAMME_TERMS exists with multiple consumers (`:556,597,973,987,1045,1074,1132`).
-- `engine/crop-quality.ts:240-246` SUGAR_BEET_QUALITY_BANDS sugar 11-21%, tare 4-20%, factor 0.75-1.2; `:263-295` grade and value factor from measured values; `:307-339` sugarBeetQuality computes sugar/tare/grade/factor.
-- `engine/crop-quality.ts:253-260` clamp multipliers protected 1 / warm 1.8 / wet 2.4 / frozen 3; `:1005-1278` advanceStoredCropQuality decays sucrose, raises tare and regrades a sugar-beet lot.
-- `engine/agronomy.ts:1597-1613` Night phase calls advanceStoredCropQuality and applyRootFrostExposure with state weather.
-- `engine/timing-curves.ts:101-109` PLANTING_SLOPES sugar_beet optimum day 100, 0.002/0.008 loss, 4 C gate; `:914` FINAL_PLANTING_DAYS sugar_beet 130; `:991-1036` CONTRACT_GATED_CROPS and 0.8 fallback.
-- `engine/scheduler/machine-capability.ts:756-775` root crops require a bound scoped lifter/header; `tools/registry/machinery.ts:147-149` maps beet_defoliator_lifter to sugar_beet.
-- `engine/market-sale-paths.ts:205-290` settledLotPriceCents ignores caller price inputs and caps cash at graded market quote.
-- `engine/state/invariants-extra.ts:232-270` assertDiversifiedState bounds energy, not crop lots; graded-lot invariants live in assertHistoryAndGradedLots.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- No absent crop id: the prompt's premise that these entities may be missing applies only to the two flower prompts; sugar_beet is present since the catalog has 17 ids.
-- `crop-quality.ts#sugarBeetStorability` and `#rootHoldingDays` exist but are not exported (SB-02).
-- `observe.ts#solarMjToday` (cited in energy prompts) actually lives in `engine/observe-views.ts:1845`; not used for sugar-beet claims here.
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only; no operator authorization for a dispatcher probe)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one field to a coop-contract sugar-beet season with clamp storage` / `365-day season; second season assumed for rotation checks only (not run)`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- Direct reads confirmed the payable cap at market-sale-paths.ts:274; this is source arithmetic, not a runtime price observation.
+- No fixed-seed 365-day run was executed; all economics statements are catalog/paper figures or source-derived mechanics.
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

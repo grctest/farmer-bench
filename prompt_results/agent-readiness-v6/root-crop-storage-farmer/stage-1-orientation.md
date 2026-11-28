@@ -1,29 +1,23 @@
 # Stage 1 — Orientation
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | Root flags from crop catalog, `safeStorageMoisture` and weather supply windows and storage prerequisites. | `src/farmbench/engine/catalog/data/grain-handling.json` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `get_field_status`, `get_soil_status`, `get_crop_guide`, `get_weather_forecast`, `get_profit_levers` resolve once. | src/farmbench/tools/registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Reachable | Reads are phase `*`; no root enterprise prerequisite hidden. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | `invokeTool` validates/normalizes before read handlers. | src/farmbench/runner/dispatcher.ts#invokeTool | source-verified | Pass |
+| Effective | Catalog crop guide publishes root price units, windows and rotation pressure. | src/farmbench/tools/registry/field-work-advisory.ts | source-verified | Pass |
+| Observable / recoverable | Weather and holding-window alerts are published. | src/farmbench/engine/observe-views.ts | source-verified | Pass |
+| Settled / durable | Read-only stage. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Repeatable reads; economics not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `get_field_status`, `get_soil_status`, `get_crop_guide`, `get_weather_forecast`, `get_profit_levers`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Read field/soil/catalog/weather projections; no mutation. | Read-only. | `state.fields`, `state.weather`, catalog profiles. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/catalog/data/grain-handling.json`; `src/farmbench/engine/drying.ts#safeStorageMoisture`; `src/farmbench/engine/yield.ts#etDeficitYieldFactor` | source-verified | Fully functional |
+Fully functional.
 
-## Gate assessment
+## Findings touching this stage
 
-Source-verified: root price units (`cwt`/`t`), rotation pressure and storage prerequisites are discoverable through the read tools and catalog. No runtime probe was run.
-
-No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
-
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+None in current source.

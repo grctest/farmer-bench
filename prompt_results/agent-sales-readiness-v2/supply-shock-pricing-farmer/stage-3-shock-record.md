@@ -1,25 +1,20 @@
-# Stage 3 — Shock record
+# Stage 3 — Shock record — supply-shock-pricing farmer
 
-WORKS: category-specific record with magnitude, duration, severity and substitutes..
+**Status: WORKS; one descriptive field is inert.**
 
 ## What works
+- `createSupplyShockRecord` (`engine/supply-shocks.ts:21-70`) produces a category-specific active record with seeded duration inside the catalog band, `priceMultiplier`, `rationingPct`, `severity`, `substitutes` and optional `affectedProductIds`. (**source-verified**)
+- `expireSupplyShocks` / `activeSupplyShocks` (`:73-105`) retire records by their own end date so a past shortage cannot keep taxing quotes. (**source-verified**)
+- Probe (seed 1, fertilizer definition): `expires day 57; severity 0.6; multiplier 1.8; rationing 75; substitutes [manure]`. (**runtime-probed**)
 
-- `createSupplyShockRecord` validates year/day, draws an in-band duration from `supply.shocks`, clamps severity to [0,1] and persists `priceMultiplier`, `rationingPct`, `substitutes`, and optional `affectedProductIds` (`src/farmbench/engine/supply-shocks.ts:21-70`).
-- `expireSupplyShocks` retires records by their own end date (`:96-105`) and `advanceSupplyShocks` appends deduplicated start/expiry notices (`:593-630`).
+## Broken / missing
+- `severity` is persisted but never read by `supplyShockPriceMultiplier` or `supplyShockRationingPct`; those use only `price_multiplier` and `rationing_pct` from the definition. Magnitude is descriptive, not causal. (**source-verified**)
+- Substitute recovery can erase the headline rationing cap (see stage 5), so the record's `rationingPct` overstates the realized shortage. (**runtime-probed**)
 
-## What is broken or missing for an AI agent
-
-- `severity` is stored but does not scale `priceMultiplier` or `rationingPct`; magnitude comes straight from the catalog, so two shocks of different severity quote identically if their catalog rows match.
-
-## How to fix
-
-- Either fold severity into the re-quote/rationing helpers or document it explicitly as a descriptive observation field only.
+## Fix
+- Fold `severity` into the multiplier/rationing derivation, or label it explicitly descriptive in the observation payload.
+- Publish pre-recovery availability alongside `rationingPct` so the notice names the real shortfall.
 
 ## Evidence
-
-- Source-verified: `supply-shocks.ts:21-70,96-105,593-630`.
-- Runtime-probed: fertilizer definition with severity 0.6 produced `{category:"fertilizer", priceMultiplier:1.8, rationingPct:75, substitutes:["manure"], expiresYearIndex:0, expiresDay:57}` from start day 1.
-
-Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
-
-Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
+- `engine/supply-shocks.ts#createSupplyShockRecord`, `#supplyShockExpired`, `#activeSupplyShocks`; live caller `#advanceSupplyShocks` at `:289-305`.
+- Design anchor: `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`.

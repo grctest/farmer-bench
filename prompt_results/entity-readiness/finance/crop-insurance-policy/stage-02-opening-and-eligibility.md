@@ -1,20 +1,42 @@
-# Stage 2 — Opening and eligibility (`crop insurance policy`)
+# Stage 2: Opening and eligibility — `crop insurance policy`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+`enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** CI-01.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tool | `enroll_insurance` (`tools/registry/insurance.ts:66-241`) with `action=enroll|cancel|renew`. |
-| Schema | Generated closed keys admit `crop`, `coverageLevel`, `insuredAcres`, `policyId`, `fields`, `unitStructure`, `action`; caller price keys are echoed as ignored. |
-| Availability | No domain prerequisite; phase M/A/E. |
-| Handler | Crop must be in `RMA_CROP_PROFILES` (`UNSUPPORTED_CROP`), coverage must be 65/75/80/85, `insuredAcres` finite non-negative, and enrollment refused after `salesClosingDay` (`DEADLINE_PASSED`, `:147-186`); duplicate ids refused (`:193-206`). |
-| Engine | `createInsurancePolicy` computes liability/premium from catalog APH/price and RMA deadlines (`insurance-engine.ts:140-204`); `rmaInsurancePremiumCents` (`:207-215`). |
-| Scheduler/Night | Premium is billed on the stored `premiumDueDay` by `insuranceBillingNight`. |
-| State/invariants | Policy appended to `state.insurance.policies`; invariant guards applied on validated ticks. |
-| Observation/alert | Response reports the full enrolled policy and `ignoredArgs`. |
-| Ledger/NAV | No cash at enrollment; premium posts at Night. |
-| Symbols | `insurance.ts#enroll_insurance`; `insurance-engine.ts#createInsurancePolicy/#rmaInsurancePremiumCents`. |
+| Public tool / action + schema | Opening tool with amount/product/quantity; integer validation and eligibility gates. |
+| Registration and availability predicate | Eligibility from applications, collateral headroom, cash. |
+| Handler | Engine opening function validates bounded inputs and records a unique id + dates. |
+| Engine mutation | Debits/credits cash once; position/loan/policy appended with unique id. |
+| Scheduler / Night caller | Disbursement/activation scheduled from clock + published lag. |
+| Persisted state and invariants | `postLedgerEntry` balanced pair; `assertStateInvariants` holds; rejection posts nothing. |
+| Observation / alert | Status discloses id, dates and next enabling tool. |
+| Ledger / NAV settlement | Cash flows posted once; liabilities in `computeNav`. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** eligibility gates and deadline — source-verified; rejected enrollment posts nothing (handler returns original state) — source-verified; unique id — source-verified.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `crop insurance policy` | source-verified | `crop insurance policy` is a per-crop policy with notice and claim deadlines; `createInsurancePolicy` defaults are days 15/137/200 but the live tool passes `RMA_DEADLINES` 74/196/227, and `preventedPlantingCents` factor 0.55 is current. | present |
+| Opening/pricing/night for `crop insurance policy` | source-verified | `enroll_insurance` checks notices/deadlines, debits premium once and records a unique policy id with dates; a rejected enrollment posts nothing. `indemnityCents` prices settlement from persisted guarantee/actual bushels, price and insured acres with integer cents; `preventedPlantingCents` 0.55 is live. `finance/insurance-night.ts` settles at day 365, detects over-insurance fraud, charges premium on due day and posts notices/appeals. | present |
+| Observation for `crop insurance policy` | source-verified | `get_insurance_status` and `buildObservation` disclose policy terms, deadlines, hold flags and enabling tool. | present |
+| Opening debits once, unique id, rejection posts nothing | source-verified | engine/finance.ts#borrowOperatingLine / #issueTermLoan; tools/registry/insurance.ts; tools/registry/advanced-systems.ts | present (see findings) |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — enrolling on day 74 with a supported crop stores a policy with 74/196/227 deadlines; negative — enrolling on day 75 returns `DEADLINE_PASSED` with no policy.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

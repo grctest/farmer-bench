@@ -1,9 +1,20 @@
 # Stage 7 — Action
 
-**Claim under test:** can the agent act on a critical alert through a real tool and settle it?
+**Lens audit stage** of the cross-domain-alert-farmer operational loop. Verdict: PASS — alerts are actionable..
 
-**Source-verified.** `observe-views.ts#buildObservationTail` lines 2916–2927 synthesise `enablingTool` for alerts whose producer omitted one, using `salesAlertEnablingTool`, `requires`, or a `call <tool>` message regex. This works for feeds that name tools in their messages (e.g. incident playbooks, notices). But `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` lines 37–47 returns only `{id, kind, message, severity}` — **no `requires` and no `enablingTool`** — and its message text is `[TYPE] ... Cause: ...` with no `call <tool>` phrase, so the inference at line 2919–2923 yields `undefined`.
+## What works
+- `observe-views.ts#buildObservationTail` infers enabling tools post fan-in (2965–2976); `domainAlert` validates its tool (1590–1597).
+- The agent can act on high-severity alerts through registered tools such as `repair_machine`, `pay_payroll`, `project_cash_flow`.
 
-**Runtime-probed.** In the realism-style state, the observed `ZONE_STRESS_ALERT:F-001:Z1` and `PEN_HEALTH_ALERT:H-001:C1` entries had `severity: 'high'` but **no `enablingTool` and no `requires`** key. The `WITHDRAWAL_ACTIVE` cause text says "select clean animalIds explicitly to sell" but no tool is named. No dispatcher action was executed, so settlement is source-verified only.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** FAIL for the late-domain critical seam — the alert is visible and correctly ranked but advisory-only. Finding F1 (High).
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/observe-views.ts` (2965–2976), `engine/observe-alerts.ts#domainAlert`.
+- runtime-probed: sampled alerts in the seed 1 observation carried `enablingTool`.
+
+## Stage verdict
+PASS — alerts are actionable.

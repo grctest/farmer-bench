@@ -1,10 +1,13 @@
 # Stage 6 — Yield and profit
 
-**Verdict: REWARD PATH IS LIVE; NO PUBLISHED PROFIT PROOF FOR THIS LENS.**
+A fixed-seed 365-day year must reward keeping N out of loss pathways.
 
-- Keeping N in the pool is consequential: `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` (`:187-327`) draws staged demand from real pools and produces `nutrientQuality` (Liebig min of N/P/K sufficiency), which `agronomy.ts:1508-1510` multiplies by `soil.ts#phQualityFactor` into the stand's daily nutrient quality. That product accumulates into `cumulativeQuality` and reaches harvest value (`crop-completion.ts:2160-2171`). Losses in `updateSoilWithFlux` therefore reduce later sufficiency.
-- Harvest export debits pools after settlement (`crop-completion.ts:1687`), so the season closes the loop.
-- **Gap:** no fixed-seed counterfactual shows that timing applications around wet-spring retention improves profit. `docs/reference/scripted-year-baseline.json` seed 1 is unprofitable (`profitCents: -20105289`); root `README.md:3-5` disclaims it as an evaluation. **Source-verified from committed artifacts; no runtime probe run here.**
-- Because `wetSpringRetention` is advisory (stage 3), the agent's best timing decision cannot change the applied N actually retained today.
+**Design intent:** `lat.md/design-decisions.md#Comparability contracts` requires paired careful/control evidence; `lat.md/enterprise-economics.md` covers returns.
 
-Design intent: `lat.md/nutrient-herd-detail.md#Timing and retention`; `lat.md/design-decisions.md#Evidence over claims`.
+**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `wet-soil-nitrogen-loss-farmer` (seed 3, metric nav, `deltaCents` 142479, `pass: true`) with distinct careful/control hashes from a nitrate/ammonium-enriched starting state (`lifecycle-drivers-environmental.ts:709-715`).
+
+**What is broken (source-verified + committed-artifact, Medium):** that spec still changes only the *starting* N pools (`{...FERTILE, nitrateNitrogenKgHa:80, ammoniumNitrogenKgHa:15}` vs `{...DEPLETED, nitrateNitrogenKgHa:5, ...}`); it does not exercise wet-spring retention timing or denitrification/leaching difference. All reference seeds are unprofitable. F-6.
+
+**Fix:** publish a driver that applies the same N with and without `wetSpringRetentionFromHistory` on a saturated spring; report retained kg/ha and NAV delta on a profitable seed.
+
+**Verdict:** proof shows pool sensitivity, not loss-pathway management.

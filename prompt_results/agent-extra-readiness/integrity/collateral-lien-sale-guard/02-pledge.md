@@ -1,17 +1,17 @@
 # Stage 2 — Pledge
 
-The agent files a collateral record so the asset becomes encumbered with no lien release; this stage verifies that the record is real state and that its value is derived from an actual asset.
+Filing lender documents must make an asset pledged collateral with no release present.
 
 ## Intent (docs)
 
-`lat.md/finance.md#Lender covenants and collateral` names `recordCollateralPledge` as the pledge authority and says the borrowing base is bounded by eligible collateral.
+`lat.md/finance.md#Lender covenants and collateral`: `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard` govern pledged assets; markers live in `programsState.applications`.
 
-## Source-verified chain
+## Source-verified
 
-- Tool: `src/farmbench/tools/registry/finance-credit.ts#pledge_collateral:663-748` (order 21.8, phase M/A/E). It resolves `collateralId` from `collateralId`/`collateral_id`, rejects empty ids with `VALIDATION_ERROR`, and calls `src/farmbench/engine/lender.ts#resolveCollateralValueCents:570-591`, which searches `state.machinery.machines`, `state.structures`, and `state.inventory` and returns `null` unless a real machine/structure/lot exists with a positive finite value — caller-supplied `collateralValueCents` is explicitly ignored (`:682-689`).
-- Mutation: `finance-credit.ts:706-734` calls `recordCollateralPledge(applications, collateralId)` (`lender.ts:501-512`, idempotent) after `deriveCollateralFunds(state)` (`lender.ts:594-610`) and writes the `collateral_value:<id>` funds key plus a `COLLATERAL_PLEDGED` notice. The new state is returned; this is real state mutation, not a memo.
-- Release requires two gates: `pay_off_lien` (`finance-credit.ts:831-918`) records `lender_payoff:<id>` (and posts a balanced `operating_loan` debit / `cash` credit at `:901-917`), then `release_lien` (`finance-credit.ts:753-825`) calls `recordLienRelease` (`lender.ts:613-630`) which refuses without both a pledge and a payoff.
+- `src/farmbench/tools/registry/finance-credit.ts:663` (`pledge_collateral`), `:753` (`release_lien`), `:831` (`pay_off_lien`) are registered in the normal tool registry and reachable by phase-gated dispatch. **[source-verified]**
+- Writer chain: `pledge_collateral` → `src/farmbench/engine/lender.ts#COLLATERAL_PLEDGE_PREFIX:425` / `COLLATERAL_PLEDGE_PENDING_PREFIX:428`; Night pending-pledge settlement promotes pending markers; release requires `LIEN_PAYOFF_PREFIX:434` then `LIEN_RELEASE_PREFIX:431`. **[source-verified]**
+- `src/farmbench/engine/transaction-friction.ts#describeLienLock:379` still claims "three writers that do not exist yet", but those writers are live. It has zero callers (grep finds only its own definition) and is not in `src/farmbench/public/*`. **[source-verified]**
 
 ## Verdict
 
-**Functional.** Pledge and release are live, state-derived, and ordered (payoff before release). The gap is purely observability (F1) and the stale memo-only description (F2).
+**Functional.** Pledge/payoff/release are live state mutations, not notices. The only defect is stale dead-code prose in `describeLienLock` (F2, Low).

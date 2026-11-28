@@ -1,22 +1,46 @@
-# Verification — bin/silo steward farmer
+# Verification — bin-and-silo steward farmer
+
+**Re-run metadata:** 2026-11-28, current source commit `b22a8a34` (2026-11-28 01:32 UTC), re-verified after `d65e9624` and `b22a8a34`. Prior v6 deliverables dated 2026-11-27. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+
+## Documents read (committed-artifact)
+
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/machinery-labor.md`, `lat.md/weather.md`
+- `README.md`, `CHANGELOG.md`
+
+## Source modules read or symbol-inspected (source-verified)
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` / `#providerVisibleTools` / `#availableToolsForState` / `#exportToolSchemas`
+- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` / `#fallbackArgKeysFor`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `tools/registry-types.ts#normalizeToolArgKeys`, `runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries` / `#aerateStorage:977` / `#prepBin:440` / `BIN_PREP_EMPTY_FRACTION`; `tools/registry/observability.ts#getStorageStatus`
+- `src/farmbench/engine/drying.ts#grainStorageRiskReadout` / `#aerateGrainLot:1228` / `#aerationEquilibriumMoisturePct:642` / `#grainNightShrinkLoss:374`
+- `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier:276` / `#BIN_PREP_COST_CENTS:259` / `#storageCapacityAvailable` / `#binMixingDecision:743` / `#transferGrainLot` / `#rootQuantityCwt` / `#advanceWetHoldingClocks` / `#siloHeatingRisk:603`
+- `src/farmbench/engine/market-system.ts#createMarketSystem` / `siloHeatingRisk:411` / `grainNightShrinkLoss:419` / `siloHeatingLossBu:431`
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`; `engine/markets.ts#grainGradeAfterAging`; `engine/elevator.ts#settlementGradeAfterStorage` / `#elevatorMoistureDisposition` / `#inspectionDefectReveal`; `engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`; `engine/bin-entry.ts#assertBinEntryState`
 
 ## Method
 
-Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, Night shrink/quality pass, observation, sale outlets and invariants. Prior audit reports were not used as authority.
+Traced schema/availability → dispatcher → handler → engine mutation → Night → observation → ledger/NAV/scoring → invariants by direct source reads and targeted symbol searches. Whole-tree grep confirmed a single `aerateGrainLot` caller with a published constant, and `market-system.ts` was re-read to confirm heating shrink is priced.
 
-## Read list (exact paths)
+## Evidence classes used
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/machinery-labor.md`, `lat.md/weather.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
-- `src/farmbench/engine/storage-logistics.ts` (`binPrepSpoilageMultiplier`, `binMixingDecision`, `transferGrainLot`, `rootQuantityCwt`, `advanceWetHoldingClocks`, `siloHeatingRisk`, `storageCapacityAvailable`)
-- `src/farmbench/engine/drying.ts` (`grainNightShrinkLoss`, `aerateGrainLot`, `aerationEquilibriumMoisturePct`, `grainStorageRiskReadout`), `market-system.ts:375-430`, `crop-quality.ts`, `markets.ts`, `elevator.ts`, `market-sale-paths.ts`, `infrastructure-assets.ts`, `bin-entry.ts`, `ledger.ts`, `scoring.ts`
-- `src/farmbench/tools/registry/storage.ts`, `logistics.ts`, `observability.ts`, `infrastructure.ts`, `markets.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON
-- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `engine/state/invariants.ts`
+- **source-verified** for all current traces and finding statuses.
+- **committed-artifact** for `lat.md/` docs, root `README.md`, `CHANGELOG.md`.
+- **historical** for prior-audit claims retained only as leads.
+- No **runtime-probed** evidence.
 
-## Evidence labels and limitations
+## Re-status of prior audit findings
 
-- **source-verified**: cited lines/symbols read in the current tree; the single Night shrink caller and shared sale outlets verified.
-- **committed-artifact**: published reference is dated scripted-driver evidence only.
-- **historical**: prior audit IDs not used as authority.
-- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
-- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
-- Concurrent edits produced transient `Input/output error` on some reads/writes; affected files were retried or staged through `/tmp` before inclusion.
+- **H-42-1 — FIXED. M-42-2 — FIXED. M-42-3 — STILL OPEN. L-42-4 — STILL OPEN.**
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script or live provider was run.
+
+## Caveat
+
+Source snapshot only at commit `b22a8a34`. Persona params recorded in every artifact: seed `--seed 1` (not executed), `standard` rulesetId, default opening, 365-day horizon (1460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.

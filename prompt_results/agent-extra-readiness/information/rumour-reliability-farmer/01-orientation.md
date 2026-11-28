@@ -1,9 +1,10 @@
 # Stage 1 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface rumours, their reliability tags and the enabling brief/event tools?
+`buildObservation` and `get_observation` surface seeded rumours with tags, confidence, staleness and source tags. **Works.** [source-verified]
 
-**Source-verified — yes for rumours and tags, partially for enabling tools.** `src/farmbench/tools/registry/observe.ts#get_observation` (lines 306-323) spreads `buildObservation` and adds `rumours: seededBriefingRumours(seed, yearIndex, day)`. Each `RumourItem` (`info-network.ts:186-199`) publishes `tag`, `sourceTag`, `confidence`, `observedDay`, `claimDay`, `stale` and `stateChange: false`. The published tag set is `BRIEFING_RUMOUR_TAGS` (lines 239-247), and the reliability band per tag is visible in `RUMOUR_RELIABILITY` (lines 166-174) through the module's public barrel.
+- `get_observation` joins `rumours: seededBriefingRumours(seed, yearIndex, day)` into its data (`src/farmbench/tools/registry/observe.ts:310-323`); seed falls back to `'farmbench'`.
+- `RumourItem` shape: `tag, sourceTag, confidence, observedDay, claimDay, stale, stateChange` — `src/farmbench/engine/info-network.ts:185-199`.
+- Enabling event tool `attend_event` is exposed via `infoEventsToolEntries` folded into `infoEconomyToolEntries` (`src/farmbench/tools/registry/info-economy.ts:76,1221`) and registered at `src/farmbench/tools/registry.ts:136`.
+- Design intent: `lat.md/information-programs.md#Advice and rumours` says reliability tags are supposed to inform decisions. [committed-artifact]
 
-The enabling tools are registered: `attend_event` is defined in `src/farmbench/tools/registry/info-events.ts#infoEventsToolEntries` and folded into `infoEconomyToolEntries` at `info-economy.ts:1221`, which `registry.ts:136` includes in `TOOL_REGISTRY`; `get_advice` is at order 54. `buildObservation.infoView` publishes `enablingTool: 'get_advice'` (`observe.ts:2414`), but the rumour array itself carries no `enablingTool` hint pointing to `attend_event` or `get_advice`.
-
-**Verdict:** rumours and tags are surfaced; a small orientation gap exists because the rumour payload names no enabling tool. **Fix (Low):** add `enablingTool: 'get_advice'` to each briefing rumour item or to the `rumours` array wrapper.
+Verdict: rumours and enabling tools are visible.

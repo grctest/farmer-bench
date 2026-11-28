@@ -1,14 +1,18 @@
-# Stage 3 — Delays
+# Stage 3 — Delays (weather–livestock sale logistics)
 
-**Question:** do missed pickups reschedule and settle timing?
+## Intent
 
-**Source-verified mechanics (`src/farmbench/engine/livestock.ts:644-669`):**
-- On a miss, `pickupMisses += 1`; `reducedAmount = max(0, round(amount × (1 - penaltyPct/100)))`.
-- `rescheduledOrdinal = dueOrdinal + 3`; the item's `dueYearIndex`/`dueDay` advance by three days (year-safe arithmetic) and `amountCents` is replaced with the reduced amount.
-- A `PROCESSOR_PICKUP_MISSED` notice is pushed with the seeded reason and the applied penalty percent.
-- `src/farmbench/engine/market-system.ts#settleDueProcessing` (`:859-895`) collects due `kind: 'processing'` items: `settleProcessingItems` posts `cash` debit / `receivables` credit for `amountCents`, so the rescheduled *reduced* amount is what eventually pays.
-- `src/farmbench/engine/observe-alerts.ts:2272` maps the missed-pickup notice code to enabling tool `sell_product`; `livestock.ts:699-704` applies a standing hit `-min(6, pickupMisses×3)` when `pickupMisses > 0`.
+`lat.md/marketing-channels.md` intends missed pickups to reschedule and cut the receivable, with an agent able to act on the delay.
 
-**Assessment:** Delays are real state changes (due date +3, payment cut, standing hit) and settle through the ledger. No cosmetic no-op found.
+## Verified implementation
 
-**Finding (LOW):** the `PROCESSOR_PICKUP_MISSED` notice/enabling hint appears only *after* the Night roll; the agent cannot pre-emptively reschedule (no tool to move a pickup before the missed-night draw). **Fix:** add a `reschedule_processing` action that moves `dueDay` before the risk window for a fee.
+- On a miss, the tick posts a deduplicated `PROCESSOR_PICKUP_MISSED` notice, reduces `amountCents` by `penaltyPct`, and moves the item `+3` days (`livestock.ts:641-664`). `source-verified`.
+- `pickupMisses` increments and feeds a standing deduction (`livestock.ts:695-700`). `source-verified`.
+
+## Verdict
+
+**Partial.** Rescheduling is **reactive only**: `manage_scheduled` can move a due item only *after* a miss (`livestock.ts:616-668`); there is no `reschedule_processing` action to move a booking before a forecast-risky night. Finding **F2** (LOW).
+
+## Fix
+
+Add `manage_scheduled action=reschedule_processing` with a bounded fee and a one-move-per-item cap, letting the agent act on the forward `processorPickupRisk` signal.

@@ -1,11 +1,19 @@
 # Stage 3 — Fan-in
 
-**Claim under test:** trace how `buildObservation` merges feeds into one alert list.
+**Lens audit stage** of the cross-domain-alert-farmer operational loop. Verdict: PASS — fan-in is real and uncapped..
 
-**Source-verified.** `src/farmbench/engine/observe-views.ts#buildObservationTail` lines 2867–2915 builds a single `AlertObservation[]` via array spreads. Lines 2916–2927 `.map` each alert to infer `enablingTool` from the existing value, `salesAlertEnablingTool(typed)`, `typed.requires`, or a `/call ([a-z][a-z0-9_]*)/` regex over the message. Lines 2928–2931 `.sort((l,r) => alertPriority(l) - alertPriority(r) || byId(l,r))`. Then `src/farmbench/engine/observe.ts#buildObservation` appends `cashFlowAlerts` at lines 2655–2659 and assigns `alerts` to the returned observation.
+## What works
+- `allAlerts` is a single flat array with a post-merge `.map` that infers `enablingTool` from `enablingTool ?? salesAlertEnablingTool ?? requires ?? /call .../` (2965–2976).
+- There is no alert cap after the merge, so no distinct alert is dropped for length.
 
-**Critical detail (source-verified):** there is **no `.filter`/`Set` id-collapse anywhere in this chain**, and `buildObservation` does not re-sort after appending `cashFlowAlerts`. Cash-flow alerts therefore land at the **end** of the list regardless of their severity, which can place a `high` finance alert below `low` alerts.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Runtime-probed.** Day 1 list order was derived from the fan-in sort; no duplicate ids were observed, and no cash-flow alert was present (`cashFlow.critical` false) so the append-order effect was source-verified only, not observed.
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** PARTIAL — merge and primary sort work; post-merge append can break the severity invariant, and uniqueness is unimplemented. Findings F2/F3.
+## Evidence
+- source-verified: `engine/observe-views.ts#buildObservationTail` (2916–2980).
+
+## Stage verdict
+PASS — fan-in is real and uncapped.

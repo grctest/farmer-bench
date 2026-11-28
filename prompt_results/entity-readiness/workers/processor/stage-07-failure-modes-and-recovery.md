@@ -1,37 +1,39 @@
-# Stage 7: Failure modes and recovery
+# Stage 7 — Failure modes and recovery
 
 ## Claim under audit
 
-Enumerate missing key, out-of-range standing, blocked sale on low standing, missed notice and caller-forged band; verify non-destructive, specific rejections.
+Are missing-key, out-of-range standing, blocked sale, missed-lease-notice and caller-forged-band rejections specific, non-destructive and recoverable?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `adjustReputation` throws `TypeError` for an empty id and `RangeError` for a non-finite delta and clamps scores to 0..100 (`reputation.ts:206-224,394-400`); `assertReputation` validates persisted records (`invariants-community.ts:200-206`). | source-verified | Missing keys and out-of-range values fail closed. |
-| `buyerStandingBlock` returns `BUYER_SUSPENDED` with `enablingTool:'appeal_contract_default'` for a blacklisted buyer (`buyer-standing.ts:128-136`); `send_to_processing` checks buyer standing and delivery acceptance before payout (`registry/markets.ts:157-170,1294-1300`). | source-verified | Rejections are specific and carry an enabling tool. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `reputation.ts#getCounterpartyReputation:141-149` | source-verified | missing key → neutral record; non-destructive |
+| `reputation.ts#clampScore:393-400` | source-verified | out-of-range / non-finite standing clamped to 0..100 / 50 |
+| `reputation.ts#adjustReputation:206-211` | source-verified | empty id → `TypeError`, non-finite delta → `RangeError` |
+| `markets.ts:1065-1072` | source-verified | blacklisted processor → `BUYER_SUSPENDED` + `appeal_contract_default` |
+| `markets.ts:1075-1099` | source-verified | bad `headCount`/`pickupDay` → `VALIDATION_ERROR` with context |
+| `markets.ts:1103-1150` | source-verified | `INSUFFICIENT_INVENTORY`, sale gates carry reason + counts |
+| `markets.ts:1186-1199` | source-verified | `NO_DELIVERY_SLOT` returns capacity detail and `slotPlan` |
+| `markets.ts:1304-1356` | source-verified | `DELIVERY_REJECTED`, `INVALID_SALE`; `ignoredArgs` rejects caller-forged price/weight/grade |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Missing key | `get_reputation` with unknown id | phase `*` | `getCounterpartyReputation` returns neutral default | none | state untouched | score 50 / neutral band | none | `reputation.ts#getCounterpartyReputation` | source-verified |
-| Forged band | no band argument admitted in processor tools | n/a | score always read from state; caller label ignored | n/a | state untouched | ignoredArgs echoed where applicable | none | `buyer-standing.ts#getBuyerStanding` | source-verified |
-| Low standing | `send_to_processing` admission gate | domain gated | blacklist/weight/welfare gates before payout | none | no cash mutation on rejection | specific code + next slot day | none | `buyer-standing.ts#buyerStandingBlock`, `registry/markets.ts:1294` | source-verified |
+| Guard | all guards return before mutation at cited lines | n/a | state returned unchanged on rejection | n/a | invariants hold | specific `code` + `data` + enabling tool | no ledger entry | `markets.ts:1065-1356`, `reputation.ts:206-211` | source-verified |
+
+Missed lease notice belongs to `landlordReputationKey` (`reputation.ts:167-180`) and is out of the processor key's scope; the processor path has no lease notice seam. Caller-forged band is impossible: no handler argument supplies a score/band; `getBuyerStanding` derives both from state.
 
 ## Verdict
 
-**Partially functional (recovery).** Rejections are specific and non-destructive source-verified. A missed processor notice has no dedicated alert/recovery path, and the dead welfare writer means a low-welfare outcome cannot be recorded at all. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for specific, non-destructive recovery; the recovery paths themselves are not runtime-probed. No new finding.
 
 ## Regression scenarios
 
-Positive: blacklist the processor and get `BUYER_SUSPENDED` with `appeal_contract_default`. Negative: pass `band:'trusted'` to a processor tool and confirm the caller label is ignored.
+Positive: a blacklisted processor returns `BUYER_SUSPENDED` with an enabling tool and unchanged ledger. Negative: a forged `grade` changes the payout; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

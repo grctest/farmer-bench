@@ -1,17 +1,35 @@
-# Stage 5 — Pricing, rate curves and reputation
+# Stage 5: Pricing, rate curves and reputation
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **pricing, rate curves and reputation** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Rate curve | `contractorRate` `commercial-helpers.ts:16-29`, ceiling 2.5× at `:13`; `contractorQuotedRateCents` `contractor-capacity.ts:192-197` | source-verified |
+| Quote floor | `offeredRate >= quotedRatePerAcre` enforced on future bookings only (BELOW), `machinery.ts:2388-2406` | source-verified |
+| Reputation | `reputationAdjustedContractorCapacityPct` `contractor-capacity.ts:483-498` factor `0.8 + score/250`, capacity-only | source-verified |
+| Score source | `contractorContext` `machinery.ts:524-534` reads `getCounterpartyReputation(state,'contractor').score` | source-verified |
+| Rounding | `Math.round` `commercial-helpers.ts:27` (ROUND) | source-verified |
+
+## Gate assessment
+
+Gate failure(s): CH-BELOW, CH-ROUND, CH-PENALTY — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| `3500 × (1 + 1.5 × bookedShare²)` capped 2.5× (8750¢) | `commercial-helpers.ts#contractorRate:16-29`; `contractor-capacity.ts:60-70,191-197` | source-verified | Present |
-| Quote per acre vs `ceil(rateCents/10)` | `commercial-helpers.ts:27` (`Math.round`), `machinery.ts:569` | source-verified | **Drift** (CH-04) |
-| Reputation factor `0.8 + score/250`, capacity only | `contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483-498`; `machinery.ts:513-521` | source-verified | Present |
-| Standing read from persisted state | `machinery.ts:520` (`getCounterpartyReputation(state,'contractor').score`) | source-verified | Present |
 
-## Trace
-`contractorRate` throws `RangeError('CONTRACTOR_UNAVAILABLE')` at zero remaining capacity (`commercial-helpers.ts:20-22`), computes `base*(1+1.5*booked²)` and caps at `base*2.5` (`23-28`). `bookContractor` prices from the state quote, never the caller offer (`machinery.ts:2363-2365`). Reputation is applied through `contractorAdjustedRemainingPct` (`contractor-capacity.ts:423-437`) and capped at physically free crew-days (`372-379`), so a trusted farm cannot mint crews or cash. Score 0/50/100 maps to 0.8/1.0/1.2 as documented (`493`).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Rate curve | `contractorRate` | source-verified |
+| Quote floor | `offeredRate >= quotedRatePerAcre` | source-verified |
+| Reputation | `reputationAdjustedContractorCapacityPct` | source-verified |
+| Score source | `contractorContext` | source-verified |
+| Rounding | `Math.round` | source-verified |
 
-## Verdict
-**Partially functional** — curve and reputation are source-verified; quote rounding differs from the prompt's `ceil(rateCents/10)` wording.
+## Findings raised by this stage
+
+CH-BELOW, CH-ROUND, CH-PENALTY

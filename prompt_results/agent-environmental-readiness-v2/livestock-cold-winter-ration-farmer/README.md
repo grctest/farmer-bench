@@ -1,29 +1,32 @@
-# Audit: The livestock-cold-winter-ration farmer
+# Livestock-cold-winter-ration farmer — audit index
 
-## Verdict
+**Lens:** cold winter and wind-chill raising feed/bedding demand and dangerous wind-chill, with housing and rations deciding survival. **Verdict: cold-uplift and housing mechanics are live, but the ration read disagrees with settlement and several guards drop cold days — 6 findings (2 high, 3 medium, 1 low), none resolved since the prior audit.**
 
-**Partially ready.** Cold uplifts, winter hay/silage rations, bedding multipliers, wind-chill danger, cover days and mortality settlement are all real and wired into the Night tick, with priced tools for ration and housing reads. The gaps are agent-visibility and boundary conditions: `get_herd_status` is regime-blind, its bedding-dry window is 2 days while the engine uses 7, cold uplifts only apply inside the winter season, and "confined" housing is treated as heated water without a trough heater.
+Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; no prior finding was resolved (see `findings-and-fixes.md`).
 
-- **Lens:** cold winter and wind-chill raising feed/bedding demand and dangerous chill, with winter housing and rations deciding survival.
-- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then all cited symbols. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
-- **Scope:** winter ration/housing and mortality; newborn brooders, heat load, pasture rotation and marketing excluded.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — direct read of the cited current source symbol.
+- `[runtime-probed]` — not used (no `bun` runner).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (divergent reads) |
-| 2. Cold uplift | [stage-2-cold-uplift.md](stage-2-cold-uplift.md) | Partial |
-| 3. Winter ration and housing | [stage-3-winter-ration-and-housing.md](stage-3-winter-ration-and-housing.md) | Works |
-| 4. Bedding | [stage-4-bedding.md](stage-4-bedding.md) | Partial |
-| 5. Wind-chill danger | [stage-5-wind-chill-danger.md](stage-5-wind-chill-danger.md) | Works |
-| 6. Reserves and mortality | [stage-6-reserves-and-mortality.md](stage-6-reserves-and-mortality.md) | Works |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Broken | `get_herd_status` regime-blind; bedding-dry window 2 vs 7 days (H2, M3) |
+| 2 Cold uplift | Partial | Uplifts real but applied only inside the winter-season guard (M4) |
+| 3 Winter ration and housing | Broken | Confined housing silently assumes heated water (H1) |
+| 4 Bedding | Works-with-caveat | Bedding multiplier and consumption real; read window disagrees (M3) |
+| 5 Wind-chill danger | Works-with-caveat | Danger thresholds real; relief factors duplicated (M5) |
+| 6 Reserves and mortality | Works-with-caveat | Cold demand consumes reserves; infinity sentinel not published (L6) |
+| 7 Profit | Works-with-caveat | Winter prep is consequential but the agent can be misled |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/livestock-systems#Nutrition and growth` and `#Housing and grazing`, `lat.md/community-welfare`, `lat.md/nutrient-herd-detail#Reserves and mortality`, `lat.md/weather#Daily weather`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/grazing.ts#RUMINANT_COLD_UPLIFT` (:94), `#MONOGASTRIC_COLD_UPLIFT` (:96), `#WINTER_BEDDING_MULTIPLIER` (:106), `#winterRationForHousing` (:459); `src/farmbench/engine/livestock-depth.ts#coldStressIndex` (:289), `#stressIsDangerous` (:299); `src/farmbench/engine/livestock-tick.ts` (:993-1046); `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` (:272), `#dailyMortality` (:194).
-- Tools: `src/farmbench/tools/registry/field-work.ts#get_winter_ration` (:1301), `src/farmbench/tools/registry/foundation.ts#get_herd_status` (:112), `src/farmbench/tools/registry/housing.ts#move_herd`.
+`lat.md/livestock-systems.md#Nutrition and growth` (29), `lat.md/community-welfare.md#Housing and pasture` (59), `lat.md/nutrient-herd-detail.md#Reserves and mortality` (57), `lat.md/weather.md#Daily weather` (7), `lat.md/tool-domains.md#Schema fallbacks` (47), plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-cold-uplift.md`, `stage-3-winter-ration-and-housing.md`, `stage-4-bedding.md`, `stage-5-wind-chill-danger.md`, `stage-6-reserves-and-mortality.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings and exact fixes.

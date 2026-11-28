@@ -1,24 +1,15 @@
 # Step 1 — Inventory entry points
 
-List every place external data enters: catalog loads, tool args, provider payloads, persisted reads.
+All four documented trust boundaries exist. The generated-tool schema is now closed, which introduced a key-catalog regression.
 
-## Source-verified entry points
+## Evidence
 
-| Boundary | Entry symbol | Location |
-|---|---|---|
-| Catalog JSON | `readCatalogJson` / `validateCatalogValue` / `loadCatalogBundle` | `src/farmbench/catalog/validate.ts:52-62,28-49`; `catalog/loader.ts:167-224` |
-| Tool arguments | `hasValidArgShape` / `validateToolArgs` / `invokeToolCore` | `runner/tool-validation.ts:74-77,39-71`; `runner/dispatcher.ts:1203-1228` |
-| Provider payloads | `parseToolCallsFromText` / native tool calls | `providers/prompt.ts:684-731`; `providers/session.ts:799-830` |
-| Persisted reads | `decodeJsonArtifact` / `parsePersistedState` / `parsePersistedScore` / `parsePersistedOutcome` / `parseSnapshotRow` | `persistence/persisted-json.ts:69-78,82-138,141-176,193-207`; `persistence/snapshot-storage.ts#parseSnapshotRow` |
+- **source-verified:** catalog — `src/farmbench/catalog/validate.ts#validateCatalogValue` uses a single strict Ajv instance; `src/farmbench/catalog/loader.ts#loadCatalogBundle` validates on load. `bun run catalog` EXIT=0.
+- **source-verified:** tool args — `src/farmbench/runner/tool-validation.ts#validateToolArgs` returns `{ok, issues}`; `src/farmbench/runner/dispatcher.ts:1203-1223` rejects before any handler runs.
+- **source-verified:** provider payloads — `src/farmbench/providers/prompt.ts:693-733` shape-checks JSON, object entries, non-empty `name` and object `args`; full schema validation happens at dispatch.
+- **source-verified:** persisted reads — `src/farmbench/persistence/persisted-json.ts:82-137` checks load-bearing shape and ends with `return value as FarmState`.
+- **source-verified:** `src/farmbench/tools/registry.ts:608-630` now always passes `validationSchemaFor(wrapped.domain, true)` (closed) for generated tools; `:824-830` documents "Every non-placeholder tool now has a closed schema". The previous open-schema finding is **resolved in source**.
 
-## Source-verified detail
+## Proposed work
 
-`catalog/loader.ts:167-224` fingerprints all catalog files (path + mtime), caches by fingerprint, then loads and validates each bundle member (calendar, crops, products, equipment, parcels, animals, markets, certifications, community, labour, apiary, finance, grain handling, events, documents, realism, sensors, varieties, water, land auctions, run modes).
-
-`providers/prompt.ts:684-731` accepts fenced JSON or the raw text as a JSON document, requires `calls` to be an array when that key is present, requires each entry to be an object with a non-empty string `name`, and requires `args` to be an object (or absent → `{}`); otherwise it returns `{ calls: [], parseError }` — a structured rejection, not a throw.
-
-`persistence/persisted-json.ts:82-138` validates clock ticks/yearIndex/day as finite numbers, phase as one of the four simulation phases, finance cash, ledger postings, land parcels, machinery, structures, inventory, fields, livestock, apiary, events, obligations, programs, notices, scheduled, workOrders, and optional memory/extendedSystems/coop records. It then returns `value as FarmState` — a deliberate load-bearing-shape check, not a full engine schema (`lat.md/error-model.md:39`).
-
-## Proposed changes
-
-None for the inventory itself. Schema coverage findings in [findings-and-fixes.md](findings-and-fixes.md) F1–F3.
+Close the key-catalog gap (V1) before relying on the new closed schema; see the matrix.

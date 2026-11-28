@@ -4,18 +4,15 @@
 Does the whole-field multiplier equal the documented composition of all zone factors?
 
 ## Documented intent
-Docs: committing every zone composes to exactly the legacy whole-field multiplier at 100%.
+`lat.md/scheduler.md:27`: committing every zone composes to the legacy whole-field multiplier at 100%.
 
 ## Source-verified trace
-`zone-commit.ts#zoneFactor`:43 `legacyFactor ** fraction`; `applyProportionalFieldEffect`:94-175 applies one factor per commit for C-owned ops; `stone_pick`/`bale_straw` act only on the final zone (152-167) because their effects are integral. Caller loop `scheduler/index.ts`:974-1013 stamps each zone once.
-
-## Runtime probe
-Runtime-probed (synthetic 4-zone till order): residue after all four commits = 500.000000 from 1000 × 0.5, matching `zoneFactor(0.5,1)`; product of per-zone factors = 1.
+`src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor:43-46` and `applyProportionalFieldEffect:94-175` apply one `factor^(zoneAcres/orderAcres)` per commit for the six committable ops (`ZONE_COMMITTABLE_OPS:25-32`). The product over all zones at 100% equals `factor^1`, i.e. the legacy scalar. Live caller `src/farmbench/engine/scheduler/index.ts:974-1013` also applies `applyZoneDECommit` (`:1000`) for D/E ops and stamps each zone once. D/E ops (plant/fertilize/spray/harvest/irrigate) apply no multiplier effect (`zone-commit.ts:81`), which `scheduler.md:29` now documents explicitly — that stale doc claim is **now fixed**.
 
 ## Verdict
-**WORKS** for the six C-owned operations. D/E-gated operations (plant/fertilize/spray/harvest/irrigate) record coverage and emit `ZONE_COMPLETE` but apply no multiplier effect (`zone-commit.ts`:81), by design.
+**WORKS (source-verified)** for the six C-owned operations; the D/E exclusion is by design and no longer a doc mismatch.
 
-## Finding and fix
-No defect; surface the composed multiplier to the agent (see 01).
+## Fix
+Only the observability fix in `01-orientation.md`: surface the composed value to the agent.
 
-**Fix:**
+**Evidence:** source-verified (`zone-commit.ts#zoneFactor`, `#applyProportionalFieldEffect`, live caller `scheduler/index.ts:974-1013`, `scheduler.md:29` committed-artifact).

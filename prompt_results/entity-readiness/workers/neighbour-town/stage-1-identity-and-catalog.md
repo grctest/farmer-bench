@@ -1,29 +1,27 @@
 # Stage 1 — Identity and catalog
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `COUNTERPARTY` + `neighbour:<id>` reputation seed | `src/farmbench/engine/reputation.ts:18-42; src/farmbench/engine/scenario.ts:589-593` | source-verified |
-| `createNeighbourState` persists standing/flags | `src/farmbench/engine/community.ts:188-219` | source-verified |
-| `loadCommunityCatalog` unique-id validation | `src/farmbench/catalog/community.ts:9-71` | source-verified |
-| town, 2.5 km south, `DONATION_COUNTERPARTY_KINDS` member | `src/farmbench/catalog/data/community/neighbours.json; src/farmbench/engine/community.ts:88-91` | source-verified |
+| Town, 2.5 km south, standing 50 | `src/farmbench/catalog/data/community/neighbours.json:51-60` | source-verified |
+| `DONATION_COUNTERPARTY_KINDS` member | `src/farmbench/engine/community.ts:88-91` | source-verified |
+| Unique-id validation | `src/farmbench/catalog/community.ts:39-71` | source-verified |
+| `createNeighbourState` persists state | `src/farmbench/engine/community.ts:189-219` | source-verified |
+| `neighbour:<id>` reputation seeded | `src/farmbench/engine/scenario.ts:589-593` | source-verified |
 
 ## Complete trace
 
-- Catalog loads once with unique-id/non-empty-name assertion (`catalog/community.ts:9-71`).
-- Neighbours are created into `state.neighbours` with persisted standing/complaints (`createNeighbourState`).
-- Scenario seeds `neighbour:<id>` reputation keys with all counterparties (`scenario.ts:589-593`).
-- Evidence: source-verified; no runtime probe.
+- Catalog loads once; neighbour persisted with `kind: town`, `distanceKm: 2.5`, `bearing: south`; scenario seeds `neighbour:neighbour-town` at 50.
+- `DONATION_COUNTERPARTY_KINDS` includes `town`; `counterpartyKindForNeighbour` returns `community`.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The catalog record/reputation key exists with the documented attributes (read directly from catalog JSON).
-- State is persisted rather than a hard-coded display name.
-- No missing symbol: `COUNTERPARTY`/`recordCommunityReputation` paths resolve.
+- Catalog record/key exists with documented attributes — yes. State persisted — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

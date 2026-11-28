@@ -1,17 +1,26 @@
-# Farm owner (W-owner) — verification record
+# Farm owner — verification record (re-run 2026-11-28)
 
-## Verified by direct read
-- Tool registry and plumbing: tools/registry.ts (TOOL_REGISTRY :578, availableToolsForState :714, providerVisibleTools :736, exportToolSchemas :802), dispatcher.ts (:832/:857/:915), tool-validation.ts:39, registry-types.ts:325.
-- Worker engines: labor.ts, labor-system.ts, wellbeing-system.ts, workforce.ts, labour-management.ts, delegation.ts, worker-performance.ts, crew-morale.ts, task-assignments.ts, scheduler/index.ts, scheduler/capacity.ts, observe.ts / observe-views.ts, ledger.ts, scoring.ts, invariants.
-- Design docs named in the prompt and root README.md / CHANGELOG.md metadata.
+## What was verified
 
-## Not verified
-- No runtime dispatcher invocation, no fixed-seed 365-day run, no `bun test`, no `lat check`, no live model provider.
-- No runtime proof that a worker action reaches settlement or survives a tick/year boundary; no claim of runtime success is made.
-- Prior audit folders were not consulted as evidence of current status.
+- Direct reads at HEAD `b22a8a34` of `delegation.ts`, `labor.ts`, `labor-system.ts`, `wellbeing-system.ts`, `owner-health.ts`, `owner-lifecycle.ts`, `household-system.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `observe.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `tools/registry/observe.ts`, `tools/registry/scheduler.ts`, `tools/registry/labor.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `lat.md/machinery-labor.md`, `lat.md/remediation-state.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`.
+- Exact symbols/lines for `ORG_OWNER_ID`, `OWNER_SPAN_OF_CONTROL`, `OWNER_LABOR_COST_CENTS_PER_HOUR`, `OWNER_OPERATOR_BANDS`, `ownerWorkOutcome`, `isOwnerUnavailable`, `isOwnerAvailableForWork`, `workerAvailable`, `updateWorkerDay`, `settleWorkerPay`, `operatorQualifiedForOperation`, `capacityResourcesForState`, `ownerStatusPayload`, `applyHouseholdNight`, and the tool registry entries.
+- Git history for the owner-health availability change (`d65e9624`, 2026-11-28).
 
-## Evidence classes
-source-verified: every stage claim. committed-artifact: none relied on. runtime-probed: none. historical: pre-existing audit folders, excluded.
+## What was NOT verified
 
-## Verdict
-Partially functional. Technical support and economics reported separately; profitability is not inferred from the scripted reference or one seed.
+- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
+- No runtime proof of worker booking, payroll posting, injury recovery or year-boundary persistence.
+- Prior audit folders are **historical** only.
+
+## Evidence classification
+
+| Class | Used for |
+|---|---|
+| source-verified | All stage claims and symbol citations (direct reads, 2026-11-28) |
+| committed-artifact | Commit `d65e9624` as dated evidence of owner-health availability gating, not runtime proof |
+| runtime-probed | None |
+| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+
+## Verdict reconciliation
+
+Overall **Partially functional**: the owner loop is source-verified present (non-replaceable root, unpriced labour, fatigue/injury gates, certification exemption, span, Night persistence, terminal work gating), but the dedicated status tool omits lifecycle state, off-farm income lacks a ledger line, and economics/durability were not runtime-established.

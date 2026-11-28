@@ -1,17 +1,16 @@
 # Stage 2 — Descriptive vs real
 
-Is `get_value_of_information` descriptive only, and which tools actually purchase?
+**Question:** confirm `get_value_of_information` is descriptive only; identify the real purchase tools in `infoEconomyToolEntries`.
 
-## What works — suspected seam confirmed
+## What works
 
-- `infoValueToolEntries` (`src/farmbench/tools/registry/info-value.ts:34-124`) is read-only: `get_value_of_information` returns `state` unchanged (`line 92`) and only projects `activeSensors`, `activeSubscriptions`, scouting history, `stripTrialEstimate` and `forecastCalibrationReport`. Its description explicitly says "This is descriptive only." **[source-verified]**
-- The other three entries (`list_sensors`, `get_strip_trials`, `set_marketing_plan`) are clones of implemented tools from `infoEconomyToolEntries` via `implementedTool` (`info-value.ts:18-30`); `set_marketing_plan` writes only a plan record, not a purchase. **[source-verified]**
-- Real purchase tools live in `infoEconomyToolEntries` (`src/farmbench/tools/registry/info-economy.ts:255`): `buy_sensor` (259), `subscribe` (407), `scout_field_visit` (535), `run_strip_trial` (704). **[source-verified]**
+- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` is a read-only descriptor: its `invoke` returns `state` unchanged and imports the real purchase implementations via `implementedTool` (`info-value.ts:18-30`). This confirms the suspected seam — the descriptive tool cannot itself buy anything. **[source-verified]**
+- The real purchases live in `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`: `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial`, all spread into `TOOL_REGISTRY`. **[source-verified]**
 
 ## What is broken / missing
 
-- `get_value_of_information` reports trial estimates and scouting precision but no cost/ROI comparison; an agent cannot see which purchase would pay for itself without cross-referencing catalog prices. **[source-verified]**
+- No residual defect at this stage; the separation of description and purchase is by design. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add `costCents`, `ownerHours` and `enablingTool` fields to each portfolio row in `get_value_of_information` so the descriptive view can drive a spend decision.
+- None at this stage. Keep `infoValueToolEntries` read-only and document that purchases occur only through `infoEconomyToolEntries`.

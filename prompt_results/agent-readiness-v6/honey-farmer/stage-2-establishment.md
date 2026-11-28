@@ -1,39 +1,32 @@
-# Stage 2 — Establishment
+# Stage 2 — Establishment — honey farmer
 
-**Question:** Do `establish` and `place`/`plan_move` create real colonies and seams through catalog gates and state-derived siting, with helpers correctly treated as non-tools?
+**Verdict: Fully functional. Evidence: source-verified.**
+
+`manage_bees establish` acquires colonies, `place` configures siting, `plan_move` briefs distance/night timing/forage/contract terms — with helpers kept distinct from public tools.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol / action | Current source | Evidence |
 |---|---|---|---|
-| Exactly one `manage_bees` registration | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` line 41; `beesToolEntries` only registers `get_bee_treatment_guard` (`bees.ts:19`) | source-verified | Pass |
-| `establish` is catalog-gated and posts a balanced debit/credit pair | `lat.md/tool-plumbing.md#Bees and apiary` (`max_colonies`, `hive_value_cents`, ledger pair, deterministic colony ids) | source-verified | Pass |
-| `parseHiveBriefing`, `upsertApiarySeam`, `requireStandPlan`, `assessHiveSiting`, `geographyForageFactor`, `bloomBonusForField` are helpers with live callers | `tools/livestock/registry-apiary-upkeep.ts#parseHiveBriefing/#upsertApiarySeam/#requireStandPlan`; `engine/apiary-quality.ts` helpers | source-verified | Pass |
-| `plan_move` consumes the move plan and emits stress only when health is actually lost | `registry-apiary-upkeep.ts#planHiveMove`, `#withHiveMoveStressNotice` | source-verified | Pass |
-| `createApiarySystem` / `updateColony` exported | `src/farmbench/engine/bees.ts` | source-verified | Pass |
+| Exposed | `manage_bees establish/place/plan_move` | exactly one `manage_bees` registration (`tools/livestock/apiary.ts:41`); `beesToolEntries` only adds the treatment guard | source-verified |
+| Engine | `engine/bees.ts#createApiarySystem`, `#updateColony` | live tick/tool callers | source-verified |
+| Helpers | `parseHiveBriefing`, `upsertApiarySeam`, `requireStandPlan`, `assessHiveSiting`, `geographyForageFactor`, `bloomBonusForField` | `engine/apiary-quality.ts` | helper-only, not public tools | source-verified |
+| Calibration | `calibrated-livestock.ts#APIARY_BLOOM_CALENDAR`, `#CALIBRATED_APIARY` | bloom/grade/winter/treatment economics | source-verified |
+| Capacity | `registry-livestock-bees.ts:173` `maxColonies` | catalog ceiling enforced and published | source-verified (HNY-04 resolved) |
 
 ## Trace
 
-- **Public tools/actions:** `manage_bees action:establish`, `action:place`, `action:plan_move`; `get_apiary_quality`.
-- **Handler:** `manageBees` router (`tools/livestock/registry-livestock-bees.ts:156` routes harvest; place at `:129`) delegates to `manageBeesPlace` and apiary-upkeep helpers.
-- **Engine mutation:** new colony entry, apiary seam record, ledger debit (`apiary`) / credit (`cash`), siting/forage factors.
-- **Night caller:** colony feeding/winter/Varroa consequences in the `apiary` tick slot (`engine/tick.ts:33`).
-- **Observation:** colony rows with seam and siting factors; `STAND_PLAN_REQUIRED` with `enablingTool: manage_bees` and `argument: standPlanId` (`lat.md/tool-plumbing.md:39`).
-- **Ledger/NAV:** establishment cost debited; colony value in NAV.
+- **Exposed / reachable:** one registration; establishment requires cash and catalog colony rules.
+- **Executed / effective:** colonies and siting persist; helpers feed real settle/read paths.
+- **Observable / recoverable:** stand-plan rejection names `planHiveMove`; capacity ceiling visible.
+- **Settled / durable:** colony ids unique; invariant `assertApiaryContracts` holds.
+- **Repeatable:** second establishment respects ceiling.
 
 ## What works
-
-The helper boundary is honest: `parseHiveBriefing` validates field/site/stand ids before a seam is written, `requireStandPlan` blocks only paid-pollination colonies, and move stress is emitted only when health actually drops. Establishment books real cash and inventory value.
+Single registration, calibrated siting/bloom economics, stand-plan recovery, published capacity.
 
 ## What is broken or missing
+No establishment-stage finding.
 
-The helper chain has several steps (brief → stand plan → place) that the agent must discover through rejection codes; an initial `place` for a contracted hive returns `STAND_PLAN_REQUIRED` rather than a single combined action. The catalog `max_colonies` cap is enforced but not projected in `get_apiary_quality`, so an agent can hit the ceiling without warning.
-
-## Fix
-
-Add `coloniesUsed`, `maxColonies` and `requiresStandPlan` to `get_apiary_quality`, and include the full `plan_move` → `place` sequence in the `STAND_PLAN_REQUIRED` result.
-
-## Regression scenarios
-
-- **Positive:** `establish` two colonies → two unique ids, one balanced ledger pair; `plan_move` then `place` with `standPlanId` succeeds for a contracted hive.
-- **Negative:** a brief with an invalid `siteKind` is rejected before any seam write; a contracted placement without a stand plan returns `STAND_PLAN_REQUIRED` with the enabling tool.
+## How to fix
+None required.

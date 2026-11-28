@@ -1,24 +1,27 @@
-# Stage 7: Remediation
+# Stage — Remediation
 
-**Auditor question.** Can the agent repair custody gaps before sale and recover the value?
+Audit lens: Lot lineage and custody records should reduce sale risk and rejection.
 
-## Design claim
+## What this stage checks
 
-An untraced lot should have an actionable enabling tool.
+Can the agent repair custody gaps before sale?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`registry-livestock-sales.ts:604-608` returns `enablingTool:'manage_livestock action:inspect'`; `food-safety.ts#lotConsumptionBlock:461-470` returns `enablingTool:'record_chain_audit'`; `market-system.ts#lotSaleBlock:1169` returns `enablingTool:'sample_lot'`. `sample_lot` (`markets-specialty.ts:653`) and `file_log_entry` (`tools/registry/foundation.ts`) persist the missing evidence, and `recordChainAudit` re-evaluates status from that evidence.
+`src/farmbench/engine/chain-audit.ts`; enabling tools in `observe-views.ts`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`.
 
-Source-verified enabling-tool chain; no remediation dispatcher probe was executed.
+## Verified result
 
-## Verdict
+WORKS — enabling tools are published for gap repair.
 
-**WORKS — enabling tools are published and the repair mutates durable state.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

@@ -1,17 +1,42 @@
-# Stage 6 — Reputation and standing (`term loan`)
+# Stage 6: Reputation and standing — `term loan`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; TL-02).**
+Standing is remembered; the extent of its effect on instrument pricing is the subject of a finding.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** TL-02.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Engine | `COUNTERPARTY` has no `lender` key (`reputation.ts:18-42`); `LENDER_REPUTATION_KEY = 'lender'` (`:80`); multipliers (`:106-126`); `recordDefaultReputation` (`:255-266`); `applyCreditRatingEvent`/`recordLoanDefaultConsequences` (`credit.ts:461-500`). |
-| Handler | `request_credit` uses `creditRatingFromApplications` and `creditRateBps(product, rating, primePct)` (`finance-credit.ts:178-181,308-312`); no reputation score read. |
-| Scheduler/Night | `interestAccrualNight` rate = prime + rating spread + step-up + package spread (`finance/lending-night.ts:78-84`) — no `reputationTermsMultiplier`. |
-| State/invariants | Default writes rating marker and lender reputation hit; remembered across later underwriting. |
-| Observation | `get_reputation` publishes score/band/multipliers. |
-| Ledger/NAV | No money from reputation multipliers in the loan path. |
-| Symbols | `reputation.ts#reputationTermsMultiplier/#recordDefaultReputation`; `credit.ts#recordLoanDefaultConsequences`. |
+| Public tool / action + schema | `reputation.ts#COUNTERPARTY`, `reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#recordDefaultReputation`. |
+| Registration and availability predicate | Standing read from persisted state where wired. |
+| Handler | Defaults remembered via `applyCreditRatingEvent` / `recordLoanDefaultConsequences`. |
+| Engine mutation | Terms multipliers applied in buyer-side callers; lender-side wiring is a finding for credit pricing. |
+| Scheduler / Night caller | Night default recording. |
+| Persisted state and invariants | Standing persisted and invariant-safe. |
+| Observation / alert | Status discloses recorded standing where wired. |
+| Ledger / NAV settlement | No cash mint from standing. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** default remembered — source-verified; terms multiplier reaching loan rate — **source-verified absence** (TL-02; same as OL-02, distinct instrument).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
+| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
+| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
+| Standing persisted and buyer-side multipliers live | source-verified | engine/reputation.ts#COUNTERPARTY, #reputationTermsMultiplier:112-114, #recordDefaultReputation | lender-side wiring open (see finding) |
+## Stage verdict
 
-**Finding TL-02 (Medium):** apply the persisted lender reputation score through `reputationTermsMultiplier` in term pricing or document the multiplier as buyer-side only. **Regressions:** positive — a default raises the next term rate; negative — neutral score keeps prime + rating spread.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

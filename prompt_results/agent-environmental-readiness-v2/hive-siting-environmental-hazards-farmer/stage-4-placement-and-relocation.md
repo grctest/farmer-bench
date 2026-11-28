@@ -1,9 +1,12 @@
 # Stage 4 — Placement and relocation (hive-siting hazards)
 
-**Intent.** Can the agent move hives to a safer site, and at what cost?
+**Intent.** `manage_bees place`/`reposition` should move hives to a safer site with a real cost (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md`).
 
-**Source-verified chain.** `manageBeesPlace` (`registry-livestock-bees-actions.ts#manageBeesPlace:58`) accepts only `yard|near_bloom|spray_adjacent` (`isApiaryPlacement:171`), requires a stand plan when contracted (`:89-99`), applies `hiveMoveStress` (`:107-111`) and charges `repositionCost` when a plan names a distance (`:113-130`). `manageBeesReposition` (`registry-livestock-bees-actions.ts:1179+`) always charges `repositionCost` and posts `professional_fees/cash` (`:1191-1203`). Both call `upsertApiarySeam` (`registry-apiary-upkeep.ts:96-113`), which **merges** the patch over the prior seam (`:111`).
+**Source-verified [S].** `manageBeesPlace:58-256` and `manageBeesReposition:1100-1264` compute `hiveMoveStress` (`bees.ts:459`) and `repositionCost` (`apiary-quality.ts:595`), update `placement`/`placementFactor`/`placementConfigured`, and charge cost via ledger (`:1216-1223`). `upsertApiarySeam` (`registry-apiary-upkeep.ts:96-111`) merges seam patches over prior state.
 
-**Finding (Medium).** The siting hazard in `bees.ts:980-987` is derived from `seam.siteKind`, not `entry.placement`. A colony moved from a `water_point`/`stock_route` seam to `yard` via `manage_bees action:place site=yard` (or `reposition`) without explicitly supplying `siteKind:'yard'` keeps the old `siteKind` in the merged seam and continues to take hazard health loss and honey discount. **Fix:** in both handlers, set `siteKind` to the new placement whenever the caller does not supply one.
+**Runtime probe / fix verification [S].** `manageBeesReposition` now sets `siteKind: site` in `targetSeam` (`:1140`) and result (`:1249`) — the older "hazardous siteKind survives relocation" claim is **fixed** for this path. `manageBeesPlace:180-187` still builds the seam patch without `siteKind`, so a prior hazardous `siteKind` survives a new placement; `bees.ts:980-987` then assesses stale hazard.
 
-**Verdict:** move mechanics and costs are real; the stale seam is the blocker for genuine hazard escape.
+**Findings.**
+- **Medium (F41-02, partially resolved) [S]** — narrow to `manageBeesPlace`: overwrite/clear `siteKind` to the new placement when no caller value is supplied. **Fix:** mirror the reposition fix in `manageBeesPlace`.
+
+**Resolved:** move cost and stress are real state mutations — confirmed live.

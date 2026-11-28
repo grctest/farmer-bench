@@ -1,23 +1,33 @@
-# Stage 4 — Scoring effect (`npc-hansen`)
+# Stage 4: Scoring effect
 
-**Frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
+This document audits the **scoring effect** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Constant | `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY:25` | source-verified |
+| Use | `createCompetitorSystem:181-184` converts capacity to NPC custom-work bps; NPC NAV `:195-208` | source-verified |
+| Farm score | `engine/scoring.ts` has no arena/constant reference (NH-01); absent arena is bit-identical by construction | source-verified |
+| Queue cost | `tools/registry/logistics.ts:561-573` reads arena summary for physical slot pressure | source-verified |
+
+## Gate assessment
+
+Effective: NPC NAV changes, but the promised farm-NAV scoring effect does not exist (NH-01); absence of an arena is bit-identical, which is the only part of the stage contract that holds.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Result |
-|---|---|---|---|
-| `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` prices NPC capacity into scoring | `competitor-arena.ts:24-25`; sole use at `181-184`; `engine/scoring.ts#scoreFarmRun:968-1010` | source-verified | **False as advertised** |
-| Absent arena leaves scoring bit-identical | `scoreFarmRun:968-1010` (no `state.competitors` read) | source-verified | Trivially true |
-| NPC NAV/cash do change with capacity | `competitor-arena.ts:175-208` | source-verified | Present (NPC's own books) |
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Constant | `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY:25` | source-verified |
+| Use | `createCompetitorSystem:181-184` | source-verified |
+| Farm score | `engine/scoring.ts` | source-verified |
+| Queue cost | `tools/registry/logistics.ts:561-573` | source-verified |
 
-## Complete trace
+## Findings raised by this stage
 
-- **Exposed / reachable:** the constant is exported (`competitor-arena.ts:24-25`) and re-exported through public barrels, so it is discoverable. No tool argument influences it.
-- **Executed:** the only production read is inside `createCompetitorSystem`: `customWorkBps = round((capacityUnits / 5_000) * 20)` (`181-184`), folded into the NPC's own `returnBps` (`195-197`), which changes that NPC's NAV and cash (`198-208`). For npc-hansen this contributes 7 bps/day at its declared 35% share.
-- **Effective:** farm NAV is computed by `scoreFarmRun` from `computeNav`/`forcedLiquidationBreakdown` over `openingState`/`terminalState` (`scoring.ts:982-999`) and `stewardshipSignals`/`soilServiceCreditCents` (`1007-1008`). A source-wide search for the constant name finds no reference in `scoring.ts` or any scoring helper; no arena field is read there.
-- **Consequence:** the documented "NPC capacity priced into farm scoring" does not exist. The arena does constrain *cash flow* through `SLOT_FULL`/queue idle cost (`logistics.ts:561-573,645-655`), so an indirect NAV effect can arise from delayed sales, but that is a different mechanism and is not the advertised bps constant.
-- **Absent-arena identity:** because neither `scoreFarmRun` nor `computeNav` reads `state.competitors`, adding or removing the arena leaves the score function's inputs unchanged for identical farm states. This is a source-verified observation, not a runtime hash probe.
-
-## Verdict
-
-**Not functional as advertised** (`NH-01`, High). NPC capacity affects NPC books and elevator queueing, but not farm scoring through `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY`.
+NH-01

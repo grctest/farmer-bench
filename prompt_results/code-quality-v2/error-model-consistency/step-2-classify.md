@@ -1,30 +1,14 @@
 # Step 2 — Classify
 
-Assign each failure to a family: validation/shape, agent input, domain rejection, provider failure, harness fault.
+Failures map to the documented four families; no competing taxonomy was found.
 
-## Source-verified classification chain
+## Evidence
 
-`src/farmbench/tools/tool-codes.ts:941-955` (`classifyToolError`):
+- **source-verified:** `src/farmbench/catalog/validate.ts#validateCatalogValue` and `src/farmbench/runner/tool-validation.ts#validateToolArgs` reject wrong shapes before handlers run (`lat.md/error-model.md:35-39`).
+- **source-verified:** `classifyToolError` (`tools/tool-codes.ts:941`) maps `ToolInputError` to `VALIDATION_ERROR` with `harness: false`, keeps typed `FarmBenchError` codes, and treats unexpected `TypeError`/`RangeError` as `HARNESS_ERROR` (`lat.md/code-quality-improvements.md:11-15`).
+- **source-verified:** `src/farmbench/core/errors.ts#HarnessFault` and `#appendHarnessFault` bound fault records; `lat.md/error-model.md:49-55` documents the 32-fault and 2048-char caps.
+- **runtime-probed:** `bun test tests/unit/core/errors.test.ts` → 4 pass, 0 fail.
 
-| Thrown value | Code | `harness` |
-|---|---|---|
-| `HarnessError` | `HARNESS_ERROR` | `true` |
-| `FarmBenchValidationError` (incl. `ToolInputError`) | `VALIDATION_ERROR` | `false` |
-| other `FarmBenchError` | its stable `code` | `false` |
-| unexpected `TypeError`/`RangeError`/other | `HARNESS_ERROR` | `true` |
+## Proposed work
 
-Its doc comment (`:927-940`) explicitly states that boundary parsers throw `ToolInputError` so an agent mistake is never reclassified as a harness fault. `src/farmbench/runner/dispatcher.ts:1439-1455` calls it, pushes a bounded harness fault only when `classified.harness`, and returns a structured rejection envelope.
-
-Provider failures are a separate family: `src/farmbench/providers/types.ts:45-54` (`ProviderErrorCode`: NOT_CONFIGURED/AUTH/MODEL_NOT_FOUND/RATE_LIMIT/TIMEOUT/CONTEXT_OVERFLOW/UNKNOWN), `:56-80` `ProviderError` carrying `retryable` and clamped `retryAfterMs`, and `:132-215` `classifyProviderError` mapping HTTP 401/403→AUTH (non-retryable), 404→MODEL_NOT_FOUND, 429→RATE_LIMIT (retryable), 408/504→TIMEOUT (retryable), 400 with context text→CONTEXT_OVERFLOW, fallback UNKNOWN. `errorMessage` is used at `:139`.
-
-## Source-verified boundary mapping
-
-`src/farmbench/tools/registry-types.ts:383-399` `toolStatusForCode` maps accepted codes (`toolSucceeded`, `:118-120`) to `ok`/`queued`/`partial`; `isHarnessFaultCode` → `error`; everything else → `rejected`. `dispatcher.ts:625` derives envelope `status` from this function, so a domain rejection is not scored as a model failure.
-
-## Runtime-probed
-
-`bun test tests/unit/core/errors.test.ts tests/unit/rng-isolation.test.ts tests/unit/parallel-determinism.test.ts` → 10 pass / 0 fail; `bun test tests/unit/tools/boundary.test.ts` (with persistence and batch-rollback suites) → 31 pass / 0 fail. No reclassification defect observed.
-
-## Proposed changes
-
-None for the classifier itself. Keep `ToolInputError` at boundary parsers; do not replace it with raw `RangeError` (would become `HARNESS_ERROR`).
+None. Do not merge provider and farm error namespaces; that would change agent-visible status mapping, which the scope guardrails forbid.

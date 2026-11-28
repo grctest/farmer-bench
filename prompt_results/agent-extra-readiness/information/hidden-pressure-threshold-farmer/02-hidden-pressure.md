@@ -1,19 +1,20 @@
 # Stage 2 — Hidden pressure
 
-## Question
+## Contract
 
-Does `wildlifePressure` draw per-species pressure that never leaves the engine?
+Per-species pressure is seeded and field-addressed and never leaves the engine.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Vertebrate pests:59-71`: seeded hidden pressure exists per species and drives damage without being published.
+`wildlifePressure` (`engine/wildlife.ts:197-224`) draws `uniform(seed,'wildlife',clock.day,phase,index)`, zeroes non-host crops, applies a seasonal band, and rounds to 0.01. Callers are only `wildlifeObservation:233` and `wildlifeFieldFactor:438` — both inside `engine/wildlife.ts`.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/wildlife.ts#wildlifePressure:197-225` returns a per-species `Record<WildlifeId, number>` from the isolated `wildlife` stream. Its live callers are all *inside the engine*: `wildlifeObservation:233`, `wildlifeFieldFactor:438` (real damage), and the tool `scout_wildlife` only via `wildlifeObservation` (`tools/registry/wildlife.ts:58`).
-- **Source-verified:** `wildlifeFieldFactor:430-462` applies hidden pressure to yield whenever a field has a `wildlife` seam and the species is in its vulnerability window, with `economicThresholdPressure` as a floor (`:450-456`). Damage is real yield impact, not a notice.
-- **Runtime-probed (engine-level, synthetic cropped field day 180):** seed 1 hidden truth `{deer:.15, goose:.25, crow:.09, vole:0, rabbit:0}`; seed 2 `{deer:.3, goose:.08, crow:.01, vole:0, rabbit:0}`. No dispatcher tool returned these objects (Stage 6).
+- **source-verified:** `grep` of `src/` finds no tool/alert caller of `wildlifePressure`.
+- **runtime-probed:** seed 1 field/corn produced `{deer:0,goose:0,crow:0,vole:0.13,rabbit:0}`.
 
 ## Verdict
 
-**Works.** Hidden pressure is private, seed-addressed, and feeds a real yield multiplier. No finding at this stage.
+**Works.** Hidden truth is engine-private and drives damage via `wildlifeFieldFactor:430-462`. No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

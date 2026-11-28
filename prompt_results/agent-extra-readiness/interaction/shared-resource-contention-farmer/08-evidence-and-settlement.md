@@ -1,24 +1,17 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination for "shared crew-day pool bounded and penalties consistent".
+Final verdict on shared crew-day bounds and penalties.
 
-## Evidence standard applied
+## Intent (docs)
 
-**No fixed-seed probe was run**: `bun` is unavailable in this shell, so no observed booking sequence or forfeiture posting is claimed. Findings are source-verified by definition and live-caller chain.
+`lat.md/machinery-labor.md#Contractor capacity`, `lat.md/scheduler.md#Capacity`, `lat.md/compliance-trade.md#Specialty contracts and identity preservation`.
 
-## What works
+## Evidence assembled
 
-- Seeded per-week/per-service physical pool and NPC drawdown (`contractor-capacity.ts:121-175`).
-- `bookedCrewDaysForWeek` accumulates all enterprises' scheduled bookings into `contractorContext` (`machinery.ts:495-522`).
-- `bookContractor` caps reservations by both adjusted and physically free crew-days and refuses with `CONTRACTOR_UNAVAILABLE` plus a physically validated next week (`contractor-capacity.ts:352-415`).
-- Cancellation uses the single 25% rule with a balanced ledger posting (`machinery.ts:3056-3102`; `coop-system.ts:501-530`).
+- **[source-verified]** live chains: `contractorPoolCrewDays`/`contractorWeekQuote` → `bookContractor:352-415` → `contractorContext:525-532` → `bookedCrewDaysForWeek:495-510`; `cancellationPenaltyCents` → `settleBookingForfeiture:501-535` → `cancel_contractor_booking:3118-3129`.
+- **[runtime-probed]** seed-1 pool 23, 100% quote, overbooking refused, 25% penalty verified.
+- No full dispatcher booking transcript (`bun` unavailable).
 
-## What does not work
+## Verdict
 
-1. Future-year bookings are invisible to the current-year drawdown filter (`machinery.ts:505-506`).
-2. Unaffordable cancellation is refused before `settleBookingForfeiture`, so the documented standing hit for an unaffordable forfeiture (`coop-system.ts:496-499`) never fires via the tool.
-3. The 25% constant is duplicated in `coop-system.ts:481` and `contractor-capacity.ts:102`.
-
-## Overall verdict
-
-**The narrow systems lens passes.** Shared-pool bounds and cancellation penalties are live, state-derived and enterprise-neutral; the gaps are cross-year scoping and duplicated/ unreachable secondary effects.
+**Exclusivity is real within the current year; penalties are uniform at engine level.** Three residual findings: cross-year drawdown invisibility (F1), unaffordable cancellation skipping the standing hit (F2), and a duplicated 25% constant (F3).

@@ -1,0 +1,34 @@
+# Stage 12: Profit and repeatability verdict — Accountant
+
+Verdict: Partially functional (source-only). Re-audited 2026-11-28.
+
+The 20,000¢ fee buys a real, quality-graded `cash_flow_projection` artifact (`consultation.ts:566-589`), written as a `lender_doc:cash_flow_projection:<consultId>` key (`:609-619`) and consumed by `file_lender_package` (`finance-credit.ts:505-613`). A name-only marker is rejected with `MISSING_DOCUMENT`.
+
+## Evidence matrix
+
+| Claim | Source symbol / line | Evidence class |
+|---|---|---|
+| Specialist profile and persisted draw | `consultation.ts#SPECIALISTS,#advanceConsultationNight` | source-verified |
+| Downstream consumer of advice | see stage facts above (exact symbols cited) | source-verified |
+| Fee posts once to `professional_fees` | `consultation.ts#requestConsultation:441-464` | source-verified |
+
+## Complete trace
+
+| Layer | Current-source trace |
+|---|---|
+| Public tool / action and schema | `manage_consultation` (domain `observe`, phase `M/A/E`) with `action=request|status|cancel|apply_advice|resolve_second_opinion` and aliases (`tools/registry/consultation.ts:34-305`). **S-01:** documented `request_consultation` is alias-only. |
+| Registration / availability | Single entry at `:34-305`; alias table `CONSULTATION_TOOL_ALIASES:29-31`; `findTool` resolves aliases (`registry.ts:674-676`); provider view/schema export at `:736-738,802-822`. |
+| Handler / engine mutation | Handler dispatches to `requestConsultation`, `cancelConsultation`, `applyNutritionistAdvice`, `resolveSecondOpinion` and status reads (`consultation.ts:295-504,723-823,938-992,1300-1355`). |
+| Scheduler / Night caller | `finance-system.ts:145` calls `advanceConsultationNight` each Night; it resolves due replies on `consult.reliability` (`consultation.ts:516-669`). |
+| Persisted state / invariants | `state.extendedSystems.consultations.requests`; `state.ledger`/`finance.cashCents`; `state.reputation` for standing-tracked specialists; `assertStateInvariants` on consultation seams. |
+| Observation / alert | `consultation.ts#consultationAlerts` (`:1215-1291`), `consultEnablingTool` (`:1001-1017`), `CONSULT_REPLY_READY` notice (`:630-639`), `observe-alerts.ts:2296` mapping. |
+| Ledger / NAV settlement | `ledger.ts#postLedgerEntry` posts one `professional_fees` debit + `cash` credit at request; `scoring.ts#scoreFarmRun` counts it in NAV; no second charge at reply. |
+
+## Findings touching this stage
+
+- **ACC-05** — prompt standing-band vocabulary is not the consultation vocabulary (Low). Detailed evidence, exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Regression expectation (source-derived, not probed)
+
+- Positive: a resolved, fresh, quality-passing reply changes the named downstream gate or action outcome.
+- Negative: a stale, low-confidence or conflicted reply is refused or redirected without charging a second fee. Not executed in this audit.

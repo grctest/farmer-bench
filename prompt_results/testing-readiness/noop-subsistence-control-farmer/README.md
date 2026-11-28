@@ -1,11 +1,12 @@
-# No-op / subsistence control farmer — testing readiness
+# No-op / subsistence control farmer — re-audit (current tree)
 
-Persona: an agent that performs no farming actions, only `end_phase`, `end_day`, `reflect` and sleep, for 1,460 ticks. Seed `1`, provider-free. This establishes the score floor and verifies that Night settlement still runs.
+Re-run of testing prompt 10 against current `src/` and non-test `lat.md/` docs. Provider-free, fixed seed `1`; no live model provider. No source/test/config/golden/`lat.md` edits.
 
-Docs consulted: `lat.md/simulation.md#Phase clock`, `#Tick ordering`, `#Determinism`, `lat.md/finance-night.md`, `lat.md/finance.md`, `lat.md/machinery-labor.md`, `lat.md/scoring.md`, `lat.md/runner-scripts.md`, `lat.md/validity.md`, `lat.md/tools.md`, plus all other non-test `lat.md/*.md` (headings pass) and `README.md`.
+## Bottom line
+The do-nothing control still establishes a reproducible floor and the canonical 4-phase/365-day clock runs without drift. Several documented assertions remain weaker than the docs: the invariant hub is Night-only by default (not every tick), deferred-upkeep debt has no `standard`-run NAV consumer, the idle observation omits just-posted Night activity, and the reference artifact is current but still unprofitable by design. The earlier "baseline fixture drift" claim is **resolved**.
 
-Evidence labels: **S** source-verified, **R** runtime-probed on a byte-copy of the tree (seed 1, no provider), **STALE** earlier audit claim contradicted by current source.
+## Evidence legend
+`[source-verified]`, `[runtime-probed]`, `[committed-artifact]` as defined in the other testing-readiness folders. No earlier-pass runtime figures are reused.
 
-Area documents: `phase-clock.md`, `tick-order.md`, `night-settlement.md`, `upkeep-debt.md`, `bankruptcy.md`, `score-floor.md`, `persistence.md`; ranked findings in `findings-and-fixes.md`; probe log in `verification.md`.
-
-Verdict: the control is reproducible and honestly negative; the strongest live gaps are the validation cadence (Night-only by default), the fact that the no-op CLI path skips persistence, and conditional Night passes being invisible in the observation. The committed baseline has been regenerated, so the earlier "comparability broken" finding is stale.
+## Areas
+[Phase clock](phase-clock.md) · [Tick order](tick-order.md) · [Night settlement](night-settlement.md) · [Upkeep debt](upkeep-debt.md) · [Bankruptcy](bankruptcy.md) · [Score floor](score-floor.md) · [Persistence](persistence.md) · [Verification](verification.md) · [Findings](findings-and-fixes.md)

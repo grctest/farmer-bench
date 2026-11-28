@@ -1,48 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Not verifiable**.
+Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
 
 ## Scope
 
-Pond capital, stocking, care, harvest and sale postings; structure and fish lot in both NAV bases; restock and second cycle through day 365.
+Reconcile pond capital, stocking, care, harvest and sale postings; include structure and fish lot in both NAV bases; restock after harvest and repeat the bounded cycle through day 365.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | Trace recorded in the cited source symbols listed below; no separate additional evidence. | source-verified |
-| Reachable | Pond capital, stocking, care, harvest and sale postings; structure and fish lot in both NAV bases; restock and second cycle through day 365. | source-verified |
-| Executed | Reads: `scoreFarmRun`, `computeDetailedNav`, `activeDomains`, `assertExpansionState`, `detailedNavSync`. | source-verified |
-| Effective | No dedicated profit tool; settlement is distributed across build/stock/harvest/sale handlers. | source-verified |
-| Observable/recoverable | Pond status and NAV breakdown are observable. | source-verified |
-| Settled/durable | Cash, structure and inventory post once each (source-verified); no fixed-seed 365-day pond margin was measured. | source-verified |
-| Repeatable/economical | Complete two bounded cycles in one season and assert capital, stocking, harvest and sale cash reconcile with NAV. / Attempt a second stock before harvest clearing; assert `ALREADY_STOCKED` and unchanged pond state. | source-verified |
+| Exposed | Source supports build/stock/harvest/sale postings. | source-verified |
+| Reachable | Postings gated on real pond and lot state. | source-verified |
+| Executed | `postLedgerEntry` in handlers/Night systems. | source-verified |
+| Effective | Catalog provisional price and mortality math are live. | source-verified |
+| Observable/recoverable | Pond status and NAV breakdown observable. | source-verified |
+| Settled/durable | `assertExpansionState` and state invariants at commit/tick. | source-verified |
+| Repeatable/economical | Second cycle proposed but not re-probed; no persona margin measured. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** Trace recorded in the cited source symbols listed below; no separate additional evidence.
-- **Registration and availability predicate:** Pond capital, stocking, care, harvest and sale postings; structure and fish lot in both NAV bases; restock and second cycle through day 365.
-- **Handler:** Reads: `scoreFarmRun`, `computeDetailedNav`, `activeDomains`, `assertExpansionState`, `detailedNavSync`.
-- **Engine mutation:** No dedicated profit tool; settlement is distributed across build/stock/harvest/sale handlers.
-- **Scheduler / Night caller:** Night aquaculture pass and finance/settlement systems run in fixed order; second cycle is gated by season windows and one-time stocking.
-- **Persisted state and invariants:** Invariants validate ponds and expansion seams at every commit/tick.
-- **Observation / alert:** Pond status and NAV breakdown are observable.
-- **Ledger / NAV / settlement:** Cash, structure and inventory post once each (source-verified); no fixed-seed 365-day pond margin was measured.
+- **Public tool / action and schema:** pond build/stock/care/harvest/sale tools.
+- **Registration and availability predicate:** Aquaculture domain activation from pond presence.
+- **Handler:** `buildFishPond`/`stockFishPond`/`harvestFishPond`/`sellFish` post ledger entries once.
+- **Engine mutation:** `advanceAquacultureNight` advances growth in canonical tick.
+- **Scheduler / Night caller:** Canonical `aquaculture` system and scheduler work orders.
+- **Persisted state and invariants:** `assertExpansionState`, `assertStateInvariants` hold across ticks/year boundary.
+- **Observation / alert:** `buildObservation` and pond status disclose state.
+- **Ledger / NAV / settlement:** Structures and inventory in both NAV bases via `computeDetailedNav`/`detailedNavSync`.
 
-Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/scoring.ts#computeDetailedNav; src/farmbench/engine/state/nav.ts#detailedNavSync; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState.
+Exact source symbols: src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun / #computeDetailedNav; src/farmbench/engine/state/nav.ts#detailedNavSync; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState.
 
 ## Positive path
 
-Complete two bounded cycles in one season and assert capital, stocking, harvest and sale cash reconcile with NAV.
+Build → stock → grow 120 days → harvest → sell → restock; assert one cash posting per sale and both NAV bases include structure and fish lot.
 
 ## Negative / guard path
 
-Attempt a second stock before harvest clearing; assert `ALREADY_STOCKED` and unchanged pond state.
+Replay a sale or harvest; assert idempotent settlement, unique lot ids and unchanged ledger.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None; economic viability is not verifiable from source alone. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no fixed-seed pond-cycle margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

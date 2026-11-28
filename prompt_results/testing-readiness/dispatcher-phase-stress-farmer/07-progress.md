@@ -1,19 +1,15 @@
 # 07 — Progress under heavy call volume
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/cli-and-operations.md#run/replay/timeline`, `lat.md/runner-internals.md#Transcripts`. **Source:** `engine/facade.ts#endPhase:268`, `engine/tick.ts#runTick:80`, `runner/dispatcher.ts:897-903`, `persistence/run-store.ts#openRunStore`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-Prompt expectation: despite saturating budgets, useful work completes and the year ends normally; every dispatched phase commits.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Useful work still completes under saturated rounds | budget rejects excess but `end_phase`/`end_day` remain callable | guarded |
+| Year ends normally | phase-advance tools exempt from budget; Night commits | guarded (source) |
+| Silent truncation / uncommitted phase | none found: `endPhase` + `runTick` commit every dispatched phase | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/engine/facade.ts:268-285` — `endPhase` asserts no catalog references leak (`:274`), resolves a cached default system set keyed by catalog hash/competitors/ruleset (`:275-277`), and builds standard system options (`:278-285`).
-- `src/farmbench/engine/tick.ts:80-105` — `runTick` advances the clock, runs systems in canonical order and asserts state invariants (`:102-104`).
-- `src/farmbench/runner/dispatcher.ts:843-851` — `closePhaseAtRoundLimit` ensures a budget-exhausted phase still closes with a wrapped result.
-- `src/farmbench/runner/dispatcher.ts:1315-1317` — bankruptcy stops the end-day cascade instead of spinning.
-- `src/farmbench/engine/clock.ts:82-96` — tick→clock reconstruction keeps day/year continuity.
-
-## Assessment
-
-The commit path is single-authority (`endPhase` → `runTick` → invariants). No probe drove a saturated phase to year end, so "useful work completes" is source-verified only.
+**HELD** in source. A full seeded high-volume year run was not executed (no `bun`); recorded as INFO in `findings-and-fixes.md`.

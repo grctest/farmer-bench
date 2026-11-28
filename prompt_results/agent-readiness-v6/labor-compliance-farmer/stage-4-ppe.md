@@ -1,22 +1,39 @@
 # Stage 4: PPE — labour-compliance farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — PPE measurably cuts injury rolls, but quantity only matters up to one unit per employed hand and the result hides that cap.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Four (+1) PPE profiles | `PPE_PROFILES` `labour-compliance.ts:132-154` (respirator 0.5, gloves 0.8, goggles 0.85, hearing 0.9, applicator 0.35) | source-verified | pass |
-| Integer quantity + stock caps | `Number.isSafeInteger(quantity) && >=1` `:460-463`; `MAX_PPE_LINES` `:467-469` | source-verified | pass |
-| Cash posting | `costCents = profile.costCents*quantity` `:470`; ledger in `buyPPE` remainder | source-verified | pass |
-| Hazard factor from stock | `ppeHazardFactor` `:168-179` = min of profile factors for lines with `usablePPEQuantity>0` | source-verified | pass |
-| Quantity beyond presence | `usablePPEQuantity` caps at employed heads `:162-165`; extra units do not lower factor further | source-verified | gap (F2) |
-| Live injury callers | `labor-system.ts:360` (rollInjury), `machinery-system.ts:368`; `safetyIncidentRate` `safety-system.ts:7` used `labor-system.ts:219` | source-verified | pass |
-| Owner injury path | `rollInjury` `labor-system.ts:184`, owner call `:941` | source-verified | pass |
+| buy_ppe schema / PPE_PROFILES / integer quantity | `tools/registry/compliance.ts:846-863` | source-verified | pass |
+| Stock caps / cash posting | `engine/labour-compliance.ts#buyPPE:443-495` | source-verified | pass |
+| Hazard-factor composition | `engine/labour-compliance.ts#ppeHazardFactor:168-179` | source-verified | partial: presence-only (F2) |
+| Worker / owner injury-roll change | `engine/safety.ts / labor-system.ts#rollInjury` | source-verified | pass |
 
 ## Complete trace
-- **Tool**: `buy_ppe` (compliance, M/A/E), aliases `ppeId/ppe_id`, `quantity` via `numberArg` `compliance.ts:850-855`.
-- **Observation**: `get_labour_compliance_status` includes `ppeAllocation` and `ppeHazardFactor` `:882-883`.
-- **Invariants**: PPE ids validated `state/invariants-extra.ts:373`.
+- **Public tool/schema**: `buy_ppe` (`ppeId`/`ppe_id`, integer `quantity`).
+- **Registration/availability**: Cash; stock caps.
+- **Handler**: Handler → `buyPPE`.
+- **Engine mutation**: Stock increment; cash debit; usefulQuantity computed but not returned (F2).
+- **Scheduler/Night caller**: PPE factor consumed by Night injury rolls.
+- **Persisted state/invariants**: Head-count cap in `usablePPEQuantity` (F2).
+- **Observation/alert**: Status now shows `ppeAllocation` (partial mitigation).
+- **Ledger/NAV settlement**: Cash posts once.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective partial (F2).
+
+## Findings
+F2 (Medium). Source-verified.

@@ -1,23 +1,7 @@
-# Validation boundary audit — index
+# Validation boundary audit — re-audit (current source)
 
-Read-only audit of the four trust boundaries and their reject-then-recover paths. Role: senior engineer hardening input boundaries without changing valid behavior. Nothing was edited.
+Read-only re-audit of catalog, tool-argument, provider-payload and persisted-read trust boundaries. All prior findings were re-checked against current source.
 
-## Evidence legend
+**Verdict:** generated tools are now closed-schema, and the failed-batch rollback correctly flips earlier envelopes to rejected. But the closed schema was enabled with an incomplete key catalog: `enforcePayback` is missing from `ALL_TOOL_ARG_KEYS`, `schema-handler-parity.test.ts` fails, and many dispatcher tests now return `VALIDATION_ERROR` for previously accepted calls. Provider/persisted seams are deliberately shape-checked, which is documented.
 
-- **source-verified** — checked against current code/docs.
-- **runtime-probed** — command actually run; exit code quoted.
-
-## Steps
-
-1. [Inventory entry points](step-1-entry-points.md) — catalog, tool args, provider payloads, persisted reads.
-2. [Check schema enforcement](step-2-schema-enforcement.md) — includes the **boundary-by-boundary acceptance/rejection matrix**.
-3. [Verify transactional behavior](step-3-transactions.md) — invoke/batch rollback.
-4. [Check error codes](step-4-error-codes.md) — stable rejection codes.
-5. [Exercise malformed inputs](step-5-malformed-inputs.md) — fixed-seed probes.
-6. [Validation](step-6-validation.md) — catalog/check/tests/`lat check`.
-
-[Findings and exact fixes](findings-and-fixes.md).
-
-## Verdict
-
-**PARTIAL**: catalog loads, tool shape/schema checks, persisted reads and batch rollback are implemented as documented and the targeted suites are green (31 pass / 0 fail). Three gaps: generated tools without required-arg entries receive an **open** validation schema (documented as deliberate), provider payloads are only shape-checked at parse time (full schema enforced later at dispatch), and `parsePersistedState` checks only load-bearing shape rather than a closed schema (also documented). No malformed-input probe produced a partial state mutation.
+Key documents: [findings-and-fixes.md](findings-and-fixes.md), [boundary-acceptance-rejection-matrix.md](boundary-acceptance-rejection-matrix.md), [verification.md](verification.md). No repository file was changed.

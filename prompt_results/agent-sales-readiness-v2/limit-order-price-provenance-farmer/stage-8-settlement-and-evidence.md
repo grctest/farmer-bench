@@ -1,26 +1,18 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — limit-order-price-provenance farmer
 
-FILL ENGINE LIVE; published lens is a spot-price proxy..
+**Status: Real fill cash in code; published proof is a spot-price proxy.**
 
 ## What works
+- Limit fills post real cash through `sellSpotLot` on the live nightly path; live base prices carry catalog provenance. (**source-verified**)
+- Committed artifact: lens row `limit-order-price-provenance-farmer` seed 3 `deltaCents:16949, pass:true`. (**committed-artifact**)
 
-- Committed artifact seed 3 `limit-order-price-provenance-farmer` cash delta +16,949c, `pass: true` (no `proxy` flag); mechanic scenario `limit_order_fill` seed 1 shows `ledgerBalanced:true` with `cashEffectCents:0` for the placement-only step.
-- A fill does post real cash through `sellSpotLot` when the close crosses the limit.
+## Broken / missing
+- The lens is `marketLens('limit-order-price-provenance-farmer','market.corn price',530,300,['provenance-checked','unverified-limit'])` + `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1095-1101`): it never places a limit order, reaches the Night fill, or reads provenance, and publishes no `proxy` flag. A notice-only engine passes. (**source-verified** + **committed-artifact**)
+- No fresh dispatcher season probe this sweep (no bun). (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- The lens is `marketLens("limit-order-price-provenance-farmer","market.corn price",530,300,["provenance-checked","unverified-limit"])` with `sell_spot` steps — no `place_limit_order`, no resting fill, no provenance read (`lifecycle-drivers-environmental.ts:630-655,1095-1101`).
-- Seed 1 scripted year is −20,105,289c and unprofitable.
-
-## How to fix
-
-- Add a limit-led counterfactual placing the order in both arms and advancing nights until fill/expiry; assert cash delta and flag proxy lanes.
+## Fix
+- Add a limit-led paired counterfactual on a profitable seed that places a limit order below/above the close, runs the Night fill, and contrasts cash with an unfilled control; flag proxy lanes and regenerate the artifact.
 
 ## Evidence
-
-- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1095-1101`; committed artifact lens and mechanic rows; `README.md:3-5`.
-- Source-verified: Runtime-probe limitation: see verification.md.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `engine/market-system.ts#settleLimitOrdersNight` (caller `#createMarketSystem` at `:329`); `src/farmbench/runner/lifecycle-drivers-environmental.ts#marketLens` at `:1095`; artifact row.
+- Design anchors: `lat.md/catalog-domains.md`, `lat.md/validity.md`, `lat.md/events-markets.md`.

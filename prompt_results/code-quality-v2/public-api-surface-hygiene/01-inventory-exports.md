@@ -1,27 +1,12 @@
-# Step 1 — Inventory exports
+# Step 1 — Inventory exports (current source)
 
-## Root router
+Evidence: **[SRC]** for file reads, **[RT]** for gate output, **[ART]** for manifest values.
 
-`src/farmbench/index.ts` re-exports **eleven** `public/` facets and owns no symbols: `catalog`, `config`, `core`, `engine`, `ops-config`, `persistence`, `providers`, `runner`, `season`, `tools`, `validity`.
+- `src/farmbench/index.ts:4-14` re-exports **11** `public/` facets: catalog, config, core, engine, ops-config, persistence, providers, runner, season, tools, validity. [SRC]
+- `src/farmbench/public-engine.ts` narrows to 7 engine facets; `src/farmbench/ops-surface.ts` narrows to 5 ops facets. [SRC]
+- Top-level `public/*.ts` files: 11 root facet barrels, 7 engine facets, 5 ops facets, plus aggregate `public/ops.ts` (`export * from '../ops-surface.ts'`). [SRC]
+- `bun run api:barrels`: **PASS — 1011 root, 671 engine, 163 ops exports**. [RT]
+- `src/farmbench/api-manifest.json`: `exports.length === 1008`, `fingerprint f26148c9…` (schemaVersion present). [ART]
+- `bun run api:check`: **FAIL — `public API manifest is out of date`**. [RT]
 
-## Narrow routers
-
-- `src/farmbench/public-engine.ts` → seven engine facets (`engine-core`, `engine-finance`, `engine-livestock`, `engine-markets`, `engine-misc`, `engine-operations`, `engine-production`).
-- `src/farmbench/ops-surface.ts` → five ops facets (`ops-config`, `ops-runner`, `ops-season`, `ops-tools`, `ops-validity`).
-- `src/farmbench/public/ops.ts` → single `export * from '../ops-surface.ts'`; not in the root barrel.
-
-## Alias barrels
-
-`src/farmbench/public/runner.ts`, `season.ts`, `tools.ts`, `validity.ts` are one-line re-exports of the matching `ops-*` facet, so ops symbols are reachable from both groupings without duplicate declarations.
-
-## Curation pattern (source-verified)
-
-All 19 `public/*.ts` files use **named** re-exports from internal modules (e.g. `public/catalog.ts:3` `export { loadAnimalCatalog, parseAnimalCatalog } from '../catalog/animals.ts'`; `public/engine-core.ts:8` `advisorAdvice` from `../engine/advisories.ts`). No `export * from '../engine/...'` deep leak exists in any public barrel. This is the intended "curated, not mirror" design from `lat.md/api-barrels.md#Domain barrels`.
-
-## Version constants
-
-`src/farmbench/version.ts#VERSION` = `'0.1.0'`, `#ENGINE_VERSION` = `'0.1.0'`, `#SCHEMA_VERSION` = `1`; exported publicly via `public/ops-config.ts:9`. `tools/registry.ts#TOOL_SCHEMA_VERSION` = 1.
-
-## Scale
-
-`bun run api:check` reported **1,008 exports**; in-memory regeneration matches the checked-in manifest exactly (see `01b-barrel-to-manifest-comparison.md`).
+Conclusion: the live surface has grown by three root exports since the manifest was committed. The generated artifact must be regenerated in an authorized change; this audit does not run the generator (it writes to a tracked file).

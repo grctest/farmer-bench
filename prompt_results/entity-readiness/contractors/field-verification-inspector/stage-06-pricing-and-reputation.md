@@ -1,32 +1,38 @@
 # Stage 6: Pricing and reputation
 
-Checks the 5,000c credit is fixed, gated and not standing-overridable.
+Re-audit of the inspector against current source for stage 6 of 13. Persona: seed `1 (fixed; used only for source-level control-flow/arithmetic reasoning)`, ruleset `standard`, horizon 365 days / 4 phases per day / 1,460 ticks. Source-only; no runtime probe.
 
 ## Complete trace
 
 | Element | Current source state |
 |---|---|
-| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
-| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
-| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
-| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
-| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
-| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
-| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
-| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
-| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
-| Exact source symbols | `verification.ts#CLEAN_AUDIT_CREDIT_CENTS#verificationFieldsFor#cleanAuditCreditCents`; `scheduler.ts:892-915` |
+| Public tool / action | `verify_field` and `verify_ecosystem_credits` in `tools/registry/scheduler.ts`, each once; VERIFY_CHECK_KINDS admits the eight kinds (foundation-seams.ts:60). |
+| Exported schema | `registry.ts#exportToolSchemas` admits dig_check, coverage_check, loss_check, stand_count, spray_card, feed_audit, bin_probe, calibration_check as required alternatives; no shadow registration. |
+| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads each tool entry once; `#TOOL_BY_NAME` (registry.ts:635) throws on a duplicate name at module load, so no shadow registration survives. `#providerVisibleTools` (:736) and `#availableToolsForState` (:714) gate provider visibility and phase; `#findTool` (:674) resolves aliases. |
+| Dispatcher / validation | `src/farmbench/runner/dispatcher.ts#invokeTool` → `tool-validation.ts#validateToolArgs` uses `validationInputSchema ?? inputSchema`; `normalizeToolArgKeys` applies aliases; `registry.ts#exportToolSchemas` (:802) publishes the provider-facing closed schema. |
+| Handler | `scheduler.ts#verify_field:648-1050` validates checkKind, builds a synthetic WO (`WO-...-V`, machine id 'STANDALONE-AUDIT' fallback) and calls `recordVerificationOutcome`. |
+| Engine mutation | `verification.ts#evaluateVerificationCheck:253` compares effect data to COMBINE_BOUNDS/SPRAYER_BOUNDS, planter depth and skill; `recordVerificationOutcome:700` persists finding/reworkHours and settles the 5,000c credit once. |
+| Scheduler / Night caller | Verification reads completed work-order effects; rework hours are reported through the scheduler/observation surface. |
+| Persisted state / invariants | Verification outcomes under extendedSystems; `traceabilityCreditCents === cleanAuditCreditCents(state)` checked by the invariant hub. |
+| Observation / alert | buildObservation publishes PASS/ISSUE_FOUND, reworkHours and operations-log coverage; enabling tools are named for failed checks. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` (:141) makes a balanced posting; `#accountBalanceCents` (:203) derives cash from the ledger; `scoring.ts#scoreFarmRun` (:968) / `#computeNav` (:757) consume that cash. |
+| Tick / invariants hub | `src/farmbench/engine/tick.ts#runTick` (:80) runs the canonical system order and calls `state/invariants.ts#assertStateInvariants` (:106); `observe.ts#buildObservation` (:2377) with `observe-views`/`observe-alerts#noticeEnablingTool` publishes state and next enabling tool. |
+| Exact source symbols | engine/verification.ts#evaluateVerificationCheck#currentVerificationOutcomes#verificationFieldsFor#recordVerificationOutcome#cleanAuditCreditCents; state/foundation-seams.ts#VERIFY_CHECK_KINDS#COMBINE_BOUNDS#SPRAYER_BOUNDS; tools/registry/scheduler.ts#verify_field |
 
 ## Stage-specific reality
 
-`CLEAN_AUDIT_CREDIT_CENTS = 5000` (`verification.ts:656`); `cleanAuditCreditCents` returns it only when `verificationFieldsFor(...).auditReady` is true, which requires outcomes present, no missing records, every latest outcome PASS, 100% operations-log coverage and a traceable chain audit (`verification.ts:815-827`). The handler ignores any caller credit key; no standing/reputation input is read. A spray-card ISSUE docks neighbour standing by 5 as a separate priced effect (`scheduler.ts:892-915`).
+cleanAuditCreditCents is exactly 5,000c and pays only when all gates are clean and not caller-adjustable.
 
 ## Evidence matrix
 
 | Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Credit fixed and fully gated | verification.ts:656,815-827 | source-verified | partial — H-1 |
-| Standing cannot override credit | verification.ts:781-827 | source-verified | full |
+| Exported schema admits all eight check kinds | `state/foundation-seams.ts#VERIFY_CHECK_KINDS:60; scheduler.ts:571` | source-verified | full |
+| Compliance docs enumerate the same eight kinds | `lat.md/compliance-trade.md:55` | source-verified | partial — L-2 |
+| Outcome gates rework and credit | `verification.ts#evaluateVerificationCheck#verificationFieldsFor` | source-verified | full |
+| A later PASS cannot clear an ISSUE without rework | `verification.ts#verificationFieldsFor:808-846` | source-verified | full — H-1 fixed |
+| verify_field respects scheduler capacity/qualification | `scheduler.ts#verify_field:773-798` | source-verified | partial — M-1 |
+| Credit posts once and is counted in scoring | `ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | source-verified | full |
 
 ## Gate assessment
 
@@ -35,20 +41,17 @@ Checks the 5,000c credit is fixed, gated and not standing-overridable.
 | Exposed | full |
 | Reachable | full |
 | Executed | full |
-| Effective | partial |
-| Observable | full |
+| Effective | full |
+| Observable | partial |
 | Settled | full |
-| Repeatable | source-only |
+| Repeatable | full |
 
 ## Findings
 
-H-1
+None specific to this stage.
 
 ## Stage verdict
 
-Credit is caller-proof; the gate's latest-only semantics are the remaining weakness.
+5,000c credit pays only when every gate is clean and is not caller-adjustable.
 
-Evidence class legend: **source-verified** = read directly from current `src/`;
-**source-derived** = arithmetic/control-flow derived from source but not executed;
-**committed-artifact** = dated artifact, not proof of today's behavior;
-**runtime-probed** = not performed in this audit (no dispatcher probe authorized).
+Evidence class legend: **source-verified** = read directly from current `src/`; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not proof of today's behavior; **historical** = prior-report pointer only; **runtime-probed** = none (no fixed-seed dispatcher probe authorized). No runtime success is claimed.

@@ -1,11 +1,27 @@
-# Stage 2 — Input parse
+# Stage 02: Input parse — NAV/hash as claims
 
-The gate input must treat supplied NAV and finalHash as claims to verify, never as authorities.
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `src/farmbench/validity/baselines.ts#parseBaselineGateInput:147-203` rejects non-objects, a missing `baselines` array, a missing/non-object `survivalistNavBySeed`, rows with a `driverId` outside `'null'|'cash_out'`, empty or non-string `seed`, non-finite `navCents`, non-string `finalHash`/`outcome`, and non-finite heuristic NAVs. It returns a fresh object and never mutates the input. `scripts/validity-gates.ts#runCollection:332-353` routes `--baseline committed` to the sentinel and any other path through this parser; a parse failure returns exit 1.
+## What works
 
-**What is broken [S].** Validation is shape-only. Any non-empty seed string is accepted (`:181-183`), and there is no check against a committed seed list, engine version, catalog hash or 365-day horizon. `evaluateBaselineReleaseGate:210-237` — the shorter, non-strict helper — reads `baseline.navCents` and `input.survivalistNavBySeed` directly and decides beatability without any rerun (`:221-229`). It is exported from the module and called by the strict gate (`:276-279`) and by tests only; a third-party internal caller choosing that name would silently trust fabricated numbers.
+`parseBaselineGateInput` (`baselines.ts:147-203`) requires a `baselines` array and a `survivalistNavBySeed` object, rejects non-objects, non-string seeds, non-finite NAVs and bad driver ids; it returns plain parsed values with no trust annotation ([S]). `evaluateRecomputedBaselineReleaseGate` (`baselines.ts:245-286`) re-runs every row and compares `measured.navCents`/`measured.finalHash` against supplied values, emitting `evidence mismatch (...; recomputed nav=… hash=…)` ([S]).
 
-**Runtime probe [R].** `bun run validity:gates -- --collect --baseline committed` accepted the committed sentinel as parseable and reached the recompute gate; `evaluateRecomputedBaselineReleaseGate` on a row with `navCents: 1`, `finalHash: 'made-up'` failed with `null:1 evidence mismatch (supplied nav=1 hash=made-up; recomputed nav=12083605 hash=26d5020f…)`. Parsing therefore does not confer trust, which is correct — but it also does not pin provenance.
+## What is broken or missing for an AI agent
 
-**Fix.** Add a committed-manifest check inside `parseBaselineGateInput` (seed ∈ manifest, `days === 365`, engine/catalog hash fields required), and make `evaluateBaselineReleaseGate` module-private (rename `assumeVerifiedBaselineReleaseGate`) so the recomputing function is the only release-facing path.
+The parser accepts any non-empty `seed` and any non-empty `finalHash` string; there is no committed manifest check, no `days` field (a hidden `options.days ?? 365` default at `:252`) and no engine-version or ruleset binding ([S]). Supplied `outcome` is parsed (`:186`) but never compared to `measured.outcome` ([S]).
+
+## How to fix it
+
+Validate seed/driver/days against a committed manifest during parsing, carry an explicit `claim` wrapper for NAV/hash/outcome, and add `measured.outcome !== baseline.outcome` to the mismatch condition with three dimension-specific failure strings ([S]).
+
+## Evidence
+
+Fabricated-input probe: `navCents=99999999999`, `finalHash='made-up'` → `pass:false`, failure names recomputed `12083605` / `26d5020f…` ([R], fresh `bun -e` call). Claim-vs-authority behavior confirmed.
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

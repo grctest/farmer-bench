@@ -1,19 +1,21 @@
 # 04 — Cover path and urgency premium
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/machinery-labor.md#Hiring, morale, comp`, `lat.md/scheduler.md#Delegation`. **Source:** `tools/registry/labor.ts:94-95,559-569,682`, `tools/registry/delegation.ts#assign_report`/`#delegate_work_order`/`#verify_task`, `engine/labour-management.ts#hiringCost`/`#resignationRisk`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/machinery-labor.md#Hiring, morale, and comp`, `lat.md/scheduler.md#Supervisor hierarchy`: hired cover, delegation and urgency pricing while the owner is down.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| `hire_worker` short-notice while owner unavailable | `URGENCY_HIRE_PREMIUM_CENTS = 5_000` (`registry/labor.ts:95`) added once at `:562-569`, echoed at `:682` | guarded |
+| `assign_task` to a worker | registered in `registry/labor.ts` | guarded |
+| `assign_report` to a foreman | registered in `registry/delegation.ts` | guarded |
+| `delegate_work_order` while owner down | registered; not in owner-capability map so callable | guarded |
+| Premium applied twice | derived per hire call from `isOwnerUnavailable`; no double-post path found | guarded |
 
-## Observed implementation
+## Citation note
 
-- `src/farmbench/tools/registry/labor.ts:94-95` — `URGENCY_HIRE_PREMIUM_CENTS = 5_000`, documented as "Short-notice hiring premium while the owner is unavailable."
-- `src/farmbench/tools/registry/labor.ts:559-569` — the premium is applied once when `isOwnerUnavailable(...)` is true, added to `hiringCostCents(seasonPhase, reliabilityScore)`; it is included in the quoted cost at `:682`.
-- `src/farmbench/tools/registry/labor.ts:311` — `hire_worker`; `assign_task` is available through the labor registry and named as a rejection alternative in `dispatcher.ts`.
-- `src/farmbench/tools/registry/delegation.ts:125,276-278` — `delegate_work_order`; `:29-31` `assign_report`; `:69-71` `verify_task`.
-- `src/farmbench/engine/labour-management.ts:44` — `resignationRisk` present; market-depth helpers at `:574,674,796-802`.
+The prompt attributes "urgency premium" to `engine/labour-management.ts`; the constant and application are actually in `tools/registry/labor.ts:95,559-569` (`labour-management.ts` owns market depth / `resignationRisk`). Navigation drift only, recorded as LOW in `findings-and-fixes.md`.
 
-## Assessment
+## Verdict
 
-The premium is a named constant, applied once, visible in the cost quote — matching "applies once and is visible". `assign_report` to a foreman is in the delegation registry. No finding specific to this stage.
+**HELD.** Cover path is reachable and the premium is visible in the tool response.

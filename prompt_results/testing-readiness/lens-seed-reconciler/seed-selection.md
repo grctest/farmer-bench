@@ -1,35 +1,32 @@
-# Check 2 — Seed selection
+# Seed selection — lens-seed reconciler
 
-**Verdict: CONTRADICTION. `selectLensCounterfactualSeed` grades on the fallback seed 3 because no published seed is profitable; the doc says only profitable seeds are graded.**
+审计路径 2: `selectLensCounterfactualSeed` must grade only seeds the artifact marks profitable — now a superseded premise; verify what the code actually does and whether docs agree.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/validity-evidence.md#Counterfactual lens harness:15-19` says the harness has "a profitable-seed floor so no lens is graded on a losing seed" and that `selectLensCounterfactualSeed` "verifies profitability before grading, so losing seeds 1–2 are never selected while seed 3 is profitable". `lat.md/v6-remediation.md#Evidence and counterfactual lanes:9,11` calls seed 3 "a published-profitable seed". `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence:35` states the opposite: seed 3 is the **fallback**, all three attempts are `profitable: false`, and the harness grades on a losing seed rather than refusing.
+`lat.md/validity-evidence.md#Counterfactual lens harness` now says: seed selection tries seeds 2, 3 and 1 and "falls back to seed 3 when none clears the floor; the committed artifact reports all three seeds unprofitable, so seed 3 is a fixed fallback rather than a profitable baseline." `lat.md/agent-readiness.md#Counterfactual lens coverage` and `lat.md/v6-remediation.md#Evidence and counterfactual lanes` were corrected to match.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/runner/scenario-library.ts:718` — `LENS_COUNTERFACTUAL_SEEDS = ['2', '3', '1']`, with the comment "Published counterfactual seeds ordered by verified profitability" (stale comment, since none is profitable).
-- `:721` — `LENS_COUNTERFACTUAL_FALLBACK_SEED = '3'`.
-- `:745-756` — `lensSeedProfitable(seed)` runs `runScriptedFarmYears(seed, 1, 'dispatcher', undefined, { allFields: true })` and resolves `result.score.profitable && result.score.profitCents > 0`, memoised in a `Map`.
-- `:758-764` — `selectLensCounterfactualSeed()` tries each seed in order and returns the fallback if none clears the floor.
-- `:788-827` (`runLensCounterfactual`) and `:829-839` (`runAllLensCounterfactuals`) resolve `runSeed = seed ?? (await selectLensCounterfactualSeed())`.
-- `:842` — `V6_PERSONA_COUNTERFACTUAL_SEED = '3'` with the comment "Published profitable seed reused by the v6 persona lanes; never seed 1" (also stale as "profitable").
-- `scripts/check-reference-year.ts:195-218` verifies lens deltas by calling `runAllLensCounterfactuals()` — which inherits the same fallback — so the checker cannot detect that grading happened on a losing seed.
+- `src/farmbench/runner/scenario-library.ts:717-718` — `LENS_COUNTERFACTUAL_SEEDS = ['2','3','1']`.
+- `src/farmbench/runner/scenario-library.ts:720-721` — `LENS_COUNTERFACTUAL_FALLBACK_SEED = '3'` (comment updated to "Fixed published seed used when audited economics leave no profitable seed").
+- `src/farmbench/runner/scenario-library.ts:748-756` — `lensSeedProfitable(seed)` recomputes and caches a `Promise<boolean>`.
+- `src/farmbench/runner/scenario-library.ts:759-764` — `selectLensCounterfactualSeed()` loops the three seeds and returns the fallback `3` when none is profitable.
+- `src/farmbench/runner/scenario-library.ts:794,833` — `runLensCounterfactual` / `runAllLensCounterfactuals` use the selected seed.
 
-## Artifact evidence (parsed)
+## Observed state / rejection codes / score effect
 
-All 120 `lensCounterfactuals` rows carry `"seed": "3"`. Given the artifact's `profitable: false` for seeds 1–3 (see [profitable-flags.md](profitable-flags.md)), seed 3 can only have been selected by the fallback at `:763`, not by the profitability test at `:761`.
+- **committed-artifact:** every one of the 120 `lensCounterfactuals` rows has `seed: "3"`, consistent with the fallback path (all three seeds unprofitable).
+- **source-verified:** the code and corrected docs now agree — seed 3 is a fallback, not a profitable baseline. The prompt's check 2 ("grade only profitable seeds") describes the *old* doc claim; on current source grading proceeds on an explicitly unprofitable fallback seed by design.
+- **source-verified residual (F-1):** four comments still say "profitable": `:717` "ordered by verified profitability", `:829` "on one profitable seed", `:841` "Published profitable seed reused by the v6 persona lanes; never seed 1", `:844` "on one fixed, published-profitable seed". Behavior is correct; labels are stale.
+- Rejection codes: none; a non-profitable seed is not rejected, it triggers the fallback.
 
-## Observed effect
+## Verdict
 
-The selection mechanism is correctly implemented relative to the *artifact*: it tries profitability, finds none, and falls back rather than refusing. The doc claim that it "grades only profitable seeds" is false. This is a clean reconciliation result: `environmental-sales-remediation.md` is the accurate prose; `validity-evidence.md`, `v6-remediation.md`, and two comments in `scenario-library.ts` are stale.
+**RECONCILED with open F-1 (MEDIUM, comment-only).** Selection behavior is honest and doc-consistent; the remaining gap is stale source comments that mislabel seed 3.
 
-## Classification
+## Fix (proposal only)
 
-| Check | Class |
-|---|---|
-| Code tries profitable seeds before grading | guarded (logic verified) |
-| Published artifact graded on a profitable seed | contradicted (all rows seed 3 fallback) |
-| Doc claim "only profitable seeds graded" | wrong; artifact + code settle it |
+Reword `src/farmbench/runner/scenario-library.ts:717,829,841,844` to "candidate seeds tried in order; none currently profitable" / "fixed fallback seed (currently unprofitable)". Keep the selection code unchanged — its behavior is correct. No artifact regeneration.
 
-**Runtime probe:** not run. The seed-selection conclusion is derived from source logic plus parsed artifact rows, not from executing `selectLensCounterfactualSeed`.
+**Evidence:** source-verified + committed-artifact.

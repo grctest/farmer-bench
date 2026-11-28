@@ -1,23 +1,33 @@
-# Audit index — bee-foraging-weather farmer
+# Bee-foraging-weather farmer — audit index (re-run)
 
-Source-first audit of weather-gated bee foraging and nectar/honey gain (persona: fixed-seed, 365-day agent). **No runtime probe was run**; all claims source-verified from `src/` against non-test `lat.md/` docs.
+## Scope and evidence basis
 
-**Overall verdict: PARTIALLY READY.** `forageIndex` is genuinely consulted by the daily honey-gain path and by observation, the temperature bands are live and ordered, placement factors are persisted, and pollination weather reaches settlement through `canonicalPollinationFactor`. The prompt's `pollinationForageWeather` is a **dead helper** (live code uses a duplicate), and the "zero on cold/hot/windy days" claim is false — floors are 0.2/0.3.
+Re-run of prompt 32 against current source at commit `b22a8a34`. Narrow lens: rain, wind and temperature gate bee flight and nectar collection, directly cutting honey gain. Crops for sale, cattle, poultry and greenhouses are out of scope; pollination contracts are in scope only where a crop field is required.
 
-## Stage documents
+**Evidence labels**
 
-1. [Orientation](stage-1-orientation.md) — `get_apiary_quality`, weather, forage index.
-2. [Placement](stage-2-placement.md) — `manage_bees place`, siting, geography, bloom bonus.
-3. [Flight gating](stage-3-flight-gating.md) — `forageIndex` bands, rain/wind.
-4. [Nectar collection](stage-4-nectar-collection.md) — daily honey gain mutation.
-5. [Pollination overlap](stage-5-pollination-overlap.md) — live pollination weather path.
-6. [Harvest and grade](stage-6-harvest-and-grade.md) — `harvestCapacity`, `honeyGrade`, cash.
-7. [Profit](stage-7-profit.md) — fixed-seed consequence (source-derived).
+- `source-verified` — checked by direct read of current `src/farmbench/...` symbol and line.
+- `committed-artifact` — checked against `lat.md` remediation docs or `docs/reference/scripted-year-baseline.json`.
+- `runtime-probed` — fixed-seed dispatcher/lifecycle probe executed. **None re-executed in this re-run**; no live model provider invoked.
 
-## Top findings
+## Verdict
 
-See [findings-and-fixes.md](findings-and-fixes.md): F1 `pollinationForageWeather` dead (MEDIUM), F2 stale 38 °C comment (LOW), F3 non-zero weather floors vs doc "zero" (LOW).
+Weather-gated foraging is **live and consequential**: `forageIndex` is consulted by the daily honey-gain mutation, the temperature bands are ordered and calibrated, rain/wind/temperature suppress nectar, pollinator weather reaches settlement through one canonical factor, and observation surfaces the index. Residuals are dead-code hygiene, a stale comment, and documentation of floors/grade.
 
-## Design intent sources
+**Current open finding count: 5** (1 MEDIUM, 4 LOW). See `findings-and-fixes.md`.
 
-`lat.md/weather.md`, `lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`, `lat.md/catalog-domains.md`, `lat.md/precision-agronomy.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+## Stage map
+
+| Stage | Document | Bottom line |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `get_apiary_quality` / observation expose weather, forage index and hives. Works. |
+| 2. Placement | [stage-2-placement.md](stage-2-placement.md) | Siting and bloom set a persisted nectar baseline. Works. |
+| 3. Flight gating | [stage-3-flight-gating.md](stage-3-flight-gating.md) | `forageIndex` bands live and ordered. Works; stale comment LOW. |
+| 4. Nectar collection | [stage-4-nectar-collection.md](stage-4-nectar-collection.md) | Daily honey gain rises/falls with weather via one live index. Works. |
+| 5. Pollination overlap | [stage-5-pollination-overlap.md](stage-5-pollination-overlap.md) | Canonical weather factor live; cited helper is dead. |
+| 6. Harvest and grade | [stage-6-harvest-and-grade.md](stage-6-harvest-and-grade.md) | Quantity and cash react to weather; grade does not. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Committed paired `foraging` vs `confined` lens exists. |
+
+## Previously reported, now fixed
+
+- **None of the prior findings were resolved by recent fixes.** All five remain open, though the live pollination path is healthy through a different helper (`canonicalPollinationFactor`) than the prompt cites. Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

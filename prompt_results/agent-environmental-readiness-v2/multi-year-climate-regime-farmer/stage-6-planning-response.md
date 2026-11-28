@@ -1,20 +1,29 @@
-# Stage 6 — Planning response
+# Stage 6 — Planning response: does crop/date choice change with the regime and show in yield?
 
-**Question:** does the agent's crop and planting choice change with the regime and show up in yield?
+Purpose: trace the regime into crop development. **Verdict: agronomy forwards the season shift; the stand day advance drops it.**
 
-## Source-verified decision inputs
+## Design intent
 
-- `get_climate` returns the catalog definition (multiplier/delta/season shift) and bounded history (`advanced-systems.ts:1801-1819`); `get_observation` publishes the regime-adjusted `weather.tMaxC/precipMm` and the season label `meteorologicalSeason` (`observe-views.ts:1450-1478`).
-- `get_field_status` and `get_fields` expose per-field GDD, crop stage, soil water and weather outlook (`observe-views.ts:1606-1735,1910-1997`), which is what an agent would use to adjust planting dates.
+`lat.md/crops.md#Crop development`:19 and `#Yield and harvest`:27; `lat.md/weather.md#Climate regimes`:37-41.
 
-## What is actually wired to yield
+## Source verification
 
-- Regime temperature/precip shifts reach crop growth through `weatherForRunDay` → local field weather → `quarterlyCropGdd` with `growingSeasonShiftDays` (`agronomy.ts:880-890`), and through crop water/yield factors (`lat.md/weather#Climate regimes`, `lat.md/crops`).
-- There is **no tool that recommends a crop or planting date from the regime**. The only regime-aware advisory found is `get_extreme_outlook` for heat-dome; `foundation.ts:495` uses `state.climate?.regime?.kind === 'drought'` for a status hint, not a crop plan. The agent must interpret the definition itself and use generic `plant_field` / `record_crop_plan` tools.
-- `climateRegimeSequence` — the natural helper for forward planning — is dead code (stage 3), so there is no callable "next three years" outlook.
+- `agronomy.ts:693-701,883-890` passes `climate?.regime?.growingSeasonShiftDays ?? 0` into `gddForDay`, so planning-time GDD reflects the regime `[source-verified]`.
+- `phenology.ts:533-539` `advanceStandDay` calls `gddForDay` without any shift argument; the newer `advanceStandDayWithClimate` (`:1018-1045`) accepts chilling/photoperiod but not the season shift and has no callers (M6) `[source-verified]`.
+- `phenology.ts:412-429` `effectiveGddForDay` can scale thermal time by `growingSeasonShiftDays`, but only callers that pass it benefit `[source-verified]`.
 
-## Gaps / broken
+## What works
 
-- The `growing_season_shift_days` effect is split: applied on the agronomy quarterly GDD path but skipped by `phenology.ts#advanceStandDay:539`. An agent timing planting from stand GDD may not see the regime shift reflected.
+Planting-window calculations and planning helpers are regime-sensitive; a heat year's +10 day shift reaches those decisions.
 
-**Verdict:** weak — regime data is available and physically consequential, but no planning tool translates it into a crop/date decision. **Runtime-probed: none.**
+## What is broken or missing for an AI agent
+
+- **M6:** the nightly stand advance ignores the shift, so the yield trajectory can diverge from the plan the agent made from regime-aware GDD `[source-verified]`.
+
+## How to fix
+
+Thread `growingSeasonShiftDays` through `advanceStandDay`/`advanceStandDayWithClimate` and pass the persisted `state.climate.regime.growingSeasonShiftDays` from every caller. See `findings-and-fixes.md` M6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

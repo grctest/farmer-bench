@@ -1,11 +1,27 @@
-# Stage 3 — Policy identity
+# Stage 03: Policy identity — binding is already correct; probe is verification, not editing
 
-Confirm `SCORING_POLICY_HASH` already binds both haircut tables and `SCORING_POLICY_VERSION`; source editing is not the test.
+Audit lens: scoring identity is bound into sealed result provenance and public artifacts must not disclose seeds. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/engine/scoring.ts#SCORING_POLICY_VERSION:829` is `'farmbench-scoring-v3'`; `#FORCED_LIQUIDATION_HAIRCUTS:778-800` has 19 buckets; `#RAW_HAIRCUTS:806-826` is the par/holding table. `#SCORING_POLICY_HASH:839-849` is `canonicalHash({version, forcedHaircuts, holdingHaircuts, outcomeBasis:{completed:'holding',other:'forced'}, qualityBasis:{soilCentsPerAcre:8000, standingCentsPerPoint:400, honeyGradeBookCents:20000}})`. Both tables and the version are inside the digest.
+## What works
 
-**Runtime-probed [R].** `SCORING_POLICY_HASH` = `41502674b1aa0926adc624a52011a2cf8e31eedb37ba3f155942cb49bd020c2b`; rebuilding the canonical object from the live tables reproduced an identical digest (`hashRecomputeMatches: true`). This confirms the suspected seam is NOT "the hash omits a haircut table" — it does not.
+The suspected seam ('hash already includes both haircut tables, so editing a constant is not the test') is confirmed as intended: `SCORING_POLICY_HASH` includes `forcedHaircuts`, `holdingHaircuts`, `outcomeBasis` and `qualityBasis` plus the version ([S], `scoring.ts:839-849`). No constant was edited in this audit, per prompt instruction.
 
-**What is broken [S].** `src/farmbench/engine/scoring.ts#scoreFarmRun:968` does not consume the identity (stage 2), and no gate compares a sealed record's `scoringHash` against the live `SCORING_POLICY_HASH`. `src/farmbench/runner/results.ts#ResultProvenanceSchema:178-235` types `scoringHash` as an arbitrary non-empty string, so any value is schema-valid. `verifySealedRunResultRecord:593-634` checks fingerprint self-consistency and provider/model ownership, not policy currency.
+## What is broken or missing for an AI agent
 
-**Fix.** Add an explicit `assertCurrentScoringPolicy(record)` check in the publication path (`publish-gate.ts` / `validity-gates.ts`) that compares `record.provenance.scoringHash === SCORING_POLICY_HASH`.
+Binding correctness does not imply verification: no production gate compares a sealed record's `scoringHash` to the live `SCORING_POLICY_HASH`, so a result sealed under an older policy can still verify (stage 5) ([S]/[R]).
+
+## How to fix it
+
+Add `assertCurrentScoringPolicy(record, SCORING_POLICY_HASH)` to `publish-gate.ts#evaluatePublicationGate` and to `validity-gates.ts#runCollection`, failing closed on mismatch ([S]).
+
+## Evidence
+
+Source-verified hash composition ([S]); probe shows stable hash and that recomputing from private constants is impossible externally (they are module-private) ([R]).
+
+## Design references
+
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — policy hash covers both haircut tables.
+- `lat.md/provenance-integrity.md#Manifest and result sealing` (25-31) — seal verify + seed hygiene.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates should recompute, not trust.
+- `README.md`.

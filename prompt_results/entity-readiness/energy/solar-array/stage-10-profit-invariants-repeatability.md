@@ -1,29 +1,49 @@
-# Stage 10 — Profit, invariants and repeatability (solar)
+# Stage 10 — Profit, invariants and repeatability
 
-**Stage verdict:** Not verifiable (runtime)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify invariant bounds, NAV persistence and second-year settlement history.
 
-Fixed-seed season and second-year reconciliation.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` / ledger reads |
+| Registration + availability predicate | info/finance registry |
+| Handler | tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#computeNav; invariants.ts / invariants-extra.ts:238,261 |
+| Engine mutation | Postings, meter and site state persist |
+| Scheduler / Night caller | Night settlement/year rollover |
+| Persisted state + invariants | Ledger, structure, energy site, NAV |
+| Observation / alert | Period reports |
+| Ledger / NAV settlement | postLedgerEntry once per year |
+| Exact source symbols | tick/ledger/scoring/invariants-extra.ts:238-276 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Ledger and invariants | source-verified | ledger.ts#postLedgerEntry; scoring.ts#computeNav; invariants-extra.ts#assertDiversifiedState | settlement paths | single authorities |
-| Durability | source-verified | energySites lastSettledYearIndex persisted :853-872 | year boundary | source-verified |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Invariant bounds for energy sites | invariants-extra.ts:238-276 | source-verified | PASS |
+| 2 | lastSettledYearIndex persists | diversified-enterprises.ts:859 | source-verified | PASS |
+| 3 | Decommission liability persists without discharge | diversified-enterprises.ts:699-703 | source-verified | GAP — SO-01 |
+| 4 | Fixed-seed two-year payback | not executed | runtime-probed | NOT VERIFIED |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | SO-01 |
+| Repeatable and economical | GAP | NOT VERIFIED |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Not verifiable: no fixed-seed run, no second-year replay; SO-01 liability persists.
+- **SO-01 (Medium, open)** — Decommission liability has no discharge or execution seam
+
+## Stage verdict
+
+Stage 10 verdict: structure persists; payback and profitability not claimed.

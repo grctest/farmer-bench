@@ -1,27 +1,38 @@
-# README — Manure stockpile (`stockpile`) entity-readiness audit
+# Audit index — Manure stockpile (`stockpile`)
 
-**Overall verdict: Partially functional.** Technical support is partial (exposed, reachable and settled loops exist, with the gaps below); economic viability is **not demonstrated** by this source-only audit.
+Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** by a source-only audit.
 
-- Persona: Manure stockpile (`stockpile`), full 365-day horizon, seed `fb-audit-044` recorded but **no runtime probe executed**. Evidence classes: **source-verified** (direct read of current `src/` and `lat.md/`), **committed-artifact** (dated prior report, not proof of current behaviour), **runtime-probed** (a dispatcher/tick execution actually run), **historical** (superseded claim). No runtime probe was run in this audit.
-- Identity authority: `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile = 0.4` (`:266-272`) — the cheapest capacity and the smallest overflow fine among the three kinds. `registerManureFacility` accepts `kind:"stockpile"` (`tools/registry/manure-storage.ts:48`).
-- `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has no `stockpile` key; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) has `manure_storage`, not `stockpile`. The prompt identity clause is only partly accurate (**source-verified**).
+This is a full rewrite against current source (HEAD `b22a8a34`, source mtimes 2026-11-28), replacing the stale 2026-11-27 18:45 artifacts in this folder. Every claimed gap was re-derived from `src/`; items fixed in recent commits are marked **NOW FIXED** rather than counted as open.
 
-## Stage documents
-- [Stage 1: Identity and registration](stage-01-identity-registration.md)
-- [Stage 2: Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
-- [Stage 3: Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
-- [Stage 4: Compliance and deadlines](stage-04-compliance-deadlines.md)
-- [Stage 5: Application gates and setbacks](stage-05-application-gates-setbacks.md)
-- [Stage 6: Live path versus advisory](stage-06-live-path-advisory.md)
-- [Stage 7: Observation and alerts](stage-07-observation-alerts.md)
-- [Stage 8: Failure modes and recovery](stage-08-failure-modes-recovery.md)
-- [Stage 9: Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
+## Entity scope
 
-## Cross-cutting
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions.
-- [verification.md](verification.md) — what was read, what was not run, and prior-artifact reconciliation.
+`stockpile` is priced and capacity-bounded by `MANURE_STORAGE_KINDS` (`src/farmbench/engine/manure-storage.ts:84-88`): overflow fine 8,000c and capacity 0.4c/kg. Entity hook: cheapest capacity (0.4c/kg) and smallest overflow fine (8,000c). `MANURE_PROFILE_BANDS` and `WASTE_DUTY_REGULATIONS` are separate species/duty tables and do **not** key this entity (M-06).
 
-## Top findings (severity)
-1. **High** — M-01: construction-review fine has no mapped enabling tool at observation (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
-2. **Medium** — M-02: MMP filing invariant can reject a storage-only filing (`manure-invariants.ts:203-215`) — conditional.
-3. **Medium** — M-03: facility condition never decays, NAV carries full cost (`manure-storage.ts`, `scoring-nav-helpers.ts:58-70`).
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.
+
+## Stage verdicts
+
+| Stage | Document | Verdict | Notable open findings |
+|---|---|---|---|
+| 1 | `stage-01-identity-registration.md` | Partially functional | M-03, M-04, M-05, M-06 |
+| 2 | `stage-02-daily-generation-storage.md` | Partially functional | M-03, M-05 |
+| 3 | `stage-03-hauling-composting-land-return.md` | Partially functional | M-06 |
+| 4 | `stage-04-compliance-deadlines.md` | Partially functional | M-02 |
+| 5 | `stage-05-application-gates-setbacks.md` | Partially functional | M-06 |
+| 6 | `stage-06-live-path-advisory.md` | Fully functional (source-verified) | — |
+| 7 | `stage-07-observation-alerts.md` | Partially functional | M-04 |
+| 8 | `stage-08-failure-modes-recovery.md` | Partially functional | M-06 |
+| 9 | `stage-09-profit-invariants-repeatability.md` | Partially functional | M-03, M-02, M-05 |
+
+| Supporting document | Purpose |
+|---|---|
+| `findings-and-fixes.md` | Ranked open findings, now-fixed items, fixes and regression scenarios |
+| `verification.md` | Evidence classes, verification method and what was *not* probed |
+
+## Finding count
+
+**5 open (0 High, 3 Medium, 2 Low), 1 now fixed.**
+
+## Now-fixed items
+
+- **M-01 — Construction-review penalty had no mapped enabling tool at observation time (High):** No code fix needed: current `src/farmbench/engine/observe-alerts.ts:2309-2310` maps both `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `file_report`, and `noticeEnablingTool` validates the reference against the registered name set (`:2318-2324`).

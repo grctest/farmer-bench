@@ -1,40 +1,37 @@
-# Stage 6 — Payroll, morale and retention
+# Stage 6 — Payroll Morale And Retention
 
-**Stage verdict: Partially functional.** Wages accrue from field band rates and settle once into `wagesPayableCents` at Night, but cash only falls when the `pay_payroll` tool is called; penalty and comp premium are quoted/stored, not posted by the night pass.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | `pay_payroll`, `set_workers_comp`, `coach_worker` exposed once (source-verified) |
-| Reachable | PASS | Unpaid wage bill required (source-verified) |
-| Executed | PASS | `settleWorkerPay` posts once into payable (source-verified) |
-| Effective | PARTIAL | Penalty/premium quoted; finance posts penalty (source-verified) |
-| Observable | PASS | `PAYROLL_NOW` notice names `pay_payroll` (source-verified) |
-| Settled | PARTIAL | Cash falls only on `pay_payroll` (source-verified) |
-| Repeatable | PASS | Overdue days persist and reset (source-verified) |
+| Exposed | PASS | `pay_payroll` once (src/farmbench/tools/registry/labor-payroll.ts:19) |
+| Reachable | PASS | payable reachable |
+| Executed | PASS | Night accrues once |
+| Effective | PARTIAL | cash only via tool; penalty quoted |
+| Observable/recoverable | PASS | morale/no-show observable |
+| Settled/durable | PARTIAL | payable persists, cash at tool |
+| Repeatable/economical | PARTIAL | profitability unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `settleWorkerPay` withholds on failed review, zeroes accrual | `src/farmbench/engine/labor.ts:169-211` | source-verified |
-| Night settles to `wagesPayableCents` | `src/farmbench/engine/labor-system.ts:1052-1056` | source-verified |
-| `payrollPenaltyCents` / `workersCompPremiumCents` quoted into labourManagement | `src/farmbench/engine/labor-system.ts:1193-1221` | source-verified |
-| `moraleBand` / `resignationRisk` live | `src/farmbench/engine/crew-morale.ts:6,13` | source-verified |
-| `PAYROLL_NOW` notice enablingTool `pay_payroll` | `src/farmbench/engine/labor-system.ts:1180-1191` | source-verified |
+| `workerAvailable` gates employed/injury/fatigue<90/hours<=shift*1.5 | `src/farmbench/engine/labor.ts:270-277` | source-verified |
+| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
+| One registry entry per hire/payroll/performance/workforce tool | `src/farmbench/tools/registry/labor.ts:307; src/farmbench/tools/registry/labor-payroll.ts:15; src/farmbench/tools/registry/labor-performance.ts:19; src/farmbench/tools/registry/workforce.ts:33` | source-verified |
+| Worker state, soil tests and wages survive `runTick` and invariants | `src/farmbench/engine/tick.ts:80; src/farmbench/engine/state/invariants.ts` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** `pay_payroll` (`labor-payroll.ts:19`), `set_workers_comp`, `coach_worker`, `warn_worker`. _[source-verified]_
-- **Handler.** Night maps workers through `settleWorkerPay`; `pay_payroll` settles bill into cash/ledger. _[source-verified]_
-- **Engine mutation.** `wagesPayableCents`, `payrollDueDay`, `payrollOverdueDays`, `withheldPayCents`. _[source-verified]_
-- **Scheduler / Night.** `advanceDelegationNight` closes failed tasks before payroll settles. _[source-verified]_
-- **Observation.** `crewHint`/readiness expose morale band and unpaid bill notice. _[source-verified]_
-- **Ledger / NAV.** Comp claims post insurance/cash at Night; wages post at `pay_payroll`. _[source-verified]_
-- **Exact symbols.** `settleWorkerPay`, `payrollPenaltyCents`, `workersCompPremiumCents`, `moraleBand`, `resignationRisk`, `pay_payroll`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `pay_payroll`, `set_workers_comp` (src/farmbench/tools/registry/labor-payroll.ts:19,189). _[source-verified]_
+- **Handler.** `settleWorkerPay` (src/farmbench/engine/labor.ts:169) posts once; two-phase settlement (src/farmbench/engine/labor-system.ts:1052+). _[source-verified]_
+- **Morale.** `moraleBand`/`resignationRisk` (src/farmbench/engine/crew-morale.ts:6,13), `payrollPenaltyCents`/`workersCompPremiumCents` (src/farmbench/engine/labour-management.ts:776,792). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Payroll is settled once but deferred to an explicit tool; economic reconciliation must include that tool call. See FW-05.
+Wages accrue once and post through `pay_payroll`; the quoted penalty/premium and missing probe are findings FW-05/FW-07.

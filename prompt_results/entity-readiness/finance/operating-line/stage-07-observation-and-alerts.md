@@ -1,17 +1,42 @@
-# Stage 7 — Observation and alerts (`operating line`)
+# Stage 7: Observation and alerts — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; OL-01).**
+`get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OL-01.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `get_credit_status`, `get_lender_status`, `get_upcoming_obligations`, `buildObservation` deadlines. |
-| Handler | `get_credit_status` derives most fields from state, but accepts caller `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct` unconditionally at `finance.ts:992-999`; only rating/product/amount are `whatIf`-gated (`:972-988`). OL-01. |
-| Engine | `creditDecision` (`:989`) uses those caller-supplied booleans at settlement-independent observation time. |
-| Observation | `buildObservation` publishes deadlines and payable wall; `get_upcoming_obligations` names loan/covenant deadlines with enabling tools. |
-| State/invariants | Read-only; no mutation. |
-| Ledger/NAV | No posting. |
-| Symbols | `tools/registry/finance.ts#get_credit_status:933-1021`. |
+| Public tool / action + schema | Status tool plus `buildObservation` with next due/deadline, collateral and enabling tool. |
+| Registration and availability predicate | Provider-visible status entry. |
+| Handler | Reads persisted position and terms. |
+| Engine mutation | None for observation. |
+| Scheduler / Night caller | Night notices feed observations. |
+| Persisted state and invariants | n/a. |
+| Observation / alert | Hidden covenant breach / margin call would be agent friction (finding where applicable). |
+| Ledger / NAV settlement | n/a. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** position/terms/deadline/collateral disclosure — source-verified; caller-forged filing flags outside `whatIf` — source-verified gap (OL-01). Settlement itself ignores those caller flags (`finance-credit.ts:196-218`), so the defect is materially misleading observation, not cash minting.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `operating line` | source-verified | `operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`. | present |
+| Opening/pricing/night for `operating line` | source-verified | `borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag. `creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents. `finance/lending-night.ts#interestAccrualNight` accrues interest and rolls the line over with specific notice/payment days. | present |
+| Observation for `operating line` | source-verified | `get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`. | present |
+| Status and observation disclose terms/deadline/collateral/enabling tool | source-verified | tools/registry/finance.ts#get_credit_status:930-1025; tools/registry/insurance.ts; tools/registry/advanced-systems.ts; engine/observe.ts#buildObservation | present (see finding) |
+## Stage verdict
 
-**Findings:** OL-01. Fix: gate those five keys behind `whatIf` and add them to `ignoredArgs` otherwise. **Regressions:** positive — a stored filing produces the recorded decision; negative — a forged `cashFlowProjectionFiled: true` outside `whatIf` is ignored and echoed.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

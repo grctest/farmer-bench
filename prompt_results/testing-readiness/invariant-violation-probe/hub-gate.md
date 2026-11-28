@@ -1,10 +1,17 @@
 # Hub gate
 
-The hub rejects many malformed shapes with a single-subsystem message, but work-order coverage and operation vocabulary are outside its remit.
+Checks that `assertStateInvariants` runs on every tick/snapshot read and attributes each failure to one subsystem.
 
-- **S** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (`:88–146`) calls the foundation/extra/livestock/community/sensing/waste/manure validators plus `#assertWorkOrders` (`:151`, `:690`); it does **not** call `assertCoverageInvariants` and `WORK_ORDER_OPERATIONS` is not imported (grep over the file).
-- **R** a cloned seed-1 state with one injected work order (`operation:'teleport_crop'`, `effectData.kind:'unknown_effect'`, `coverage.doneRuns:[[0,0],[0,0]]` or `[[0,0],[1,0]]`) produced `NO GUARD` from `assertStateInvariants`; the same order fed directly to `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` threw `RangeError: coverage runs must be valid non-empty rectangles`. Finding IP-1 (High).
-- **S** positive hub checks (source): schema version, duplicate ids, negative/fractional quantities, cash/ledger mismatch, loan mismatch, invalid contract status, water dates, storage unit — each throws a `TypeError`/`RangeError` naming the subsystem.
-- **R** a malformed probe with an undefined `createdTick` was rejected by the generic quantity guard before reaching the work-order check, confirming the hub's shape gate is live.
+## Documented intent
+- `lat.md/simulation.md#Farm state and invariants`, `lat.md/invariants.md`: hub gate delegates to one named subsystem validator per failure.
 
-Verdict: the hub is a genuine single choke point for shape invariants, but two documented work-order invariants are not in it.
+## Current source
+- `assertStateInvariants` (`engine/state/invariants.ts:106`) calls the per-domain validators in a fixed sequence and now also loops over work orders calling `assertCoverageInvariants` with an order-id-prefixed error (`:153–163`) and rejects operations outside `WORK_ORDER_OPERATIONS` (`:707`). `[source-verified]`
+- Cadence: `endPhase` runs the hub only when `validateAlways` or `phase === 'night'`; `snapshot()` only hashes. `[source-verified]` (`engine/facade.ts:303–307,385–392`).
+
+## Findings
+- **IP-1 fixed:** coverage validity and unknown operations are now hub-checked. `[source-verified]`
+- **IP-4 still open (Medium):** "every tick / every snapshot read" is not literal. `[source-verified]`
+
+## Verdict
+Coverage (IP-1): **pass (now fixed)**. Cadence: **gap**.

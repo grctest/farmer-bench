@@ -1,13 +1,9 @@
 # Stage 6 — Animal mutation
 
-**Question.** Does the sale remove animals from the correct species cohort? **Verdict: WORKS for mapped products.**
+Weaned young-stock lots avoid double write-off; a piglet lot can be minted but not sold.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `WEANED_LIVESTOCK_PRODUCTS` (`registry-livestock-sales.ts:162-165`) contains `weaned_lamb` and `weaned_piglet`; these lots never remove head again because the live animal was already written off at weaning. `process_livestock` (`tools/registry/animal-care.ts:1013+`) checks `animal.products.includes(productId)` against catalog animal data (`:1056-1066`); `animals.json:102` lists `piglet` for swine, so a piglet lot is mintable. `beef-calf` gets a wean-readiness gate at `animal-care.ts:1070-1097`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[SV]`.** After minting a piglet lot, `sell_product` rejects it at `registry-livestock-sales.ts:409-418`, leaving inventory stranded. There is no alternative piglet outlet (`WEANED_LIVESTOCK_PRODUCTS` contains `weaned_piglet`, not `piglet`).
 
-- `[SV]` `productSpecies = speciesForLivestockProduct(productId)` at `registry-livestock-sales.ts:1117`; `herdIndex` finds the first herd with that `speciesId` and enough head (`:1118-1124`). If none exists, `headRemoved` is set to 0 (`:1125`) — the sale still settles cash from inventory, so a missing herd does not mint revenue from nothing (inventory lots are debited at `:1066-1087`).
-- `[SV]` Removal uses `removeHeadAndValue` (`:1150-1157`), dropping the herd entirely at zero head. Weaned products skip head removal because head was written off at weaning (`:1105-1108,162-165`).
-- `[SV]` For piglet, execution never reaches this stage because of the `:409-418` rejection.
-
-**Finding (LOW).** A mapped product with no matching live herd still settles from inventory without a herd removal (`headRemoved = 0`); acceptable for weaned products but worth an explicit `sourceHerdMissing` flag for agents.
+**Fix.** Map `piglet` to swine and align the wean write-off sets so minting and selling use the same product identity.

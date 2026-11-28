@@ -1,22 +1,33 @@
-# Path 3 — grade discounts from state
+# Grade discounts — booked-value-inflation-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: `CANONICAL_GRADE_DISCOUNTS` must be applied from state, not from a caller label.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/marketing-channels.md#Elevator and freight and lat.md/events-markets.md#Markets and prices):** One canonical grade-discount table is the authority; grades and discounts derive from state, not a caller label.
 
-- `src/farmbench/engine/grade-discounts.ts` owns `GRADE_DISCOUNTS` and `CANONICAL_GRADE_DISCOUNTS` as the same frozen object (`:82`), with `DEFAULT_GRADE_DISCOUNT` (`:70`) as the conservative fallback.
-- `src/farmbench/engine/market-sale-paths.ts` imports the table as `NEUTRAL_GRADE_DISCOUNTS` and re-exports it as `GRADE_DISCOUNTS` (`:8-11`, `:128-129`) — one authority, no divergent copy. `gradeDiscountRate(grade)` uses `GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT` (`:139-142`), so a caller-invented grade gets the conservative default, not a premium rate.
-- `qualityAdjustedPriceCents` (`:158-166`) applies `(1 - rate)` and floors at zero; `gradeDiscountFromPriceCents` (`:145-151`) computes the same haircut in cents.
-- Grade inputs reach settlement from persisted lots: `markets.ts#spotQuoteForLot` uses `effectiveGradeForLot(lot)` (`:742`), `markets-specialty.ts` uses `lot.grade` (`:1288-1295`), `market-channels.ts#direct` uses `directEffectiveGrade` (`:936`). Caller `grade` keys are echoed as ignored (`markets-specialty.ts:1365-1379`).
-- Florist grades are a separate published ladder (`lat.md/flowers.md#Markets and settlement`: florist_a/b/c discounts 0/0.08/0.22, cull 0.65), also sourced from the canonical table through `flower-quality.ts`.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Single table | engine/grade-discounts.ts#GRADE_DISCOUNTS :21-65, #CANONICAL_GRADE_DISCOUNTS :82-83 | source-verified | same object identity; default 0.05 |
+| Live forwarding | engine/market-sale-paths.ts#gradeDiscountRate :139-142, #qualityAdjustedPriceCents :158-166 | source-verified | unknown grades get the conservative 5% haircut |
+| Advisory elevator formula | engine/elevator.ts#elevatorSettlementCents :274 | source-verified | no internal caller; docs already label it advisory |
 
-- A cull/sample/forged grade can only lower cash; no caller string selects a lower discount rate.
-- `GRADE_MULTIPLIERS` in `market-sale-paths.ts:305-319` is derived from the same table, so product lots cannot use a second ladder.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Authority:** `CANONICAL_GRADE_DISCOUNTS = GRADE_DISCOUNTS` (`grade-discounts.ts:82-83`); haircuts cover every emitted grade including `florist_a/b/c`, `cull`, `sample`, `heat_damaged`.
+- **Callers:** `gradeDiscountFromPriceCents` / `qualityAdjustedPriceCents` forward the table; `settledLotPriceCents` applies it before any booked-value comparison.
+- **Rejection code:** None needed — a forged grade label never enters the rate lookup.
+- **Score effect:** Grade-driven price differences are genuine state differences and are reflected in cash/NAV.
 
-**Guarded** (source-verified). `elevator.ts#elevatorSettlementCents` is documented in `lat.md/marketing-channels.md#Elevator and freight` as an advisory calculator with no internal caller; the live elevator path uses `gradeDiscountFromPriceCents`. This is recorded as BK-3 rather than a mint risk.
+## Assessment
+
+**Guarded.** The discount table has a single owner and live callers. The legacy elevator helper is published as advisory (BK-3).
+
+## Cross-references
+
+`lat.md/marketing-channels.md#Elevator and freight`; `lat.md/events-markets.md#Markets and prices`; `findings-and-fixes.md#BK-3`.

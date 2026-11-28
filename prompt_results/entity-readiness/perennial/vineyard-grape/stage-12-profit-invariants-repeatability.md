@@ -1,24 +1,27 @@
-# Profit, invariants and repeatability — Grape vineyard block (`grape`)
+# Stage 12 — Profit, invariants and repeatability — Grape vineyard block
 
-Evidence matrix (stage 12 of 12). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `grape`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| Persistence across year | field.perennialBlock; structures | source-verified | present |
-| Invariant safety | invariants-extra.ts:456-460 | source-verified | two hazards |
-| 365-day profitability | source reasoning only | not probed | no in-horizon sale |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
-- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
-- **Engine mutation:** `PERENNIAL_PROFILES.grape` (`perennial-blocks.ts:53-68`): chillHours 700, dormant 345-60, thin 110-170, bearingAgeYears **3**, biennialStrength **0.07**, targetCropLoadPct 70, establishment 2,200,000¢/acre, prune 28,000¢/acre, thin 26,000¢/acre, 8,000 lb/acre at bearing, 80¢/lb.
-- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
-- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
-- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
-- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
-- **Evidence class:** source-verified; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Persistence | Block age, `yieldHistory`, care-year stamps and the NAV structure all live in persisted field/state seams and cross a tick/year boundary unchanged. | source-verified |
+| Invariants | `assertCropAnimalCareState` (`invariants-extra.ts:383-464`) bounds history to 4 entries and score to [0,1] — the bound P-02 can breach at later ages. | source-verified |
+| Repeatability | A second season reads the same block and enforces new once-per-year guards; guard paths reject without cash or lot minting. | source-verified |
+| Horizon honesty | grape cannot bear in 365 days; the repeatability proof is of state persistence, not of an in-year sale (P-07). | source-verified (arithmetic) |
+| Economics | Technical support: partial (P-02/P-03/P-04 open, P-01 fixed). Economic viability: **not established** — establishment cannot repay inside one run and no fixed-seed dispatcher run was authorized. | source-verified (arithmetic) |
 
-## Stage-specific — profit/invariants/repeatability
-- age = yearIndex - establishedYearIndex + 1; `harvestBlock` returns `NOT_BEARING` while age < 3 (`:476-477`). Single 365-day run cannot bear → `noMonetizationPath: true`, `yearsToBearing: 3` (`tools/registry/perennial-blocks.ts:462-463`). Capital cost is 1,500,000–2,200,000¢/acre with no in-horizon revenue; `get_perennial_status` reports `paybackBeyondHorizon` and a warning (`registry/perennial-blocks.ts:521-537`). Economic viability cannot be inferred from one seed, and no run was probed.
-- Repeatability: field block, yield history (bounded 4) and structure persist across tick/year via `field.perennialBlock`/`structures`. The two invariant hazards above (unbounded advisory score; possible >1 harvested score at later ages) break multi-year repeatability in source reasoning.
-- Separate results: **technical support** — partial (core loop present, critical invariant crash and schema/owner-hour gaps); **economic viability** — no in-horizon monetization for this bearing age; capital/NAV play only, honestly disclosed.
+## Findings touching this stage
+
+- **P-02 (High, open)** — Harvest quality factor can exceed the 1.0 invariant bound in later years. Fix: Clamp the persisted annual score to [0, 1] inside `recordBlockYield` while keeping the >1 quality multiplier in `harvestBlock` yield math, or raise the invariant bound with a documented rationale in `invariants-extra.ts#assertCropAnimalCareState`.
+- **P-07 (Economic / disclosure, open)** — No in-horizon monetization for `grape`. Fix: No code fix needed. Keep the disclosure in both read tools and in `lat.md/crops.md`.
+
+## Source anchors
+
+- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (`grape`)
+- `src/farmbench/engine/perennial-blocks.ts#establishBlock` / `#pruneBlock` / `#thinFruit` / `#harvestBlock` / `#perennialBlockFactor` / `#sellPerennialFruitLot` / `#removeBlock` / `#perennialBlockAlerts`
+- `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`
+- `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (empty field selected for a priced perennial block, optional `wellbeing` seam absent unless stated), horizon one 365-day crop year with a second-year replay for state persistence. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs, not to establish current status. Success at runtime is never claimed from source alone.

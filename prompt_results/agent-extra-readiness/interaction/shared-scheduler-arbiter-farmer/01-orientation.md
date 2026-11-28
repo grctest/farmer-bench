@@ -1,16 +1,16 @@
 # Stage 1 — Orientation
 
-The agent should see queued work orders, priorities and originating enterprise before dispatch.
+Do observation tools surface queued work orders, priorities and originating enterprises before dispatch?
 
 ## Intent (docs)
 
-`lat.md/scheduler.md#Scheduling loop` says dispatch order comes from deterministic `sortWorkOrders` priority; `lat.md/state-model.md#Active domains` defines the multi-enterprise context.
+`lat.md/scheduler.md#Scheduling loop`: deterministic priority dispatch and preemption; `lat.md/state-model.md#Active domains`: multi-enterprise context.
 
 ## Source-verified
 
-- `src/farmbench/engine/observe.ts#WorkOrderObservation:1170-1190` includes `priority`, `dueDay`, `enterpriseId`, `domain`, `status`, `machineId`, `operatorId`, `pausedReason`, `stale`, `resumeConditions`, and `buildObservation` publishes `workOrders` (`:2327`, `:2655`) plus counts `queuedWorkOrders`/`pausedWorkOrders` (`:244-249`). A provider can therefore see both priority and enterprise identity before submitting more work.
-- `lat.md/runner-scripts.md#Whole-farm planning and budgeting` describes a plan that feeds many enterprises into one queue; no separate hidden queue exists in source — all work orders live in `state.workOrders` and the scheduler reads that array directly (`scheduler/index.ts:636-645`, `:1059-1061`).
+- `src/farmbench/engine/observe.ts#WorkOrderObservation` publishes `enterpriseId` as optional (`:1184`); `buildObservation` includes `workOrders` (`:2529`). **[source-verified]**
+- `src/farmbench/engine/scheduler/work-orders.ts:333-360` stores `enterpriseId?`, `priority`, `machineId`, `status` on each `WorkOrderState`; the creation path at `:517` stamps `enterpriseId: input.enterpriseId ?? input.fieldId`. **[source-verified]**
 
 ## Verdict
 
-**Works.** Orientation exposes exactly the fields needed to reason about arbitration.
+**Partial.** Orders, priorities and enterprise identity are visible, but an order without an explicit `enterpriseId` is silently keyed by its field, so the agent's enterprise-level view and the scheduler's fairness unit can diverge (F3).

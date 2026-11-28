@@ -1,29 +1,27 @@
 # Stage 4 — Spatial and setback interaction
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `neighbourIsDriftExposed` kind/flag/distance gates | `src/farmbench/engine/community.ts:550-568` | source-verified |
-| `driftComplaintRisk` distance/bearing weighting | `src/farmbench/engine/community.ts:571-609` | source-verified |
-| Work-order buffer from nearest sensitive neighbour distance | `src/farmbench/tools/work-order-planning.ts:454-457,491` | source-verified |
-| `get_drift_risk` tool | `src/farmbench/tools/registry/community.ts:1629-1660` | source-verified |
-| `neighboursForCrop` has no live caller | `src/farmbench/engine/community.ts:230-237` | source-verified |
+| `DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM = 1.5` only for farms | `src/farmbench/engine/community.ts:541,563-567` | source-verified |
+| Sensitive crop yields unconditional exposure | `src/farmbench/engine/community.ts:554-562` | source-verified |
+| Distance/bearing scale risk only | `src/farmbench/engine/community.ts:588-607` | source-verified |
+| Work-order buffer uses nearest neighbour distance | `src/farmbench/tools/work-order-planning.ts:453-458` | source-verified |
+| Live spray complaint caller | `src/farmbench/engine/crop-interventions.ts:284-302` | source-verified |
 
 ## Complete trace
 
-- `driftComplaintRisk` weights sensitivity, proximity 1/(1+dist²), and wind/bearing alignment.
-- Work-order planning derives a buffer from `nearestSensitiveNeighbour(state).distanceKm`.
-- `get_drift_risk` publishes risk; `get_community` publishes the spatial flags.
-- Evidence: source-verified.
+- Orchard is `kind: farm` with `sensitive_crop: true`, so `neighbourIsDriftExposed` returns true before the 1.5 km farm distance check (NB-02).
+- `get_drift_risk` publishes continuous risk and neighbour geometry; `work-order-planning` derives buffer from nearest sensitive neighbour, not the orchard id by crop (OR-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The 45-acre pumpkin neighbour is drift-exposed through `sensitive_crop` and its 1.2 km east placement weights proximity/bearing (`community.ts:597-606`).
-- Sensitive-crop neighbours are always exposed regardless of distance (NB-02); crop-specific resolution is an orphan helper (OR-01).
+- Distance/bearing used — as weighting/risk only, not a hard setback gate (NB-02).
 
 ## Findings raised here
 
-- NB-02 (Low)
+- NB-02 (Low), OR-01 (Low).

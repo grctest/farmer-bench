@@ -1,32 +1,87 @@
 # Verification — price-forecast marketer farmer
 
-## What was run
+**Re-run metadata:** 2026-11-28; current source commit `b22a8a34`. The previous v6 deliverables were committed at `265dcc16`. All 10 deliverable files in this folder were replaced in this re-run. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
-Nothing that executes the application. No `bun test`, no check chain, no CLI command, no script, no dispatcher probe, no live model provider. **Runtime behavior is not re-probed.** Every finding is **source-verified** or **committed-artifact**; none is **runtime-probed**.
+## Documents read (committed-artifact)
 
-## Source-verified checks (current tree)
+- `lat.md/marketing-channels.md`
+- `lat.md/events-markets.md`
+- `lat.md/information-programs.md`
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/weather.md`
+- `lat.md/tool-catalog.md`
+- `lat.md/tool-plumbing.md`
+- `lat.md/tools.md`
+- `lat.md/tool-domains.md`
+- `lat.md/navigation.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- `lat.md/state-model.md`
+- `lat.md/architecture.md`
+- `lat.md/scoring.md`
+- `README.md`
+- `CHANGELOG.md`
+- `docs/reference/scripted-year-baseline.json` (lens-id check)
 
-| Check | Result | Citation |
-|---|---|---|
-| Shared registry uniqueness / visibility / schema export | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
-| Dispatcher alias normalization, idempotency, seed threading, result-code guard | Pass | `src/farmbench/runner/dispatcher.ts:832,915,1416-1438,1457` |
-| Ajv arg validation with closed schemas | Pass | `src/farmbench/runner/tool-validation.ts:39-70` |
-| All section-3 orientation/information/forecast/plan/timing/execution tool names registered exactly once | Pass | tool entries in `src/farmbench/tools/registry/{observe,info-advice,info-economy,info-value,market-rhythm,markets,logistics,market-channels}.ts` |
-| `advanceMarketRhythmNight` has a live Night caller | Pass | `src/farmbench/engine/finance-system.ts:148` |
-| `get_observation.marketReport` exposes forecast subject/count/spread | Pass | `src/farmbench/engine/observe.ts:2541-2549` |
-| Price advice signal reaches `sell_spot` under a cap | Pass | `src/farmbench/engine/market-advice.ts:68,438`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:570` |
-| Calibration and plan evaluation are advisory-only | Pass (defect) | `src/farmbench/engine/marketing-plan.ts:224,398`; consumers only in info read tools |
-| `supplyShockReadContext` salePriceEffect | Pass (defect) | `src/farmbench/engine/market-rhythm.ts:195-224` |
-| Preview seed fallback | Pass (defect, dispatcher-unreachable) | `src/farmbench/tools/registry/info-economy.ts:1144-1146` |
-| Persona counterfactual lane | Fail (only proxy `marketLens`) | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1069`; `V6_PERSONA_LENSES` :1589 has no forecast/timing lane |
+## Source modules read or symbol-inspected (source-verified)
 
-## Symbol status
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
+- `#providerVisibleTools`
+- `#availableToolsForState`
+- `#exportToolSchemas`
+- `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+- `src/farmbench/runner/dispatcher.ts#invokeTool`
+- `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries`
+- `src/farmbench/engine/market-rhythm.ts#cashBidCents`
+- `#weightClassAdvice`
+- `#supplyShockReadContext`
+- `#advanceMarketRhythmNight`
+- `#seasonalMarketFactor`
+- `src/farmbench/engine/markets.ts#stepMarketPrices`
+- `#spotQuoteForLot`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`
+- `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`
+- `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`
+- `#forecastCalibrationReport`
+- `#createMarketingPlanRecord`
+- `#evaluateMarketingPlan`
+- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
+- `src/farmbench/tools/registry/info-value.ts`
+- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts:1069,1589`
 
-All section-4 named symbols for this prompt were found in current source: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `TOOL_ARG_KEYS_BY_NAME`, `fallbackArgKeysFor`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `marketRhythmToolEntries`, `observeToolEntries`, `cashBidCents`, `weightClassAdvice`, `infoAdviceToolEntries`, `adviceObservation`, `sensorNoiseMultiplier`, `subscriptionNoiseMultiplier`, `infoEconomyToolEntries`, `createForecastSubmission`, `forecastCalibrationReport`, `infoValueToolEntries`, `createMarketingPlanRecord`, `evaluateMarketingPlan`, `createFinanceSystem`, `advanceMarketRhythmNight`, `stepMarketPrices`, `seasonalMarketFactor`, `marketsToolEntries`, `logisticsToolEntries`, `spotQuoteForLot`, `settledLotPriceCents`, `applyDeliveryWindowMisses`, `settleDueForwardContracts`, `settleDueProcessing`, `createCompetitorSystem`, `supplyShockPriceMultiplier`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `supplyShockReadContext`. No stale or absent symbol recorded for this prompt.
+## Method
 
-## Limitations
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) → `providerVisibleTools` (:736) / `exportToolSchemas` (:802) → `availableToolsForState` (:714) → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Direct source reads only.
+Each prior finding's exact symbol was re-opened; helper callers were searched directly to distinguish live seams from advisory-only helpers. The 2026-11-28 commits `d65e9624` and `b22a8a34` were diffed to attribute recent fixes; none of the open findings below was resolved by those two commits.
 
-- Source-derived arithmetic can establish that a stage is unwired or advisory-only; it cannot establish that a dispatcher path succeeds at runtime.
-- Committed artifacts (`docs/reference/scripted-year-baseline.json`, dated prior reports) are evidence of what was true when written, not of today's behavior.
-- Seed 1 example and generic reference profitability do not establish persona viability; no accurate/inaccurate/no-information control was executed.
-- Filesystem reads were intermittently affected by transient `Input/output error`; every cited line was re-read until a clean read was obtained. No claim rests on a failed read.
+## Evidence classes used
+
+Evidence classes: **source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, `README.md`, `CHANGELOG.md`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live model provider was run. Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+
+## Re-status of prior findings
+
+- PFM-08 — STILL OPEN (source-verified + committed-artifact). `lifecycle-drivers-environmental.ts:1069` and `:1589` re-read; no persona lane added by the 2026-11-28 commits.
+- PFM-02 — STILL OPEN (source-verified). Consumer list re-confirmed by direct symbol search; `scoreFarmRun` (`engine/scoring.ts:968`) reads no calibration field.
+- PFM-04 — STILL OPEN (source-verified). Five `'farmbench'` seed fallbacks remain; dispatcher always supplies the run seed, so impact is bounded.
+- PFM-09 — STILL OPEN (source-verified). `salePriceEffect:'none'` retained in `supplyShockReadContext`.
+- PFM-01/03/05/06/07 — CLOSED (re-verified current). Subject validation, alias parity, once-per-year report steps and advice quality helpers are live; none is an active finding.
+
+## Unresolved checks / blockers
+
+- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
+- No `bun test`, check chain, script, CLI or live provider was run.
+- Generic `marketLens`/`herdLens` counterfactuals price a field, not this persona's decision; they cannot establish persona viability.
+
+## Caveat
+
+Source snapshot only. Other agents may edit source in parallel. A source-only audit can establish a defect or an impossibility but cannot assert that a dispatcher path succeeds or that the persona is profitable on a fixed seed.

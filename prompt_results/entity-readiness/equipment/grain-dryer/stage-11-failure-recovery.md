@@ -1,39 +1,28 @@
 # Stage 11 — Failure modes and recovery
 
-**Entity:** `grain_dryer / DryerState` · **Verdict: Mostly functional**
+**Entity:** `grain_dryer` / `DryerState` · **Verdict: Functional** (no dryer-condition roll — GD-05 carries)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage action=dry_batch/dry/aerate` (`tools/registry/storage.ts:1506-1529`); `grain_dryer_controller` automation (`automation-profiles.ts:125`); keys `airTemperatureC`, `capacityBuPerHour`, `fuelLitresPerBu`, `availableHours`, `structureId` in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#dryBatch` (`:606-1000`) via `resolveDryer` (`:262-275`), `planDryerBatch` (`:655`), `dryingHeatShare` (`:667`), `dryerFuelLedgerLines` (`:295`); `automation-effects.ts:378-417,526` | source-verified |
-| Engine mutation | `engine/drying.ts#estimateDrying` (`:132`), `#planDryerBatch` (`:590`), `#dryerBatchHours` (`:498`), `#dryerBatchFuelGallons` (`:538`), `#heatDamageShare` (`:1053`), `#commercialDryingFeeCents` (`:1102`); `engine/storage-logistics.ts#advanceWetHoldingClocks` (`:405`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`); `engine/calibrated-livestock.ts#dryingFuelGalPerBuPerPoint` (`:477`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `manage_storage action=dry_batch`, refuel, `service_automation`, `repair_structure` | source-verified |
+| Rejection codes | no fuel (`automation-effects.ts:442`), overheat (`drying.ts:1053`), out-of-band calibration (`drying.ts:605-624`), full bin (`storage-logistics.ts:371`), burner fault (`dryerIsServiced:286`), duplicate batch stamp | source-verified |
+| Recovery | refuel, cool, recalibrate, move grain, repair/service | source-verified |
+| Invariant / ledger | `tick.ts:103`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Out-of-service / full bin / overheat codes | `storage.ts:607-614,675-705`; `drying.ts:1053` | source-verified | Executed | PASS |
-| Double batch guarded | `drying.ts:1082-1089` | source-verified | Settled | PASS |
-| Invariants conserve bushels | `invariants.ts:104` | source-verified | Settled | PASS |
+| Each failure has a specific non-destructive code | cited gates | source-verified | Observable | PASS |
+| Rejected batch posts no fuel/grade twice | batch stamp + invariant | source-verified | Settled | PASS |
+| Wet-holding clock consistent across tick | `market-system.ts:302` | source-verified | Settled | PASS |
+| Broken dryer cannot claim dried grain | `dryerIsServiced:286` | source-verified | Effective | PASS |
+| Condition/hazard actually advances before failure | no dryer roll | source-verified | Effective | FAIL (GD-05) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed/Reachable/Executed PASS · Effective PARTIAL · Observable/Settled/Repeatable PASS.
 
-## Findings
+**Findings:** GD-05 (carries).
 
-- **GD-01 (High)** — Heat-damage onset is 35 °C in source, not the advertised 60 °C. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

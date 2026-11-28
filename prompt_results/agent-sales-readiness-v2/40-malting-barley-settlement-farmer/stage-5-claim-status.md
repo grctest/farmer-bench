@@ -1,23 +1,11 @@
-# Stage 5: Claim status
+# Stage 5 — Claim status
 
-Does `maltingContractClaimStatus` gate the claim with a readable reason?
+**Works (source-verified).** `maltingContractClaimStatus(input)` (`src/farmbench/engine/specialty-contracts.ts:423`) evaluates the persisted malting quality against the published spec and returns a claim decision plus a reason. It is called live by `settle_specialty_contract` at `src/farmbench/tools/registry/markets-specialty.ts:1454`, before the premium/discount branch at `:1524-1541`. The agent can therefore read `reason` (`passedSpec` / failing protein, moisture or germination) and decide whether to claim the contract or accept feed.
 
-## Design intent
+`get_malting_n_guidance` (dispatcher-reachable, source-verified) supplies the nitrogen/timing guidance the agent uses to steer quality into the 9-12.5% acceptance band documented in `lat.md/crops.md#Crop quality and rotation memory`.
 
-lat.md/compliance-trade#Specialty contracts and identity preservation: missing spec rejects rather than pays as malting.
+**Broken / missing.** No gate defect. The gate reason genuinely changes eligibility: an out-of-spec lot takes the feed discount rather than the contract premium.
 
-## Source-verified evidence
+**Fix.** None.
 
-- `maltingContractClaimStatus` (`specialty-contracts.ts:423-476`) returns `missingSpec`, `specsMet` and a specific reason for missing spec, Fusarium/DON, protein band, moisture and germination.
-- Called at `markets-specialty.ts:1454-1468` from the persisted `lot.harvestReport`; `MALTING_SPEC_REQUIRED` responses include the reason, band and `enablingTool: get_specialty_terms` (`:1429-1452`, `:1480-1505`).
-- In-spec additionally requires `lot.grade === 'malting'` and `cumulativeQuality >= 0.75` (`:1469-1479`).
-
-## Verdict
-
-WORKS — the gate is specific, readable and blocks cash.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/marketing-channels.md#Specialty contracts`.

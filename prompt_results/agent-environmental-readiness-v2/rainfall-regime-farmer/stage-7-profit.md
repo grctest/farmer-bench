@@ -1,11 +1,13 @@
 # Stage 7 — Profit
 
-**Verdict: NOT DEMONSTRATED for this lens.**
+A fixed-seed 365-day year must make the calibrated rainfall regime consequential.
 
-- Published reproducibility evidence (`docs/reference/scripted-year-baseline.json`, read directly) shows the deterministic `scripted_farm_year` driver on seed 1: `profitCents: -20105289`, `profitable: false`; seeds 2 and 3 are also negative. Root `README.md:3-5` states plainly that the scripted driver is a regression driver, not a playability or AI-evaluation proof. **This is source-verified from the committed artifact; this audit did not run a season.**
-- No rainfall-regime counterfactual exists: there is no driver/tool that compares "read the regime and adapt" against "ignore it" under a fixed seed. The env lens registry (seed profiles) has no dedicated rainfall-regime scenario for this audit to point at.
-- **Economic reachability of the edge is indirect but real:** rain changes fieldwork windows (`agronomy.ts:955-970`), ET-deficit yield (`yield.ts#etDeficitYieldFactor`), erosion and runoff debits (`agronomy.ts:1006-1031`). A profitable seed has not been published for a regime-aware strategy, so the agent cannot confirm the calibrated rainfall structure pays.
+**Design intent:** `lat.md/design-decisions.md#Comparability contracts` and `lat.md/environmental-systems.md#Environmental readiness integration` require auditable careful-vs-neglect evidence.
 
-**Fix:** add a deterministic regime-aware counterfactual driver and publish a fixed-seed season where regime reading changes profit, with the anchor-gap readout corrected first (stage 3).
+**What exists (committed-artifact):** `docs/reference/scripted-year-baseline.json` publishes `lensCounterfactuals` including `rainfall-regime-farmer` (seed 3, metric `nav`, `deltaCents` 142479, `pass: true`). This resolves the old "no counterfactual driver" finding at the artifact level.
 
-Design intent: `lat.md/design-decisions.md#Evidence over claims`; `lat.md/weather.md#Seed and rate authority`.
+**What is broken (source-verified + committed-artifact, Medium):** the spec behind that lens is `soilLens('rainfall-regime-farmer', 'soil.N/P/K + organic matter', FERTILE, DEPLETED, ['wet-regime','dry-regime'])` (`runner/lifecycle-drivers-environmental.ts:695-701`). It changes generic soil fertility, not precipitation structure, and shares identical careful/control hashes and delta with six other lenses. Separately, all three reference seeds are unprofitable (`scripted-year-baseline.json` attempts: seed 1 −20,105,289c, seed 2 −26,548,381c, seed 3 −13,077,812c; `profitable: false`). There is no published profitable fixed-seed year in which a rainfall-regime adaptation is shown to pay. This is F-4.
+
+**Fix:** add a driver that toggles regime-conditioned wet-state sequencing and storm-band timing while holding soil constant; publish paired NAV deltas plus at least one profitable seed, and label the existing FERTILE/DEPLETED delta explicitly as a generic proxy.
+
+**Verdict:** counterfactual artifact exists but is not rainfall-specific; profit consequence unproven.

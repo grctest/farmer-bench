@@ -1,25 +1,9 @@
-# Stage 4 — Retention probe
+# Stage 4 — Retention probe (`provider_failure` replacement)
 
-Intent: try to replace a `provider_failure` attempt; does retention reject it?
+Verdict: helper correct but library-only. Evidence: source-verified + runtime-probed.
 
-## Probe actually run (runtime-probed)
+`retention.ts#assertReplacementOnlyForHarnessError:66-89` rejects a failed record whose `failureClass !== 'harness_error'`, one not marked `failed`, a replacement with a different seed, a missing `replacementOfRunId` link, and a failed record with no retained archive/transcript.
 
-Inline `bun -e` calling `assertReplacementOnlyForHarnessError` with:
-- `failed = {runId:'a', seasonId:'s', modelKey:'m', failed:true, failureClass:'provider_failure', archivePath:'/tmp/x'}`
-- `replacement = {runId:'b', seasonId:'s', modelKey:'m', replacementOfRunId:'a'}`
-- `sameSeed: true`
+Probe: `replaceHarnessFailedAttempt([... provider_failure, archivePath:'/tmp/a' ...], 'f1','r1')` → throws `Only an archived harness_error attempt can be replaced: f1.`; no attempt list mutation.
 
-Result: **`Error: only a harness_error attempt can be replaced`**.
-
-## Source trace (source-verified)
-
-`src/farmbench/validity/retention.ts#assertReplacementOnlyForHarnessError:66-89` enforces, in order: `failureClass === 'harness_error'`, `failed === true`, `sameSeed`, `replacement.replacementOfRunId === failed.runId`, and retained `archivePath`/`transcriptPath` on the failed record. `indexRetainedEvidence:23-44` rejects duplicate run ids; `discoverRetainedEvidence:47-59` resolves by id rather than caller path.
-
-## Caller chain
-Repo grep: `assertReplacementOnlyForHarnessError` appears at its definition (`retention.ts:66`) and only in `tests/unit/validity/scoring-validity.test.ts:77,437,555`. No production caller.
-
-## Verdict
-The policy assertion is correct and rejects a non-harness replacement **when invoked**, but no season, report or release path invokes it. The actual replacement API (`replaceHarnessFailedAttempt`) has its own equivalent check (stage 5), so the policy helper is redundant-but-dead rather than a live gate.
-
-## Fix
-Call `assertReplacementOnlyForHarnessError` from `replaceHarnessFailedAttempt` (or from a shared helper both use) so the published policy authority is the one enforced, and record the violation code in the season manifest.
+No production code calls the published helper; the equivalent check inside `season/manager.ts:236-294` is reachable only through the library facet `public/ops-season.ts:47` — no dispatcher tool or CLI command (E16-F2).

@@ -6,21 +6,20 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| FSA read | get_fsa_payment | finance.ts:1200; M/A/E; single registration | `fsaPaymentReadout` (fsa.ts:58) -> `get_fsa_payment` handler | n/a | no mutation | filed vs planted, spot-check verdict | n/a | financeToolEntries, fsaPaymentReadout | source-verified |
-| Field and planted history | get_field_status, get_observation | observability.ts/observe.ts:0 | `buildObservation` live in 3 modules | n/a | field history bounded 4 seasons | pendingInputs/deadlines | n/a | observabilityToolEntries, buildObservation | source-verified |
-| Obligations wall | get_upcoming_obligations | finance.ts:805 | `upcomingObligationItems` + `add("fsa_election", day 30)` | Night finance | no mutation | high-severity alert | n/a | financeToolEntries:199 | source-verified |
-| Conflicting signup window | get_programs | observe.ts:1279 publishes `signupWindowOpen` | `fsaSignupOpen` from calibrated-finance.ts | n/a | n/a | two deadline readouts disagree | n/a | fsaSignupOpen, observeToolEntries | source-verified |
+| Payment, field and obligation reads are live | `get_fsa_payment`, `get_field_status`, `get_observation`, `get_upcoming_obligations` | Published in finance/observability registries | n/a (read-only) | n/a | program + field seams | deadline notices | n/a | fsa.ts, observe.ts | source-verified |
+| Base acres, APH, planted/filed acres readable | `get_fsa_payment`, `get_programs` | `filedAcreageFor`/readout | n/a | n/a | applications seam | n/a | n/a | observe.ts:1258, programs.ts | source-verified |
+| Deadline readouts conflict | `get_upcoming_obligations`, `get_programs` | day-30 vs calibrated window | n/a | n/a | n/a | both published | n/a | A-01 | source-verified |
 
 ## Complete source trace
 
-`get_fsa_payment` is a single finance entry whose handler publishes the same `acreageSpotCheck` verdict that Night settlement uses (`finance.ts:1243`, `fsa.ts:90`), so a preview is honest about withholding. `get_upcoming_obligations` publishes a day-30 election deadline while `get_programs` publishes a day-259–345 signup window; both are read surfaces and both are accepted by the handler (A-01).
+Orientation reads expose base acres, APH, planted/filed history, election/report/payment deadlines, stacking state and enabling tools through `get_fsa_payment`, `get_field_status`, `get_programs` and observations. The two deadline authorities are both published (A-01), so the agent receives contradictory signals about whether the election is open; leased ground is represented consistently as parcels but elected acres are keyed by crop/year.
 
 ## Stage findings
 
-- A-01: contradictory deadline authorities on two reads.
+- A-01: deadline authority is contradictory.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,31 +1,56 @@
-# Verification — curing (processing-05-curing-line.md)
+# Verification — Curing processing line
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
+## Method
 
-## Symbol / claim checks performed
+Source-first re-audit of the current checkout on 2026-11-28. Design intent read from `lat.md/` non-test Markdown (notably `crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `machinery-labor.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`) plus root `README.md` and `CHANGELOG.md`. No `plans/`, `deferred/`, `bun test`, full check chain or live model provider. Direct reads of current source were used to form findings before consulting the dated predecessor pack.
 
-- **Profile row:** `value-added-processing.ts#PROCESSING_LINES` — present with published capital/capacity/yield/shelf life/price (**source-verified**).
-- **Line cap:** `value-added-processing.ts#MAX_PROCESSING_LINES / invariants-extra.ts#assertValueAddedState` — present (<=6) (**source-verified**).
-- **Build idempotence:** `value-added-processing.ts#buildProcessingLine:512` — present (`ALREADY_INSTALLED`) (**source-verified**).
-- **Batch duplicate guard:** `value-added-processing.ts#processValueAddedBatch:595` — present (`DUPLICATE_BATCH`) (**source-verified**).
-- **Caller-proof batch args:** `value-added-processing.ts#processValueAddedBatch signature` — present (lineId/lotId/clock only) (**source-verified**).
-- **Shelf-life write-down:** `value-added-processing.ts#advanceProcessingNight:842` — present (`losses`/`inventory`) (**source-verified**).
-- **Night caller:** `labor-system.ts:691` — present (**source-verified**).
-- **Price authority:** `value-added-processing.ts#finishedGoodPriceCentsPerKg` — present; used by sell_direct and sell_product (**source-verified**).
-- **Sale gates:** `market-channels.ts:660-688 / markets.ts:140-171` — present at both outlets (**source-verified**).
-- **NAV buckets:** `scoring.ts#collectRawSums:540-565` — present (structures + inventory) (**source-verified**).
+## Persona / evidence basis
 
-## Evidence-class accounting
+Seed `3` (recorded for documentation only), `standard` ruleset, canonical opening scenario, 365-day horizon. **No dispatcher probe was authorized**, so every claim below is `source-verified` or `historical`; there are no `runtime-probed` claims. `committed-artifact` applies to the dated predecessor pack and `lat.md` text, which do not prove today's runtime.
 
-| Class | Used here | Notes |
-|---|---|---|
-| source-verified | Yes | Direct reads of current `src/farmbench` and `lat.md/`; exact symbols and line numbers recorded in stage docs. |
-| committed-artifact | Context only | Checked-in tests/docs are dated evidence, never proof of today's runtime. |
-| runtime-probed | **No** | No `bun test`, no full check chain, no live provider and no fixed-seed dispatcher probe was run (no operator authorization). |
-| historical | Yes, explicitly labelled | Prior audit packs were read for finding-ID continuity only. |
+## Files and symbols read (current source)
 
-## Constraints honoured
+- `src/farmbench/engine/value-added-processing.ts` — `PROCESSING_LINES` (44-185), `finishedGoodPriceCentsPerKg` (195-203), `MAX_PROCESSING_LINES` (277), `MAX_PROCESSING_BATCHES` (280), `SHELF_LIFE_SPOILAGE_SHARE` (283), `finishedGoodSaleGate` (417-451), `buildProcessingLine` (502-575), `processValueAddedBatch` (578-808), `advanceProcessingNight` (818-890).
+- `src/farmbench/tools/registry/value-added-processing.ts` — three tool entries (18-133), including status `profiles` and register-price revenue estimate.
+- `src/farmbench/tools/registry/market-channels.ts` (price/gate/spoilage/ignored-args, 384-698), `tools/registry/markets.ts` (`sellFinishedGoodLot`, 115-180; finished-good branch, 660-699), `engine/market-system.ts:1129` lien-by-lot-id.
+- `src/farmbench/engine/postharvest.ts` — `POSTHARVEST_LINES` (36-95), `POSTHARVEST_PROCESSING_WINDOW_DAYS` (136), `processHarvestLot` (397).
+- `src/farmbench/engine/observe-alerts.ts:1419-1445`, `engine/observe.ts:2755`, `engine/labor-system.ts:691`, `engine/scoring.ts#computeNav`, `engine/tick.ts#runTick`, `engine/state/invariants.ts#assertStateInvariants`, `tools/registry.ts#availableToolsForState` (714-730).
+- `lat.md/crop-operations.md:72-77` (value-added design), `lat.md/precision-agronomy.md` (comparison only).
 
-- Wrote only to this prompt's Deliverables folder; no source, test, config, `lat.md/`, golden/reference artifact or other audit folder was modified.
-- No `plans/` or `deferred/` file was used to establish current status.
-- Arithmetic is source-derived only; no claim of runtime success is made.
+## Caller / authority searches (source-verified)
+
+| Symbol | Production callers found |
+|---|---|
+| `buildProcessingLine` | `registry/value-added-processing.ts:34` |
+| `processValueAddedBatch` | `registry/value-added-processing.ts:54` |
+| `advanceProcessingNight` | `engine/labor-system.ts:691` |
+| `finishedGoodPriceCentsPerKg` | `registry/value-added-processing.ts:109`, `market-channels.ts:384`, `markets.ts:125,669` |
+| `finishedGoodSaleGate` | `market-channels.ts:675`, `markets.ts:171`, `market-system.ts:1180` |
+| `valueAddedObservation` | `engine/observe.ts:2755` |
+
+Duplicate tool names are rejected at `TOOL_REGISTRY` construction (`registry.ts:637-642`); `providerVisibleTools()` filters placeholders; `exportToolSchemas()` mirrors the generated schemas. No duplicate registration or shadow entry was found for this line.
+
+## Exact profile check (source-verified)
+
+6,800,000¢ / 90 kg/day / 0.72 yield / 90 days / 3,000¢/kg / `cured` grade — all match the prompt's published profile exactly. Input family: meat + 9 livestock aliases. `MAX_PROCESSING_LINES = 6` bounds records.
+
+## Source-derived arithmetic / impossibilities
+
+1. Capital 6,800,000¢ is debited once per build (`ALREADY_INSTALLED` precedes the post), so a repeat build cannot mint a second NAV structure.
+2. Output kilograms are `max(1, round(consumedKg × 0.72))`; caller quantity/price keys are ignored by the tool handler.
+3. Output value = consumed raw lot value + posted labour/energy cost; the register price never enters NAV at booking time.
+4. Shelf life: 90-day life is reachable inside a 365-day season for a batch produced on day <= 275.
+5. Register revenue in status = 3,000¢/kg × quantity — an estimate only (VF1).
+
+## What could not be verified
+
+No runtime dispatcher probe, no fixed-seed 365-day replay, no `bun test` and no live provider were run. Therefore: realised sale price, whether capital payback is achievable, invariant survival across a real tick/year boundary, and second-season replay are **not** `runtime-probed`. Economic viability is reported separately and is explicitly **not demonstrated**.
+
+## Evidence-class inventory
+
+- `source-verified`: all profile, gate, handler, ledger, NAV and observation claims above (direct current-source reads).
+- `committed-artifact`: dated predecessor `findings-and-fixes.md` and `lat.md` design text — context only.
+- `runtime-probed`: none.
+- `historical`: CF1–CF5 predecessor claims (all resolved in current source; see `findings-and-fixes.md`).
+
+No file outside this folder was modified by this re-audit.

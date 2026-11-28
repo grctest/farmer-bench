@@ -1,24 +1,27 @@
-# Stage 2: Product existence
+# Stage — Product existence
 
-**Auditor question.** Is each documented animal product in the catalog and reachable by a public sale tool?
+Audit lens: Lot grades and dressing yields set animal-product value; check which products and grading paths actually exist.
 
-## Design claim
+## What this stage checks
 
-Wool, fish and graded carcasses should be catalogued products saleable through public tools.
+Are wool, fish and graded carcass catalogued and reachable by a public sale tool?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`src/farmbench/catalog/data/products/livestock.json:83` (`wool`, 113c/lb) and `:163` (`graded-carcass`, 210c/lb) exist; a `src/`-wide catalog search finds **no** `fish` product row. `engine/animal-enterprises.ts#harvestFishPond` (`:836-841`) mints a lot with `productId:'fish'`; `tools/registry/crop-animal-expansion.ts#sell_fish` (`:600-623`) is the dedicated dispatcher tool. `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`:399-403`) rejects non-livestock/unknown ids with `UNKNOWN_ID`, and `isMappedLivestockProduct` (`:166-174`) has no fish mapping, so `sell_product product=fish` cannot settle.
+`lat.md/catalog-domains.md`; `src/farmbench/catalog/data/products/livestock.json`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`.
 
-Tool schema fallback lists `sell_fish` with `['action','quantityLb']` and `harvest_fish_pond` with `pondId` (`tools/input-schema-fallbacks.json`), so the dedicated route is reachable. No fish sale occurred in the seed-1 probe.
+## Verified result
 
-## Verdict
+PARTIAL — `wool` (113c/lb) and `graded-carcass` exist; no fish product row exists, so `sell_product` returns `UNKNOWN_ID`/rejects it. `sell_fish` is the only fish outlet.
 
-**PARTIAL — wool and graded-carcass are catalogued and saleable; fish is real inventory but off-catalog and only reachable through a dedicated alias tool.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Add a provisional `fish` product row with provenance, route `sellFish` through the catalog quote, and keep `sell_fish` as an alias that reports the resolved catalog price.
+## Fix pointer
 
+Add a catalog fish SKU and let `sell_product` accept it as an alias of the pond sale.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

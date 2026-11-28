@@ -1,19 +1,13 @@
 # Step 5 — Validation
 
-Commands actually run (read-only):
+All commands read-only; outputs under `/tmp/opencode/evidence/`. Evidence: **[RT]** + **[ART]**.
 
-| Command | Exit | Evidence |
-|---|---|---|
-| `bun -e` probe: `attemptContentHash` sensitivity | — | `latency ignored: true`; `warnings included: true`; `with wallclock paths differ: true` with hashes `6b134899…`, `5e439a01…`, `5c4004fd…` |
-| `bun -e` probe: `evaluateValidityGates` with v3 evidence and no verifier | — | `V3 … pass:false, "failed archives (verifier missing): r1"` |
-| `bun run reference:check` | 0 | "Reference year verified (3 seeds, 1 fields, 12 scenarios)" |
-| `bun run check` | 1 | stops at `file-size` (unrelated audit-artifact misclassification + two one-line source growths) |
-| `bun run api:check` | 0 | 1,008 exports match |
-| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
-| `bun test` | terminated | SIGTERM at 600 s during `cli.test.ts`; golden/gate suites not completed |
+| Command | Result |
+|---|---|
+| `node_modules/.bin/lat check` | PASS — `All checks passed in 40.8s` (`lat-check.txt`) |
+| `bun test tests/unit/validity/scoring-validity.test.ts` | PASS — 13 pass / 0 fail, 79 expects (`test-scoring-validity.txt`) |
+| `bun run reference:check` | **FAIL** — seed-2 profit `-26548381 != -26554568`; README and `lat.md/validity-evidence.md` figures drift [ART] (`reference:check.txt`) |
+| `bun test tests/golden` | **FAIL** — `noop-run.json` catalogHash `e0adb84b…` [ART] vs current `408500d4…` [RT] (`golden.txt`) |
+| `bun run check` | Not completed: chain stops at `file-size` |
 
-## Not performed
-
-No full season run, no archive write/verify cycle, and no golden fixture regeneration — all would write artifacts outside the assigned output folders. No hash is claimed to be byte-identical after a proposed change, because no change was applied. The reference-year and API checks establish that the current tree is at a stable baseline.
-
-No repository file was modified.
+No file was changed to force a gate green. Golden/reference drift is committed-artifact drift, not produced by this audit.

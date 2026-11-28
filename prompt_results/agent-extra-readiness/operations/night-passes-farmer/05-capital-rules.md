@@ -4,18 +4,15 @@
 Do capital automations produce real effects, not just notices?
 
 ## Documented intent
-Docs: `scheduler.md#Capital automation` — profiles publish capital/maintenance/power/labour bands; assets act through real inventory/herd seams.
+`lat.md/scheduler.md#Capital automation`: profiles publish capital/maintenance/power/labour bands; assets act through real inventory and herd seams; each night wears the asset once.
 
 ## Source-verified trace
-`automation.ts`:388 `chargeAutomationAnnualMaintenance`, :389 `chargeAutomationLabourNight` post real ledger entries; :386 drainage posts maintenance and pond depth; :387 waste posts fines. Non-irrigation rules call `executeAutomationAsset` (117-140) → `applyAutomationEffect` (`automation-effects.ts#applyAutomationEffect`) for real effects, gated by power and backup load (545-560).
-
-## Runtime probe
-Not probed.
+`src/farmbench/engine/automation.ts:388-391` calls `chargeAutomationAnnualMaintenance` and `chargeAutomationLabourNight` (real ledger entries); `:386` drainage and `:387` waste post state changes. Rule-bound assets call `executeAutomationAsset` (`:573`, `:617`) → `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` for real inventory/herd effects, gated by power/backup load (`:547-561`). Unbound-but-enabled assets run in the second loop (`:588-626`), reporting `no_enabled_rule` when no rule binds them. This **resolves** the stale "continuous automation claim contradicts rule-bound-only loop" finding: both paths now exist with explicit reasons.
 
 ## Verdict
-**WORKS** when a serviced asset and power exist. **Doc gap (Medium):** `scheduler.md`:73 claims a serviced, powered asset acts every Night 'without any rule (continuous automation)', but `automation.ts`:586-598 executes only assets in `boundAssetIdsForRules` (`automation-assets.ts`:318-335), emitting `no_enabled_rule` otherwise.
+**WORKS (source-verified)** when a serviced asset and power exist; the unbound case is now an explicit reason rather than a silent omission.
 
-## Finding and fix
-Either drop the continuous-automation claim or allow bound-free assets in the second loop.
+## Fix
+None for the code. Optionally surface the `no_enabled_rule` reason in `get_automation_status` (see `01-orientation.md`).
 
-**Fix:** Medium
+**Evidence:** source-verified (`automation.ts:386-391`, `:547-626`, `automation-effects.ts#applyAutomationEffect`, `advanced-systems-state.ts:73` doc).

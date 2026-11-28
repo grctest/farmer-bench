@@ -1,39 +1,27 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Entity:** `grain_bin_hopper / grain_bin / silo` · **Verdict: Partial**
+**Entity:** `grain_bin_hopper` / `grain_bin` / `silo` · **Verdict: Technical partial / economic not verifiable**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**; no economic claim.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage` (`tools/registry/storage.ts:1506`, actions `prep_bin`/`enter_bin`/`dry_batch`/`aerate`/`move`), `store_grain` (`:1538`), `bin_entry`, `repair_structure` (`tools/registry/machinery-repair.ts:297`); keys in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#invoke` (`:1506-1529`) dispatches to `prepBin`, `enterBin`, `dryBatch`, `aerateStorage`, `moveStorageLot`; `tools/registry/machinery-repair.ts:297-395` structure branch | source-verified |
-| Engine mutation | `engine/storage-logistics.ts#storageCapacityAvailable` (`:371`), `#binPrepSpoilageMultiplier` (`:276`), `#advanceWetHoldingClocks` (`:405`), `#siloHeatingRisk` (`:603`), `#binMixingSpoilageShare` (`:776`), `#grainQualityDecayBu` (`:557`); `engine/infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`); `engine/drying.ts#binEntryAllowed` (`:1000`), `#mycotoxinRiskIndex` (`:751`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Season clock / ledger / scoring / observation | `tick.ts:80`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified |
+| Invariants | `invariants.ts` at `tick.ts:103` | source-verified |
+| Cost/quality inputs (source-owned) | prep cost (`registry/storage.ts`), shrink `storage-logistics.ts:557`, spoilage `:276,776`, heating `market-system.ts:411`, grade `crop-quality.ts:1863` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Prep/failure/grade memory durable | `storage-state.ts` stamps; `crop-quality.ts:1862` | source-verified | Settled | PASS |
-| One-seed profitability | No probe; provisional notice and anchors remain | source-verified | Repeatable | FAIL |
+| Structures, lots, receivables survive tick/year | `runTick:80` + invariant + `scoreFarmRun` | source-verified | Settled | PASS |
+| Guard paths fail safely (overfill, wet lot, failed bin, unsafe entry) | `storage.ts`, `drying.ts:1000`, `infrastructure-assets.ts:700` | source-verified | Recoverable | PASS |
+| Second-year prep/condition/failure/quality memory durable | persisted prep day + condition + lot grade | source-verified | Repeatable | PASS (source-only) |
+| Fixed-seed 365-day run reaches terminal state | not probed | runtime-probed | Repeatable | NOT VERIFIED |
+| Storage profitability | not probed | runtime-probed | Economical | NOT VERIFIED |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Observable PARTIAL (GB-02) · other source gates PASS · Repeatable PASS (source) / not verified (runtime).
 
-## Findings
+**Findings:** GB-02, GB-03 carry. Technical support partial; economic viability **not verifiable** from source-only.
 
-- **GB-02 (Medium)** — Silo-heating notice uses a fixed 25 °C warm-grain assumption. Exact fix and regression scenarios: `findings-and-fixes.md`.
-- **GB-03 (Medium)** — Published resale anchor is not the cash realisation for the bin structure. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

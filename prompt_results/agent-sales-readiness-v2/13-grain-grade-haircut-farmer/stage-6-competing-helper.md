@@ -1,16 +1,7 @@
 # Stage 6 — Competing helper
 
-Check: Prove whether the second grade helper is dead code; record its live-caller chain or its absence.
+Design intent: check whether `gradeDiscountFromPriceCents` is dead code or reaches a live sale.
 
-## Finding: dead helper, confirmed
- `gradeDiscountFromPriceCents` is defined at `src/farmbench/engine/market-sale-paths.ts:145-151`; `gradeDiscountCents` at `:154` is only an alias of it. A full source scan of `src/farmbench/**/*.ts` finds no call to either name outside those two declaration lines. The live chain is the other helper: `GRADE_DISCOUNTS` (`grade-discounts.ts:21`) -> `qualityAdjustedPriceCents` (`market-sale-paths.ts:158`) -> `settledLotPriceCents` (`:215`) -> `spotQuoteForLot` (`src/farmbench/engine/markets.ts:763`) -> `sell_spot` (`markets-tool-sell-spot.ts:522`) -> `sellSpotLot` (`markets.ts:794-928`) -> cash/ledger. A second chain runs through `marketing-contracts.ts:1142` and a third through `tools/registry/market-channels.ts:933` (settled price for channel offers).
+Current source: the helper is live at `src/farmbench/tools/registry/logistics.ts:1735-1739` as `canonicalGradeHaircutCents = gradeDiscountFromPriceCents(effectiveGrade, marketPriceCents, settlement.paidQuantityBu)`. The adjacent comment (`:1731-1734`) states the haircut is already embedded in the pre-certification price and the ticket line is printed from the raw quote; only separate dockages post to the ledger, so cash is never debited twice. The actual debit is via `qualityAdjustedPriceCents` at `market-sale-paths.ts:215`.
 
-### Why it matters
- [[lat.md/catalog-domains#Operations catalogs]] names the dead helper as the live authority; [[lat.md/enterprise-economics#Chains and sale paths]] correctly names the live one. An agent following the catalog-domain doc reads a function that is never executed. The `elevator.ts` same-name alias (`:306-316`) adds a unit trap: `gradeDiscountTableCents` returns a rate, while `gradeDiscountFromPriceCents` returns cents.
-
-## How to fix
- Replace the stale doc citation with `qualityAdjustedPriceCents` and mark `gradeDiscountFromPriceCents` deprecated; if a cents-valued published helper is genuinely wanted, call it from `spotQuoteForLot` to expose `gradeDiscountCents` alongside `gradeAdjustedMarketPriceCents`.
-
-## Evidence
-
-Source-verified via the cited file/symbol pairs and live-caller chains. No runtime dispatcher probe was executed for this audit.
+Verdict: **prior dead-code finding RESOLVED.** The competing helper now has a live caller and agrees numerically with the settlement helper (runtime probe, stage 3). The ticket line is informational by design to avoid double-counting; disclose that in docs. [source-verified + runtime-probed]

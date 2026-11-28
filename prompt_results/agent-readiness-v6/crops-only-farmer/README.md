@@ -1,41 +1,33 @@
-# Strictly crops-only farmer — audit index
+# Strictly crops-only farmer — agent-readiness v6
 
-**Persona:** AI agent that plants, tends, harvests, stores, hauls and sells crops only — never buys livestock, hires out animals, or uses bee/orchard/animal tools.
-**Verdict:** Partially functional. Work-order creation → activation/queue → scheduler → completion → graded lot → engine-priced sale is wired source-first; discovery of activation conditions and several advisory seams remain, and no runtime probe was authorized.
+**Overall verdict: Partially functional.** The crop loop is strongly wired end-to-end (work-order proposal → activation/queue → scheduler with real qualification/capacity → completion → integer lots → engine quotes → one posting). Gaps are disclosure/observability issues: `scheduleHaulBooking` is a helper presented as a capability, zone behaviour is standard-ruleset-gated without an in-tool signal, and soil-test latency is not a published deadline. **Economic viability is not verifiable** from a source-only audit.
 
-## Evidence posture
+**Audit date:** 2026-11-28 (re-run; prior folder stale). **Recorded settings:** seed 1, `standard` ruleset (with `realism_v1` opt-in for zones), crop-enabled opening scenario, 365-day horizon. No dispatcher/model run (no operator authorization).
 
-- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
-- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
-- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
-- Note: an older design section (`lat.md/agent-readiness.md#Strictly crops-only farmer`) calls the proposed-order seed charge a blocker; current source shows `maybeActivateCropWorkOrder` binds/queues and `isBoundWorkOrder` gates seed consumption. This audit records the current source, not the stale claim.
+**Evidence classes:** source-verified, committed-artifact, runtime-probed (none), historical (prior audit only).
 
-## Stage documents
+## Stage index
 
-1. [Orientation](stage-1-orientation.md) — field status, crop guide, observation, action capacity.
-2. [Acquisition](stage-2-acquisition.md) — inputs, market, supplier shocks, deposits, delivery.
-3. [Work orders](stage-3-work-orders.md) — proposal → activate/queue → scheduler → completion; scouting/soil-test exceptions.
-4. [Tending](stage-4-tending.md) — spray/fertilize/lime/irrigate, label/REI, water ops, tillage, rotation.
-5. [Harvest and storage](stage-5-harvest-and-storage.md) — grade/moisture/dockage, drying, bins, lots.
-6. [Marketing](stage-6-marketing.md) — `sell_spot`, elevator, contracts, freight, collections.
-7. [Profit](stage-7-profit.md) — 365-day reconciliation, repeatability, invariants.
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Orientation](stage-1-orientation.md) | Fully functional | — |
+| 2 | [Acquisition](stage-2-acquisition.md) | Fully functional | — |
+| 3 | [Work orders](stage-3-work-orders.md) | Fully functional | — |
+| 4 | [Tending](stage-4-tending.md) | Partially functional | CRO-03 |
+| 5 | [Harvest and storage](stage-5-harvest-and-storage.md) | Fully functional | — |
+| 6 | [Marketing](stage-6-marketing.md) | Partially functional | CRO-02 |
+| 7 | [Profit](stage-7-profit.md) | Not verifiable (runtime) | CRO-01, CRO-05 |
 
-## Cross-cutting
-
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
-
-## Overall verdict detail
-
-| Dimension | Result |
-|---|---|
-| Technical support | Partially functional — registered tools, real work-order mutations, engine-authoritative settlement; some activation discovery and zone/standard comparability caveats. |
-| Economic viability | Not proven for a crops-only persona; reference is unprofitable on seed 1 (committed artifact). |
-
-## Top findings
+## Findings summary (4 active)
 
 | ID | Severity | Finding |
 |---|---|---|
-| CRO-01 | High | Crops-only economics unproven; published reference is mixed and seed-1-unprofitable. |
-| CRO-02 | Medium | `scheduleHaulBooking` is a helper, not a registered tool; agents must use `sell_spot` with `scheduleHaul:true` — the discovery hint is not in the tool name. |
-| CRO-03 | Medium | Realism-zone behavior and standard comparability are separate code paths; a crops-only agent on `standard` cannot use per-zone VRI/zone slicing. |
+| CRO-01 | High | No fixed-seed crops-only margin; reference unprofitable (committed-artifact) |
+| CRO-02 | Medium | `scheduleHaulBooking` helper has no tool registration |
+| CRO-03 | Medium | Zone behaviour unavailable on standard ruleset without tool-level disclosure |
+| CRO-05 | Low | Soil-test 1–3 day latency not published as a deadline |
+
+## Now-fixed / resolved since prior audit
+**CRO-04 resolved:** the stale "opportunity slice caps at four and never rotates" finding is fixed in current source. `engine/profit-opportunities.ts#visibleProfitOpportunities` (`:771–806`) now sorts all relevant opportunities by relevance and validates advertised tool references, while `engine/observe.ts#selectObservedOpportunities` (`:618–635`) slices to `MAX_OBSERVED_OPPORTUNITIES = 8` with `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1` reserved for sell-side/persona levers (`:67–87`). Also re-confirmed fixed: a proposed planting order no longer consumes seed before a bound work order (checked against current `registry-work-order-planting.ts#createPlantingWorkOrder`).
+
+Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

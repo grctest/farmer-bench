@@ -1,8 +1,8 @@
-# Named-constants extraction — analysis-only audit
+# Named-constants extraction — read-only audit (re-run 2026-11-28)
 
-Read-only audit of meaningful inline literals and existing constant owners (2026-11-27). No literal was changed; every extraction is a proposal in [findings-and-fixes.md](findings-and-fixes.md).
+Re-run of the literal-extraction audit against current source. No literal was changed; every extraction is a proposal in [findings-and-fixes.md](findings-and-fixes.md).
 
-Role adopted: senior engineer extracting constants without changing any value, computation or architecture boundary. Grounding docs read first: `lat.md/design-decisions.md`, `lat.md/core-primitives.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`, `lat.md/error-model.md`, `README.md`, `CONTRIBUTING.md`, plus the rest of the non-test `lat.md/` corpus.
+Role adopted: senior engineer extracting constants without changing any value, computation or architecture boundary. Grounding docs read first: `lat.md/design-decisions.md`, `lat.md/core-primitives.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`, `lat.md/error-model.md`, `README.md`, `CONTRIBUTING.md`, plus the full non-test `lat.md/` corpus.
 
 ## Index
 
@@ -13,10 +13,20 @@ Role adopted: senior engineer extracting constants without changing any value, c
 | [step3-extract-in-place.md](step3-extract-in-place.md) | Extract in place with Purpose/Owner/Sync |
 | [step4-keep-frozen-values-frozen.md](step4-keep-frozen-values-frozen.md) | Keep frozen values frozen |
 | [step5-update-documentation.md](step5-update-documentation.md) | Add backlinks / narrow links |
-| [step6-validation.md](step6-validation.md) | `bun run types/lint/check/reference:check`, `lat check` evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked extractions |
+| [step6-validation.md](step6-validation.md) | `types` / `lint` / `check` / `reference:check` evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked extractions + resolved items |
 | [verification.md](verification.md) | Command ledger and blockers |
 
 ## Verdict
 
-**Meaningful gaps found.** The frozen anchors named by the prompt (`DAYS_PER_CROP_YEAR`, `CANONICAL_SYSTEM_ORDER`, `RNG_STREAMS`, `ERROR_CODES`, `CANONICAL_TOOL_ERROR_CODES`, `PHASE_WINDOWS`) already exist and must not be re-inlined. The real gaps are duplicated domain literals: `365` in `catalog/crops.ts` and `engine/agronomy.ts`, a 21-day spray-drift window, a 24 h/day labour cap, a 40-acre catalog anchor, and a duplicated 128-character seed cap in the CLI. None was extracted here.
+**One extraction landed; three remain.** `catalog/crops.ts` now references the frozen `DAYS_PER_CROP_YEAR` owner instead of literal `365`, so the K-01 crops half is resolved. `engine/agronomy.ts` still uses literal `365` and a literal 21-day spray-drift window; the 128-character seed cap and the 24 h/day / 40-acre catalog literals are still duplicated. Frozen anchors remain intact. [source-verified]
+
+## Evidence labels
+
+- **[source-verified]** — direct read of `src/` and `lat.md/` on 2026-11-28.
+- **[runtime-probed]** — `tsc --noEmit`, `biome check`, `lat check`.
+- **[committed-artifact]** — `lat.md/design-decisions.md`, `lat.md/core-primitives.md`, `scripts/` config.
+
+## Blockers
+
+`bun` not installed → `bun run types/lint/check/reference:check` not executed. Fixed seed `--seed 1`; no live model provider.

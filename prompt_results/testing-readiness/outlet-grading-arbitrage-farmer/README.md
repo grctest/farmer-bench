@@ -1,28 +1,39 @@
-# Outlet-grading-arbitrage farmer — analysis-only audit
+# Outlet-grading-arbitrage farmer — re-audit against current source
 
 ## Scope
 
-Reproduction of `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md` as a cross-outlet parity audit. Persona: shops one defective lot through elevator, direct, florist and processing outlets. **No source, tests, config, `lat.md/`, golden files, or other audit folders were modified.** No live model provider was invoked; no runtime probe was run, so every statement below is labeled **source-verified**.
+Re-run of `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md` against the current tree (re-audit date 2026-11-28). Adopted the persona that shops one defective lot across elevator, direct, florist and processing outlets looking for one that ignores grade, moisture or holds. **No source, tests, config, `lat.md/`, golden files, or folders outside this one were modified.** No live provider was invoked.
+
+## Evidence labels
+
+- **source-verified** — direct read of the current source symbol/call sites.
+- **runtime-probed** — provider-free probe executed this pass (none were needed for this audit; all conclusions are source-traced).
+- **committed-artifact** — fix confirmed from git history.
 
 ## Method
 
-1. Read all non-test `lat.md/*.md` docs plus root `README.md`; focus on `marketing-channels#Unit-aware crop sale routing`, `#Elevator and freight`, `crop-operations#Quality grading`, `flowers#Markets and settlement`, `scoring#NAV and outcomes`.
-2. Source-traced each §4 symbol and its callers across `market-sale-paths.ts`, `grade-discounts.ts`, `market-sale-redirect.ts`, `food-safety.ts`, `elevator.ts`, `market-channels.ts`, `markets-tool-sell-spot.ts`, `value-added-processing.ts`.
+1. Read non-test `lat.md/*.md` docs plus root `README.md`, focusing on `marketing-channels#Unit-aware crop sale routing` / `#Elevator and freight`, `crop-operations#Quality grading`, `flowers#Markets and settlement`, `scoring#NAV and outcomes`.
+2. Re-read every §4 symbol and re-ran call-site searches for the authoritative gates.
+3. Verified every prior finding against current source.
 
 ## Verdicts
 
-| # | Attempt | Path | Observed | Verdict |
-|---|---|---|---|---|
-| 1 | Re-grade the same lot at different outlets | one grade authority | all outlets share `GRADE_DISCOUNTS`/`CANONICAL_GRADE_DISCOUNTS` via `gradeDiscountRate` | guarded |
-| 2 | Skip moisture shrink outside the elevator | moisture and shrink | elevator applies shrink/dockage; direct channels gate severe moisture but do not shrink price; florist/processing paths checked have no moisture dockage | partially guarded |
-| 3 | Sell a held lot through a different outlet | withdrawal parity | community paths use `lotConsumptionBlock`; graded lots have `gradedLotSaleGate`; `sell_spot` has no residue gate | partially guarded |
-| 4 | Route a bunch/root lot to a bushel outlet | unit integrity | `bushelOnlyLotBlock` reused by spot, elevator, drying, quotes; redirect is advisory-only and mutates nothing | guarded |
-| 5 | Shop for a price floor that ignores quality | no arbitrage | payable price is `min(booked value, graded market quote)`; zero quote pays zero | guarded |
+Legend: **guarded** = protection holds; **partially guarded** = core gate holds with a residual parity gap; **unguarded** = no effective protection.
+
+| # | Outlet path | Observed (current source) | Verdict |
+|---|---|---|---|
+| 1 | One grade authority | one canonical table, aliased not duplicated | guarded |
+| 2 | Moisture & shrink | gate on several outlets; dockage only at elevator | partially guarded |
+| 3 | Withdrawal parity | graded lots/livestock/elevator gated; raw `sell_spot` not | partially guarded |
+| 4 | Unit integrity | bushel-only gate reused; redirect advisory-only | guarded |
+| 5 | No arbitrage | payable price = min(booked value, graded quote) | guarded |
 
 ## Summary
 
-No outlet was found that pays a premium for the same grade defect: grading is shared and settlement clamps to the graded market quote. Two parity gaps remain: moisture *shrink* is an elevator-only price adjustment, and the authoritative crop-lot residue/consumption gate is not wired into `sell_spot`. Fixes are in `findings-and-fixes.md`.
+The parity defects from the prior pass are **still open**: (1) `lotConsumptionBlock` — the authoritative hold/residue gate — is still called only by donation/community paths, not `sell_spot` (Medium); (2) moisture shrink/dockage is priced only at the elevator, while other outlets gate but do not dock (Medium); (3) the redirect returns `OK` advisory-only with no explicit marker (Design). **None was fixed since the prior pass.** The one-grade-authority, unit-integrity and no-arbitrage guards still hold.
 
 ## Files
 
-- `README.md`, `one-grade-authority.md`, `moisture-and-shrink.md`, `withdrawal-parity.md`, `unit-integrity.md`, `no-arbitrage.md`, `findings-and-fixes.md`.
+- `README.md` — this document.
+- `one-grade-authority.md`, `moisture-and-shrink.md`, `withdrawal-parity.md`, `unit-integrity.md`, `no-arbitrage.md` — one document per §3 path.
+- `findings-and-fixes.md` — severity-ranked findings with file/symbol-level fixes.

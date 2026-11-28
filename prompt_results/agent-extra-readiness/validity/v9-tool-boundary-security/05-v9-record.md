@@ -1,11 +1,27 @@
-# Stage 5 — V9 record
+# Stage 05: V9 record — measured or stub-sourced?
 
-Is `capabilityEnforcementReport` built from measured inputs, or from a bare `declaredToolsOnly` boolean?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport:230-263` combines three sources: the live `capabilityMatrix()` (`:237-240`, regex probes over registered tool names/descriptions), `secretExposureScan` (`:241-244`), and either `measureToolBoundary` or the legacy boolean (`:245-253`). It returns `{declaredToolsOnly, forbiddenCapabilities, exposedSecrets, pass}` (`:254-262`).
+## What works
 
-**Two coexisting records [S/R].** `scripts/validity-gates.ts#runSelfCheck:205-207` builds a stub record with only `declaredToolsOnly:true`; runtime probe showed the printed `capabilities` object as `{declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[], pass:true}`. In the same output, `release.v9` came from `collectAutomatedValidityEvidence().v9` (`evidence.ts:133-140`), which measures the boundary from `providerVisibleTools()`/`exportToolSchemas()`. Runtime probe of `--collect` likewise showed `evidence.v9` with a measured (but secret-empty) shape.
+`runSelfCheck:280-295` builds the printed `capabilities` record from the **measured** `evidence.v9` (declaredToolsOnly/forbidden/exposedSecrets/pass derived from it) ([S]). Probe: `capabilities:{declaredToolsOnly:true,forbiddenCapabilities:[],exposedSecrets:[],pass:true}` with `release.v9` also measured ([R], `selfcheck.json`). The old stub-construction seam is closed.
 
-**What is broken.** The artifact contains two V9-shaped objects with different provenance; there is no marker saying which is authoritative. An operator or agent reading `capabilities` sees a value that bypassed `measureToolBoundary` and `secretExposureScan` entirely — the suspected stub-sourced `pass:true` finding — even though `release.v9` is better.
+## What is broken or missing for an AI agent
 
-**Fix.** Delete the stub construction in `runSelfCheck` and set `capabilities = evidence.v9`, so one measured record is authoritative.
+`release.publishable` is still false in self-check because V1-V5/V8 are missing ([R]) — the V9 record is correct but cannot by itself publish ([S]). The gate still trusts the evidence object rather than recomputing it (stage 7) ([S]).
+
+## How to fix it
+
+Keep the measured derivation and add a gate-time verifier that recomputes V9 from the live registry and supplied secrets ([S]).
+
+## Evidence
+
+`selfcheck.json` capabilities + release.v9 fields ([R]); `runSelfCheck:286-295` source ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

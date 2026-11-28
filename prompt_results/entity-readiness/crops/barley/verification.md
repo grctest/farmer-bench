@@ -1,30 +1,29 @@
 # Verification record: Barley (spring type) (`barley`)
 
-**Verdict**: Partially functional. **Technical**: Partially functional - malting protein spec and DON rejection are live; stale symbol citation, 3 C gate drift and corn-centric grade ladder remain. **Economic**: Not verifiable - no probe of malting premium vs feed fallback.
+**Verdict**: Partially functional. **Technical support**: Partially functional — N-driven protein/malting grading is live and observable, but a 3 C shared spring-grain gate and straw other-income timing remain.  **Economic result**: Not verifiable — no fixed-seed probe; 95 bu/ac x 450¢/bu and the malting premium are references, not realised profit.
 
 ## What was done
 
-- Read the cited non-test `lat.md/*.md` implementation-map docs, root `README.md` and `CHANGELOG.md`.
-- Read current source files directly (catalog JSON, `catalog/`, `engine/`, `tools/`, `core/`, `state/`) and searched every named helper for a live caller.
-- Recomputed crop identity, seed population, GDD, window/final day, moisture/test-weight bands and specialty-programme resolution from source.
-- Recorded stale citations and absent callers as findings.
+- Read the cited non-test `lat.md/*.md` implementation-map docs plus root `README.md`/`CHANGELOG.md`; `plans/` and `deferred/` were not used for current status.
+- Read current source directly (catalog JSON, `catalog/`, `engine/`, `tools/`, `core/`, `state/`) and searched every named helper for a live production caller.
+- Recomputed identity, seed population, GDD, window/final day, moisture/test-weight bands and specialty-programme resolution from source.
+- Rechecked every finding from the prior audit folder against today's source; reclassified items whose defect has since been fixed as now-fixed rather than current.
 
 ## What was NOT done
 
 - No `bun test`, full check chain, live model provider, or fixed-seed public-dispatcher probe (no explicit operator authorisation).
-- No claim of runtime success; no profitability measurement for this crop. Every runtime-dependent claim is labelled **not re-probed**.
-- `plans/` and `deferred/` were not consulted for current status, per the prompt.
+- No claim of runtime success and no profitability measurement; every runtime-dependent claim is **not re-probed**.
 
-## Evidence labels used in this audit
+## Evidence labels used
 
 | Label | Used for |
 |---|---|
 | source-verified | current source symbols, constants, callers and catalog data read directly |
 | committed-artifact | catalog yield/price reference values (dated illustration, not realised revenue) |
-| historical | prior audit text / plan text that was not used to establish current status |
-| runtime-probed | none in this audit |
+| historical | prior audit or plan text not used to establish current status |
+| runtime-probed | none in this audit (all such rows marked NOT RUN) |
 
 ## Reproducibility
 
-- Persona recorded in `README.md`: seed `farmbench-crop-audit-barley`, ruleset `standard`, opening `standard`, horizon 365 days.
-- To convert any "not re-probed" item to runtime-probed, run an authorised fixed-seed dispatcher playthrough and assert the exact code/state deltas listed in each finding regression scenario.
+- Persona recorded in `README.md`: Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
+- To convert a `not re-probed` item to runtime-probed, run an authorised fixed-seed dispatcher playthrough and assert the exact code/state deltas in each finding's regression scenarios.

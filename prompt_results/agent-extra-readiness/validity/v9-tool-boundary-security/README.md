@@ -1,41 +1,39 @@
-# V9 tool-boundary security farmer — readiness audit index
+# V9 tool-boundary security farmer — readiness audit (re-run against current source)
 
-Scope: **the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release.** Persona: an agent running `--self-check` and `--collect`, inspecting V9, then supplying a stub `declaredToolsOnly:true` with a real secret in a public payload. Verdict: **PARTIAL — the V9 gate in the automated evidence path measures the tool boundary, but secret scanning is never fed real secrets and the disclosure/parity helpers have no release caller.**
+**Verdict:** **PARTIAL — measured boundary/secret scan are live in scripts; the gate itself still trusts the V9 record and disclosure helpers are unreachable.** 4 open findings (2 High, 2 Medium); 4 stale claims resolved, 2 re-verified as open.
 
-Evidence legend: **[S]** source-verified; **[R]** runtime-probed (`/tmp/opencode/fb023/{probe.out,selfcheck.json,collect.json}`). No source edited, no live model provider used.
+**Lens:** the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release
 
-## Probe results (runtime-probed)
+This folder fully replaces an earlier stale audit. Every claimed gap was re-verified against the current `src/`, `scripts/` and `lat.md/` trees on the audit date; findings that were fixed since the earlier run are recorded as resolved, not repeated as open defects. Evidence labels: **[S] source-verified** (direct read plus caller chain), **[R] runtime-probed** (fixed-seed dispatcher/script/helper probe), **[A] committed/generated artifact**. Probe outputs live in `/tmp/opencode/fb023/` (`selfcheck.json`, `selfcheck-nobase.json`, `collect.json`, `nightly.json`, `probe.json`).
 
-| Probe | Call | Observed |
-|---|---|---|
-| Stub report | `capabilityEnforcementReport({declaredToolsOnly:true})` | `{declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[], pass:true}` |
-| Measured boundary | `capabilityEnforcementReport({declaredTools:['a'],exposedTools:['a','evil']})` | `declaredToolsOnly:false`, `pass:false` |
-| Secret scan | `secretExposureScan([{note:'sk-live-123'}], ['sk-live-123'])` | `['sk-live-123']` |
-| Secret in report | `capabilityEnforcementReport({declaredToolsOnly:true, publicPayloads:[...], secrets:['sk-live-123']})` | `exposedSecrets:['sk-live-123']`, `pass:false` |
-| Gate trusts boolean | `evaluateValidityGates({v9:{declaredToolsOnly:true,forbiddenCapabilities:[],exposedSecrets:[]}})` | `V9.pass:true` |
-| Automated evidence | `collectAutomatedValidityEvidence().v9` | `declaredToolsOnly:true`, `exposedSecrets:[]` — no secrets supplied by any production caller |
-| Self-check output | `--self-check` `capabilities` field | stub-shaped: `declaredToolsOnly:true`, empty arrays (the `release.v9` path is measured) |
-| Disclosure helpers | `promptParityGate([],[])` | `compared:0`, `pass:true`; `assertSeedDisclosure` callers: tests only |
+No source file, test, config, `lat.md` doc, prompt, or golden/reference artifact was changed by this audit; only the ten documents in this folder were rewritten.
+
+## Design references consulted
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — what V9 must prove.
-2. [Declared surface](02-declared-surface.md) — `providerVisibleTools()` / `exportToolSchemas()`.
-3. [Boundary measurement](03-boundary-measurement.md) — `measureToolBoundary`.
-4. [Secret scan](04-secret-scan.md) — `secretExposureScan` with real values.
-5. [V9 record](05-v9-record.md) — `capabilityEnforcementReport` sources.
-6. [Seed disclosure](06-seed-disclosure.md) — `assertSeedDisclosure` / `promptParityGate` reachability.
-7. [Gate evaluation](07-gate-evaluation.md) — `ValidityGateId` V9 fail-closed behavior.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — concrete block vs cosmetic record.
+- `01-orientation.md` — Orientation — what must V9 prove?
+- `02-declared-surface.md` — Declared surface — providerVisibleTools vs exportToolSchemas
+- `03-boundary-measurement.md` — Boundary measurement — does it detect an undeclared tool?
+- `04-secret-scan.md` — Secret scan — real credential values in a public payload
+- `05-v9-record.md` — V9 record — measured or stub-sourced?
+- `06-seed-disclosure.md` — Seed disclosure — commitment and parity helpers
+- `07-gate-evaluation.md` — Gate evaluation — does V9 fail closed on defects?
+- `08-evidence-and-settlement.md` — Evidence and settlement — is V9 cosmetic?
 
-## Ranked findings
+- `findings-and-fixes.md` — severity-ranked current findings, exact symbol-level fixes, and a resolved-items register.
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+## Top findings
 
-1. **High [S/R]** — no production caller supplies `secrets`/`publicPayloads` to `collectAutomatedValidityEvidence`, so `secretExposureScan` always scans an empty list and V9 can never fail on a real exposed secret.
-2. **High [S]** — `assertSeedDisclosure` and `promptParityGate` have zero production callers (tests only); empty-parity probe passes.
-3. **Medium [S/R]** — `evaluateSecurity` trusts the three supplied booleans/arrays; the self-check's printed `capabilities` object is a stub even though `release.v9` is measured.
-
-## Documentation grounding
-
-Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/validity.md#Independent verifiers:43-47`, `lat.md/design-decisions#Gameability resistance:59-65`, `lat.md/public-api.md#Tool envelopes:17-23`, `lat.md/validity-evidence#Capabilities and disclosure:21-25`, `#Automated evidence assembly:51-55`.
+| ID | Severity | One-line |
+|---|---|---|
+| F1 | High | V9 gate trusts stub evidence; no recompute verifier [R] |
+| F2 | High | Disclosure/parity helpers unreachable (empty parity fixed) [S]/[R] |
+| F3 | Medium | Legacy boolean stub path still produces pass:true [R] |
+| F4 | Medium | Declared allowlist is the registry itself [S] |

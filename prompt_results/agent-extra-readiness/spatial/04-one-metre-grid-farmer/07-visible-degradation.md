@@ -1,17 +1,23 @@
-# Stage 7 — Visible degradation
+# Visible degradation
 
-Question: is cap/LOD fallback observable to the agent through state or observation, not only an internal log?
+**Audit lens:** 04 one metre grid farmer  
+**Stage verdict:** Gap  
+**Evidence:** source-verified
 
-## Source-verified notices and state
+## What the design promises
 
-- LOD: `grid-tick.ts#ensureFieldGrid:392-397` calls `decideLOD`; `:836-849` emits a `GRID_LOD_DOWNGRADE` notice with the warning text, once per field. The `GridFieldEntry` stores `lodWarning` and `lodWarned` (`:426-429`).
-- Cap: `scheduler/index.ts:959-965` emits `WORK_ORDER_MASK_FALLBACK` as a notice (`effects.ts:165-182`), readable via `get_notices`.
-- `GridFieldStats` carries `lodDegraded` and `cells` (`grid-tick.ts:878-891`), but `lastGridTickStats()` (`:236-238`) is a diagnostic array with no tool consumer.
+Prompt 3.7 asks that cap fallback and LOD degradation be observable through state/observation, not only an internal log.
 
-## What is broken [source-verified]
+## What I checked against current source
 
-`get_grid_status`'s `liveGridSummary` (`tools/registry/grid.ts:69-74`) returns only `cellM`, `checksum`, `moistureMm`, `zoneMoistureMm`. It does **not** include `lodDegraded`, `lodWarning`, `qDay` or the last night's closed-chunk count. So the agent must read notices (a separate tool) to learn that degradation occurred, and cannot see the chosen LOD next to the grid ref it is planning with. This is F2.
+- `GRID_LOD_DOWNGRADE` notice and `lodDegraded` flag exist in state (`grid-tick.ts:836-881`) (source-verified).
+- `liveGridSummary` omits both; `lastGridTickStats()` has no tool consumer (source-verified).
+- Mask fallback is a notice with prose only (source-verified).
 
-## Fix
+## Verdict
 
-Add `lodDegraded`, `lodWarning`, `qDay`, `qDayByZone`, `lastNightClosed` and `dirtyClosed` to `liveGridSummary`, plus a `get_notices` filter by code so an agent can list `GRID_LOD_DOWNGRADE` / `WORK_ORDER_MASK_FALLBACK` deterministically.
+Gap.
+
+## Related findings
+
+F2, F3

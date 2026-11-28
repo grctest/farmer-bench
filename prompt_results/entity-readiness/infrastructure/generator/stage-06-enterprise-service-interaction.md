@@ -1,19 +1,18 @@
-# Stage 06 — Interaction with the enterprise it serves — generator
+# Stage 06 — Interaction with the enterprise it serves (generator / power)
 
-**Verdict: Pass (bridge present; see F-G1) (source-verified).**
+**Intent.** A failed generator must stop powered automation; the missing bridge the prompt requires must exist and consume THIS asset's condition.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Condition-derived service factor is live | source-verified | infrastructure-service.ts:110-138 `infrastructureServiceFactor` |
-| Per-kind failure floor published | source-verified | infrastructure-service.ts:147-162 `INFRASTRUCTURE_SERVICE_DERATES` |
-| One live consumer changes persisted state | source-verified | see trace below |
+| Condition bridge (exists) | `power-system.ts#generatorInfrastructureFactor` (112-123) reads `generator` assets; returns 0 if any `failed` or `conditionPct <= 20` | Pass |
+| Consumer | `generatorUsable` (124-141) requires autoTransfer, kW>0, fuel>0, bridge>0 and a `generator_auto_transfer` asset; `powerAvailable` (155-164) checks capacity >= installed load | Pass |
+| Fuel burn | `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05` (81), `generatorNightFuelLitres` (218-225), `advancePowerNight` (232-281) posts fuel to `utilities` ledger once/night | Pass |
+| Low-reserve alert | `lowGeneratorReserveAlert` (605-627) below 2 nights -> `refuel_generator` (mapped in observe-alerts) | Pass |
+| Refuel tool | `refuel_generator` (infrastructure.ts 59.99) targets `extendedSystems.power`, posts fuel cost, does not touch the asset | Pass |
+| Registration seam | `register_infrastructure_asset` never calls `installGenerator` (322-366); no kW/fuel/autoTransfer from this asset | F-G1 |
+| Observation | `projectInfrastructureView.power` shows grid/fuel/load, but no asset condition row | Partial (F-04) |
+| Scope checks | `structureProvidesService` barn/shed; `failedStorageSpoilageFactor` bin/silo; neither reads generator condition | Pass (N/A) |
 
-## Trace
+**Evidence matrix:** bridge [source-verified Pass]; consumers [source-verified Pass]; 0.05 burn + ledger [source-verified Pass]; low-reserve [source-verified Pass]; registration gap [source-verified F-G1].
 
-generatorInfrastructureFactor (power-system.ts:112-123) reads all infrastructure 'generator' assets and returns 0 if any is failed or condition <= GENERATOR_FAILED_CONDITION_PCT (20). It is consumed by generatorUsable (power-system.ts:124-141) and powerAvailable (power-system.ts:155-164); those are live in automation.ts:610 (asset power gating), herd-work.ts:446 and settlePowerExport (power-system.ts:490). This is the required bridge between the infrastructure generator asset and the power seam. IMPORTANT scope: the bridge only DERATES an existing power seam. register_infrastructure_asset for a generator does not call installGenerator (power-system.ts:322-366); capacity/fuel/autoTransfer come from buying a generator_auto_transfer automation asset (automation-assets.ts:213). Fuel burn is GENERATOR_BURN_L_PER_KW_NIGHT = 0.05 (power-system.ts:81) through generatorNightFuelLitres (power-system.ts:218-225), posted at Night by advancePowerNight (automation.ts:638); lowGeneratorReserveAlert (power-system.ts:605-628, threshold GENERATOR_LOW_RESERVE_NIGHTS=2) is surfaced by get_power_status (operations.ts:1034) and observation (observe-views.ts:2866).
-
-`structureProvidesService` (infrastructure-assets.ts:684-688) is only called for structures (`tools/registry/housing.ts:185`, `machinery-logistics.ts:1109`) and `failedStorageSpoilageFactor` (:700-719) only for a linked `grain_bin`/`silo` (`market-system.ts:388`, `tools/registry/storage.ts:1563`). Neither is the consumer for `generator`; the consumer above is distinct. Service changes are consumed from persisted asset condition/failure state, not a caller label.
-
-No runtime probe.
+**Findings:** F-G1 (Medium). The bridge the prompt requires EXISTS and changes persisted power behavior — the remaining gap is that registering the asset alone creates no power record. **Regression:** + register + install switch + refuel -> `powerAvailable` true in a seeded outage, fuel burns at 0.05 L/kW-night; - failed asset -> `generatorUsable` false with `get_power_status`.

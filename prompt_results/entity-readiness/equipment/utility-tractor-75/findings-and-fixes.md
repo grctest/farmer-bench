@@ -1,24 +1,22 @@
 # Findings and fixes — Utility tractor (75 hp) (`utility_tractor_75`)
 
-All findings below are **source-verified** against the current `src/` tree. Fixes are proposals only; no source, test, catalog, config or `lat.md/` file was modified. Labels: **S** source-verified, **C** committed-artifact, **H** historical (prior packs), **R** runtime-probed (none).
+All findings are **source-verified** against current `src/`. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. Labels: **S** source-verified, **C** committed-artifact, **H** historical, **R** runtime-probed (none).
 
 ## F-EQ-01 [Low] `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts`
 
-- **Evidence (S):** The prompts and design map cite `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`; no such export exists there (file contains only `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`). The live function is `engine/machinery.ts#dieselQuoteCentsPerL:1152`, consumed by `machinery-logistics.ts:519`, `inputs.ts:954` and `observe.ts:204`.
-- **Fix:** Update the design-doc citation to `engine/machinery.ts#dieselQuoteCentsPerL` (or re-export the function from `fuel-pricing.ts` while keeping one implementation) and refresh the prompt symbol list.
-- **Positive regression:** A symbol lookup for `dieselQuoteCentsPerL` resolves on the first cited file and `refuel` still quotes a state-derived price.
-- **Negative regression:** A stale citation no longer points at a file without the symbol; no second price implementation is introduced.
+- **Evidence (S):** The prompt/design map cites `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`; no such export exists there (that file holds `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`). The live function is `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1152`, consumed by `tools/registry/machinery-logistics.ts:519`, `tools/registry/inputs.ts:954` and `engine/observe.ts:214`.
+- **Fix:** Update the design-doc/prompt citation to `engine/machinery.ts#dieselQuoteCentsPerL` (or re-export from `fuel-pricing.ts` while keeping one implementation).
+- **Positive regression:** A symbol lookup on the first cited file resolves; `refuel` still quotes a state-derived price.
+- **Negative regression:** A stale citation no longer points at a file without the symbol; no second price implementation appears.
 
-## F-EQ-02 [Low] `lat.md/machinery-labor.md` stale claim that `applyMachineOdometer` is `realism_v1`-only
+## F-EQ-03 [Low, partially resolved] Catalog travel-speed rating reaches switch-trip math only
 
-- **Evidence (S):** `lat.md/machinery-labor.md:61` says "`applyMachineOdometer` remains `realism_v1`-only". Current `engine/machinery-system.ts#createMachinerySystem:217` calls `applyMachineOdometer` (`:1460`) inside the unconditional `if (clock.phase === "night")` block (`:521-524`) with no ruleset check; the realism-only helper is `engine/machinery.ts#recordMachineDistanceKm`.
-- **Fix:** Correct the doc sentence to distinguish `applyMachineOdometer` (all rulesets) from `recordMachineDistanceKm` (realism_v1 only); do not change runtime behavior without a comparability review.
-- **Positive regression:** The design map and source agree on which odometer writer runs in `standard`.
-- **Negative regression:** A reader cannot infer a 500 km service trigger is unreachable in `standard` when it is in fact live.
+- **Evidence (S):** `catalog/data/equipment.json` publishes `working_speed_kph:30` for `utility_tractor_75`; `engine/machinery.ts#travelSpeedKphFor:663` is called from `tools/registry/machinery-configure.ts:241` and `tools/registry-work-order-activation.ts:1455` for attach/header switch travel. Current `tools/registry-work-orders.ts:734-747` now resolves field-work speed from the implement/header catalog row (`implementRow?.working_speed_kph`, header speed with an 8 kph ceiling), falling back to `PUBLISHED_WORK_SPEED_KMH = 6` (`:277`) when no catalog row resolves. The tractor's own 30 kph still does not drive field-work planning — which is expected, since field speed is implement-governed.
+- **Fix:** If the tractor rating should influence field plans, derive the power-unit speed via `travelSpeedKphFor` at the planning site and echo ignored caller `speedKmh`; otherwise document that switch travel is power-unit-speed and field work is implement-speed.
+- **Positive regression:** A plan with a catalog implement shows its catalog speed; switch travel shows the tractor's 30 kph.
+- **Negative regression:** A caller `speedKmh` label cannot override a resolved catalog row; removing the row falls back to 6 kph without a crash.
 
-## F-EQ-03 [Medium] Catalog travel-speed rating only reaches switch-trip math; work-plan default stays 6 kph
+## Resolved since prior packs (no longer a finding)
 
-- **Evidence (S):** `catalog/data/equipment.json` publishes `working_speed_kph` for this machine; `engine/machinery.ts#travelSpeedKphFor:663` is called from `tools/registry/machinery-configure.ts:241` and `tools/registry-work-order-activation.ts:1455` for switch travel. But `tools/registry-work-orders.ts#PUBLISHED_WORK_SPEED_KMH:277` and `numberArg(input, "speedKmh", 6)` (`:686`) still default field-work plans to 6 kph, and `tools/registry/scheduler.ts:764` uses `speedKmh: 6` as a fallback.
-- **Fix:** Resolve the plan default from the catalog via `travelSpeedKphFor(machine.equipmentId, {machines})` at the work-order planning site, keeping 6 kph only as an explicitly documented last-resort fallback and echoing ignored caller `speedKmh`.
-- **Positive regression:** A tractor with a published 30 kph rating produces a faster catalog-derived travel-time plan than one with a lower rating.
-- **Negative regression:** A `speedKmh` caller label cannot override the catalog-derived default; removing the catalog row falls back without a crash.
+- **F-EQ-02 (doc claim `applyMachineOdometer` is realism-v1-only):** current `lat.md/machinery-labor.md:61` states the opposite and matches `engine/machinery-system.ts:520-529`; the prior finding is **fixed**.
+- **Caller-controlled prices / double NAV on repair / unwired lay-up / missing auction fee:** re-derived from current source; not present. `CHANGELOG.md:3-13` (committed-artifact) records the remediation passes, but the present state is source-verified here.

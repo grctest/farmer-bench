@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Morale and resignation inputs | get_worker_performance | `moraleBand`, `resignationRisk` live in crew-morale.ts | Consumed by labour-management.ts, worker-performance.ts, labor-system.ts | Night labour pass | worker morale/fatigue seam | alerts on high quit risk | n/a | crew-morale.ts:6,13 | source-verified |
-| Pay lateness raises risk | get_upcoming_obligations | `resignationRisk = fatigue/100 + 0.25 when pay late` | `updateWorkerDay`/`settleWorkerPay` | Night | payAccruedCents | notice | n/a | labor.ts:112,169 | source-verified |
-| Night quit roll | get_worker_performance | `updateWorkerDay`, `createLaborSystem` | `runNightDomainPasses` on both crewed and owner-only farms | Night domain passes | worker employed flag | notice | withheld/accrued pay | labor-system.ts:678,719 | source-verified |
-| Schedule and housing | set_worker_schedule | labor.ts worker schedule action | optional escalationContact on reliability seam | n/a | worker seam | n/a | n/a | tools/registry/labor.ts:955 | source-verified |
+| Morale and resignation risk are live | `get_worker_performance` | `moraleBand`/`resignationRisk` computed | fatigue/hours/pay-lateness inputs | Night domain passes | worker seam | notices | n/a | crew-morale.ts#moraleBand, #resignationRisk | source-verified |
+| Night quits and accrued wages settle | Night passes | `updateWorkerDay`/`settleWorkerPay` live | quit roll leaves wages payable | labor-system Night | worker wage seam | notice | ledger | labor.ts, labor-system.ts#runNightDomainPasses | source-verified |
+| Schedule tool affects retention inputs | `set_worker_schedule` | registered in labor registry | hours/fatigue updated | n/a | worker seam | n/a | n/a | labor registry | source-verified |
+| Owner-only vs hired paths distinguished | tool surface | owner/hired seams separate | n/a | Night | n/a | n/a | n/a | labor.ts#updateWorkerDay | source-verified |
 
 ## Complete source trace
 
-`moraleBand` steps at 70/45/20 and `resignationRisk` adds 0.25 for late pay (`lat.md/machinery-labor.md:43`). Both have live callers in the Night labour system, so timely payroll changes modeled retention. Accrued pay survives a quit through `payAccruedCents`/`settleWorkerPay`. The source does not expose a dedicated "quit risk" tool beyond performance/observation.
+`moraleBand` and `resignationRisk` are computed from fatigue, hours, pay lateness, housing and injuries; Night labour passes settle worker pay and process quits with accrued wages still payable. `set_worker_schedule` changes the hours/fatigue inputs, and `get_worker_performance` exposes the resulting morale risk with actionable notices. Owner-only and hired-crew paths are separate. Timely hiring/payroll therefore changes retention and capacity through live state.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- No new finding.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

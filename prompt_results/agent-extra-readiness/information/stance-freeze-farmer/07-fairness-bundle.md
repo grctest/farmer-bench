@@ -1,16 +1,15 @@
 # Stage 7 — Fairness bundle
 
-Does the stance label and separability verdict land in published fairness evidence?
+**Question:** does the stance label and separability verdict land in published fairness evidence?
 
 ## What works
 
-- Stance is recorded in `ResultProvenance` (`src/farmbench/runner/results.ts:191,564`) and pinned as a V1 run knob: `src/farmbench/validity/gates.ts:292` requires all models share the same stance, and line 307 requires it to be non-null. `src/farmbench/validity/disclosure.ts:115,142` likewise compares stance. **[source-verified]**
-- `buildStanceSeparabilityReport` and `SEPARABILITY_THRESHOLD_PCT` are re-exported from `src/farmbench/public/ops-runner.ts:9,12` so an external verifier can call them. **[source-verified]**
+- Stance is pinned in V1/disclosure (`gates.ts`, `disclosure.ts`) and `ValidityEvidence.stanceSeparability` is typed and copied by `buildValidityEvidence` when supplied (`evidence.ts:46,80-82`); `publish-gate.ts` builds evidence through the same function. So a verifier *can* read both once supplied. **[source-verified]**
 
 ## What is broken / missing
 
-- The **verdict is not in the bundle**. No `ValidityEvidence` field carries `StanceSeparabilityReport` or its `separable` flag (`src/farmbench/validity/gates.ts#ValidityEvidence`), and `ops-runner.ts` only re-exports the function — it does not assemble a fairness artifact containing a measured verdict. A verifier can compute it but nothing publishes it. **[source-verified]**
+- The verdict is not actually supplied by any production path (F1): the deterministic evidence builder (`evidence.ts:138-149`) omits it, and no caller invokes `buildStanceSeparabilityReport`. V1 therefore reports `stanceSeparable=not supplied` rather than a measured verdict. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add `stanceSeparability?: StanceSeparabilityReport` to `ValidityEvidence`, populate it in `src/farmbench/validity/evidence.ts` from the collected stance samples, and require `separable === true` in V1.
+- Wire the stance sweep into the evidence assembly so `stanceSeparability` is populated before `buildValidityEvidence`, and assert in a test that a non-separable verdict fails V1 closed.

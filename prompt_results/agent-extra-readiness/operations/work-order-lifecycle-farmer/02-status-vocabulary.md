@@ -1,21 +1,23 @@
 # 2. Status vocabulary — authoritative set
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Work orders` — legal statuses and lifecycle of a work order.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/work-orders.ts:69-83` — ten statuses including `proposed`, `reserved`, `queued`, `active`, three paused variants, `complete`, `cancelled`, `failed`.
-- `ALLOWED` table at `work-orders.ts:457-476` is keyed by exactly those statuses.
+- **source-verified** — `src/farmbench/engine/scheduler/work-orders.ts:69-80` exports `WORK_ORDER_STATUSES` (10 values: proposed, reserved, queued, active, paused_weather, paused_operator, paused_zone_blocked, complete, cancelled, failed), used by the `ALLOWED` table (457-476) and `assertTransition` (1464-1470).
 
 ## What works
 
-- The runtime transition table and the published status union share one source.
+One exported tuple is the authority for statuses across engine and tools; terminal states (`complete`, `cancelled`, `failed`) have empty `ALLOWED` lists.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No status-vocabulary defect.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

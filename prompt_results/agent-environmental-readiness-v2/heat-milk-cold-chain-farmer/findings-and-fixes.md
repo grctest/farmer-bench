@@ -1,37 +1,50 @@
-# Findings and fixes — heat-milk-cold-chain farmer
+# Findings and fixes — heat-milk cold-chain farmer (re-run)
 
-Severity-ranked. All claims are **source-verified**; no runtime probe was run.
+Severity-ranked, current source at commit `b22a8a34`. Every claim is `source-verified` by direct read; the committed counterfactual is additionally labeled `committed-artifact`. **No runtime probe was re-executed** in this re-run (no live model provider invoked).
 
-## F1 — HIGH — Warm-tank alert is dead code in the observation layer
+## Open findings (5)
 
-`src/farmbench/engine/observe-alerts.ts:1311-1321` builds `tankDumpNotice` with `dumpShare: 0`, so the `!coolerFailure && dumpShare <= 0` guard at `src/farmbench/engine/dairy-operations.ts:385` returns `null`. A tank that is warm (e.g. 7 °C) without the `cooler_failure` event never raises the high-severity WARM_TANK alert, although the live tick emits the WARM_TANK notice from the real dump share (`src/farmbench/engine/livestock-tick.ts:549-566`). The agent can miss the loss until sale.
-**Fix:** pass `dumpShare: tankDumpShare(herd.tankTempC ?? 3)` (import already present in `observe-views.ts`) into the `observe-alerts.ts` call and reduce the extra `if` guard to `if (dump !== null)`.
+| ID | Severity | Finding | Evidence | Location |
+|---|---|---|---|---|
+| F1 | **MEDIUM** | No action ends a cooler failure | `source-verified` | `tools/registry/animal-care.ts:1756-1823`; `engine/livestock.ts:370` |
+| F2 | **MEDIUM** | `get_herd_status` reports a binary dump share vs the graded authority | `source-verified` | `tools/registry/foundation.ts:514-522` vs `engine/observe-views.ts:2241` |
+| F3 | LOW | Cooler service is all-or-nothing | `source-verified` | `animal-care.ts:1787-1823` |
+| F4 | LOW | Full-dump sale rejection has no enabling tool | `source-verified` | `tools/livestock/registry-livestock-sales.ts:996-1001` |
+| F5 | LOW | Quality discount split (grade vs spoilage/dump) is undocumented | `source-verified` | `engine/dairy-operations.ts:432-455,397-413` |
 
-## F2 — MEDIUM — `cool_tank` cannot end a cooler failure
+### F1 — MEDIUM — no action ends a cooler failure
 
-`src/farmbench/tools/registry/animal-care.ts:1759-1788` sets `tankTempC = 3` but leaves `coolerFailure` untouched; the next tick re-adds 3 °C and zeroes removal (`src/farmbench/engine/dairy-operations.ts:143-150`). The agent has no `manage_dairy` repair action.
-**Fix:** add `action=repair_cooler` that clears the same persisted seam `coolerFailure` reads, and attach `enablingTool: 'resolve_emergency'` to the `COOLER_FAILURE` dump notice/result.
+`cool_tank` (`animal-care.ts:1756-1785`) resets `tankTempC` but leaves the `cooler_failure` event active; `service_cooler` (`:1787-1823`) installs capacity but likewise does not expire the event. `coolerFailure` is re-derived every tick by `isEventActive(state.events, 'cooler_failure', ticks)` (`livestock.ts:370`), so the warming band returns. There is no `repair_cooler` action anywhere in the registry.
+**Fix:** add `manage_dairy action=repair_cooler` that writes/clears the persisted seam the event check reads, and attach `enablingTool: 'manage_dairy action=repair_cooler'` to the `COOLER_FAILURE` dump notice and sale result.
 
-## F3 — MEDIUM — Cold-chain quality loss is not a grade downgrade
+### F2 — MEDIUM — binary dump share in `get_herd_status`
 
-`milkGrade` (`src/farmbench/engine/dairy-operations.ts:432-455`) reads fat/protein/SCC only; warm milk is instead destroyed by `tankDumpShare` and discounted by `milkSpoilageShare` at sale (`src/farmbench/tools/livestock/registry-livestock-sales.ts:995-1025`). Docs that equate "quality discount" with a grade label mislead the agent.
-**Fix:** state the split explicitly in `lat.md/livestock.md#Dairy and processing`, or fold temperature into the single `milkComponentPricing` authority and drop the parallel revenue multipliers.
+`foundation.ts:518-521` computes `dumpShare: (tankTempC > 3 || cooler?.working === false) ? 1 : 0`, while `buildObservation`'s `observe-views.ts:2241` uses `tankDumpShare(herd.tankTempC ?? 3)`. Two tools therefore disagree on the same herd's cold-chain loss. The same file also disagrees on `droughtForageFactor` (`:531-533` uses regime only) and `predationRiskBand` (`:525-530` uses event counts) — see the sibling audit folders.
+**Fix:** make `foundation.ts` project through the `observe-views.ts` helpers instead of duplicating derivations.
 
-## F4 — MEDIUM — No published cold-chain profit counterfactual
+### F3 — LOW — all-or-nothing cooler service
 
-The loop is consequential in code but no paired fixed-seed comparison exists, unlike `lat.md/environmental-systems.md#Environmental readiness integration`.
-**Fix:** add a `managed_cold_chain` vs `unmanaged_cold_chain` fixed-seed lens and publish realized dump-loss cents in `get_dairy_status`.
+`service_cooler` charges a flat `COOLER_SERVICE_COST_CENTS` (`animal-care.ts:1788-1822`) with no partial tier, so a cash-poor agent cannot make a bounded cooling improvement.
+**Fix:** add a bounded `partial` fraction that installs `requiredCoolerCapacityCPerTick(ambientC) × fraction` at a proportional cost.
 
-## F5 — LOW — Full-dump sale rejection lacks an enabling tool
+### F4 — LOW — no enabling tool on full-dump sale rejection
 
-`src/farmbench/tools/livestock/registry-livestock-sales.ts:996-1001` returns `COOLER_FAILURE` without `enablingTool`.
-**Fix:** add `enablingTool: 'manage_dairy action=cool_tank'` to that result.
+`registry-livestock-sales.ts:996-1001` returns `COOLER_FAILURE` with data only. The alert path already attaches `manage_livestock` via `salesAlertEnablingTool` (`observe-alerts.ts:2341`, `observe-views.ts:2969`); the sale result does not.
+**Fix:** add `enablingTool: 'manage_livestock action=cool_tank'` (or `repair_cooler` once F1 lands).
 
-## F6 — LOW — All-or-nothing cooler service
+### F5 — LOW — undocumented quality-discount split
 
-`service_cooler` charges a flat 4,500¢ with no partial tier (`animal-care.ts:1790-1803`), so a cash-poor agent cannot act.
-**Fix:** add a bounded `partial` service fraction that installs `requiredCoolerCapacityCPerTick(ambientC) × fraction`.
+`milkGrade` (`dairy-operations.ts:432-455`) prices fat/protein/SCC only; heat loss is a separate dump + spoilage multiplier at settlement. Docs that equate "quality discount" with one grade label mislead the agent. No runtime defect.
+**Fix:** document the split in `lat.md/livestock.md#Dairy and processing`, or fold temperature into `milkComponentPricing` with one authority.
+
+## Previously reported, now fixed
+
+| Prior finding | Current status | Evidence |
+|---|---|---|
+| WARM_TANK alert dead code (`dumpShare: 0`) — HIGH | **RESOLVED.** `observe-alerts.ts:1317-1326` passes graded `tankDumpShare(...)`; `dairy-operations.ts:385-393` raises WARM_TANK for warm non-failed tanks. | `source-verified` |
+| No published cold-chain profit counterfactual — MEDIUM | **RESOLVED.** Lens `heat-milk-cold-chain-farmer` declared at `lifecycle-drivers-environmental.ts:823` and published in `docs/reference/scripted-year-baseline.json`. | `committed-artifact` + `source-verified` |
+| Dairy alerts lacked next-step tool | **PARTIALLY RESOLVED.** `salesAlertEnablingTool` maps `dairy:` → `manage_livestock` (`observe-alerts.ts:2341`); the sale-result gap remains as F4. | `source-verified` |
 
 ## Working mechanics (no fix needed)
 
-Ambient wiring `runWx.tMaxC → dairyTankTick.ambientC` (`livestock.ts:381`, `livestock-tick.ts:1185`); graded `tankDumpShare` and real milk removal (`livestock-tick-helpers.ts:516,533`); priced dump ledger (`livestock-tick.ts:568`); `service_cooler`/`cool_tank`/`bind_tank` mutations with enabling tools (`animal-care.ts:1714-1830`); observation fields `tankTempC`, `coolerWorking`, `coolerCapacityCPerTick`, `dumpShare` (`observe-views.ts:2183-2216`); generated schema keys expose `action`/`machineId` via `input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` (`:655-697`).
+Ambient wiring `runWx.tMaxC → dairyTankTick.ambientC` (`livestock.ts:370,499`; `livestock-tick.ts:1179-1189`); graded `tankDumpShare` and real milk removal (`livestock-tick-helpers.ts:516,533`); priced dump ledger (`livestock-tick.ts:549-568`); `bind_tank`/`cool_tank`/`service_cooler` mutations with enabling tools (`animal-care.ts:1711-1823`); observation fields `tankTempC`, `coolerWorking`, `coolerCapacityCPerTick`, graded `dumpShare` (`observe-views.ts:2228-2244`); generated schema keys for dairy args (`input-schema-fallbacks.ts#fallbackArgKeysFor:881-896`); settled cash loss through `sellLivestockProduct` (`registry-livestock-sales.ts:986-1026`).

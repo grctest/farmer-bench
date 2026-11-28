@@ -1,23 +1,27 @@
 # Stage 06 — Interaction with the enterprise it serves
 
-**Verdict: Partial — drainage derate 0.75 live on tiled fields only (LANE-03).**
+Search for a live consumer of this asset's condition rather than assuming the drainage interaction exists. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Live condition consumer | `infrastructure-service.ts#drainageAssetServiceFactor:197-210` → `applyInfrastructureServiceDerates:219-235` → `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-196` | Failed lane derates drainage to `INFRASTRUCTURE_SERVICE_DERATES.lane = 0.75` (`infrastructure-service.ts:152`) | S |
-| `structureProvidesService` only barn/shed | `infrastructure-assets.ts:684-688`, callers `housing.ts:185`, `machinery-logistics.ts:1109` | No lane consumer here | S |
-| `failedStorageSpoilageFactor` only bin/silo | `infrastructure-assets.ts:700-719` | No lane consumer | S |
-| Notice-only? | No — persisted `assetServiceFactor` changes drainage mm/day | Real service state | S |
-| Machinery interaction | Failed lane blocks field work via scheduler (`scheduler/index.ts` four sites), which is the real machinery blocker | Live | S |
+| Structure service | `structureProvidesService:684-688` reads condition, but live consumers are barn/shed | source-verified | not this kind |
+| Spoilage | `failedStorageSpoilageFactor:700-719` only for `grain_bin`/`silo` | source-verified | not this kind |
+| Service derate | `INFRASTRUCTURE_SERVICE_DERATES[kind] = 0.75` at infrastructure-service.ts:150-153 | source-verified | published |
+| Persistence seam | `applyInfrastructureServiceDerates:219-235` writes only `field.drainage.assetServiceFactor` and skips fields with no `drainage` | source-verified | gap |
+| General seam | no `field.infrastructureServiceFactor` producer/consumer found | source-verified | absent |
 
-## Complete trace
+## End-to-end trace
 
-- **Handler / mutation**: every asset mutation reapplies service derates.
-- **Night caller**: `agronomy-field-weather.ts` reads drainage daily.
-- **Observation / alert**: `get_drainage_status.infrastructureServiceFactor` (`infrastructure.ts:864`), status `serviceFactor`.
-- **Finding LANE-03**: fields without `field.drainage` are skipped (`infrastructure-service.ts:224-226`), so a failed lane on an untiled field has no persisted service effect beyond the work gate. Fix: general `field.infrastructureServiceFactor` or require tiled field.
-- **Positive regression**: failed lane on tiled field → 75% drainage coefficient; repair restores 100%.
-- **Negative regression**: other fields unchanged.
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: `get_drainage_status` / `get_infrastructure_status`
+- **Reachable**: derate applies only where a drainage seam exists
+- **Executed**: `drainageAssetServiceFactor:197-210` multiplies live factors
+- **Effective**: a tiled field's coefficient changes; an untiled field has no persisted consequence
+- **Observable**: derate visible in drainage status
+- **Settled / durable**: factor persisted on `field.drainage`
+- **Repeatable**: repair restores factor 1
+
+## Verdict
+
+Partially functional — consequence exists only on tiled fields. Finding: LANE-03 (Medium, open).

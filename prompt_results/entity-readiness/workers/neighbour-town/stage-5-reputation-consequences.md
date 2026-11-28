@@ -1,27 +1,24 @@
 # Stage 5 — Reputation consequences
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `recordCommunityReputation` writes `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
-| `mirrorNeighbourStanding` dual write | `src/farmbench/tools/registry/community.ts:102-114` | source-verified |
-| `neighbourReputationKey` | `src/farmbench/engine/community.ts:630-633` | source-verified |
-| `reputationReport` sorted keys | `src/farmbench/engine/reputation.ts:350-380` | source-verified |
+| `recordCommunityReputation` ⇒ `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
+| `mirrorNeighbourStanding` writes both stores | `src/farmbench/tools/registry/community.ts:255-266` | source-verified |
+| Donation/ complaints move standing | `community.ts:1297-1305,516-533` | source-verified |
 
 ## Complete trace
 
-- Writers resolve the key through the helper, not a caller string.
-- Later `get_reputation`/`get_community` reads the updated standing from state.
-- The reputation graph is sorted, bounded and persisted with the state snapshot.
+- Donations and complaints mirror neighbour standing into reputation; later trades read persisted standing.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The correct `neighbour:<id>` key is recorded and read back.
-- No caller-forged key path found in live neighbour tools.
+- Right key recorded — yes. Later interaction reads update — yes.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- None beyond `findings-and-fixes.md`.

@@ -1,30 +1,29 @@
 # Stage 4 — Operating hours, slots and capacity
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `ELEVATOR_OPERATING_HOURS_PER_DAY=10` | `src/farmbench/engine/elevator.ts:43` | source-verified |
-| `ELEVATOR_HANDLING_CENTS_PER_BU=3` | `src/farmbench/engine/elevator.ts:53` | source-verified |
-| `OUT_OF_HOURS` from catalog deliverySlots | `src/farmbench/tools/registry/logistics.ts:241-260,628-636,1195-1206` | source-verified |
-| `buyerDispositionForMoisture` alias | `src/farmbench/engine/elevator.ts:487` | source-verified |
-| Slot report | `src/farmbench/tools/registry/foundation.ts:729-748` | source-verified |
+| `ELEVATOR_OPERATING_HOURS_PER_DAY = 10` | `src/farmbench/engine/elevator.ts:43` | source-verified |
+| Hours feed queue/throughput | `src/farmbench/engine/elevator.ts:149-174,529-585` | source-verified |
+| Live admission uses catalog `deliverySlots` | `src/farmbench/tools/registry/logistics.ts:625-636,1195-1206`; `markets.json:25` | source-verified |
+| `get_elevator_slots` finite slots | `src/farmbench/engine/competitor-arena.ts:104-137` | source-verified |
+| `buyerDispositionForMoisture` gates wet grain | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
 
 ## Complete trace
 
-- Hours feed queue throughput/cost; live admission uses `deliveryWithinHours(clock.phase, deliverySlots)` with `OUT_OF_HOURS`.
-- Handling fee is posted on haul completion (`crop-haul.ts:157`) and published in `observe-views.ts:1226`, not inside `settle_elevator`.
-- Moisture gate enforced in `settle_elevator` via `assertLotSaleable` and in co-op delivery via severe-moisture check.
+- Slot report publishes capacity/booked/available; `farmBookedUnits` preserved across refresh (`competitor-arena.ts:130-133`).
+- `OUT_OF_HOURS` rejection uses `deliverySlotsForDest`, not the 10-hour constant — EL-03.
+- Moisture gate and grading produce real rejections/haircuts downstream.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The 10-hour constant is not itself the admission gate (EL-03).
-- Slot cannot be double-booked by the same farm day (`SLOT_FULL`); NPC booked units are aggregate (EL-02).
-- Out-of-hours delivery is rejected with a specific recoverable code before state mutation.
+- Finite slots — yes. Double-book/caller-forged slot — guarded. Out-of-hours rejection specific and recoverable — yes (via `deliverySlots`).
+- "Operating hours" as the gate — drift (EL-03).
 
 ## Findings raised here
 
-- EL-02 (Medium)
-- EL-03 (Low)
+- EL-02 (Medium), EL-03 (Low).

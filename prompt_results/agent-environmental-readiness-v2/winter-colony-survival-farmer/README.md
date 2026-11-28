@@ -1,33 +1,32 @@
-# Winter-colony-survival farmer — agentic-readiness audit
+# Winter-colony-survival farmer — agentic-readiness audit (re-run vs current source)
 
-**Verdict: Ready on mechanics; profitability unproven.** Winter loss, feed-shortfall starvation, queen failure/requeening, Varroa carryover and spring build are all live in current source and reach colony counts, honey flow and contract settlement. The calibrated `apiaryWinterSurvivors` helper itself only feeds the loss notice (actual removals come from per-colony `winterLossFraction` rolls), and one queen-failure checkpoint fires on day 1 before the agent can orient.
+**Verdict: Mostly ready, with proof/observability gaps.** Calibrated winter loss, day-60/autumn ration deficits, feed-tick starvation, queen failure/requeening, seasonal Varroa carryover and spring survivor propagation are all live and calibrated. Remaining gaps: no published fixed-seed overwintering counterfactual, `apiaryWinterSurvivors` is advisory rather than the settlement authority, a day-1 queen-failure checkpoint preempts orientation, and feed reserves are absent from `get_apiary_quality`.
 
-**Lens/persona.** Feed colonies, manage Varroa before winter, requeen queenless hives, plan spring splits around survivors. Honey-only apiary, seed 1, public tools, no live provider.
+**Lens/persona.** Winter loss, feed shortfalls and queen failure decide spring colony strength. Honey-only apiary, `--seed 1`, public tools, no live provider. Colony survival is the sole edge.
 
-## What works (source-verified)
+## Evidence legend
+- **[S] source-verified** — direct read of current `src/` and non-test `lat.md/`.
+- **[R] runtime-probed** — Node v26 type-stripping on current pure functions.
+- **[C] committed-artifact** — baseline JSON as committed.
 
-- `calibrated-livestock.ts#CALIBRATED_APIARY:296` pins winter loss 25–35 %; `#apiaryWinterSurvivors:326` and `#winterLossFraction:374` (base midpoint 0.30 + 0.2×feed deficit + 0.25×mites + 0.15 queenless, capped 0.9) are live. Runtime probe: survivors(10)=7; prepared loss 0.313, neglected (deficit+mites+queenless) 0.8.
-- `bees.ts#createApiarySystem:1370-1431` removes colonies at day-365 night from seeded Bernoulli rolls against `winterLossFraction`, persists `winterLossAppliedYearIndex`/`springSurvivors`, and emits `APIARY_WINTER_LOSS`.
-- Feed: `beeswinter-storage.ts#settleApiaryWinterAndStorage:14` assesses the accumulated deficit at day 365 and at the nectar-season start (day 60) (`:56-70`), and applies starvation health/population loss from `beeFeedTicksRemaining` (`operational-rule-helpers.ts:78`) once the ETA hits zero (`:72-88`). Catalog `winter_feed_target_kg=15`.
-- Queen: checkpoints days 1/120/240 with probability derived from `annual_queen_failure_probability=0.175` (`bees.ts:951-973`); requeening sets `requeenUntilTick = ticks + requeening_recovery_days*4` (`registry-livestock-bees-actions.ts:807-808`) and recovery is applied at `:1187-1201`.
-- Varroa: `varroaSeasonFactor` (`apiary-quality.ts:88`; probe day 190=1.0, day 15=0.082) drives mite growth at `bees.ts:1114-1118`, and mite load raises winter loss via `winterLossFraction`.
-- Spring: survivors feed `effectiveHives`/`rentedHivesForField` (`bees.ts:667,689`) and contract delivery.
+## What works ([S] unless noted)
+- `calibrated-livestock.ts#apiaryWinterSurvivors:326` + `CALIBRATED_APIARY:296` are wired to `bees.ts:1380/1427` (advisory expectation). [R] survivors(10)=7, survivors(100)=70 (30 % calibrated loss midpoint).
+- Day-365 night loss uses per-colony `winterLossFraction` rolls with `rationKg`, `feedDeficitKg`, `miteLevel`, `queenStatus` (`bees.ts:1381-1407`). `beeFeedTicksRemaining` (`operational-rule-helpers.ts:78`) drives starvation ticks (`bees.ts:1263-1321`, `:803-826`).
+- Queen failure/requeening live: `annual_queen_failure_probability=0.175`, `queenless_population_loss_per_week=0.075`, `requeening_recovery_days=25` in `apiary.json:24-26`; checkpoints and recovery at `bees.ts:940-975`.
+- Seasonal Varroa growth live: `daily_mite_growth × varroaSeasonFactor(day, tMaxC)` at `bees.ts:1115-1116`. [R] `varroaSeasonFactor(190)=1`, day 1 ≈0.08.
+- Spring survivors propagate into honey flow and pollination contracts (`bees.ts:1413-1417`, settlement at `:1455-1570`).
 
 ## What is broken or missing
-
-1. **High** — No published profitable fixed-seed overwintering season (`scripted-year-baseline.json:16-20`; no winter lens in `lifecycle-drivers-environmental.ts:13-19`).
-2. **Medium** — `apiaryWinterSurvivors` (`calibrated-livestock.ts:326`) is used only in the notice text (`bees.ts:1380,1427`); colony removals come from `winterLossFraction` + per-colony rolls. Fix: use the calibrated expectation as the settlement authority or rename the helper as advisory.
-3. **Medium** — The first queen-failure checkpoint is day 1 morning (`bees.ts:951`), before the agent has a single round to feed/treat/requeen. Fix: move it after the first observable alert.
-4. **Low** — `get_apiary_quality` omits `starvationTicks`, `syrupReserveKg` and `winterFeedDeficitKg` (present in `ApiaryObservation:948`). Fix: add them.
+1. **High** — No profitable fixed-seed overwintering season published: [C] seeds 1–3 `profitable:false`; [S] `ENVIRONMENTAL_LENSES:13-19` has no winter lens.
+2. **Medium** — `apiaryWinterSurvivors` is notice-only, not settlement authority: [S] used only at `bees.ts:1380,1427`; actual removals are per-colony `winterLossFraction` rolls (`:1382-1407`).
+3. **Medium** — Day-1 queen-failure checkpoint preempts orientation: [S] `queenCheckpointDays=[1,120,240]` at `bees.ts:951`; ≈6.2 % failure per checkpoint from 0.175 annual.
+4. **Low** — Feed reserve quantities absent from `get_apiary_quality`: [S] `foundation.ts:609-663` has ETA but not `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks` (present in `ApiaryObservation:948+`).
 
 ## Stage documents
-
 [1 Orientation](stage-1-orientation.md) · [2 Winter survival curve](stage-2-winter-survival-curve.md) · [3 Feed shortfall](stage-3-feed-shortfall.md) · [4 Queen failure](stage-4-queen-failure.md) · [5 Varroa carryover](stage-5-varroa-carryover.md) · [6 Spring build](stage-6-spring-build.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
 
 ## Key docs / symbols
-
-`lat.md/livestock.md#Apiary#Winter ration and honey storage`, `lat.md/nutrient-herd-detail.md`, `lat.md/community-welfare.md#Community standing`; `calibrated-livestock.ts#apiaryWinterSurvivors/#winterLossFraction`, `bees.ts#createApiarySystem`, `bees-winter-storage.ts#settleApiaryWinterAndStorage`, `operational-rule-helpers.ts#beeFeedTicksRemaining`, `apiary-quality.ts#varroaSeasonFactor`.
+`lat.md/livestock.md#Apiary`, `lat.md/nutrient-herd-detail.md`, `lat.md/community-welfare.md`; `calibrated-livestock.ts#apiaryWinterSurvivors`, `#CALIBRATED_APIARY`, `bees.ts#createApiarySystem`, `operational-rule-helpers.ts#beeFeedTicksRemaining`, `apiary-quality.ts#varroaSeasonFactor`, `apiary.json#colony`.
 
 ## Method / constraints
-
-Docs read first; all mechanics source-verified; pure-function probes via Node v26 type-stripping; no full season (Bun unavailable), no live provider, no files modified outside the assigned output folder.
+Design docs read first; every gap re-verified against current source. No live provider, no source/tests/config/`lat.md` modified, no golden artifacts touched.

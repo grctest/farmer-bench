@@ -1,39 +1,28 @@
 # Stage 7 — Repair and parts
 
-**Entity:** `grain_bin_hopper / grain_bin / silo` · **Verdict: Mostly functional**
+**Entity:** `grain_bin_hopper` / `grain_bin` / `silo` · **Verdict: Mostly functional** (GB-01)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `manage_storage` (`tools/registry/storage.ts:1506`, actions `prep_bin`/`enter_bin`/`dry_batch`/`aerate`/`move`), `store_grain` (`:1538`), `bin_entry`, `repair_structure` (`tools/registry/machinery-repair.ts:297`); keys in `input-schema-fallbacks.json#manage_storage` | source-verified |
-| Handler | `tools/registry/storage.ts#invoke` (`:1506-1529`) dispatches to `prepBin`, `enterBin`, `dryBatch`, `aerateStorage`, `moveStorageLot`; `tools/registry/machinery-repair.ts:297-395` structure branch | source-verified |
-| Engine mutation | `engine/storage-logistics.ts#storageCapacityAvailable` (`:371`), `#binPrepSpoilageMultiplier` (`:276`), `#advanceWetHoldingClocks` (`:405`), `#siloHeatingRisk` (`:603`), `#binMixingSpoilageShare` (`:776`), `#grainQualityDecayBu` (`:557`); `engine/infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`); `engine/drying.ts#binEntryAllowed` (`:1000`), `#mycotoxinRiskIndex` (`:751`); `engine/crop-quality.ts#grainGradeAfterStorageDays` (`:1862`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `repair_structure` (`machinery-repair.ts:297-395`) via `repairToolEntries:41` registered `tools/registry/machinery.ts:1640` | source-verified |
+| Handler / mutation | clears `stormDamagePct` only at full condition (`infrastructure-assets.ts:509`), posts cash once | source-verified |
+| Availability / recovery | failed bin/silo reaches repair; second claim fails safely | source-verified |
+| Observation / ledger | `observe-alerts.ts`; `ledger.ts:141` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| repair_structure provider-visible | `machinery.ts:1628`; `machinery-repair.ts:297-395` | source-verified | Exposed | PASS |
-| Clears damage only at full | `machinery-repair.ts:506-518` proportional reduction | source-verified | Effective | PASS |
-| Repeat claim guard | `machinery-repair.ts:60-71` | source-verified | Settled | PASS |
+| Reachable repair with matching schema | `repairToolEntries:41`; `registry.ts:578,736` | source-verified | Exposed | PASS |
+| Restores condition, clears damage only at full | `infrastructure-assets.ts:509` | source-verified | Effective | PASS |
+| Partial repairs proportional | repair handler condition gain | source-verified | Effective | PASS |
+| Cash/interpreter hours posted once | `postLedgerEntry` | source-verified | Settled | PASS |
+| Cited slice is a separate registration | `machinery-repair.ts:561` filter alias | source-verified | Exposed | FAIL (GB-01) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (GB-01).
+**Gates:** Exposed PARTIAL · other gates PASS.
 
-## Findings
+**Findings:** GB-01 (Low).
 
-- **GB-01 (Low)** — `repairStructureToolEntries` is a filter alias, not the live repair registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

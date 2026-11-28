@@ -1,29 +1,49 @@
-# Stage 1 — Identity distinct from oilseed sunflower (sunflower_flowers)
+# Stage 1 — Identity, catalog and discovery — distinct from oilseed
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify distinct CROP_IDS row and absence of oilseed aliases.
 
-Verify id distinct from oilseed sunflower and absence of grain aliases.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | catalog/crops.ts#loadCropCatalog / #assertFlowerCropContract |
+| Engine mutation | Catalog read only |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | CROP_IDS schemas.ts:60; FLOWER_CROP_IDS :68 |
+| Observation / alert | get_crop_guide publishes distinct row |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | sunflower_flowers.json:1-61; seed-populations.ts:89-98; flower-contract.ts:25 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Distinct row | source-verified | schemas.ts:60,68; catalog/data/crops/sunflower_flowers.json:2-61 | loadCropCatalog / findCropDefinition | bunch/ac, bunch price, fs25_boosted, ornamental |
-| No bushel alias | source-verified | seed-populations.ts#SEED_BUSHEL_CROP:89-98 excludes it; grain-handling.json ornamental profile :316-337 | seedRateSeedsPerAcre / harvest paths | no test weight or oilseed programme |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | CROP_IDS includes sunflower_flowers | schemas.ts:60 | source-verified | PASS — prompt premise historical |
+| 2 | Bunch unit and 900¢/bunch | sunflower_flowers.json:40-47 | source-verified | PASS |
+| 3 | No SEED_BUSHEL_CROP alias | seed-populations.ts:89-98 | source-verified | PASS |
+| 4 | Name/cuts differ from prompt | sunflower_flowers.json:3,7 | source-verified | GAP — OS-02 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-OS-01 stale premise; OS-02 missing Sclerotinia host entry. No alias into oilseed grain logic found.
+- **OS-02 (Low, open)** — Source name/cut count differ from the prompt identity
+
+## Stage verdict
+
+Stage 1 verdict: distinct identity is fully live; no oilseed alias.

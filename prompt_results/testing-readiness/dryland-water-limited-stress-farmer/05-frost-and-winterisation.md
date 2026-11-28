@@ -1,18 +1,24 @@
-# 05 — Frost gates and winterisation
+# 05 — Frost protection and winterisation
 
-**Result: HELD (source-verified only). Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/land-water.md#Irrigation hazards and frost`. **Source:** `engine/water-rights.ts:677` (`winterisationStatus`), `:709` (`burstPipeOutcome`), `:902` (`frostPlantingGate`), `:1007-1019` (`frostProtectionOutcome`), `:1466` (winterisation in observation). Evidence `S`,`R`.
 
-## Design intent
+## Runtime probe (`R`)
 
-`lat.md/land-water.md#Irrigation hazards and frost`: frost planting override, bounded protection, winterisation deadline, burst-pipe charge.
+```
+frostProtectionOutcome({forecastMinC:-2, protectedCrop:true}) -> survivalFactor 0.85, cost 18000
+frostProtectionOutcome({forecastMinC: 3, protectedCrop:true}) -> survivalFactor 0.70, cost 18000
+frostProtectionOutcome({protectedCrop:false})                -> survivalFactor 1, cost 0
+```
 
-## Observed implementation
+## Attempts
 
-- `src/farmbench/engine/water-rights.ts:902-925` — `frostPlantingGate` applies only to `FROST_TENDER_CROPS`, requires an explicit `override` when forecast ≤ hardiness threshold, and exposes `failedStandRisk`/warnings.
-- `src/farmbench/engine/water-rights.ts:1007-1019` — `frostProtectionOutcome` returns `{survivalFactor: min(1, 0.5 + lift), costCents: FROST_PROTECTION_COST_CENTS}` where lift is 0.35 at ≤0 °C else 0.2. Benefit is bounded (≤0.85), cost is fixed.
-- `src/farmbench/engine/water-rights.ts:677,1466` — `winterisationStatus`; `:709` `burstPipeOutcome`.
-- `src/farmbench/engine/water-operations.ts:322-345` — Evening frost arm resolves at Night against actual weather and preserves an existing guard.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| `frostPlantingGate` override | gated by forecast, state-derived | guarded |
+| Frost protection outcome cap | `Math.min(1, 0.5 + lift)` = 0.85 worst case | guarded (bounded) |
+| Winterisation deadline | `winterisationStatus` published in observation (`:1466`) | guarded |
+| Burst pipe charge / block | `burstPipeOutcome` + `enablingTool:'repair_burst_pipe'` (`:790,806`) | guarded |
 
-## Assessment
+## Gap
 
-Override, bounded outcome, winterisation status and Night resolution are all present. No runtime probe of an Evening arm → Night outcome was executed.
+The 0.85 cap is not published in the tool response (`manage_water_ops` frost-arm) nor in `lat.md/land-water.md`, so an agent may treat frost protection as full insurance. See F-2.

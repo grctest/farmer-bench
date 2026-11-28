@@ -1,26 +1,26 @@
-# Broiler — individual-entity audit index
+# Broiler (`broiler`) — audit index
 
-Entity: `broiler` ("Broiler"). Persona: AI agent running a fixed-seed 365-day season with one broiler batch.
+**Verdict: Partially functional.** The batch is simulated end to end: catalog placement (300–2,500), brooder/pen and housing caps, starter/grower/finisher rations with a 7-day switch penalty, heat intake, health/withdrawal, the shared 21-day hatchery seam, a 63-day grow-out to 3.5 kg, species chores, live/processing sale with state-derived grade, and manure settlement. Gaps: `live_sale_only` is only an advisory observation concept with no seeded no-daily-cash proof, natural HPAI is absent, the planning-doc phase boundaries (0–14/14–28/28–63) conflict with the engine's 21/42 cut-offs, no dedicated broiler care ids exist beyond species chores, the cull class reuses layer thresholds, and water restriction has no hard tool gate.
 
-- Verdict: **Partially functional** (technical support present; economic viability not established by a source-only audit).
-- Evidence: source-verified direct reads; pure-helper `bun -e` probes only; **no dispatcher probe executed** (no operator authorization). Evidence classes: source-verified, runtime-probed (pure helper), not re-probed.
-- Docs read: all non-test `lat.md/*.md` (esp. `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `catalog*.md`, `weather.md`, `scheduler.md`, `tool-*.md`, implementation map files), root `README.md`, `CHANGELOG.md`.
+**Technical support:** partial. **Economic viability:** not established (no dispatcher probe; one seed insufficient).
 
-## Stages
+Evidence: **source-verified** throughout. Dispatcher runtime **not re-probed** (no explicit authorization); historical committed artifacts are not current proof.
 
-| # | Stage | Doc | Summary |
+## Stage map
+
+| # | Stage | Doc | State |
 |---|---|---|---|
-| 1 | Identity/acquisition | [stage-01](stage-01-identity-catalog-acquisition.md) | 300–2,500 enforced at buy; 400¢/head; distinct from layer. |
-| 2 | Housing/siting | [stage-02](stage-02-housing-siting.md) | Brooder/pen caps live; no egg premium for broilers. |
-| 3 | Ration/nutrition | [stage-03](stage-03-ration-nutrition.md) | Engine phases 21/42 d authoritative; planning doc 14/28 stale. |
-| 4 | Weather/thermal | [stage-04](stage-04-weather-thermal.md) | Heat intake live; thermal effect reaches gain. |
-| 5 | Health/biosecurity | [stage-05](stage-05-health-biosecurity.md) | Withdrawal/depopulation live; HPAI operator-ordered. |
-| 6 | Lifecycle timing | [stage-06](stage-06-breeding-lifecycle-timing.md) | 21-day hatchery seam shared; 3.5 kg @ 63 d verified. |
-| 7 | Daily chores | [stage-07](stage-07-daily-management-chores.md) | Care/routine tasks capacity-bound. |
-| 8 | Products/grading | [stage-08](stage-08-products-quality-grading.md) | `live_sale_only` value at sale, no daily accrual. |
-| 9 | Sale/price | [stage-09](stage-09-sale-price-by-quality.md) | 130¢/lb at graded sale; gate from state. |
-| 10 | Manure | [stage-10](stage-10-byproducts-manure.md) | 0.03 kg/head/day via tick. |
-| 11 | Death/disposal | [stage-11](stage-11-death-disposal-disease-failure.md) | Mortality/HPAI removal and once-only indemnity. |
-| 12 | Profit/invariants | [stage-12](stage-12-profit-invariants-repeatability.md) | Settlement primitives live; no 365-day probe. |
+| 1 | Identity, catalog, acquisition | `stage-01-identity-catalog-acquisition.md` | works |
+| 2 | Housing and siting | `stage-02-housing-siting.md` | works |
+| 3 | Ration and nutrition | `stage-03-ration-nutrition.md` | partial (doc drift) |
+| 4 | Weather and thermal | `stage-04-weather-thermal.md` | works |
+| 5 | Health and biosecurity | `stage-05-health-biosecurity.md` | partial |
+| 6 | Breeding and lifecycle timing | `stage-06-breeding-lifecycle-timing.md` | works |
+| 7 | Daily chores | `stage-07-daily-management-chores.md` | partial |
+| 8 | Products and grading | `stage-08-products-quality-grading.md` | partial |
+| 9 | Sale and price | `stage-09-sale-price-by-quality.md` | works |
+| 10 | Byproducts and manure | `stage-10-byproducts-manure.md` | works |
+| 11 | Death and disease | `stage-11-death-disposal-disease-failure.md` | partial |
+| 12 | Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | works (source) |
 
-- [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+Findings: `findings-and-fixes.md`; method/limits: `verification.md`.

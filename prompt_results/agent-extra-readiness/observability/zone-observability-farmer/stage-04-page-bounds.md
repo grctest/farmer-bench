@@ -1,9 +1,21 @@
 # Stage 4 — Page bounds
 
-**Claim under test:** confirm `OBS_PAGE_MAX` caps page size and `paginate` validates limit and cursor.
+**Lens audit stage** of the zone-observability-farmer operational loop. Verdict: PASS — cursor math and cap enforcement are correct..
 
-**Source-verified.** `src/farmbench/engine/zone-observability.ts#OBS_PAGE_MAX = 25` (line 14). `#paginate` (lines 37–58) normalises a non-safe/negative cursor to 0 (line 42) and clamps a non-safe/non-positive limit to 25, otherwise `Math.min(limit, OBS_PAGE_MAX)` (lines 43–46), slices `[cursor, cursor+limit)`, and computes `nextCursor` only when more rows remain (lines 47–51). `#pagingError` (lines 61–78) returns `VALIDATION_ERROR` for a bad cursor or non-positive limit and `BATCH_TOO_LARGE` when `limit > 25`. `#PageResult` (lines 28–33) publishes `rows`, `total`, `nextCursor`, `limit`.
+## What works
+- `src/farmbench/engine/zone-observability.ts#OBS_PAGE_MAX = 25` (15).
+- `paginate` (38–59) clamps non-positive/unsafe limits to 25, caps larger limits to 25, computes `nextCursor = safeCursor + sliced.length` and returns `null` at the end.
+- `pagingError` (62–79) rejects negative/non-integer cursors and returns `BATCH_TOO_LARGE` above the cap.
 
-**Runtime-probed.** `--seed 1` direct call: `paginate(rows60, 0, 10)` returned 10 rows, `total: 60`, `nextCursor: 10`, `limit: 10`. `pagingError(0, 99)` returned `'BATCH_TOO_LARGE'`. `OBS_PAGE_MAX` read as 25.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — bounds and validation source-verified and probed.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/zone-observability.ts#paginate`, `#pagingError`, `#OBS_PAGE_MAX`.
+- runtime-probed: paged tools returned `nextCursor` and `total` as designed.
+
+## Stage verdict
+PASS — cursor math and cap enforcement are correct.

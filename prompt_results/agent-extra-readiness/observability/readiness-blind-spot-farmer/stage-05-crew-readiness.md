@@ -1,11 +1,21 @@
 # Stage 5 — Crew readiness
 
-**Claim under test:** does crew readiness mirror the herd detail, or is it only a coarse summary?
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: PARTIAL — capability detail rich, due day/tool absent..
 
-**Source-verified.** Crew readiness is actually *more* detailed than herd readiness: `src/farmbench/engine/observe.ts#CrewReadinessObservation` (lines 1005–1092) publishes `role`, `skill`, `fatigue`, `certifications`, `certAttempts`/`nextAttemptDay`, `qualifiedOperations`, `stockChoresQualified`, `dutyCount`, `overdueDutyIds`, `standingDuties[{id,task,intervalDays}]`, `dutyStatus`, `blockedHauls[].enablingTool`, `spanUsed`/`spanLimit` and `taskReviewScore`. The producer is `src/farmbench/engine/observe-views.ts#buildObservationContext` lines 2440–2616, which derives overdue duties from `standingDutiesFor(state)` using an absolute-day comparison (`nowAbsolute - lastDone >= intervalDays`, lines 2469–2477) and caps the published list at 8 entries (line 2576).
+## What works
+- `CrewReadinessObservation` (observe.ts 1023–1110) publishes skill, fatigue, certifications, `qualifiedOperations`, `overdueDutyIds`, `standingDuties` and `blockedHauls` (with `enablingTool: activate_work_order`).
+- Producer `observe-views.ts#buildObservationContext` (2489–2665) computes overdue duties from `lastDoneYearIndex*365 + lastDoneDay + intervalDays`.
 
-The gap is the same as for herds: an overdue duty is identified by **id**, not by a concrete due day nor the tool that discharges it (`assign_task`/`perform_chore` are absent from the slice). `lat.md/tools.md#Observations` promises "each employed hand's role, skill, fatigue and certifications alongside per-herd care-due reasons" — that promise is met for the listed fields, but the narrower lens demands the exact chore/day/tool.
+## What is broken / missing for an AI agent
+- `standingDuties` contains only `{id, task, intervalDays}` — no `dueDay`, no enabling tool.
+- `overdueDutyIds` is a coarse id list; the exact due day is computed then discarded.
 
-**Runtime-probed.** On the `--seed 1` canonical opening, `readiness.crew.length === 0` because `state.labour.workers` is empty (no hired hands at opening). The crew schema was checked statically; a staffed mid-year state was not probed.
+## How to fix
+- Add `dueDay` to each standing duty (the absolute-day formula already exists at 2518–2526) and attach the chore tool from `TASK_KIND_SPECS` in `engine/task-assignments.ts`.
 
-**Verdict:** PASS on field richness, FAIL on exact due day / enabling tool. Finding F3.
+## Evidence
+- source-verified: `engine/observe.ts#CrewReadinessObservation`, `engine/observe-views.ts#buildObservationContext` (2489–2665).
+- runtime-probed: `--seed 1` opening `readiness.crew = []` (no employed hands), so the crew gap is source-verified only.
+
+## Stage verdict
+PARTIAL — capability detail rich, due day/tool absent.

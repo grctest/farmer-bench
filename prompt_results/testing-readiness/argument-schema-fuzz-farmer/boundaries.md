@@ -1,10 +1,17 @@
 # Boundaries
 
-Shape, size, phase and round-limit guards reject extreme inputs without crashing the session.
+Checks invalid enums/numbers/array sizes are rejected without throwing or half-applying.
 
-- **S** `src/farmbench/runner/tool-validation.ts#validateToolArgs` adds `dry_run` support checks and compiles schemas with a shared Ajv instance; `src/farmbench/runner/dispatcher.ts#invokeToolCore` checks JSON-serialisability and `MAX_ARGS_BYTES` (64 KiB) and rejects `undefined` values before idempotency hashing; 3-strike `LIMIT_REACHED` sets `lockedUntilPhase`.
-- **R** wrong types are rejected with structured issues: `manage_consultation {action:123}` → issues `/action must be string`, missing `verb`, anyOf mismatch; `record_ancillary_income {amountCents:'not-a-number'}` → `/amountCents must be number`. Both returned `status:'rejected'` without reaching a handler, so no half-applied mutation occurred.
-- **R** a 3,000-element `zones` array on `get_observation` was accepted (read-only tool, no crash); a 70-KB payload limit probe was not re-run in this pass. No session crash observed.
-- **S** `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase` and `toolStatusForCode` gate phase/availability; `PHASE_NOT_ALLOWED` on `sell_spot` in the wrong phase included an `enablingTool` in data (**R**).
+## Documented intent
+- `lat.md/error-model.md#Boundaries`, `lat.md/runner-internals.md#Guards`: 64 KiB argument bound, 3-strike locks, transactional rollback.
 
-Verdict: boundaries are robust for typed/known fields; unknown-key acceptance on generated tools is the boundary gap (FS-1).
+## Current source / runtime
+- `validateToolArgs` compiles schemas with shared Ajv and returns structured issues; `hasValidArgShape` rejects non-object args. `[source-verified]` (`runner/tool-validation.ts`).
+- `[runtime-probed]` oversized `crop` array (3,000 elements) was accepted for `get_observation` because that key's schema is `{}` (see FS-1′); no crash occurred. Wrong-typed declared keys with typed schemas (e.g. `fieldId`) are rejected. `[runtime-probed]`
+- Dispatcher batch rollback and round-budget locks are intact. `[source-verified]`.
+
+## Finding
+- FS-1′ covers the oversized/wrong-type acceptance; no session crash or half-applied mutation reproduced. `[runtime-probed]`.
+
+## Verdict
+Crash/rollback safety: **pass**. Type bounds on untyped keys: **gap** (FS-1′).

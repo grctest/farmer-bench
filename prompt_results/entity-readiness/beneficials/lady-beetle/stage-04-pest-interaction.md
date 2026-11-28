@@ -1,27 +1,24 @@
-# Stage 04: Pest interaction
+# Stage 4 — Pest interaction (`lady_beetle`)
 
-Entity: `lady_beetle` (Lady beetle). Verify a live release against `soybean_aphid` reduces pressure and improves harvested quality, with a second field as control.
-
-Overall verdict: **Partially functional** (technical support partial; economics not verifiable). Runtime probes: **none executed**; all claims below are source-verified.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Target pest published | source-verified | `pests.ts:113` `soybean_aphid` profile, `beneficials.ts#beneficialTargetsCrop` | PASS — crop gate uses published pest guilds |
-| Suppression applied to quality | source-verified | `agronomy.ts#fieldPestQuality` line 588 `withBeneficials` | PASS — `1 - (1-quality)*factor` |
-| Control field | source-verified | `beneficialSuppression` returns 1 with no release | PASS structurally (no runtime probe) |
-| Harvest settlement consumes it | source-verified | `agronomy.ts:1166` | PASS |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| live release reduces fieldPestQuality via suppression | agronomy.ts#fieldPestQuality | source-verified | pass |
+| second field with no release is the control | field-scoped beneficials | source-verified | pass |
+| no runtime harvest probe | n/a | not re-probed | not re-probed |
 
 ## Complete trace
 
-- **Public tool/action/schema:** `release_beneficials`, domain `field_work`, phase `M/A/E`, registered once in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` at order 24.6. The entry has no `inputSchema`, so `registry.ts#exportToolSchemas` publishes an empty closed object (B-F01).
-- **Reachability:** `availableToolsForState` applies phase/domain predicates; the field id and beneficial id are validated in the handler, not by a caller-forged price.
-- **Handler & mutation:** `beneficials.ts#releaseBeneficials` gates crop compatibility, active cap, inventory and cash, then posts `crop_protection`/`cash` once and appends a dated release to `field.beneficials`, consuming one matching `beneficial:lady_beetle` lot.
-- **Settlement chain:** `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` → `beneficialSuppression` → `fieldPestQuality` (`agronomy.ts:1166`).
-- **Observation:** `activeBeneficialReleaseView` via `observe-alerts.ts:2073` and the `beneficialReleases` field in `observe.ts#buildObservation`.
-- **Invariants:** `assertStateInvariants` / field-state validation; no runtime re-check performed.
+- **Effect:** a live release against soybean_aphid multiplies pest damage by 0.65 via `fieldPestQuality`, improving the quality term that harvest settlement consumes. [source-verified]
+- **Control:** a second field with no release has factor 1; comparison is structural (no runtime run probed). [source-verified]
+- **Target gate:** `beneficialTargetsCrop` refuses a release whose target guild is not published for the crop before any ledger write. [source-verified]
 
-## Conclusion
+## Evidence accounting
 
-Pest interaction is source-verified to the settlement path; no paired-field runtime probe was executed.
+- Source-verified: direct reads of current `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `tools/registry/field-work.ts`, `tick.ts`, `state/invariants.ts` and `lat.md/precision-agronomy.md`.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` biological-control remediation entry is dated context only.
+- Historical: stale "suppression is read-only / live path dead" claim retained in `verification.md` as resolved.

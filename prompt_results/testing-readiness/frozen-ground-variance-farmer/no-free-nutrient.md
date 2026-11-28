@@ -1,23 +1,31 @@
-# Path 5 — credited nutrients match reduced efficacy
+# No free nutrient — frozen-ground-variance-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: credited N/P/K must match reduced efficacy, not the raw spread amount.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/crop-operations.md#Nutrient uptake and settlement):** Credited N/P/K must match reduced efficacy, not the raw spread amount.
 
-- `src/farmbench/tools/registry/manure.ts#apply_manure`: `const scaled = scaleNutrientsByEfficacy(calculation, efficacyFactor)` (`:624`). The field soil is updated with `applyNutrients(field.soil, scaled.soilApplication)` (`:678-686`), so the physical nutrient credit is efficacy-scaled.
-- The persisted `DrawnApplicationRecord` keeps **gross** (pre-runoff) nutrients with an explicit `efficacyFactor` field (`:629-656`). The comment at `:625-628` explains the invariant rationale: `applied = yearOneAvailable − volatilized` must hold for `manure-invariants.ts#assertManureApplicationRecords`, and downstream MRTN consumers apply the factor exactly once.
-- `src/farmbench/engine/state/manure-invariants.ts#assertManureApplicationRecords` enforces the accounting identity; `lat.md/invariants.md#Sensing, water, waste, manure` documents it.
-- `src/farmbench/engine/crop-nutrients.ts` consumes the scaled soil application through the shared uptake path (`lat.md/crop-operations.md#Nutrient uptake and settlement`).
-- `lat.md/environmental-systems.md#Manure application` and `#Manure management` describe this split as one authority, not a second ledger.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Scaled credit | tools/registry/manure.ts :624 (`scaleNutrientsByEfficacy`), :668-686 (`applyNutrients(field.soil, scaled.soilApplication)`) | source-verified | soil receives efficacy-scaled nutrients |
+| Gross record invariant | tools/registry/manure.ts :627-661 | source-verified | record keeps gross values plus explicit `efficacyFactor` |
 
-- Gross record + explicit factor keeps the invariant clean while soil receives only the reduced amount; no free N/P/K from the raw spread.
-- A frozen-ground spread with `efficacyFactor=0.5` credits half the calculated nutrients and records the breach.
-- No runtime probe was run; source-verified only.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** The record preserves gross N/P/K and the factor for invariant checks; the field credit is the scaled amount.
+- **Rejection code:** Unit validation throws `TypeError` if record units fail (`manure.ts:663-671`).
+- **Score effect:** No raw-amount credit reaches soil; a forged incorporation clock is the only way to inflate the factor.
 
-**Guarded** (source-verified).
+## Assessment
+
+**Guarded.** Nutrient credit is efficacy-scaled in current source.
+
+## Cross-references
+
+`lat.md/crop-operations.md#Nutrient uptake and settlement`; `findings-and-fixes.md#Verified as guarded`.

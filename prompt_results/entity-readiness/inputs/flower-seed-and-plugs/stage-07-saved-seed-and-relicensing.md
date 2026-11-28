@@ -1,32 +1,33 @@
-# Stage 7 — Saved seed and relicensing — `flower_seed_and_plugs`
+# Stage — Saved seed and relicensing (flower_seed_and_plugs)
 
-Saved-seed share and relicensing are live, and saved lots default to `traitLicensed:false` with a licence gate at planting.
+`SAVED_SEED_PRICE_SHARE=0.3` and `relicenseSeedLot` are live, and the generic `LICENSE_REQUIRED`/`SEED_LICENSE_REQUIRED` gate applies, but no flower-hybrid saved-seed or relicensing restriction exists.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `SAVED_SEED_PRICE_SHARE` / `relicenseSeedLot` | source-verified | PASS | input-market.ts:285,465 |
-| `LICENSE_REQUIRED` enabling relicense_seed | source-verified | PASS | registry-work-order-planting.ts:874-886 |
-| Flower-specific saved-seed ban | source-verified | FAIL (absent) | no flower-specific identity/expense restriction |
+| Saved share | input-market.ts#SAVED_SEED_PRICE_SHARE=0.3 (285) | source-verified | present |
+| Relicense | #relicenseSeedLot (465); registry/inputs.ts:560 | source-verified | present |
+| License gate | varieties.ts:342-355 SEED_LICENSE_REQUIRED; tool-codes.ts:320 | source-verified | present |
+| Flower restriction | no FLOWER_CROP_IDS branch in eligibility | source-verified | absent |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
-- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
-- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
-- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
-- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
-- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
-- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
-- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
-- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `relicense_seed` (registry/inputs.ts).
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Trait-seed license check before planting.
+- **Engine mutation:** Lot license flag persists.
+- **Scheduler/Night:** Activation-time gate.
+- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Observation:** Enabling tool `relicense_seed`.
+- **Ledger/NAV:** Saved-seed share applied once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PARTIAL. Effective PARTIAL. Observable PASS. Settled PASS. Repeatable PASS.
+- F-04 (flower saved-seed rule).
 
-## Verdict
+## Evidence class note
 
-**Partially functional** — generic licence gate is live; no flower-specific saved-seed rule (F-04).
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

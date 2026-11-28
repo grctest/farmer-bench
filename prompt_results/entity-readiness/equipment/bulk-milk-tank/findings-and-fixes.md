@@ -1,45 +1,40 @@
-# Findings and fixes — bulk milk tank (2000 L) (`bulk_tank`)
+# Findings and fixes — Bulk milk tank (2000 L) (`bulk_tank`)
 
-All findings are **source-verified** against current `src/farmbench/**` read during this audit. No runtime probe was authorized; no success claim is made. Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc/helper drift.
+Every active finding below was re-verified against current `src/farmbench/**` on 2026-11-28 and is labelled **source-verified**. No runtime probe was authorized; no success or failure claim is made about a dispatcher run. Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic/hidden state/material agent friction; Low = localized schema/document/helper drift.
 
-| ID | Severity | Finding |
-|---|---|---|
-| dairy-obs | Medium | Dairy-machine state is persisted but absent from `get_machinery_status` |
-| odom-drift | Low | Design doc says the 500 km odometer is realism-only; source runs it in every ruleset |
-| auction-fee | Low | The 7,500¢ fee is charged on a failed settlement, not when relisting |
+| ID | Severity | Finding | Evidence class |
+|---|---|---|---|
+| dairy-obs | Medium | Dairy-machine state is persisted but absent from `get_machinery_status` | source-verified |
+| auction-fee | Low | The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence) | source-verified |
+
+Counts: Critical 0 · High 0 · Medium 1 · Low 1 (2 active).
+
+## Resolved since the prior audit
+
+- **odom-drift — [NOW FIXED] Doc said the 500 km odometer was realism-only** (committed-artifact). The prior audit cited `lat.md/machinery-labor.md:15,60` as claiming `applyMachineOdometer` was `realism_v1`-only. Current `lat.md/machinery-labor.md:61` (updated 2026-11-28 00:39) states the opposite: `applyMachineOdometer` runs in `createMachinerySystem`'s unconditional Night pass in every ruleset, and the realism-only writer is `engine/machinery.ts#recordMachineDistanceKm` (`:1808-1818`). Source `machinery-system.ts:1501-1530` and `machinery.ts:1788-1801` confirm the doc. No longer an active finding: the documentation now matches the live unconditional odometer pass, so the 500 km service clock is honestly advertised in `standard` too.
 
 ## dairy-obs — Medium — Dairy-machine state is persisted but absent from `get_machinery_status`
 
-**Evidence.** `buy_machine` stamps `parlorStalls`, `milkCapacityL` and `milkUsedL` (`tools/registry/machinery.ts:1223-1228,1895-1900`); the collect handler persists `parlorSessionCows`, `linerHours` and `bulkTankUsedL` (`tools/livestock/registry-livestock.ts:1101,1452,1477`). The machinery status projection at `tools/registry/machinery.ts:760-855` exposes none of these; only herd-level `tankTempC` is observable (`engine/observe.ts:259-265`). An agent learns fill/session limits only by being rejected (`TANK_FULL`, `PARLOR_BUSY`).
+**Evidence (source-verified).** `buy_machine` stamps `parlorStalls`, `milkCapacityL`, `milkUsedL` (`tools/registry/machinery.ts:1235-1240,1907-1912`); the collect handler persists `parlorSessionCows`, `linerHours`, `bulkTankUsedL` (`tools/livestock/registry-livestock.ts:1101,1452,1477`). The machinery status map (`machinery.ts:755-867`) publishes none of them; only herd-level `tankTempC` is observable (`engine/observe.ts:269-275,519-525`). Fill/session limits are learned only by rejection (`TANK_FULL`, `PARLOR_BUSY`).
 
-**Impact.** Dairy-machine state is persisted but absent from `get_machinery_status`. This is a source-derived defect; its runtime magnitude was not probed.
+**Impact.** An agent cannot plan pickup cadence or stall scheduling from observations; the 2,000 L buffer and 6-stall cap are effectively hidden state until a gate fires.
 
-**Fix (exact symbols).** Publish `parlorStalls`, `parlorSessionCows`, `linerHours`, `vacuumKpa`, `milkCapacityL`, `milkUsedL` and `bulkTankUsedL` in the `get_machinery_status` machine map (`tools/registry/machinery.ts:828-855`) and in `buildObservation`.
+**Fix (exact symbols).** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` status map (`:855-867`) and `src/farmbench/engine/observe.ts#buildObservation`: publish `parlorStalls`, `parlorSessionCows`, `linerHours`, `vacuumKpa`, `milkCapacityL`, `milkUsedL` and `bulkTankUsedL` from persisted state only.
 
 **Positive regression.** A 1,500 L tank reports `milkUsedL:1500`, `milkCapacityL:2000`, headroom 500 L before the next collect.
 
 **Negative regression.** A tank that never received a collect reports `milkUsedL:0`; a forged fill label is ignored.
 
-## odom-drift — Low — Design doc says the 500 km odometer is realism-only; source runs it in every ruleset
+## auction-fee — Low — The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence)
 
-**Evidence.** `lat.md/machinery-labor.md:15,60` state `applyMachineOdometer` remains `realism_v1`-only. Source `engine/machinery-system.ts:518-522` calls `applyMachineOdometer` at every Night tick and `:1460-1485` has no ruleset gate, so `accumulateMachineOdometerKm` (`engine/machinery.ts:1788-1801`) stamps `odometerKm` under `standard` too.
+**Evidence (source-verified).** The eight prompts say `relist_machine_auction` charges 7,500¢. Source `tools/registry/machinery-auction.ts:221-270` posts `AUCTION_RELIST_COST_CENTS` in the `reserve_not_met` branch of `settle_machine_auction`; `relist_machine_auction` (`:369-465`) posts nothing and returns `relistFeeCents:0`. The tool descriptions at `:33`, `:119` and `:374` state this explicitly, as does current `lat.md/machinery-labor.md:61` (doc updated after the prior audit). The amount is still charged once per failed sale; only the action differs.
 
-**Impact.** Design doc says the 500 km odometer is realism-only; source runs it in every ruleset. This is a source-derived defect; its runtime magnitude was not probed.
+**Impact.** An agent following the prompt text cannot predict when the fee is debited; economics are unchanged and no money is minted. Documentation/wording drift, not a source defect.
 
-**Fix (exact symbols).** Update the two prose lines in `lat.md/machinery-labor.md` to match the live Night pass; no source change is needed because the wider accumulation is what makes the advertised 500 km clock reachable.
-
-**Positive regression.** A `standard` run with 50 field-work hours reports `odometerKm≈500` and `machineServiceOverdue` true.
-
-**Negative regression.** A zero-work season reports no odometer seam and no phantom service notice.
-
-## auction-fee — Low — The 7,500¢ fee is charged on a failed settlement, not when relisting
-
-**Evidence.** The prompt text says `relist_machine_auction` charges 7,500¢. Source `tools/registry/machinery-auction.ts:222-246` posts `AUCTION_RELIST_COST_CENTS` in the `reserve_not_met` branch of `settle_machine_auction`; `relist_machine_auction` (`:369+`) explicitly posts nothing, matching `lat.md/machinery-labor.md:60`. The economic amount is still charged once per failed sale, but at a different action.
-
-**Impact.** The 7,500¢ fee is charged on a failed settlement, not when relisting. This is a source-derived defect; its runtime magnitude was not probed.
-
-**Fix (exact symbols).** Keep the source behaviour and correct the prompt/design wording; if the prompt is authoritative, move the posting from `:222-246` to the relist handler and add a `feeAlreadyPaid` guard.
+**Fix (exact symbols).** Prefer correcting the prompt wording; if the prompt is authoritative, move the `AUCTION_RELIST_COST_CENTS` posting from `settle_machine_auction` (`machinery-auction.ts:221-270`) into `relist_machine_auction` (`:369-465`) and add a `feeAlreadyPaid` guard so the fee posts at most once.
 
 **Positive regression.** A reserve-failing auction debits exactly 7,500¢ once and a subsequent `relist_machine_auction` debits 0¢.
 
 **Negative regression.** A successful first auction posts no 7,500¢ charge at any point.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

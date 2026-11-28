@@ -1,17 +1,21 @@
-# Stage 1 — Orientation (ration and FCR farmer)
+# Stage 1 — Orientation — ration-and-FCR farmer
 
-**Stage verdict: Fully functional (technical).** Herd status, livestock inspect/reserves/growth and winter-ration reads are registered, state-derived and livestock-gated where applicable. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_herd_status` | read, paged | `foundationToolEntries` | `src/farmbench/tools/registry/foundation.ts` | Night herd tick | care-due reasons | source-verified |
-| `manage_livestock action=inspect\|reserves\|growth_curve` | action aliases | `livestockToolEntries` + depth layer `registry-livestock-depth.ts#manageLivestockDepth` | `reserveQualityReport`, `reserveCoverageDays`, `weightAtAgeKg` | — | next feeding/water hint | source-verified |
-| `get_winter_ration` | read | `fieldWorkToolEntries` `src/farmbench/tools/registry/field-work.ts` | thermal/feed/water cover from `thermalBandsForDay` `livestock-ration.ts` | — | enabling tool | source-verified |
+| `get_herd_status`, `manage_livestock action=inspect\|reserves\|growth_curve`, `get_winter_ration` | phase `*`/`M/A/E`, read actions | livestock + foundation registries | state-derived reserve, quality, weight and condition reads | none | ration/shortage readings name next feeding or water action | source-verified |
+
+## Complete trace
+
+All three read surfaces are single registered tools; reserve and shortage readings are state-derived and point at feeding or water actions. The only visible gap is that FCR itself is not projected (RF-04).
 
 ## Findings raised in this stage
 
-- None.
+- **RF-04 (Low) — no FCR readout.**

@@ -1,33 +1,39 @@
 # Verification — feedlot finishing farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
-- **committed-artifact** — non-test `lat.md/` docs (`livestock-systems#Nutrition and growth`, `#Genetics and breeding`, `#Movement, processing, and reportables`, `plan-prompts#Animal entities`, `community-welfare#Animal care`, `remediation-state#Agent-readiness v4 wave 1`) and root README/CHANGELOG.
-- **historical** — prior audit folders, not used as authority.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no test/check chain, CLI, dispatcher or live model.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `plan-prompts.md#Animal entities`, `livestock-systems.md#Nutrition and growth`, `#Genetics and breeding`, `#Movement, processing, and reportables`, `community-welfare.md#Animal care`, `remediation-state.md#Agent-readiness v4 wave 1`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-| Cited symbol | Current owner and line | Status |
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F103-01/02/03, resolved-status re-checks. |
+| committed-artifact | `lat.md` wave-1/wave-4 claims; CHANGELOG. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
+
+## Recorded persona parameters
+
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+
+## Direct source chain establishing F103-01
+
+1. `advanced-reproduction.ts#breedable:116-126` includes `'feedlot'` in the `'cow'` return branch.
+2. `registry-livestock-sales.ts#breedingSpeciesForHerd:1342-1357` also maps `'feedlot'` → `'cow'`.
+3. `livestock-breeding.ts#advanceHerdGestation` adds calves from a breeding record; breeding tools are registered and reachable.
+4. No `FEEDLOT_NOT_BREEDABLE` string exists in current source. Therefore a bought-in feeder herd has a live calving path. This is a source-level scope violation, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
 |---|---|---|
-| `buyLivestock` | `tools/livestock/registry-livestock-sales.ts:1403` | present, exposed as `buy_livestock` |
-| `FEEDLOT_PURCHASE_WEIGHT_KG` | `engine/livestock-growth.ts:45` | present, value `380` |
-| `feedConversionAtWeight` | `engine/livestock-growth.ts:194` | present |
-| `evaluateRation` | `engine/livestock-ration.ts:194` | present, live Night caller through `herdDiscipline` |
-| `rationSwitchPenalty` | `engine/livestock-ration.ts:380` | present, called at `livestock-husbandry.ts:372` |
-| `livestockSaleGate` | `engine/livestock-sale-gate.ts:274` | present, called by five sale outlets |
-
-No cited symbol was stale or absent. Additional checked symbols: `sellLivestockProduct` (`registry-livestock-sales.ts:356`), `dailyGainCeilingKg` (`livestock-growth.ts:180`), `breedable` (`advanced-reproduction.ts:116`), `herdBreedingSpecies` (`livestock-breeding.ts:340`), `breedingSpeciesForHerd` (`registry-livestock-sales.ts:1342`), `RATION_TRANSITION_DAYS = 7` (`livestock-ration.ts:374`).
-
-## Source-derived facts
-
-- Feedlot growth curve: 380 kg placement, 650 kg market, 1.5 kg/day peak, FCR 6; catalog purchase price 120000 cents/head.
-- `buyLivestock` ignores caller `ageDays`/`adult`/`bred`/`daysSinceBirth` and derives feedlot age from `WEAN_MIN_AGE_DAYS['feedlot']` and `ageFromWeightDays('feedlot', 380)`.
-- `herdDiscipline` (Night caller `livestock-tick.ts:722`) applies `rationOutput` to `gainMultiplier` but adds `rationSwitchPenalty`'s 0.6 only to `healthPenalty`; `gainMultiplier` reaches liveweight at `livestock-tick.ts:506`.
-- Both species mappers return `'cow'` for `feedlot`, so breeding tools accept finishers; `advanceHerdGestation` calve path is live at Night.
-- `feedLot.phase` is written from `stringArg(input, 'phase')` at `registry-livestock.ts:534` and graded at `livestock-husbandry.ts:356`.
+| Feedlot calving branch | **Open as F103-01** | mapper/source comparison (source-verified). |
+| Switch penalty health-only | **Open as F103-02** | `herdDiscipline:372-378` (source-verified). |
+| Caller phase label | **Open as F103-03** | `registry-livestock.ts:533-538,770` (source-verified). |
+| Feeder age/weight defaults | **Resolved (wave 1)** | `registry-livestock-sales.ts:1540-1560` (source-verified). |
+| Sale-gate parity | **Resolved** | `livestock-sale-gate.ts` single authority (source-verified). |
 
 ## Limits
 
-No dispatcher path was executed and no 365-day season was run. Source reasoning establishes the three defects and the live gain/sale wiring, but cannot prove a feedlot cycle settles a profit or that a specific seed reaches terminal state.
+No runtime success is asserted. Source reasoning establishes the scope violation and discipline gaps; it cannot prove a buy→feed→sell path succeeds, that calves are actually born at runtime, or that finishing pays back. Economic verdict: **Not verifiable**.

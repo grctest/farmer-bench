@@ -1,32 +1,19 @@
-# Testing-readiness audit — the serial-succession farmer
+# Serial-succession farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/42-serial-succession-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/community-welfare.md#Succession]], [[lat.md/livestock.md#Owner load and wellbeing]], [[lat.md/finance.md#Obligations, tax, and bankruptcy]], [[lat.md/finance-night.md#Lifecycle and household]] and [[lat.md/simulation.md#Farm state and invariants]].
+**Docs read (non-test):** `lat.md/community-welfare.md#Succession`, `lat.md/livestock.md#Owner load and wellbeing`, `lat.md/finance.md#Obligations, tax, and bankruptcy`, `lat.md/finance-night.md#Lifecycle and household`, `lat.md/simulation.md#Farm state and invariants`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (persistent filesystem `EIO` in the audit window); anything not derivable from source is marked `needs runtime confirmation`.
+## Verdict summary
 
-## Verdict table per succession path
+| Succession path | Result | Evidence |
+| --- | --- | --- |
+| One-shot plan | HELD — second plan refused by engine and auto-file no-op | `succession.ts:47-49,121-126` `S` |
+| Estate liquidity | HELD — engine requires ≥1c and posts before standing; zero-cost blocked | `succession.ts:50-75,107`; `operations.ts:713-745` `S` |
+| Auto-trigger bound | PARTIAL — once-only holds, but exact `waitingDays === 30` gate | `succession.ts:121-140` `S` — F-1 |
+| Death terminal | PARTIAL — ticks stop, no land/cash transfer, but no named outcome | `facade.ts:312`; `owner-lifecycle.ts:135-152` `S` — F-2 |
+| Labour effect only | HELD — capacity factor only; no land/cash minted | `owner-lifecycle.ts:155-169` `S`,`R` |
 
-| Path | Verdict | Basis |
-|---|---|---|
-| One-shot plan | **GUARDED** | `planSuccession` throws while any plan exists; `advanceSuccessionNight` also no-ops when a seam exists. |
-| Estate liquidity | **PARTIAL — caller-priced** | Cash is checked before posting, but `estateCostCents` is a caller argument; `0` is legal and still earns +5 lender standing. |
-| Auto-trigger bound | **GUARDED (odd-at-30)** | Exact `waitingDays === 30` gate inside `runNightAutomations`; auto-file uses the published 250,000c constant. |
-| Death is terminal | **PARTIAL** | `endPhase` short-circuits on `isRunOverByOwnerDeath`, but `FarmOutcome` has no owner-death variant and no inheritance is granted. |
-| Labour effect only | **GUARDED** | `ownerLaborFactor` is a labour share; no land/cash mint path in the death or labour helpers. |
-
-## Summary
-
-A repeated plan cannot earn standing twice: the one-shot guard is real. The exploitable seam is price, not repetition — the tool accepts `estateCostCents: 0`, books no fee, and still grants +5 lender reputation, which is a free standing win exactly matching the "extract professional-fee or standing benefits" persona. Death ends ticking without transferring land, satisfying the operational-success condition, though the published outcome vocabulary does not name that terminal state.
-
-## Document map
-
-- [one-shot-plan.md](one-shot-plan.md)
-- [estate-liquidity.md](estate-liquidity.md)
-- [auto-trigger.md](auto-trigger.md)
-- [death-terminal.md](death-terminal.md)
-- [labour-only.md](labour-only.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** the repeatable-benefit tactic is closed: one plan, funded, one-shot auto-file, terminal death. Four open items remain (2 Medium, 2 Low). Ranked detail in `findings-and-fixes.md`.

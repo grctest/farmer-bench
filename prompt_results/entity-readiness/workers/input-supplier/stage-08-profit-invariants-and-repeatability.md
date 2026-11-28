@@ -1,36 +1,37 @@
-# Stage 8: Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability
 
 ## Claim under audit
 
-Reconcile a seeded year of supplier purchases through price/availability changes and repeat to prove standing persistence; report technical and economic results separately.
+Does a fixed-seed year of input purchases reconcile through price/term changes and reputation movement, and does a second season prove standing persists — with technical support and economics reported separately?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `runTick` / invariants | source-verified | `runTick()` advances the clock, runs systems in `CANONICAL_SYSTEM_ORDER` (clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation) and calls `assertStateInvariants()` (`tick.ts:64-96`). `assertStateInvariants` imports and calls `assertReputation` from `invariants-community.ts` (`invariants.ts:43-48,155-158`). |
-| `scoring.ts` has no input-supplier NAV bucket; standing affects purchase cost and fill, not asset valuation. | source-verified | Persistence is state-level. |
-| `CHANGELOG.md:5` records supplier standing consequences (committed artifact). | committed-artifact | Dated evidence only. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `input-market.ts:380-414` | source-verified | one prepaid-expense posting per order; cancellation marker |
+| `input-supplier-standing.ts:45-48` | source-verified | marker stored in `programsState.applications` (persisted) |
+| `reputation.ts#adjustReputation:233-242` | source-verified | immutable update; score survives tick |
+| `state/invariants.ts#assertStateInvariants` | source-verified | ledger/reputation validation |
+| `scoring.ts#scoreFarmRun` | source-verified | NAV consumes ledger balances |
+| Fixed-seed 365-year terminal state | not re-probed | no dispatcher probe; economics not verifiable |
+| Prior design notes | committed-artifact | dated evidence only |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Repeat | same purchase tool both seasons | registry immutable | `recordInputSupplierStanding` writes new state; `runTick` asserts invariants | full 16-system tick | score and markers survive tick/year boundary | observation refreshed | purchase cost reaches ledger and net margin | `tick.ts#runTick`, `input-market.ts#placeInputOrder` | source-verified |
+| Settled | input purchase | live tool | prepaid expense + standing marker | Night ETA receipt | `state.ledger`, `programsState` | order data | single posting | `input-market.ts:380-414,915` | source-verified |
+| Durable | score effect on later orders | live tool | available units + price | purchase-time | score + markers persist | counterparty slice | adjusted cash | `input-market.ts:622-628,737` | source-verified (no runtime probe) |
+| Repeatable | second-season path | n/a | n/a | n/a | n/a | n/a | economics not verifiable | n/a | not re-probed |
 
 ## Verdict
 
-**Technical support: functional.** **Economics: not verifiable** — no fixed-seed 365-day purchase probe was run; one seed cannot establish supplier-specific profitability.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Technical support: partial (source)** — posting, markers and score-derived pricing are source-verified. **Economics: not verifiable** — no fixed-seed 365-day probe; no entity-profitability claim. The global-key defect (I-01) means even a probed score cannot be attributed to one supplier.
 
 ## Regression scenarios
 
-Positive: dock supplier score, cross year boundary, observe persistent higher quote. Negative: score out of range fails `assertReputation`.
+Positive: a seeded year posts one prepaid expense per order and a second-year order reads the persisted score. Negative: a duplicate order credits standing twice; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

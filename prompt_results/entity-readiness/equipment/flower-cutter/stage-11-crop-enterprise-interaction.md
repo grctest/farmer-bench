@@ -1,23 +1,37 @@
-# Stage 11 — Interaction with the crop and enterprise served (`flower_cutter`)
+# Stage 11: Interaction with the crop and enterprise served — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+A flower cut books graded bunch lots with cold-chain decay; observation reports bloom and grade facts.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `start_work_order`/`harvest_field` on a flower stand; storage `hold_flowers`; florist/cull sale channels. |
-| Engine | `flowerHarvestReady` requires `flowering` stage, a catalog cut window and remaining cuts (`flower-contract.ts:113-145`); `createFlowerCuttingState` / `flowerCutCycleForYear` persist cut counters (`crop-completion.ts:1042,2784`); `evaluateFlowerQuality` grades from persisted stand health, with grade haircuts from `GRADE_DISCOUNTS` (`flower-quality.ts`, `grade-discounts.ts`); `advanceFlowerQuality` decays vase life Nightly. |
-| Scheduler/Night | Completion re-checks the cut gate; a non-final cut resets the stand to `planted` with quality restored and increments `cutsThisYear`; a final cut clears the stand and writes field history (`lat.md/flowers.md:19-27`). |
-| State/invariants | Bunches are integer lots with flower grade; bushel harvest logs stay zero for flower lots. |
-| Observation/alert | `buildObservation` publishes bloom window/rain/per-cut labour prerequisites; cut-window warning helper `outsideCatalogWindowWarning` (`tools/work-order-planning.ts`). |
-| Ledger/NAV | Cut lots settle through florist/cull channels with caller prices ignored (`market-channels.ts`); growing-flower value multiplies by remaining cuts (`crop-valuation.ts#growingCropValueCents`). |
-| Symbols | `flower-contract.ts#flowerHarvestReady`; `crop-completion.ts#applyCropWorkOrderCompletion` (flower branches); `flower-quality.ts#evaluateFlowerQuality`. |
-
+| Public action | Flower-scoped harvest work order. |
+| Handler | `crop-completion.ts#applyCropWorkOrderCompletion` and `flower-contract.ts` / `flower-quality.ts` book grade and stem-lot state. |
+| Engine mutation | Grade/cold-holding decay survives `runTick`; cut outside scope is refused at activation. |
+| Observation | `buildObservation` reports bloom window, rain risk and cut labour. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| `applyCropWorkOrderCompletion`/`applyFieldOperationCompletion` book the cut, grade and stem lot | source-verified | Flower branches in `crop-completion.ts`; `applyFieldOperationCompletion` handles non-flower field effects (`crop-operations.ts:1203+`). |
-| Grade effect survives `runTick` into sale settlement | source-verified | Flower grade stamped on lots; canonical `GRADE_DISCOUNTS` used by sale paths (`market-sale-paths.ts`). |
-| Cutting outside two-crop scope or after quality window consequential | source-verified | `isFlowerCropId` rejects oilseed `sunflower`; `flowerHarvestReady` rechecked at completion. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Cut books grade and bunch-lot state | source-verified | engine/crop-completion.ts#applyCropWorkOrderCompletion; flower-contract.ts | present |
+| Grade survives into sale settlement | source-verified | engine/crop-completion.ts; engine/scoring.ts | present |
+| Cut outside the two-crop scope refused | source-verified | machine-capability.ts:652-695 | present |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — a timely cut books a graded bunch lot and survives Night decay; negative — a post-window cut is refused with no grade or cash mutation.
+**Functionally supported in source** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

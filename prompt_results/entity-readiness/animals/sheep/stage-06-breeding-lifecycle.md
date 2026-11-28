@@ -1,35 +1,30 @@
 # Stage 6 — Breeding and lifecycle timing
 
-**Verdict: Mostly functional.** 147-day gate, 1.5 litter accumulator, 240-day/BCS-2.5 gate and ram EPD are live; "150 days" in the brief is `doe`, not `ewe`. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SH-03 (Low, brief drift).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `BREEDING_WINDOWS.ewe` = 240 d, BCS 2.5, **147** d gestation | `src/farmbench/engine/livestock-breeding.ts:36-41` | source-verified |
-| Catalog `sheep` cycle = `147 d gestation` (agrees with engine) | `src/farmbench/catalog/data/animals/animals.json:83` | source-verified |
-| `REPRODUCTION_CURVES.ewe` = 147 d, litter 1.5 | `src/farmbench/engine/livestock-growth.ts:378-383` | source-verified |
-| `advanceHerdGestation` uses `BREEDING_WINDOWS` via `advanceGestation` | `livestock-breeding.ts:233-310`, `:61-79` | source-verified |
-| Fractional litter accumulator survives breed/rebreed | `livestock-breeding.ts:285-307` | source-verified |
-| Ram EPD changes days-to-market and NAV basis | `src/farmbench/engine/livestock-cohorts.ts:1149-1184` | source-verified |
-| `selectionIndex`/`inbreedingCoefficient` live in genetics resolution | `src/farmbench/engine/livestock-genetics.ts:237`, `:258`, `:325-350` | source-verified |
-| Growth curve 4/25/55/80 kg, 150 d, FCR 5, repl 0.2, 2190 d | `livestock-growth.ts:87-98` | source-verified |
+| Ewe gate 240 d / BCS 2.5; gestation 147 d | `engine/livestock-breeding.ts:37-40` (`ewe`), `:48-72` | source-verified |
+| Catalog `sheep.cycle` agrees (147 d); `doe` is 150 d | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:379/:391` | source-verified |
+| Litter 1.5, birth 4 / wean 25 / market 55 / mature 80 kg, 150 d, FCR 5, replacement 0.2, lifespan 2190 | `catalog/data/animals/animals.json`, `engine/livestock-growth.ts:87-97` | source-verified |
+| `advanceHerdGestation` persists across ticks/year | `engine/livestock-breeding.ts:233-262` | source-verified |
+| `selectionIndex`/`inbreedingCoefficient` make ram choice consequential | `engine/livestock-genetics.ts:237/:258` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Breeding work order sets `herd.breeding = {status:'bred', species:'ewe', daysBred}` through livestock husbandry tools; caller cannot set daysBred to skip gestation (`registry-livestock-sales.ts:1507-1511` records `daysBred` only as a bounded contract value, with ignored age/bred flags at `:1512-1519`).
-- **Registration / availability.** Breeding tools provider-visible in husbandry domain once a herd exists.
-- **Handler / engine mutation.** `advanceHerdGestation` increments `daysBred` each night; at term adds `floor(accumulator + 1.5)` head, resets breeding to open, stores remainder; gestation loss is seeded from persisted condition/health/disease (`gestationLossProbability` `:317-326`).
-- **Scheduler/Night caller.** Night phase only (`:253`); year-boundary safe because `daysBred` and accumulator persist on the herd.
-- **Persisted state + invariants.** `herd.breeding`, `litterAccumulator`, `lastFarrowing*`; invariants bound days/head.
-- **Observation / alert.** Breeding status and gestation age published in herd reads/observation.
-- **Ledger / NAV settlement.** Added head raises herd value basis; ram EPD multiplier changes `valueCents` (`sireEpdHerdProjection`).
-- **Exact source symbols.** `BREEDING_WINDOWS` `livestock-breeding.ts:36`; `advanceHerdGestation` `:233`; `REPRODUCTION_CURVES` `livestock-growth.ts:370`; `sireEpdHerdProjection` `livestock-cohorts.ts:1149`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** breeding work order (`breeding` status/species), `get_livestock_guide` publishes gestation/ration/growth.
+- **Registration/availability:** breeding tools require an owned, eligible herd; `breedingReady` gate (`livestock-breeding.ts:48`).
+- **Handler:** `advanceHerdGestation` (`:233`) accumulates `daysBred` and calves at `>=147` for ewes; `shouldDryOff` used only for dairy (`:257`).
+- **Engine mutation:** `breeding.status`, `daysBred`, gestation state, litter on calving; genetics merit via `selectionIndex`.
+- **Scheduler/Night:** reproduction advanced at night by `advanceReproductionNight` (`engine/advanced-reproduction.ts:214`) and `advanceHerdForTick` (`livestock-tick.ts:598-602`); dead helper `advanceReproduction` (`livestock-growth.ts:402`) has **no live callers**.
+- **Persisted state/invariants:** breeding status, `daysBred`, gestation; bounded by `state/invariants.ts:104`.
+- **Observation/alert:** gestation-days-remaining alert `engine/observe-alerts.ts:1345-1347`.
+- **Ledger/NAV:** offspring add head/value; no separate cash post at breeding.
+- **Exact symbols:** `BREEDING_WINDOWS` `livestock-breeding.ts:36`; `advanceHerdGestation` `:233`; `selectionIndex` `livestock-genetics.ts:237`; `inbreedingCoefficient` `:258`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **147 vs 150:** engine and catalog both 147; `doe` is 150. No current engine/catalog drift — SH-03 records the brief's stale 150 claim (Low).
-- **Too early:** `breedingReady` refuses `status!=='open'`, age<240 or BCS<2.5 (`livestock-breeding.ts:44-58`). Pass.
-- **Too late / across year:** 147 days < 365; accumulator carries fractional litters across boundaries. Pass (source arithmetic).
-- **'sire-sheep-001' EPD** exists in `catalog/data/genetics/genetics.json:60-75` and reaches `selectionIndex` via `resolveCalvingGenetics`; no separate `advanceReproduction` caller (that helper at `livestock-growth.ts:402` is dead; live Night authority for reproduction is `advanceReproductionNight` in `advanced-reproduction.ts:214` called by `labor-system.ts:690`).
+Age/BCS gate live (pass). 147-day engine/catalog agreement (pass); brief's "150" matches `doe`, not sheep (SH-03). 147 d < 365 d horizon → lambing in a later tick, state survives year boundary (source-derived arithmetic, no runtime claim). Too-early gate refuses; too-late misses window.

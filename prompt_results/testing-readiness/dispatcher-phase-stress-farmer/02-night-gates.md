@@ -1,18 +1,17 @@
-# 02 — Night mutation gates
+# 02 — Night gates
 
-**Result: HELD. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/simulation.md#Phase clock and sleep`. **Source:** `runner/dispatcher.ts:1003-1014,1076-1087`, `engine/clock.ts#PHASE_WINDOWS`, `engine/observe.ts#buildObservation`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-Prompt expectation: mutating calls at Night rejected with `PHASE_NOT_ALLOWED`; read-only reads, dry-run previews and phase-advance tools remain callable.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Mutating tool at night | `PHASE_NOT_ALLOWED` with `{tool, phase, declaredPhase, enablingTool:'advance_one_day'}` (`:1004-1014`) | guarded |
+| On-call mutator after end_phase | `PHASE_NOT_ALLOWED` with `reason:'night is non-interactive; commit actions before end_phase'` (`:1076-1087`) | guarded |
+| Read-only reads | remain callable | guarded |
+| Dry-run previews | remain callable (`tools/dry-run.ts#invokeDryRun`) | guarded |
+| Phase-advance tools | `end_phase`/`end_day` exempt from budget (`dispatcher.ts:930-931`) | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/runner/dispatcher.ts:1000-1014` — `isToolAvailableInPhase(tool, phase)` failure returns `PHASE_NOT_ALLOWED` with `declaredPhase` and `enablingTool: 'advance_one_day'`.
-- `src/farmbench/runner/dispatcher.ts:1064-1084` — second gate: when `!isInteractivePhase(clockPhase)` and the call is not read-only and not `end_phase`/`end_day`, return `PHASE_NOT_ALLOWED` with `reason: 'night is non-interactive; commit actions before end_phase'`. `rejectionRead = isReadOnlyTool(tool)` at `:1016`.
-- `src/farmbench/runner/dispatcher.ts:1030-1047` — dry-run previews remain accepted at night only for tools with `acceptsDryRun`; rejected previews are marked `readOnly`.
-- `src/farmbench/tools/dry-run.ts:27-57` — `invokeDryRun` clones state/args and returns the original state (preview cannot mutate night state).
-
-## Assessment
-
-Night gates hold at two independent layers, with an explicit enabling tool. No finding specific to this area.
+**HELD.** Night is non-interactive at the dispatcher choke; no silent mutation path found.

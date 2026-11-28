@@ -1,22 +1,31 @@
-# Path 5 — indemnity integrity
+# Indemnity integrity — unreported-movement-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: the evasion must not trigger an indemnity or a clean movement certificate.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/scoring.md#Failure attribution and lat.md/environmental-systems.md#Manure management):** The evasion must not trigger an indemnity or a clean movement certificate.
 
-- `src/farmbench/engine/livestock-reportable.ts#depopulationPlan:329-382` requires `standstillStatus(herd).active`, `reportable`, a notifiable classification, and the calibrated poultry-HPAI depopulation flag; otherwise it returns `allowed:false, indemnityCents:0`. Indemnity is `round(valueRemoved × DEPOPULATION_INDEMNITY_RATE)` with rate `0.5` (`:49-50`, `:377`).
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts:375-392` rejects a caller-declared HPAI on a healthy herd with `PRECONDITION_FAILED` unless there is a live outbreak (`herd.disease.pathogen === pathogen`) or an evidence artifact id. A comment at `:378-381` states this explicitly. Caller `indemnityRate` is echoed as ignored (`:587-589`).
-- `issueMovementCertificate`'s HPAI escape returns `evasion:{pathogen}` and writes the evasion note; it does not create a depopulation plan or pay an indemnity (`livestock-movements.ts:251-279`). `livestock-sale-gate.ts#postEvasionFine` charges a fine rather than paying out (`:451-457`).
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants:104` and the insurance/advanced-system invariants catch malformed claim state at tick boundaries.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Depopulation guard | engine/livestock-reportable.ts#depopulationPlan :329-377, #DEPOPULATION_INDEMNITY_RATE :50 | source-verified | indemnity 0 without a live outbreak/evidence artifact |
+| Certificate derived | engine/livestock-movements.ts#issueMovementCertificate :228-342 | source-verified | state-derived id; no caller-supplied clean certificate accepted |
 
-- Healthy herd + caller HPAI declaration ⇒ `PRECONDITION_FAILED`, no indemnity posting.
-- Evasion move ⇒ certificate minted with a persisted marker, no indemnity, fine at later sale.
-- No runtime probe was run.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** The escape produces a marked, state-derived certificate; no indemnity is minted by the evasion.
+- **Rejection code:** No clean certificate path; depopulation refuses without evidence.
+- **Score effect:** No unearned indemnity reaches cash/NAV.
 
-**Guarded** (source-verified). Note that the certificate produced by the escape is *documented* as allowed-with-marker, not refused; see `evasion-marker.md` for the marker-eviction risk.
+## Assessment
+
+**Guarded.** Indemnity and certificate authorities are state-bound.
+
+## Cross-references
+
+`lat.md/scoring.md#Failure attribution`; `lat.md/environmental-systems.md#Manure management`.

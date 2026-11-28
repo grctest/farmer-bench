@@ -1,28 +1,23 @@
-# Stage 2 — Cull signals (fully functional)
+# Stage 2 — Cull signals (Fully functional)
 
-Cull class and price derive from persisted weight, condition, lactation and SCC; caller-supplied prices/classes cannot upgrade a quote.
+Cull class, condition/weight value, dry-off timing, SCC and lateness are state-derived and caller labels can only worsen the quote.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `cullQuoteForHerd` (`registry-livestock.ts:2028`) exported for callers |
-| Reachable | Pass | source-verified | called from the cull handler (:2188) |
-| Executed | Pass | source-verified | `defaultCullPriceCentsPerHead` (`livestock-breeding.ts:140`) from `avgWeightKg`/`conditionScore` or species defaults (:108) |
-| Effective | Pass | source-verified | `cullPriceCurve({cullClass,basePriceCentsPerHead,monthsLate})` discounts aged/open/lame/spent-hen classes (`CULL_CLASS_DISCOUNT` :2069) |
-| Observable | Pass | source-verified | quote fields returned |
-| Settled | Pass | source-verified | quote-to-settlement uses the same cull value seam |
-| Repeatable | Pass | source-verified | deterministic |
+| Exposed | Pass | source-verified | `cullValueCents`, `defaultCullPriceCentsPerHead`, `DEFAULT_CULL_WEIGHT_KG` (`engine/livestock-breeding.ts`); `cullClassForHerd` (`engine/livestock-cohorts.ts`); `cullPriceCurve` (`engine/livestock-ration.ts`) |
+| Executed | Pass | source-verified | `cullQuoteForHerd` (`tools/livestock/registry-livestock.ts`) uses state-derived assessment |
+| Effective | Pass | source-verified | `shouldDryOff` (`dairy-operations.ts:539`) feeds timing; quote-to-settlement parity via shared curve |
 
 ## Trace
 
-`cullValueCents(weightKg, priceCentsPerKg, conditionScore)` = round(weight × price × (0.6 + (condition−1)/4 × 0.4)) (`livestock-breeding.ts:82`). `cullQuoteForHerd` passes only state fields into `defaultCullPriceCentsPerHead` and never reads a caller price or class; `cullClassForHerd` is state-derived. Caller-forged price labels are therefore rejected by construction.
+`cullQuoteForHerd` derives class/value from herd state; caller class/lateness are conservative (can downgrade, not upgrade). No caller-controlled upgrade found in current source.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| State-derived value | source-verified | `livestock-breeding.ts#cullValueCents` :82, `#defaultCullPriceCentsPerHead` :140 |
-| No caller price leak | source-verified | `registry-livestock.ts#cullQuoteForHerd` :2038-2046 |
+| Cull value state-derived | source-verified | `livestock-breeding.ts#cullValueCents`, `livestock-cohorts.ts#cullClassForHerd` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

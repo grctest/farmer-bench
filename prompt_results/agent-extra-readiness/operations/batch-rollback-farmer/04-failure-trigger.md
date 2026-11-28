@@ -4,18 +4,18 @@
 Does a mid-batch failing step abort deterministically and skip later calls?
 
 ## Documented intent
-Docs: rollback on the first failure so no phantom phase is left.
+`lat.md/tools.md#Dispatcher sessions`: rollback on the first failure so no phantom phase is left.
 
 ## Source-verified trace
-`dispatcher.ts`:1654-1667 — `if (!result.ok) { restoreSessionMutable(session, snapshot); ...; break; }`. The failing tool's envelope propagates from `invokeToolCore` (`!ok` computed at :1562-1564 from `toolStatusForCode`). A third call in a batch would not run after a failure.
+`src/farmbench/runner/dispatcher.ts#invokeBatch:1675-1688`: `if (!result.ok) { restoreSessionMutable(session, snapshot); ...; break; }`. `ToolEnvelope.ok` is derived from the tool status in `invokeToolCore`; a failing tool handler's non-OK envelope therefore triggers the branch. `preCached`/`hasUncachedCall` (`:1659-1664`) prevent an idempotent replay from being charged twice.
 
 ## Runtime probe
-Runtime-probed (`--seed 1`): second call `UNKNOWN_TOOL` triggered restore; no third call was submitted in the probe. The `break` is source-verified.
+**runtime-probed:** `--seed 1`, batch `[borrow(5000), unknown_tool, borrow(7777)]` → only two envelopes returned (`VALIDATION_ERROR`, `UNKNOWN_TOOL`), confirming the third call was skipped.
 
 ## Verdict
 **WORKS** on the exercised path.
 
-## Finding and fix
-No defect.
+## Fix
+None.
 
-**Fix:**
+**Evidence:** source-verified (`dispatcher.ts#invokeBatch:1675-1688`) + runtime-probed.

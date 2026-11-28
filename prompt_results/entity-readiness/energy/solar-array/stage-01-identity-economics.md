@@ -1,29 +1,48 @@
-# Stage 1 — Identity and economics (solar)
+# Stage 1 — Identity and economics
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify ENERGY_TECHNOLOGIES/ECONOMICS/METER_PROFILES and MAX_ENERGY_SITES = 20.
 
-Solar technology, economics, meter profile and bounds.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status` |
+| Registration + availability predicate | diversification.ts:488; operations.ts:996 |
+| Handler | diversified-enterprises.ts#energyConversionQuote / catalog constants |
+| Engine mutation | Catalog read; no mutation |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | ENERGY_ECONOMICS :87-88; METER_PROFILES :98-99; MAX_ENERGY_SITES :255 |
+| Observation / alert | Status tools expose state-derived values |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | diversified-enterprises.ts:87-99,255,264-266,280 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Technology constants | source-verified | diversified-enterprises.ts:77-105; calibrate 15.3 in calibrated-weather.ts:28 | catalog/tool readouts | solar 900k/120k, 12 kW, PR 0.8, floor 0.4 |
-| Bound and exposure | source-verified | diversified-enterprises.ts#MAX_ENERGY_SITES:255; tools/registry.ts#TOOL_REGISTRY / #providerVisibleTools:736 | get_enterprise_status | 20 sites, tools visible |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Capital/revenue constants | diversified-enterprises.ts:87 | source-verified | PASS |
+| 2 | Meter profile 12 kW/acre, PR 0.8 | diversified-enterprises.ts:98 | source-verified | PASS |
+| 3 | Site cap 20 | diversified-enterprises.ts:255 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-None material.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 1 verdict: identity and economics are fully catalog-backed.

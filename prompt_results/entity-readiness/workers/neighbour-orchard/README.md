@@ -1,14 +1,14 @@
-# neighbour orchard (Orchard Ridge) — agentic readiness (source-first audit)
+# neighbour orchard (Orchard Ridge) — agentic readiness (source-first re-audit)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: partial. Economic viability: not verifiable from source alone.
 
 ## Recorded context
 
-- Seed: `b051-source-audit (fixed; no dispatcher probe authorized)`
-- Ruleset: shipped catalog (neighbours/landlords/competitors/markets/negotiation profiles)
-- Opening scenario: Opening farm; agent discovers `neighbour-orchard`, sprays near its sensitive pumpkin crop and trades with it.
-- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only
-- Runtime: **not re-probed** (no dispatcher run, no `bun test`, no live model). All claims are **source-verified** against current files; committed artifacts are historical dated evidence only.
+- Seed: `b051-reaudit (fixed; no public-dispatcher probe authorized)`
+- Ruleset: shipped catalog (`neighbours.json`, `reputation.ts`, `community.ts`, `grain-handling`)
+- Opening scenario: opening farm discovers `neighbour-orchard` (45 acres pumpkin, 1.2 km east, `sensitive_crop: true`), sprays near it and trades with it.
+- Horizon: 365-day crop year; second-year paths source-only.
+- Evidence: all claims **source-verified** by direct reads of current source; runtime **not re-probed**. Prior reports are committed-artifact/historical only.
 
 ## Stage index
 
@@ -23,11 +23,13 @@
 | 7 Failure modes and recovery | `stage-7-failure-modes-and-recovery.md` | Partially functional |
 | 8 Profit, invariants and repeatability | `stage-8-profit-invariants-repeatability.md` | Not verifiable (source-only) |
 
-## Top findings
+## Findings
 
-- **### NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds**
-- **### NB-02 (Low) — Drift exposure for sensitive/water/town neighbours is unconditional**
-- **### NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure**
-- **### OR-01 (Low) — `neighboursForCrop` has no live caller**
+| ID | Severity | Summary |
+|---|---|---|
+| NB-01 | Medium | `trade_with_neighbour` accepts non-commercial neighbour kinds |
+| NB-02 | Low | Sensitive/water/town drift exposure is unconditional (no distance gate) |
+| NB-03 | Low | NAV prices neighbour standing but donated points undisclosed |
+| OR-01 | Low | `neighboursForCrop` has no live caller |
 
-See `findings-and-fixes.md` for fixes/regressions and `verification.md` for evidence classes.
+All four re-verified present; none fixed. See `findings-and-fixes.md`, `verification.md`.

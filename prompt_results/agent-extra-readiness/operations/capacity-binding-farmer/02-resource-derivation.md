@@ -1,21 +1,24 @@
 # 2. Resource derivation — real slots from state
 
-**Verdict: PARTIAL**
+**Verdict: PASS (source-verified + runtime-probed; prior defect fixed).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Capacity` — `DEFAULT_CAPACITY_RESOURCES` is a floor/fallback, never a phantom slot; slots follow the delivered, serviceable fleet.
 
 ## Evidence
 
-- `src/farmbench/engine/scheduler/capacity.ts:194-241` — crew from employed hands, machines/trucks from serviceable fleet with a delivered/condition/out-of-service filter.
-- Live callers include `runner/dispatcher.ts:387-389`, `scheduler/index.ts:620`, `tools/registry-work-order-activation.ts:151`, `observe-views.ts:3080`.
+- **source-verified** — `src/farmbench/engine/scheduler/capacity.ts:66-70` defines the defaults; `capacityResourcesForState:211-236` filters the fleet by condition/out-of-service/grounded/laid-up/delivery, and sets `machines: state.machinery.machines.length > 0 ? serviceable.length : base.machines`, `trucks: serviceableTrucks`, `crew: 1 + employed`. This replaces the prior `Math.max(base.machines, serviceable.length)` seam (CB-01 now fixed).
+- **runtime-probed** — seed-1 state with all machines set to `condition:0` → `{crew:1, machines:0, trucks:0}`; with `machinery.machines=[]` → `{crew:1, machines:1, trucks:0}` (documented no-state fallback, not a farm with a phantom slot).
 
 ## What works
 
-- Hiring or buying serviceable kit raises the slots reported to the agent and used by dispatch.
+A grounded or laid-up fleet binds zero slots; only a farm with no machines at all uses the fallback count.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- The machine floor can fabricate one slot (CB-01).
+No phantom-slot defect remains on current source.
 
 ## Fix
 
-- Apply CB-01.
-
+None for this stage; keep the grounded-fleet probe as a regression assertion.

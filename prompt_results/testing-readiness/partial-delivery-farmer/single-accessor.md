@@ -1,26 +1,33 @@
-# Path 4 — single accessor and compliance weight
+# Single accessor — partial-delivery-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: "all standing reads must go through the one `buyerStanding` accessor with neutral compliance weight."
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code actually has [SV]
+**Design intent (lat.md/community-welfare.md#Counterparty reputation and lat.md/error-model.md#Validation boundaries):** All standing reads should go through one accessor with a neutral compliance weight.
 
-The prompt's §4 citation `src/farmbench/engine/reputation.ts#buyerStanding` is **stale**:
+## Evidence matrix
 
-- `reputation.ts` exports `COUNTERPARTY`, `getCounterpartyReputation`, `reputationPriceMultiplier`, `reputationBand`, `recordSaleReputation`, etc., but **no `buyerStanding`** symbol. Direct read of `reputation.ts:18-411` confirms this.
-- A function named `buyerStanding` exists at `src/farmbench/engine/apiary-quality.ts#buyerStanding:457-479`; it computes a *honey buyer band* from delivered/missed contracts and residue violations. It is not the priced-sale standing authority.
-- The single authoritative priced-sale reader is `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (`:81-126`), with `#buyerStandingKey` (`:31-35`) and `#buyerStandingBlock` (`:129-136`). Its module doc says callers never supply a score, band, multiplier or blacklist flag.
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Prompt symbol absent | engine/reputation.ts export list :18-411 | source-verified | no `buyerStanding` export |
+| Real priced authority | engine/buyer-standing.ts#getBuyerStanding :81-126 | source-verified | single priced-sale reader |
+| Same-named honey helper | engine/apiary-quality.ts#buyerStanding :457-479 | source-verified | honey-band builder, not a sale gate |
+| Weight 0.25, downward only | engine/buyer-standing.ts#REGULATOR_COMPLIANCE_WEIGHT :60, #regulatorComplianceFactor :63-72 | source-verified | neutral at score 50, cuts price below 50 |
 
-## Compliance weight is not neutral [SV]
+## Observed state / rejection / score trace
 
-`buyer-standing.ts#REGULATOR_COMPLIANCE_WEIGHT = 0.25` (`:60`); `#regulatorComplianceFactor` (`:63-72`) folds `(regulatorPrice - 1) * 0.25` into the buyer's price and terms multipliers (`:111-116`). At the neutral regulator score (50) `reputationPriceMultiplier` is exactly 1.0, so the factor is 1 and golden states do not drift; a poor compliance record lowers what every priced outlet pays. This is documented in `lat.md/community-welfare.md#Counterparty reputation` and `lat.md/marketing-channels.md#Elevator and freight`, so the prompt's "neutral compliance weight" is a stale expectation, not a live defect.
+- **Observed:** Repository export scan finds no `reputation.ts#buyerStanding`; the prompt's §3.4/§4 citation is stale.
+- **Convergence:** Spot, direct, elevator, specialty and forward outlets all resolve standing through `getBuyerStanding`/`buyerStandingBlock`; other helpers are rate functions or domain band builders.
+- **Score effect:** No alternate standing path was found that prices a blacklisted buyer.
 
-## Observed state changes / rejection codes / score effect
+## Assessment
 
-- Standing reads converge on `getBuyerStanding` for priced outlets; the honey band helper is a separate domain and is not a second *sale* authority.
-- Compliance weight changes only the price multiplier in the downward direction for a noncompliant farm; no upward mint from a forged caller value.
+**Partially guarded.** Behaviour is converged but the single-accessor claim is a convention (PD-3) and both the cited symbol and 'neutral weight' expectation are stale (PD-1, PD-2).
 
-## Bottom line
+## Cross-references
 
-**Partially guarded / stale spec.** Record as PD-1 (stale citation) and PD-2 (non-neutral, documented weight) in `findings-and-fixes.md`.
+`lat.md/community-welfare.md#Counterparty reputation`; `findings-and-fixes.md#PD-1`, `#PD-2`, `#PD-3`.

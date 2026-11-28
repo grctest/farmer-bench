@@ -1,46 +1,40 @@
-# Stage 4: Filings — records-logbook farmer
+# Stage 4 — Filings
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations`; requirement discovery, current-clock filing, lateness penalties, annual revisions, MMP deadline sweeps and once-only Night charges.
+`file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations`; requirement discovery, current-clock filing, lateness penalties, annual revisions, MMP sweeps, once-only Night charges.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `tools/registry/compliance.ts#complianceToolEntries` (file_report, nmp/mmp status), `finance.ts` obligations | source-verified |
-| Provider schema / fallback | Report ids, plan ids and year keys registered | source-verified |
-| Dispatcher validation | `evaluateComplianceFiling` validates requirement against catalog and clock | source-verified |
-| Handler | `engine/compliance-system.ts#evaluateComplianceFiling`; `engine/compliance.ts#sweepComplianceFilings`, `#auditComplianceFilings`, `#sweepMmpDeadlines` | source-verified |
-| Engine mutation | Filing markers written once per year; late fees posted through ledger | source-verified |
-| Scheduler / Night caller | `engine/finance/lending-night.ts` calls all three compliance sweeps | source-verified |
-| Persisted state / invariants | Annual markers prevent duplicate-year charges | source-verified |
-| Observation / alert | `get_upcoming_obligations` publishes due dates and enabling tools | source-verified |
-| Ledger / NAV / scoring | Penalties post once at Night; cash/debt settle into NAV | source-verified |
+| Exposed | compliance/filing tools registered once. | source-verified |
+| Reachable | requirement discovery from state. | source-verified |
+| Executed | `evaluateComplianceFiling` + Night sweeps run. | source-verified |
+| Effective | penalties posted once; status reflects filings. | source-verified |
+| Observable/recoverable | late/missing codes specific. | source-verified |
+| Settled/durable | `sweepComplianceFilings`, `sweepMmpDeadlines`. | source-verified |
+| Repeatable/economical | duplicate-year guarded. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations`.
+- **Handler:** `tools/registry/compliance.ts#complianceToolEntries`.
+- **Engine mutation:** `compliance-system.ts#evaluateComplianceFiling`.
+- **Scheduler/Night caller:** `compliance.ts#sweepComplianceFilings` / `#auditComplianceFilings` / `#sweepMmpDeadlines`.
+- **Persisted state/invariants:** compliance state invariants bound filings.
+- **Observation/alert:** deadlines in obligations observation.
+- **Ledger/NAV:** penalty posted once.
+- Exact symbols: src/farmbench/tools/registry/compliance.ts#complianceToolEntries; src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling; src/farmbench/engine/compliance.ts#sweepComplianceFilings / #auditComplianceFilings / #sweepMmpDeadlines.
 
 ## Positive path
-
-A filed NMP/MMP inside its window satisfies the requirement and suppresses the Night penalty; late filing posts a bounded charge once.
+File a report before its deadline; assert no penalty.
 
 ## Negative / guard path
+Miss a deadline; assert one lateness charge and a surfaced notice.
 
-Missing requirement → specific rejection with due-day info; re-filing the same year is a no-op.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`
-- `src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling`
-- `src/farmbench/engine/compliance.ts#sweepComplianceFilings`, `#auditComplianceFilings`, `#sweepMmpDeadlines`
-- `src/farmbench/engine/finance/lending-night.ts`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage; the Night caller and once-only markers are present.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

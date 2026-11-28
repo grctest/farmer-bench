@@ -1,23 +1,49 @@
-# Verification record — Manure and nutrient-plan farmer
+# Verification — Manure and nutrient-plan farmer
 
-## What was verified
+## Evidence labels
 
-- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at the cited paths at audit time (the 11 apparent misses were transient 9p I/O errors and were confirmed present on retry).
-- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
-- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
+- **source-verified**: read directly from current `src/` during this audit. All material claims below use this label.
+- **committed-artifact**: dated committed evidence (`CHANGELOG.md`, `lat.md/*`) consulted as context only, not proof of runtime behavior.
+- **historical**: a prior report's claim, re-checked; status never inherited from it.
+- **runtime-probed**: none. No fixed-seed dispatcher probe, `bun test`, check chain, CLI dispatch or live model provider was run (no operator authorization).
 
-## Symbol status
+## Source files read (source-verified)
 
-All cited symbols across all 8 prompts were checked in one pass; every one resolved to a declaration at the exact cited file. No stale or absent symbol was found in this persona's citation set.
+- `src/farmbench/engine/manure-management.ts`
+- `src/farmbench/engine/manure-application.ts`
+- `src/farmbench/engine/manure-storage.ts`
+- `src/farmbench/engine/soil-amendments.ts`
+- `src/farmbench/engine/compliance.ts`
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/tools/registry/compliance.ts`
+- `src/farmbench/tools/registry/manure-storage.ts`
+- `src/farmbench/tools/registry/manure.ts`
+- `src/farmbench/tools/registry/soil-amendments.ts`
+- `src/farmbench/tools/registry/observe.ts`
 
-## Not probed (explicit)
+## Committed artifacts consulted (dated evidence, not proof of today's behavior)
 
-No runtime evidence: no `bun test`, no check chain, no CLI dispatch, no fixed-seed public-dispatcher probe, no live model provider. No operator authorization for a probe was present. All runtime success claims are therefore absent; source-derived arithmetic only establishes reachability and model structure.
+- `CHANGELOG.md` (Unreleased remediation entries)
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`
+- Focused domain docs named by the prompt; `README.md`
 
-## Stale, moved or absent symbols
+## What was explicitly NOT re-probed
 
-No moved or absent symbols in the cited set. One stale *finding* (prior MF-01) is recorded above: it asserted unreachability that current source does not support.
+No runtime success is claimed. Dispatcher validation/normalization/idempotency, work-order activation, scheduler/Night execution and cash/NAV posting were verified by reading handlers and their callers only; a second-cycle or full-365-day fixed-seed run was not executed. Economic viability is therefore not established for this persona by any seed.
 
-## Non-modification
+## Source-derived limits and arithmetic
 
-No files outside manure-nutrient-plan-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.
+Where a bound exceeds the horizon or a helper has no caller, that is established from source (e.g. a staleness window or a dead helper) and labeled source-verified; no dispatcher outcome is inferred from it. The published reference year is a committed artifact and is unprofitable on its published seeds; it does not prove this persona.
+
+## Files rewritten in this audit
+
+- `README.md`, `findings-and-fixes.md`, `verification.md`, and 7 stage documents in `prompt_results/agent-readiness-v6/manure-nutrient-plan-farmer/`.
+
+No source, test, catalog, config, `lat.md/`, prompt, golden or reference artifact was modified.

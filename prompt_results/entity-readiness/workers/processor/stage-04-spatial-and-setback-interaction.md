@@ -1,35 +1,36 @@
-# Stage 4: Spatial and setback interaction
+# Stage 4 — Spatial and setback interaction
 
 ## Claim under audit
 
-Verify the processor interaction uses `distance_km`, `bearing`, `sensitive_crop` or `water_body` where the documented seam requires it.
+Does the processor interaction use neighbour spatial flags (`distance_km`, `bearing`, `sensitive_crop`, `water_body`) where a documented drift/setback seam requires them, and does welfare move processor standing read by a later sale?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| Community catalogs | source-verified | `catalog/data/community/neighbours.json` lists seven neighbour ids (`neighbour-hansen`, `-orchard`, `-apiary`, `-creek`, `-town`, `-foodbank`, `-coop`) with `distance_km`, `bearing`, `sensitive_crop`, `water_body`; `landlords.json` lists only `landlord-hansen`. Neither file contains `processor`, `regulator` or `input_supplier` rows. |
-| `recordWelfareReputation` takes only `(state, herdId, welfareScore)` (`reputation.ts:325-338`); no neighbour flags reach it | source-verified | The welfare seam has no spatial inputs. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `catalog/data/community/neighbours.json` | source-verified | neighbour rows carry spatial fields; none is a processor |
+| `markets.ts#send_to_processing` | source-verified | `:1172-1234` uses slot capacity, `herdWelfare`, weight bounds, transport settlement — no neighbour spatial flag |
+| `reputation.ts#recordWelfareReputation` | source-verified | `:325-338` signature `(state, herdId, welfareScore)`; no spatial fields |
+| `reputation.ts#recordCommunityReputation` | source-verified | `:341-348` uses `neighbour:<id>`, not a processor key |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Spatial seam | no tool action exposes processor distance/setback | n/a | none | none | neighbour flags live only in `neighbours.json` and `community.ts` complaint logic | no processor setback alert found | none | `reputation.ts#recordWelfareReputation`, `community.ts#recordNeighbourComplaint` | source-verified |
+| Spatial | no processor spatial seam | n/a | welfare/weight/transport are state-derived | n/a | `state.livestock`, `state.market` | `deliveryAcceptance.reasons` | n/a | `markets.ts:1288-1343` | source-verified |
+| Welfare→standing | intended writer `recordWelfareReputation` | no live tool caller | delegates to `recordProcessorStanding` | n/a | `state.reputation.processor` | generic counterparty slice | later sale reads standing | `reputation.ts:325-338` | source-verified |
+
+**Scope note:** the prompt's spatial flags belong to the neighbour/water setback seams, not to the processor reputation key. No processor-specific setback is documented in the design docs (`lat.md/community-welfare#Counterparty reputation`, `lat.md/land-water#Leases`), so there is no missing processor spatial mechanic to report here. The material gap is the absent welfare call-site (P-04).
 
 ## Verdict
 
-**Not functional (spatial).** No processor-scoped spatial seam exists source-verified. This is expected under the scope guardrail (processor is not a neighbour), so it is recorded as absent rather than as a full-loop blocker. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Not applicable (source)** for processor spatial flags; **partially functional** for welfare→standing. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a drift complaint against `neighbour-orchard` uses its `sensitive_crop`/`distance_km` (`community.ts`). Negative: attempt a `processor` setback argument and confirm no such handler accepts it.
+Positive: a welfare event with score ≥50 moves processor standing +1 and the next sale reprices (after P-04 fix). Negative: a welfare event leaves standing unchanged; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

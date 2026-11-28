@@ -1,24 +1,19 @@
 # Notice cap
 
-**Verdict: PARTIAL (newest-first, not severity-first).** The 25-notice cap keeps the newest rows, which differs from the prompt's "prioritise severity, not insertion order" expectation; the design docs explicitly describe the newest-25 policy.
+**Docs:** `lat.md/remediation-state.md#Agent observability`. **Source:** `providers/prompt.ts:483-489`, `engine/observe-views.ts#MAX_OBSERVED_NOTICES:17`, `engine/observe-views.ts:3024-3043`. Evidence `S`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/remediation-state.md#Agent observability]]: "Notices are capped at the newest 25." The testing prompt expects "the 25-notice cap must prioritise severity, not insertion order."
+The 25-notice prompt cap should prioritise severity, so a critical notice is not lost behind low-value ones.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/providers/prompt.ts:481-486` trim step `notices`: when `value.notices.length > 25`, returns `{ ...value, notices: value.notices.slice(-25) }` — the last 25 by array order, i.e. newest insertion.
-- `src/farmbench/providers/prompt.ts:278-280` the tool-name slice does walk notices for enabling tools, so a tool named by a dropped notice can still be front-loaded if another surviving item names it.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes notices as a compact array; `src/farmbench/runner/observability.ts:185` `applyObservability` can drop whole records at `missing` fidelity, but that is a separate policy.
-- `src/farmbench/runner/dispatcher-transcript.ts#decisionCriticalPreview` reserves 1,200 of 2,000 preview chars for deadlines/alerts ([[lat.md/remediation-state.md#Agent observability]]), which protects critical tool-result fields but not the notice trim order.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| More than 25 notices | `prompt.ts:483-489` returns `value.notices.slice(-25)` — newest-first, no severity sort, no `noticesDropped` count — **F-1** | gap |
+| Observation layer | `buildObservation` caps at 100 and keeps actionable notices (those with `enablingTool`) first, then passive (`observe-views.ts:3024-3043`); still newest-within-class, not severity-ranked `S` | partial mitigation |
+| Documented contract | `lat.md/remediation-state.md#Agent observability` explicitly says "Notices are capped at the newest 25", so this is a spec/prompt divergence to decide, not a hidden parser bug `S` | note |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- Flooding with >25 notices: only the last 25 survive in the prompt; an older high-severity notice can be dropped while a newer low-severity one remains. The drop is not counted or reported (unlike alerts at `:656`).
-- Canonical `state.notices` is untouched; the agent's view is truncated only.
-- No rejection code is emitted; the divergence is in perception, not settlement.
-
-## Assessment
-
-The code matches the docs (newest 25) but not the testing prompt's severity expectation. This is a genuine specification/implementation divergence to report, not a silent critical-alert drop because the alert channel is separately severity-ranked. Medium finding TO-1.
+**GAP — F-1 (Medium).** The actionable-first observation cap partially mitigates reachability, but the prompt's own 25-notice cut is insertion-ordered.

@@ -1,25 +1,18 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination for "multi-enterprise work prioritized without starvation".
+Final verdict on multi-enterprise arbitration.
 
-## Evidence standard applied
+## Intent (docs)
 
-**No fixed-seed probe was run**: `bun` is unavailable in this shell, so no observed per-enterprise dispatch counts are claimed. Findings are source-verified by helper definition and live-caller chain.
+`lat.md/scheduler.md#Scheduling loop`, `lat.md/state-model.md#Active domains`.
 
-## What works
+## Evidence assembled
 
-- Observation exposes `priority`, `enterpriseId`, `status` per work order (`observe.ts#WorkOrderObservation:1170-1190`).
-- `sortWorkOrders` is the comparator used by `runScheduler` (`scheduler/index.ts:666`) and round-robins enterprises inside each priority bucket (`work-orders.ts:1248-1275`).
-- `preemptForHigherPriority` is live at `scheduler/index.ts:1132`, requeues displaced work as `stale` rather than cancelling it, and the loop retries dispatch (`:1138-1159`).
-- `selectNextQueuedOrder` is live at `scheduler/index.ts:1064` and rotates by wait age within the head's enterprise (`work-orders.ts:1409-1415`).
-- Chosen orders are settled through scheduler effects (fuel/wear/crop gates); the system is in the canonical tick set (`systems.ts:173-184`).
+- **[source-verified]** complete live chains: `sortWorkOrders` → `scheduler/index.ts:666,1064,1363,1398,1472`; `preemptForHigherPriority` → `preemptQueuedOrder:1289-1325` → `:1132`; `selectNextQueuedOrder` → `:1064` → work-order completion/invariants at `:1268`.
+- **[source-verified]** fairness boundary at `work-orders.ts:1409-1414`; Night bump cap at `index.ts:1973,1987`.
+- **[committed-artifact]** `b22a8a34` added a `farmPlan` observation slice, improving plan visibility but not arbitration.
+- No runtime probe or full dispatcher transcript (`bun` unavailable).
 
-## What does not work
+## Verdict
 
-1. No cross-priority aging — a fed higher-priority class can starve lower-priority enterprises indefinitely (F1).
-2. Preemption is machine-bound, so crew-slot contention does not trigger it (F2).
-3. Enterprise identity falls back to `fieldId`, so fairness units may not match the agent's enterprise concept (F3).
-
-## Overall verdict
-
-**The narrow systems lens partly fails.** Arbitration is live, deterministic, and fair within a priority class, but the "without starvation" claim is stronger than the implementation for undated low-priority work.
+**Arbitration is live, observable and deterministic, but not starvation-free.** Three residual findings: cross-priority starvation (F1), machine-bound preemption (F2), and `fieldId` as the silent fairness unit (F3). No helper named by the prompt is dead code.

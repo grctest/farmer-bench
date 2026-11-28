@@ -1,20 +1,14 @@
-# Stage 04 — Best and worst use — fertilizer-p2o5 / fertilizer-k2o
+# Stage 04 — Best and worst use (P2O5/K2O)
 
-**Verdict: Partial (source-verified).**
+**Intent.** Correct rate/timing improves sufficiency; over-application produces observable runoff penalty above P 12 / K 90 kg/ha.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Correct rate/timing improves the intended variable | source-verified | agronomy.ts:1510, nutrient-demand.ts:760 (`phQualityFactor` / sufficiency in live quality) |
-| Worst use has a penalty | source-verified | Excess above PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12 and POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90 loses up to 8% of pool on heavy rain (soil.ts:1238-1285); live in agronomy-field-weather.ts:302 and observe-views.ts:1799 |
-| Penalty is observable | source-verified | observe-views.ts:1799 (runoff readout), observe-alerts.ts advisories |
-| Guard rail partly caller-declared | source-verified | nutrient-timing.ts:340-353 (`isFertilizerProductExpired`) |
+| Good use | valid rate/window -> soil P/K pools rise -> sufficiency | Pass |
+| Bad use | `phosphorusPotassiumRunoffKgHa` (soil.ts 1251-1282) losses above P 12 / K 90 kg/ha scaled by transport, slope, cover; live nightly caller `agronomy-field-weather.ts` 302 | Pass |
+| Expiry bypass | `expiredOverride:true` clears block | F-I1 |
+| Rate ceiling | no published maximum | F-I2 |
 
-## Trace
+**Evidence matrix:** runoff thresholds [source-verified Pass]; live caller [source-verified Pass]; expiry override [source-verified F-I1]; no ceiling [source-verified F-I2].
 
-- Good use: correct N rate moves into the soil pool and is drawn by the beta uptake curve (`cumulativeBetaUptake`, nutrient-demand.ts), with `nutrientSufficiency` feeding live quality.
-- Worst use: Excess above PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12 and POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90 loses up to 8% of pool on heavy rain (soil.ts:1238-1285); live in agronomy-field-weather.ts:302 and observe-views.ts:1799.
-- The penalties are persisted/observable through field status and alerts, but the triggers are partly self-declared: expiry is a caller label with an override, and no hard upper rate bound exists (F-I1, F-I2).
-
-No runtime probe.
+**Findings:** F-I1 (High), F-I2 (Medium). **Regression:** + high-P field loses material on heavy rain; low-test field keeps zero; - expired/forged rate rejected.

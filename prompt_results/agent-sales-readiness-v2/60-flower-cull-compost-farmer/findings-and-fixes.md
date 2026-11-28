@@ -1,46 +1,52 @@
-# Findings and fixes — 60-flower-cull-compost-farmer
+# Findings and fixes — The flower-cull-compost farmer
 
 ## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
 
-## F-01 — Cull bunches are sellable for positive cash (High)
+Every claim below carries one of three labels:
 
-**Evidence (source-verified):** `src/farmbench/catalog/data/markets/markets.json` `flower_cull` accepted_grades [cull], premium -60; `src/farmbench/tools/registry/market-channels.ts:542` allows cull at a cull outlet; `src/farmbench/engine/market-sale-paths.ts:205-265` with `GRADE_DISCOUNTS.cull=0.65` (`src/farmbench/engine/grade-discounts.ts:64`) yields a positive payable price.
+- **source-verified** — exact `src/farmbench/...` symbol plus its live-caller chain in current `src/` (checked on this re-run, not inherited from the prior sweep).
+- **runtime-probed** — a fixed-seed (`--seed 1`) dispatcher or scripted-year probe run on this re-run. The probe harness is `node --import /tmp/opencode/register.mjs /tmp/opencode/<probe>.ts`; the loader shims `bun:sqlite` to Node's built-in SQLite and supplies the `Bun` globals used by catalog loading. No workspace source, config, test or golden artifact was modified by the harness, and no live model provider was invoked.
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json` read as committed evidence only; the corresponding scenario was also **runtime-probed** again this re-run where noted.
 
-**Fix:** Remove the `flower_cull` sale channel or route it to a disposal-only tool that posts a cost, no other_income; add a dispatcher test that a cull lot returns a named rejection and leaves cash unchanged.
+Prior-sweep findings that the current source no longer supports are marked **NOW-FIXED** in `findings-and-fixes.md` and removed from the active severity list. Stale prompt premises are recorded as Info, never as defects.
 
-## F-02 — No flower-cull compost feedstock route (Medium)
 
-**Evidence (source-verified):** `src/farmbench/engine/manure-storage.ts:685-735` draws feedstock only from `facility.levelKg` of a manure facility; finished mass bounded by `COMPOST_FINISHED_SHARE` (`:90,720-723`).
+## Active findings (severity-ranked)
 
-**Fix:** Add a flower-cull feedstock source that debits a cull inventory lot into a windrow with the same finish/cure bounds.
+### F-01 — No flower-cull compost feedstock route (Medium)
 
-## F-03 — No flower-cull waste duty and an uncalled expiry helper (Medium)
+**Label: source-verified.** `src/farmbench/engine/manure-storage.ts#buildCompostPile:691-735` accepts only `feedstockKg <= facility.levelKg` of a manure facility and stamps a manure species; no flower-cull lot id is consumed. Finished mass is bounded by `COMPOST_FINISHED_SHARE = 0.55` (`:96,726`).
 
-**Evidence (source-verified):** `src/farmbench/engine/waste-system.ts:63-89` has no flower-cull kind; `chargeWasteDuty` callers at `src/farmbench/tools/registry/operations.ts:204,355`; `expiredProductApplied` (`:268`) has no production caller.
+**Fix:** Add a flower-cull feedstock source that debits a cull inventory lot into a windrow with the same turn/cure/finish bounds and a cull species/profile.
 
-**Fix:** Extend `WasteDutyKind`/`WASTE_DUTY_KINDS` with a flower-cull duty and wire it to a nightly charge; wire or delete `expiredProductApplied`.
+### F-02 — No flower-cull waste duty and an uncalled expiry helper (Medium)
 
-## F-04 — Cull lot can be donated for standing (High)
+**Label: source-verified + runtime-probed.** `src/farmbench/engine/waste-system.ts:63-89` `WasteDutyKind`/`WASTE_DUTY_KINDS` has no flower-cull kind; `chargeWasteDuty` callers at `src/farmbench/tools/registry/operations.ts:204,355` charge real cash, but only for existing kinds. `expiredProductApplied` (`:268`) has no production caller. `get_waste_status {}` is rejected for a missing collection day.
 
-**Evidence (source-verified):** `src/farmbench/engine/food-safety.ts:408-416` omits cull from `UNSOUND_LOT_GRADES`; `:437-475` `lotConsumptionBlock` passes; `src/farmbench/tools/registry/community.ts:1266-1316` grants standingGain 8.
+**Fix:** Extend `WasteDutyKind`/`WASTE_DUTY_KINDS` with a flower-cull duty wired to a nightly charge and a named enabling tool; wire or delete `expiredProductApplied`.
 
-**Fix:** Add `cull` (and ornamental grades that are not food-safe) to `UNSOUND_LOT_GRADES` and assert a blocked donation with unchanged standing.
+### F-03 — Cull donation rejection is misclassified as HARNESS_ERROR (Medium)
 
-## F-05 — Prompt premise of a missing cull grade is stale (Info)
+**Label: runtime-probed + source-verified.** Seed-1 cull donation leaves balances unchanged but returns `HARNESS_ERROR: tool donate returned unregistered result code UNSOUND_LOT`. `src/farmbench/engine/food-safety.ts:416` now adds cull to `UNSOUND_LOT_GRADES` and `lotConsumptionBlock` returns `UNSOUND_LOT`; `src/farmbench/tools/tool-codes.ts` does not register that code, so `src/farmbench/runner/dispatcher.ts:1460` reclassifies it.
 
-**Evidence (source-verified):** `src/farmbench/engine/grade-discounts.ts:64` defines cull 0.65; `src/farmbench/engine/flower-quality.ts:53-65` stamps it; `src/farmbench/engine/flower-contract.ts:33-38` lists it.
+**Fix:** Register `UNSOUND_LOT` in the tool-code vocabulary (with `enablingTool:"sample_lot"`) so the already-correct safety gate surfaces as a named, non-harness rejection.
 
-**Fix:** Correct the prompt; keep F-01 as the real mint defect.
+### F-04 — Prompt premise of a missing cull grade/outlet is stale (Info)
 
-## F-06 — No runtime probe could be executed (Low)
+**Label: runtime-probed + source-verified.** `src/farmbench/engine/grade-discounts.ts:64` defines cull; `src/farmbench/engine/flower-quality.ts:53-65` stamps it; the prior `flower_cull` paid cash outlet was removed in d65e9624e and the live sale path refuses cull with `UNACCEPTED_GRADE`.
 
-**Evidence (environment):** No bun; Node cannot load TS CLI; two-seed diff required.
+**Fix:** Correct the audit prompt; keep F-03 as the real rejection-quality gap.
 
-**Fix:** Run both seeds and attach the cull-sale/donation rejection results.
+## NOW-FIXED since the prior sweep
+
+- Prior F-01 "cull bunches are sellable for positive cash" — **resolved**: the `flower_cull` channel was removed and `sell_direct` refuses cull at runtime with cash delta 0.
+- Prior F-04 "cull lot can be donated for standing" — **resolved**: `cull` was added to `UNSOUND_LOT_GRADES`; runtime donation leaves standing unchanged. Only the rejection code quality remains (F-03).
+- Prior F-06 "no runtime probe" — **resolved**: seed-1 cull sale, donation and waste probes now run.
+- Prior F-05 "missing cull grade" — **resolved as stale**: grade table and stamping exist.
 
 ## Fix order
-1. F-01 (remove cull cash path). 2. F-04 (donation safety). 3. F-02 (compost feedstock). 4. F-03 (waste duty + dead helper). 5. F-06 (probe). 6. F-05 (prompt correction).
+
+1. F-01
+2. F-02
+3. F-03
+4. F-04

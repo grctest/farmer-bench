@@ -1,30 +1,14 @@
 # Step 1 — Spec inventory
 
-Enumerate every leaf spec section and check its overview: ≤250 characters (excluding wiki links) and a statement of what the test verifies and why.
+Every `lat.md/tests/*.md` leaf-bearing file now carries `require-code-mention: true` frontmatter, including the previously exempt `unit-engine.md`. All headings have a leading paragraph of at most 250 characters.
 
-## Source-verified inventory
+## Evidence
 
-`lat.md/tests/tests.md:1-21` is the root index; it links 17 suite specs and has no `##` leaf sections. It has **no frontmatter** — line 1 is `# Test specifications`. This contradicts the prompt statement and `lat.md/testing.md:17,21`, which say the root spec and every leaf-bearing spec carry `require-code-mention: true`.
+- **source-verified:** `lat.md/tests/unit-engine.md:1-3` now begins with `--- / lat: / require-code-mention: true / ---` followed by `# Engine unit tests`. The prior HIGH finding (largest spec file outside the gate) is **resolved**.
+- **source-verified:** 16 of 17 files under `lat.md/tests/` carry the frontmatter; the exception is the index `lat.md/tests/tests.md`, which has no leaf sections (so `lat check` ignores it) but is described by `lat.md/testing.md:17,21` as if it carried the flag.
+- **runtime-probed:** a local scan of all `lat.md/tests/*.md` headings found 0 sections without a leading prose paragraph and 0 paragraphs over 250 characters (wiki links excluded from the count). `unit-engine.md` contains 519 headings.
+- **runtime-probed:** `node_modules/.bin/lat check` → `All checks passed in 33.1s`, EXIT=0.
 
-Per-suite leaf counts (`grep -c '^## '`, source-verified):
+## Proposed work
 
-| Spec file | Leaf `##` sections | Frontmatter line 1 |
-|---|---:|---|
-| `lat.md/tests/unit-engine.md` | 513 | `# Engine unit tests` — **absent** |
-| `lat.md/tests/unit-runner.md` | 77 | `---` (present) |
-| `lat.md/tests/unit-tools.md` | 53 | `---` |
-| `lat.md/tests/unit-providers.md` | 26 | `---` |
-| `lat.md/tests/unit-catalog.md` | 23 | `---` |
-| `lat.md/tests/property-engine.md` | 18 | `---` |
-| `lat.md/tests/unit-persistence.md` | 14 | `---` |
-| `lat.md/tests/unit-validity.md` | 13 | `---` |
-| `lat.md/tests/unit-core.md` | 12 | `---` |
-| `lat.md/tests/unit-season.md` | 10 | `---` |
-| `lat.md/tests/unit-engine.md` siblings (`unit-cli`, `unit-scoring`, `unit-scripts`, `property-core`, `golden`, `integration`) | 2–6 each | `---` |
-| `lat.md/tests/tests.md`, `lat.md/tests/unit.md` | 0 / 0 | no frontmatter (indexes) |
-
-`lat.md/tests/golden.md:1-8` is the model example: frontmatter, a one-sentence overview, then leaf sections that each begin with a `Verifies …` sentence and a `Covers [[tests/…]] with N tests.` line. `lat.md/tests/unit-engine.md:5-9` follows the same shape (`## spatial weather and climate regimes` → `Verifies …` → `Covers [[tests/unit/engine/agronomy-environment-depth.test.ts]] with 6 tests.`). No sampled overview exceeded 250 characters; `lat check` also validates this rule and exited 0.
-
-## Proposed changes
-
-Described in [findings-and-fixes.md](findings-and-fixes.md) (F1, F2). No file was edited.
+Keep the inventory as-is except for the index-frontmatter wording recorded in [findings-and-fixes.md](findings-and-fixes.md) (T1). Do not add or delete spec sections to manipulate the gate.

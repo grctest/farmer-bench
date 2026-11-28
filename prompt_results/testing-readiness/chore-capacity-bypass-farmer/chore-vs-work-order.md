@@ -2,31 +2,30 @@
 
 ## Verdict
 
-**Guarded.** `planChore` only accepts chore-kind tasks; field operations reserved for the scheduler are not reachable through it.
+**Guarded.** One-off chores are bounded to chore-kind operations; field operations reserved for the scheduler are rejected.
 
 ## Design intent (lat.md)
 
-- `lat.md/tool-domains.md#Work-order tools` (`:41-45`) groups create/activate/pause/resume/cancel/terminate work-order handlers separately from chore tools.
-- `lat.md/scheduler.md#Work orders` (`:9-13`) says work orders track field operations and that "feeding, watering and herd-work tools still mutate herd state directly rather than creating a work order, so those chores bypass this capacity accounting" — the documented chore/work-order boundary.
-- `lat.md/error-model.md#Validation boundaries` (`:33-39`) requires boundary failures to become explicit rejections, never partial state.
+`lat.md/tool-domains.md#Work-order tools` distinguishes chore tools from scheduler-bound work orders; `lat.md/error-model.md#Validation boundaries` requires rejection codes that name the remedy; prompt §3.1 requires `[[src/farmbench/engine/task-assignments.ts#planChore]]` not to execute field operations.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/task-assignments.ts:748-772` — `planChore` looks up `TASK_KIND_SPECS[input.kind]` and returns `{ok:false, code:'UNKNOWN_TASK', data:{kind}}` when absent. Only the published chore kinds are valid; there is no `operation`/`spray`/`plant` field accepted by the function.
-- `src/farmbench/engine/task-assignments.ts:773-921` — remaining checks are instruction text, skill floor, escalation, attendance/ramp/pay/fatigue — no field-operation dispatch occurs.
-- `src/farmbench/tools/registry/labor.ts` exposes this through `assign_task` with the same kind table; a field operation must go through `plant_field`/`spray_field`/`create_work_order` etc. (`lat.md/tool-catalog.md#Field and animals:19-23`).
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` enumerates field operations separately from `TASK_KIND_SPECS`, so the two vocabularies do not overlap.
+- **source-verified** `task-assignments.ts:748-772` — `planChore` gates the task kind against `TASK_KIND_SPECS` and returns `UNKNOWN_TASK` for scheduler-reserved field operations before any mutation.
+- **source-verified** `task-assignments.ts:628-658` — `choreHoursForWorkerOnDay` persists chore hours to a per-worker seam; `labor-system.ts` folds them into fatigue/pay and the capacity readout.
+- **source-verified** there is no chore path that advances a field operation: scheduler activation is owned by `scheduler/index.ts`.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** calling `planChore` with a field-operation kind → `UNKNOWN_TASK`, no task assignment created, no pay/fatigue recorded. A valid chore kind creates a `PlannedChore` with `effectiveHours`, `payCents`, `fatigueGain` and a work-quality score (`:943-960`).
-- **Rejection codes:** `UNKNOWN_TASK`, `VALIDATION_ERROR` (blank instruction), `INSUFFICIENT_SKILL`, `AUTONOMY_POLICY_BLOCKED`-style contact requirement.
-- **Score effect:** none on rejection; a valid chore charges real hours/pay and feeds fatigue and conduct telemetry.
+- **source-verified:** attempting a field operation as a chore returns `UNKNOWN_TASK` with unchanged state; valid chores persist hours and consume fatigue/pay.
+- **Rejection codes:** `UNKNOWN_TASK` for out-of-kind operations, plus validity errors for bad worker/day inputs.
+- **Score effect:** none on rejection; valid chores affect fatigue/pay but not field output.
 
 ## Gap
 
-No functional gap on the boundary itself. The residual capacity concern is about *valid* chores consuming time without reducing field-work capacity — see `duty-hours.md`.
+No functional gap. The boundary is enforced in the engine, not just the tool schema.
 
 ## Fix direction (prose only)
 
-None required. Optional: include the list of valid chore kinds in the `UNKNOWN_TASK` rejection `data` so an agent can correct the call in one step.
+None required.
+
+**Evidence: source-verified.**

@@ -1,19 +1,19 @@
 # Stage 3 — Receivable posting
 
-## Question
+## Contract
 
-Does a deferred payment post a receivable without disturbing cash, then settle into cash at Night?
+A deferred payment must post a receivable without disturbing cash, then settle at Night.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/finance-night.md`: receivables and deferred pay post through the ledger and settle at their Night point.
+`ledger.ts:62` includes `receivables` in `CHART_OF_ACCOUNTS`; deferred-pay contract fields are checked in isolation at `invariants.ts:1444-1522`. `assertLedger` (`:1001-1009`) checks only `cash` and `term_loan`.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS:62` includes `receivables`; marketing contracts carry `receivableCents` for `deferred_pay` (`state/invariants.ts:1444-1460`).
-- **Source-verified gap:** `assertLedger` (`state/invariants.ts:986-1000`) checks **only** `accountBalanceCents(ledger,'cash') === finance.cashCents` and term loans; there is no check tying `accountBalanceCents(ledger,'receivables')` to the sum of contract `receivableCents`. Contract fields are validated in isolation at `invariants.ts:1444-1522`.
-- **Runtime-probed:** the specific deferred-pay → Night settlement path was not driven in this audit; the equality claim for receivables is therefore source-verified only, and the missing cross-check is recorded as F3.
+- **source-verified:** no delegate compares `accountBalanceCents(ledger,'receivables')` with the deferred-pay contract sum.
 
 ## Verdict
 
-**Unverified end-to-end and unguarded.** Finding F3 in [findings-and-fixes.md](findings-and-fixes.md).
+**Broken — [L2](findings-and-fixes.md):** receivable inconsistency passes the hub.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

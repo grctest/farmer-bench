@@ -1,46 +1,53 @@
-# Individual-entity audit — Stone picker (`stone_picker`)
+# Stone picker — entity readiness (re-audit against current source)
 
-**Overall verdict: Partially functional.** Technical support is source-verified across the operational chain; economic viability is **not verifiable** from source or a committed reference alone, and no dispatcher probe was run.
+Persona fixed for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No dispatcher probe was authorized or run; no seed-1 or reference-profitability figure is used as evidence.
 
-**Technical support:** supported, with documented gaps (COMMON-01, COMMON-06, COMMON-07, COMMON-08).  
-**Economic viability:** not verifiable — no fixed-seed 365-day entity run was executed and the scripted reference is unprofitable on seeds 1–3.
+**Evidence classes** — **source-verified**: read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived**: deterministic arithmetic over current source literals (can prove impossibility, never runtime success). **committed-artifact**: dated repo artifact (README/CHANGELOG/lat.md), not proof of today's behaviour. **runtime-probed**: executed by this auditor — **none in this audit**. **historical**: stale prior-audit content, replaced here after re-verification.
 
-## Persona and evidence contract
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic, hidden state or agent friction; Low = localized schema/document/helper drift.
 
-Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+## Verdicts
 
-**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
+- **Overall: Partially functional.**
+- **Technical support: Partially functional.** The catalog row, acquisition, wear/service/breakdown, repair, lay-up, resale/Auction and activation paths are live; 10 source-verified gaps remain (see `findings-and-fixes.md`).
+- **Economic viability: Not verifiable by source-only audit.** No fixed-seed 365-day dispatcher run was executed; profitability is not inferred from the scripted reference or a single seed.
 
-## Scope
+## Identity re-derived from current source
 
-One implement only: `stone_picker` ('Stone picker'), stone_picker / T1, 75 hp, 2.4 m, 3 ac/h, operations `stone_pick`, crop scope (no crop scope published), prices 1,500,000¢ / 787,500¢ / 33,750¢, lead 0 days. Its purpose in this audit: remove one stone-load class from a field whose crop tolerance is exceeded. Adjacent systems were read only where this machine depends on them (tractor, operator, work order, fuel, field, crop, buyer).
+- id `stone_picker`, name `Stone picker`, kind `stone_picker`, T1, 75 hp, 2.4 m, 3 ac/h.
+- capabilities [stone_pick], crop_scope [] (none published), price 1,500,000¢, used 787,500¢, lease 33,750¢/month, lead 0 days.
+- All literals match the prompt exactly (one catalog row; `src/farmbench/catalog/data/equipment.json`). Evidence: source-verified.
 
 ## Stage index
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 01 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Fully functional (source-verified) |
-| 02 | [stage-02-acquisition-cash-lease-used.md](stage-02-acquisition-cash-lease-used.md) | Partially functional (duplicate-purchase guard missing) |
-| 03 | [stage-03-work-compatibility.md](stage-03-work-compatibility.md) | Fully functional (source-verified) |
-| 04 | [stage-04-field-conditions.md](stage-04-field-conditions.md) | Fully functional (source-verified) |
-| 05 | [stage-05-settings-calibration.md](stage-05-settings-calibration.md) | Fully functional (source-verified) |
-| 06 | [stage-06-operation-capacity-refuel.md](stage-06-operation-capacity-refuel.md) | Partially functional (power-unit fuel only) |
-| 07 | [stage-07-wear-service-breakdown.md](stage-07-wear-service-breakdown.md) | Fully functional (source-verified) |
-| 08 | [stage-08-repair-parts.md](stage-08-repair-parts.md) | Fully functional (source-verified, documentation drift) |
-| 09 | [stage-09-winter-layup-cold-start.md](stage-09-winter-layup-cold-start.md) | Partially functional (shed prerequisite) |
-| 10 | [stage-10-crop-interaction.md](stage-10-crop-interaction.md) | See entity-specific analysis |
-| 11 | [stage-11-resale-auction-nav.md](stage-11-resale-auction-nav.md) | Fully functional (source-verified) |
-| 12 | [stage-12-failure-recovery.md](stage-12-failure-recovery.md) | Partially functional (source-only verification) |
-| 13 | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (no runtime probe, no per-entity profit evidence) |
-| — | [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked, each with fix + regressions |
-| — | [verification.md](verification.md) | evidence labels, probes not run, symbol drift |
+| Stage | File | Gate summary | Evidence |
+|---|---|---|---|
+| 1. Identity, catalog and discovery | `stage-01-identity-catalog-discovery.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 2. Acquisition: cash, lease and used condition | `stage-02-acquisition-cash-lease-used.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 3. Work enabled and compatibility | `stage-03-work-compatibility.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 4. Best and worst field conditions | `stage-04-field-conditions.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 5. Settings, calibration: best and worst | `stage-05-settings-calibration.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 6. Operation, capacity, buffers and refuel | `stage-06-operation-capacity-refuel.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 7. Wear, service and breakdown | `stage-07-wear-service-breakdown.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 8. Repair and parts | `stage-08-repair-parts.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 9. Winter lay-up and cold start | `stage-09-winter-layup-cold-start.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 10. Interaction with the crop and enterprise served | `stage-10-crop-interaction.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 11. Resale, auction and NAV | `stage-11-resale-auction-nav.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 12. Failure modes and recovery | `stage-12-failure-recovery.md` | Exposed/Reachable pass; execution source-only; settlement pass | source-verified; runtime not probed |
+| 13. Profit, invariants and repeatability | `stage-13-profit-repeatability.md` | Not re-probed (no dispatcher run) | source-verified; runtime not probed |
 
-## Top findings
+## Findings summary
 
-- **Medium — COMMON-01:** A second purchase of the same equipment id is not refused
-- **Medium — COMMON-06:** `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema
-- **Medium — COMMON-07:** Implement has no onboard tank; the 5 L reserve is enforced on the tractor only
+10 findings: Medium×5, Low×5.
 
-## Verification boundary
+Top findings: STONE-01 [Medium]; STONE-02 [Low]; COMMON-01 [Medium].
 
-All material claims in this folder are tagged `source-verified` (or `source-derived` arithmetic). **No runtime probe was executed**, so no claim of dispatcher success, end-to-end profit or fixed-seed reachability is made. Stale or absent symbols are listed in `verification.md`.
+## Now-fixed items (verified resolved in current source)
+
+- **COMMON-09 (resolved)** — Invariants after each tool call: src/farmbench/runner/dispatcher.ts:1509-1520 now calls `assertStateInvariants(nextState)` on the post-invoke state and rejects with `VALIDATION_ERROR`/`INVARIANT_VIOLATION`. The stale claim that only effect/tick boundaries validate is no longer true. Evidence: source-verified.
+- **Below-stone-ceiling gate (resolved for fields with a stone load)** — Consequence-free pick below the ceiling: src/farmbench/tools/registry-work-orders.ts:349-360 returns `BELOW_STONE_CEILING`; residual undefined-load case retained as STONE-02. Evidence: source-verified.
+
+## Re-audit notes
+
+- Stale prior content in this folder was fully replaced; no source, test, config, `lat.md/`, prompt or golden artifact was modified.
+- Dispatcher behavior, multi-season persistence and economics are not claimed as runtime-probed.

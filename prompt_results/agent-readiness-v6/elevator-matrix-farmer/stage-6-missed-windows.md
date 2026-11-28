@@ -1,37 +1,29 @@
-# Stage 6: Missed windows
+# Stage 6 — Missed windows (elevator-matrix farmer)
 
-Trace scheduled deliveries and `applyDeliveryWindowMisses` at Night, penalty funds, receivable/cash effects, recovery and year-boundary behavior.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`applyDeliveryWindowMisses` (market-system.ts:743) called at :325; `deliveryMissPenaltyCents` (:729).
+Scheduled deliveries and `applyDeliveryWindowMisses` at Night produce penalty funds with receivable/cash effects, recovery and year-boundary behavior; result codes are specific and non-destructive.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | engine-only via delivery tools | source-verified | Pass |
-| Executed | market-system.ts:325 | source-verified | Pass — live Night caller |
-| Effective | buyer-standing.ts:101-117 | source-verified | Pass |
-| Observable | notices + get_elevator_matrix | source-verified | Pass |
-| Recovery | enabling tools in responses | source-verified | Pass |
-| Settled/durable | Night fund posting | source-verified | Pass |
-| Repeatable | year rollover handled | source-verified | Pass source-side |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `applyDeliveryWindowMisses` (Night) | `market-system.ts:743` | source-verified |
+| Penalty | `market-system.ts#deliveryMissPenaltyCents:729` | source-verified |
+| Market system | `market-system.ts#createMarketSystem` | source-verified |
+| Wet-holding clocks | `storage-logistics.ts#advanceWetHoldingClocks:405` | source-verified |
+| Result codes | `tool-codes.ts#TOOL_RESULT_CODES` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Engine-only stage reached through scheduled delivery tools.
-- **Registration and availability predicate:** No additional tool prerequisites beyond booking.
-- **Handler / dispatcher validation & normalization:** No handler in scope.
-- **Engine mutation:** `applyDeliveryWindowMisses` posts penalty funds and marks standing.
-- **Scheduler / Night caller:** Runs inside `createMarketSystem` Night order (market-system.ts:325).
-- **Persisted state and invariants:** Penalty funds bounded and unique.
-- **Observation / alert / recovery:** `DELIVERY_REQUIRED`/`DELIVERY_DEFERRED`/`SLOT_REQUIRED`/`NOT_AT_ELEVATOR` are specific, non-destructive codes with enabling tools.
-- **Ledger / NAV settlement:** Penalty flows to cash/receivable once.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** codes `DELIVERY_REQUIRED`, `DELIVERY_DEFERRED`, `SLOT_REQUIRED`, `NOT_AT_ELEVATOR` in `tool-codes.ts`.
+- **Registration & availability:** n/a (Night engine path).
+- **Handler:** Night `createMarketSystem` calls `applyDeliveryWindowMisses` on overdue scheduled deliveries.
+- **Engine mutation:** penalty funds posted; standing degraded via reputation.
+- **Scheduler/Night caller:** market Night pass; order relative to `settlementSweepsNight`.
+- **Persisted state/invariants:** penalties post once; unique scheduled IDs persist across year boundary.
+- **Observation/alert:** alerts name the next enabling tool (`schedule_delivery`/`haul_load`).
+- **Ledger/NAV settlement:** penalty receivable/cash posts once.
+- **Exact source symbols:** `market-system.ts#applyDeliveryWindowMisses/#deliveryMissPenaltyCents`, `tool-codes.ts#TOOL_RESULT_CODES`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Miss handling and code specificity are source-supported; no runtime probe was run.

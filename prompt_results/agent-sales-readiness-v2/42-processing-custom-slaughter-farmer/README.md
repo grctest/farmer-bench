@@ -1,33 +1,33 @@
-# The processing custom slaughter farmer — agentic readiness audit (v2)
+# The processing custom slaughter farmer — agentic readiness audit (v2, re-run)
 
-Re-audit under one narrow lens: dressing yields, welfare multipliers, slots and fourteen-day receivables, with the advertised acceptance helper suspected unwired. Auction and dairy are out of scope.
+Audited under one narrow lens: dressing yields, welfare multipliers, slots and fourteen-day receivables. The agent sends an animal to processing with `send_to_processing`, checks the queue and acceptance, waits for the receivable to convert to cash, and expects an out-of-slot delivery to be rejected citing the enabling tool. Live auction and dairy are out of scope.
 
-## Scope and method
+## Grounding and evidence labels
 
-- Read-only grounding in non-test `lat.md` docs ([[lat.md/marketing-channels#Marketing channels]], [[lat.md/livestock#Livestock and apiary]], [[lat.md/compliance-trade#Compliance and trade integrity#Food safety]], [[lat.md/finance-night#Night finance internals#Lending and covenants]], [[lat.md/validity-evidence]], [[lat.md/agent-readiness]]) plus root `README.md`; plans/deferred/tests/cache docs excluded.
-- Symbols opened in current source: `send_to_processing`/`get_processor_queue` (`src/farmbench/tools/registry/markets.ts:1057,1506`), `processorDeliveryAcceptance`/`processorDeliverySlots` (`src/farmbench/engine/livestock-processing.ts:738,601`), `settleDueProcessing` (`src/farmbench/engine/market-system.ts:862`), `manageLivestockDepth`/`manageProcessorQueue` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:163,79`).
-- **Runtime probe: attempted, not completed.** Three fixed-seed `bun src/farmbench/cli.ts --help` attempts (working bun 1.3.14 at `/home/opencode/.npm/_cacache/_npx/60c3515df86f25b1/node_modules/@oven/bun-linux-x64-baseline/bin/bun`; `bun`/`tsx` are not on PATH) each aborted with `error: EIO reading ".../src/farmbench/cli/commands/<random>.ts"` before any tool call. Copying `src/` out of the mount also failed with EIO. No runtime result is claimed: every finding below is **source-verified** (definition + live-caller chain in current `src/`) or **artifact-verified** (`docs/reference/scripted-year-baseline.json`, `src/farmbench/runner/scripted.ts`). No live model provider was invoked.
+- Non-test `lat.md/*.md` only (no `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) plus root `README.md`; focus on `lat.md/marketing-channels.md`, `lat.md/livestock.md`, `lat.md/compliance-trade.md`.
+- **source-verified** = definition + live-caller chain opened in current `src/`; **runtime-probed** = observed `--seed 1` `farmbench play` result (bun 1.4.5); **committed-artifact** = `scripted-year-baseline.json` / `scripted.ts`. No live model provider; no files outside this folder modified.
 
 ## Verdict
 
-**Mostly ready.** The suspected dead seam is not dead: `processorDeliveryAcceptance` has live callers, slots bind, welfare changes the receivable and the Night sweep converts it to cash. Gaps are observability of the booked queue, hard-coded dressing shares, a dead near-namesake helper, and no reference-year scenario.
+**Ready with gaps.** Acceptance, slots, dressing/welfare pricing and the 14-day receivable-to-cash sweep are all live and the queue read is state-backed. Four gaps remain: no committed processing-receivable scenario, the queue read omits booked scheduled items, a dead duplicate acceptance helper survives, and dressing shares are hard-coded in the sale tool.
 
 ## Document index
 
-| Stage | Document | One-line status |
+| Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Slots/capacity visible; booked receivables not. |
-| 2. Send tool | [stage-2-send-tool.md](stage-2-send-tool.md) | Herd and receivable really mutate. |
-| 3. Acceptance helper | [stage-3-acceptance-helper.md](stage-3-acceptance-helper.md) | Cited helper is live; duplicate is dead. |
-| 4. Slots | [stage-4-slots.md](stage-4-slots.md) | Real daily cap with NO_DELIVERY_SLOT. |
-| 5. Queue | [stage-5-queue.md](stage-5-queue.md) | Capacity usage observable, queue depth not. |
-| 6. Yield and welfare | [stage-6-yield-and-welfare.md](stage-6-yield-and-welfare.md) | Dressed value real; yields hard-coded. |
-| 7. Settlement | [stage-7-settlement.md](stage-7-settlement.md) | Fourteen-day receivable becomes cash. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | No reference-year processing scenario. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-05. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Slots/queue/dressed terms readable (`get_processor_queue`, runtime-probed). |
+| 2. Send tool | [stage-2-send-tool.md](stage-2-send-tool.md) | `send_to_processing` mutates herd and books a receivable. |
+| 3. Acceptance helper | [stage-3-acceptance-helper.md](stage-3-acceptance-helper.md) | `processorDeliveryAcceptance` is **wired**, not dead (resolved). |
+| 4. Slots | [stage-4-slots.md](stage-4-slots.md) | `processorDeliverySlots` enforced on booking. |
+| 5. Queue | [stage-5-queue.md](stage-5-queue.md) | Live read, but booked items omitted. |
+| 6. Yield and welfare | [stage-6-yield-and-welfare.md](stage-6-yield-and-welfare.md) | Dressing/welfare change the receivable; shares hard-coded. |
+| 7. Settlement | [stage-7-settlement.md](stage-7-settlement.md) | `settleDueProcessing` converts receivable to real cash. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | No committed processing-receivable scenario. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 4 open + 1 resolved. |
 
-## Cross-cutting facts
+## Cross-cutting facts (source-verified)
 
-- Receivable chain: `send_to_processing` (`markets.ts:1364-1398`) → `settleDueProcessing` (`market-system.ts:862`, called at `:324`) → `cash`/`receivables` ledger legs.
-- Acceptance chain: `processorDeliverySlots` (`livestock-processing.ts:601`) + `processorDeliveryAcceptance` (`:738`) + `processorTransportSettlement` (`:834`) → `welfareAdjustedPayoutCents` (`markets.ts:1339-1346`).
-
+- Send path: `send_to_processing` (`tools/registry/markets.ts:1057`) → `processorDeliverySlots` (`:1172`) → `processorDeliveryAcceptance` (`:1294`) → dressing/welfare payout (`:1235-1272`) → scheduled `kind:'processing'` receivable.
+- Sweep: `settleDueProcessing` (`engine/market-system.ts:862-911`) called at `:324`; posts `debit cash / credit receivables`.
+- Acceptance helper: `engine/livestock-processing.ts:738` with live callers at `markets.ts:1294` and `tools/livestock/registry-livestock-depth.ts:563`.
+- Queue read: `get_processor_queue` (`markets.ts:1506-1514`) → `manageProcessorQueue` (`registry-livestock-depth.ts:79-119`).

@@ -1,32 +1,26 @@
-# Stage 2 — Deadlines (partially functional)
+# Stage 2 — Deadlines (Partially functional)
 
-Severity-scaled 24–72 h deadlines and a flat late fine are live in `standard`; the realism-only compounding path layers a geometric charge on the same stale-death detection. No countdown alert projects the deadline to the agent.
+Severity-scaled 24–72 h deadlines and the flat late fine are live, but the ruleset-gated compounding ladder is not disclosed in-tool.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `disposalClock`, `deadStockDeadlineHours`, `deadStockCompliance` |
-| Reachable | Pass | source-verified | both use persisted ordinals, no caller clock |
-| Executed | Pass | source-verified | `animal-care.ts:584-615` calls `disposalClock` on a `dispose` task |
-| Effective | Pass | source-verified | `LATE_DISPOSAL_FINE_CENTS = 15_000` (`livestock-husbandry.ts:1327`) posted via the care handler |
-| Observable | Fail | source-verified | no deadline/remaining-hours field in observation found |
-| Settled | Pass | source-verified | fine posts through handler ledger path |
-| Repeatable | Pass | source-verified | pure ordinal arithmetic; cross-year via `yearIndex*365+day` |
+| Exposed | Pass | source-verified | `disposalClock` (`engine/livestock-husbandry.ts`), `LATE_DISPOSAL_FINE_CENTS` |
+| Executed | Pass | source-verified | `animal-care.ts:658-676` posts the late fine and applies health loss |
+| Effective | Pass | source-verified | `disposalClock` returns `DISPOSAL_LATE` with days-late |
+| Observable | Partial | source-verified | deadline hours in observation (stage 1), but no fine forecast or active-ladder disclosure |
 
 ## Trace
 
-`deadStockDeadlineHours(severity)` = `MIN + (MAX-MIN)*severity` over [0,1] giving 24–72 h (`waste-system.ts:239-249`). `disposalClock` uses `conditionSeverity` or derives from `healthPct`/`diseaseSeverity`; `deadStockCompliance(severity, hoursElapsed)` returns `hoursElapsed <= deadline`. `staleDisposalClock` (`livestock-husbandry.ts:1425`) applies the same compliance test with `deadStockConditionSeverity({healthPct, diseaseSeverity})`, returning `daysLate = max(1, floor(daysSinceDeath - deadlineDays))`.
-
-The prompt's "routine disposal vs realism-gated compounding" distinction is **source-verified**: `advanceDisposalCompounding` no-ops unless `rulesetId === 'realism_v1'` or `enableDisposalCompounding === true`.
+`disposalClock({deathOrdinals,disposeOrdinals,clockOrdinal})` returns the code/fine/days-late used by the care handler. `pairedDisposalClear` ensures one disposal clears only one carcass, so multiple deaths are not erased by one task. Compounding (stage 4) adds a second, gated ladder with no tool-side preview (DS-03).
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| 24–72 h severity deadline | source-verified | `waste-system.ts#deadStockDeadlineHours` :239 |
-| Flat 15k late fine | source-verified | `livestock-husbandry.ts:1327,1383` |
-| Standard vs realism split | source-verified | `livestock-husbandry.ts#advanceDisposalCompounding` :1490-1500 |
-| Deadline not observed | source-verified | no alert projection found |
+| Flat late fine posts | source-verified | `animal-care.ts:658-676` |
+| One-disposal-per-carcass pairing | source-verified | `engine/care.ts#pairedDisposalClear:561` |
+| Compounding undisclosed | source-verified | `livestock-husbandry.ts:1496-1500` |
 
-Finding: DS-02, DS-03. No runtime probe.
+Finding DS-03 (medium). No runtime probe.

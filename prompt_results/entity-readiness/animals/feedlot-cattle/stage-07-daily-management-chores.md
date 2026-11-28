@@ -1,17 +1,7 @@
-# Stage 7 — Daily management chores (feedlot)
+# Stage 7 — Daily chores
 
-Intent: feed/water, pen cleaning, health observation and vet response are scheduled and claim-once.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+`CARE_TASK_SPECS:54-135` includes feed, water, `clean`, inspect, vet, dispose; `ROUTINE_PROCEDURES:35-89` includes dehorn/castrate/tag/hoof/dental for feedlot. `species-husbandry.ts` publishes due-work alerts and Night decay; the scheduler binds worker/contractor capacity through the standard work-order path.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Care/routines | source-verified | `care.ts#CARE_TASK_SPECS:54`, `careTaskClaimedThisTick:350+`; `routine-husbandry.ts#ROUTINE_PROCEDURES:35` via `registry-livestock-husbandry.ts:1524`. |
-| Capacity | source-verified | `workforce.ts:254,415,497,880-910` binds workers by task hours. |
-| Tick caller | source-verified | `livestock-tick.ts:514-520` care/Bedding penalties. |
-
-## Works / gaps
-Chores live; no dedicated `pen_cleaning` routine id confirmed. Dispatcher not probed.
-
-## Fix / regression
-Add pen-cleaning routine and expose due chores. +: clean pen no penalty; −: skipped feed/water → health penalty, duplicate claim rejected.
+Gap (FF-F4): no dedicated `pen_cleaning` id — only the generic `clean` task. A skipped or blocked chore leaves an observable due state rather than silently applying gain, and duplicate claims in a tick are rejected.

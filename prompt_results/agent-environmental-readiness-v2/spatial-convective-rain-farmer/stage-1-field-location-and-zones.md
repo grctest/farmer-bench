@@ -1,9 +1,11 @@
 # Stage 1 — Field location and zones
 
-**Verdict: EXPOSED, REACHABLE, FUNCTIONAL.**
+The agent must see where each field sits before judging correlated exposure.
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:435-`) returns per-field rows plus optional zone rows (`include_zones`). `buildObservation` publishes `locationM: { xM, yM }` for each field (`src/farmbench/engine/observe-views.ts:1918-1934`) via `fieldWeatherProfileForField` (`src/farmbench/engine/weather.ts:789-800`), which uses the persisted `field.microclimate.locationM` or falls back to `fieldLocationFromId`.
-- `fieldLocationFromId` (`weather.ts:1253-1265`) hashes the field id with FNV-1a into two ±5,000 m centroid coordinates — deterministic and uncaller-supplied, so an agent cannot fake proximity.
-- Zone/grid truth is documented in `lat.md/spatial-realism.md#Field zones` / `#Grid truth` and gated behind `--ruleset realism_v1` (root `README.md:13-14`); standard runs keep field-level weather.
+**Design intent:** `lat.md/spatial-realism.md#Field zones`/`#Grid truth` and `lat.md/weather.md#Field weather` state positions are hash-derived and stable, never caller-supplied.
 
-**Caveat:** the centroid is derived from the ID, not from a real parcel geometry, so "neighbouring fields" are neighbours by hash proximity. Source-verified; not a blocker for the lens but a fidelity limit.
+**What works (source-verified):** `fieldLocationFromId` (`weather.ts:1253`) hashes field IDs to ±5,000 m centroids; `fieldWeather` uses `profile.locationM ?? fieldLocationFromId(fieldId)` (`weather.ts:748`), and `buildObservation` publishes `locationM: {xM, yM}` (`observe-views.ts:1964-1978`). Zone truth is described in `lat.md/spatial-realism.md`.
+
+**What is broken (source-verified, Medium-High):** no `get_field_weather` read tool exists and the observation does not expose the convective cell centroid, field-to-cell `distanceKm`, `correlation` or `precipFactor`; `convectiveRainCorrelation` is used only by `fieldWeather` and by `quotes.ts:904` for contract pricing. The agent can see positions but cannot see the storm geometry that determines shared exposure (F-3).
+
+**Verdict:** positions visible; correlation geometry not observable.

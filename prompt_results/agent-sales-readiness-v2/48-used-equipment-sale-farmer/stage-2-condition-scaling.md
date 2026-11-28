@@ -1,13 +1,9 @@
 # Stage 2 — Condition scaling
 
-**Question.** Do `resaleValueAtCondition` and `fullConditionValueCents` actually move the quote? **Verdict: WORKS.**
+`fullConditionValueCents` and `resaleValueAtCondition` are live at settlement, but the condition-write path uses a different basis from the opening fleet's stamped resale.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `assetFullConditionValueCents` (`engine/machinery.ts:386`) prefers the stamped `fullConditionValueCents`, falling back to `resaleValueCents*100/condition`. `resaleValueAtCondition` (`:400-412`) scales that basis by condition. `machineSaleQuoteCents` (`:1511`) → `realisticResaleValueCents` (`:477-492`) → `resaleValueAtCondition` (`:484`) with hours/age/haircut. Seed-1 `sell_machine` of `planter_8row` (condition 65, full 1,538,462, null hours) produced gross 750,000 = 1,000,000 condition-scaled × 0.75 haircut — condition moved the quote `[RP]`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Broken `[SV][RP]`.** `withRecomputedResale` (`machinery.ts:453-466`) writes `resaleValueCents = realisticResaleValueCents(...)`, while opening-fleet machines carry a condition-only `resaleValueCents` (1,800,000 for the utility tractor where full×condition = 1,800,000). Repairing that tractor to condition 90 rewrote resale to 467,308 — a 1,332,692 drop — while `repairValueGainCents` (`:896-909`) reported +129,808 because it compared two *hypothetical* realistic values instead of the actual pre-state field.
 
-- `[SV]` `assetFullConditionValueCents` (`src/farmbench/engine/machinery.ts:386-392`) uses a stamped `fullConditionValueCents`/`fullResaleValueCents` basis, else divides booked resale by condition; `fullConditionValueCents` wraps it at `:395-397`; `resaleValueAtCondition` multiplies the basis by condition/100 (`:400-412`).
-- `[SV]` Live chain: `realisticResaleValueCents` (`:477-491`) calls `resaleValueAtCondition` (`:484`) with age/hours haircut; `machineSaleQuoteCents` (`:1511`) feeds `sell_machine` at `registry/machinery.ts:1543`; the result also echoes `conditionAppliedCents` at `:1615-1618`.
-- `[SV]` `withRecomputedResale` (`:453-466`) stamps the basis and recomputes `resaleValueCents` on every condition write; live callers include `machinery.ts:244,366`, `machinery-system.ts:1698`, `infrastructure-assets.ts:897`, `crop-completion.ts:2486`, `machinery-configure.ts:558`.
-
-No advisory-only defect.
+**Fix.** Stamp opening-fleet `fullConditionValueCents` and `resaleValueCents` on one basis, and compute `repairValueGainCents` from the machine's persisted `resaleValueCents` before the write.

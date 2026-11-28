@@ -1,16 +1,18 @@
 # Swine/pork farmer — agent readiness v6
 
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+
 ## Overall verdict: Partially functional
 
-Technical support: Swine acquisition, four-component ration feeding, growth-curve reading, breeding/colostrum/treatment, welfare, value-added curing and every pork sale outlet reach real handlers and a single authoritative sale gate. The only verified defect is that the published FCR helper is advisory-only with no live caller.
+Technical support: Swine acquisition, four-component ration feeding, growth-curve reading, breeding/colostrum/treatment, welfare, value-added curing and every pork sale outlet reach real handlers and a single authoritative livestock sale gate. The only verified defect is **F13-01 (Low)**: the published FCR helper `feedForGainKg` is advisory-only with no live caller.
 
-Economic viability: Not verifiable from source alone. No fixed-seed 365-day feed-conversion margin to processor weight was measured; no runtime probe was run.
+Economic viability: **Not verifiable from source alone.** No fixed-seed 365-day feed-conversion margin to processor weight was measured; no runtime probe was run.
 
 ## Persona parameters and evidence policy
 
-- Seed: --seed 1 (persona parameter recorded; dispatcher run NOT executed)
-- Ruleset: standard; livestock detail: herd; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. Nothing is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
+- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
 - Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
@@ -40,6 +42,11 @@ Hogs raised for pork, feed conversion and optional curing. Cattle, sheep, poultr
 
 ## Top open issues
 
-1. F13-01 (**Low**) — The published FCR helper `feedForGainKg` has no live caller. Ration completeness, heat intake and bunk space are consumed by `manageLivestockHusbandry`, and `weightAtAgeK
+1. F13-01 (**Low**) — `feedForGainKg` is defined (`calibrated-livestock.ts:96`) and re-exported (`livestock.ts:5`) but has no live caller; growth uses `weightAtAgeKg`/cohort math, so the advertised gain-to-feed figure never changes feed draw or settlement.
+
+## Now-fixed / re-verified fixed items
+
+- No previously-open swine v6 finding was resolved by the intervening commits; F13-01 remains open. **source-verified.**
+- Re-verified live-consumer improvements in current source (committed-artifact aligned): `src/farmbench/engine/livestock.ts:351` now routes drought via `droughtActiveForState` (commit `d65e9624`); this does not consume `feedForGainKg` and does not resolve F13-01. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

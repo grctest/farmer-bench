@@ -1,23 +1,26 @@
-# Evidence-chain integrity — audit index
+# Evidence-chain integrity — re-run audit (current source)
 
-Analysis-only audit of the recomputable provenance chain from season-seed commitment through attempt hashes and archive seals to sealed result records. No code was changed.
+Re-run verdict: **PARTIAL / OPEN — 2 current findings, 1 previously reported documentation finding fixed.** The chain's independent verifiers and result-provenance recomputation still work; however the attempt hash still binds operator-local paths and diagnostic text, and the bundle seal still trusts a supplied `contentHash`.
 
-## Evidence basis
+## Evidence legend
+Evidence labels used throughout this folder:
+- **[SRC]** source-verified — direct read of current `src/`, `scripts/`, `tests/`, `lat.md/`, or root docs.
+- **[RT]** runtime-probed — read-only `bun`/`lat`/test command executed against the current tree.
+- **[ART]** committed-artifact — value read from a checked-in file such as `api-manifest.json`, `tests/golden/*.json`, or a schema baseline.
+No repository file was modified; every fix below is a prose proposal only.
 
-- **Source-verified**: `engine/season-seed.ts`, `season/attempt.ts`, `season/manifests.ts`, `season/orchestration.ts`, `persistence/archive.ts`, `runner/results.ts`, `validity/gates.ts`, `validity/production-verifiers.ts`, `validity/evidence.ts`, plus cited `lat.md` sections.
-- **Runtime-probed**: fixed-seed `bun -e` probes of `attemptContentHash` field sensitivity and `evaluateValidityGates` fail-closed behavior; `bun run reference:check`, `bun run check` (partial), `node_modules/.bin/lat check`.
 
-## Documents
+## Previously reported, now resolved
+| Prior finding | Current status | Evidence |
+|---|---|---|
+| F3 (Low): docs gave an incomplete exclusion list and were silent on bound evidence fields | **RESOLVED** — `lat.md/code-quality-improvements.md:21` now enumerates the evidence-only exclusions *and* explicitly lists the still-bound `archivePath`, `archiveDigest`, `harnessError`, `harnessErrors`, `warnings`, `operatorTelemetry`, `seed`, noting the canonical-version bump required to exclude them | [SRC] |
 
-| File | Step |
-|---|---|
-| [step-1-chain-inventory.md](step-1-chain-inventory.md) | Chain inventory |
-| [step-2-excluded-fields.md](step-2-excluded-fields.md) | Excluded fields |
-| [step-3-verifier-recomputation.md](step-3-verifier-recomputation.md) | Verifier recomputation |
-| [step-4-attempt-ordering.md](step-4-attempt-ordering.md) | Attempt ordering |
-| [step-5-validation.md](step-5-validation.md) | Validation |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings |
+## Current findings
+1. **High** — `season/manifests.ts#SCORED_ATTEMPT_FIELDS:28-70` binds operator-local paths and diagnostic text into `contentHash`/`archiveSeal`. [SRC]
+2. **Medium** — `season/manifests.ts#sealManifestContentHashes:117` uses `manifest.contentHash ?? attemptContentHash(manifest)` and therefore trusts a supplied hash. [SRC]
 
-## Verdict
+## Confirmed accurate (no fix)
+Seed commitment/verification, archive-root recomputation, V1/V3 fail-closed behavior, result-provenance fingerprint recomputation and provider/model binding, and `runId`-sorted sealing. [SRC] + prior [RT]
 
-**Verifiers fail closed correctly; the attempt hash binds operator-local and diagnostic fields.** Seed commitments, archive roots, and sealed provenance are genuinely recomputed, and a missing verifier fails the V3 gate (runtime-probed). But `SCORED_ATTEMPT_FIELDS` includes `archivePath` (an absolute `dataDir`-derived path), `archiveDigest`, `harnessError(s)`, `warnings`, and `operatorTelemetry`, so `attemptContentHash`/`archiveSeal` are not portable across machines and can change with diagnostic text. `lat.md/code-quality-improvements.md#Determinism and canonical shape`'s "wall clock is excluded" claim is only partly true.
+## Document index
+`step-1-chain-inventory.md`, `step-2-excluded-fields.md`, `step-3-verifier-recomputation.md`, `step-4-attempt-ordering.md`, `step-5-validation.md`, `findings-and-fixes.md`.

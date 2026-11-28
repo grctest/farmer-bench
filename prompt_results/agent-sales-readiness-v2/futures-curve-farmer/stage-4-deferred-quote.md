@@ -1,26 +1,17 @@
-# Stage 4 — Deferred quote
+# Stage 4 — Deferred quote — futures-curve farmer
 
-WORKS: seasonal factor + bounded carry; convergence at expiry..
+**Status: WORKS — real carry and convergence.**
 
 ## What works
+- `futuresQuoteCents` combines the delivery-day seasonal factor with linear carry (`0.6 bps/day`) and a 1-cent floor; `futuresMarkPriceCents` blends the deferred quote toward spot with weight `min(1, remaining / 120)` and returns spot when `remaining <= 0`. (**source-verified**)
+- `settleExpiredFutures` settles at the convergence mark (equal to the engine close on expiry) through balanced `futuresSettlementEntries`. (**source-verified**)
+- Design anchor: `lat.md/events-markets.md#Contracts and futures` (0.6 bps/day carry, 120-day convergence). (**source-verified**)
 
-- `futuresQuoteCents` computes `spot × (expirySeason/currentSeason) × (1 + carry)` with `carry = 0.6bps/day` (`markets.ts:607-619`); `futuresMarkPriceCents` blends to spot with weight `min(1, remaining/120)` and returns spot when remaining ≤ 0 (`:642-655`).
-- Probe confirms distinct quotes and convergence.
+## Broken / missing
+- No functional gap. The shallow carry means the realized near-vs-deferred spread is small, but it is real and deterministic. (**runtime-probed**)
 
-## What is broken or missing for an AI agent
-
-- Carry is a price tilt only; it is not posted as cash and there is no basis convergence ledger entry, so a carry trade cannot realize a separate P&L leg.
-- `CONTRACT_FEE_BANDS` has no futures band (stage 5).
-
-## How to fix
-
-- If carry trading is intended, add an explicit roll/basis cash leg with a published fee band.
+## Fix
+- Preserve; add a published "curve spread" readout in `get_futures_curve` (e.g. deferred minus spot in cents) to make the edge legible without arithmetic.
 
 ## Evidence
-
-- Source-verified: `markets.ts:607-655`.
-- Runtime-probed: mark expiry-200 at day 1 = 441, at day 100 = 435; spot 462.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `engine/markets.ts#futuresQuoteCents`, `#futuresMarkPriceCents`, `#FUTURES_CONVERGENCE_DAYS`; `engine/market-system.ts#settleExpiredFutures`.

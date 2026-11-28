@@ -6,20 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Critical unreviewed failure | Night end_day | `advanceDelegationNight` fails critical unreviewed work | `runNightDomainPasses` calls once | Night domain pass | task status failed | notice | withheld pay | delegation.ts:379, labor-system.ts:678 | source-verified |
-| Owner unavailable recovery | assign_task, delegate_work_order, rest_until_fit, hire_worker | Registered; dispatcher blocks owner capabilities | `isOwnerUnavailable`, `ownerRecoveryGuidance` | No resolver Night pass (D-02) | worker/task seams | alternatives in response | urgency premium | wellbeing-system.ts:418,494 | source-verified |
-| Notices and non-destructive retry | get_notices | `noticeEnablingTool` maps codes to tools | No state mutation on blocked path | n/a | n/a | enabling tools named | n/a | observe-alerts.ts:2310 | source-verified |
+| Critical unreviewed failure, withheld pay and notices | Night pass | `advanceDelegationNight` live | `failedReviewWithholdingCents` posts | Night | task/worker seams | notices | withheld wages | labor.ts#failedReviewWithholdingCents | source-verified |
+| Owner-unavailable alternatives are observable | `assign_task`, `delegate_work_order`, `rest_until_fit`, urgent hire | registered with premiums | real cover | scheduler | task seams | enabling tools | premiums | wellbeing-system.ts | source-verified |
+| Emergency resolver has no Night trigger | `resolve_night_emergency` | public tool only | caller-invoked | no Night caller | reserve seam | n/a | reserve draw | D-02 | source-verified |
+| Double Night advance guard | Night pass | dedup by year/day | one advance | Night | invariants | n/a | n/a | invariants-extra.ts#assertDelegationState | source-verified |
 
 ## Complete source trace
 
-`advanceDelegationNight` has exactly one Night caller in `labor-system.ts`, so critical unreviewed work fails closed once per Night. Owner-unavailable alternatives are observable and the urgency premium is published, but the emergency resolver itself is not Night-driven (D-02). Guard paths reject without mutation and name enabling tools through `noticeEnablingTool`.
+`advanceDelegationNight` fails critical unreviewed work, withholds pay and emits notices before payroll; recovery through task delegation, rest and urgent hiring is observable with urgency premiums and non-destructive paths. `resolveNightEmergency` is not invoked by `runNightDomainPasses` (D-02), so a hands-off manager who is unavailable overnight gets no automatic cover. Double Night advance is guarded by dedup keys and delegation invariants.
 
 ## Stage findings
 
-- D-02: no automatic Night cover resolution.
+- D-02: emergency cover is caller-invoked, not a Night pass.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

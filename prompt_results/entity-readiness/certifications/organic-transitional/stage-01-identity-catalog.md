@@ -1,32 +1,16 @@
-# Stage 1 — Identity and profile: Partially functional (reachable; catalog row shadows engine definition — CER-06)
+# Stage 1 — Identity and catalog (`organic_transitional`)
 
-Scope: single entity audit of `organic_transitional`. `organic_transitional` — Transitional Organic, transition_years 0, audit 35%, premium 9%, fee 1,500¢/acre, annual_record_requirement 2 (certifications.json:34-61; engine twin ORGANIC_TRANSITIONAL_DEFINITION at certifications.ts:29-41 is shadowed — CER-06) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Fully functional (source-verified).** The engine-only reachable organic entry is catalog-backed and disclosed as the one-season organic option.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Catalog/profile loads entity terms | `organic_transitional` — Transitional Organic, transition_years 0, audit 35%, premium 9%, fee 1,500¢/acre, annual_record_requirement 2 (certifications.json:34-61; engine twin ORGANIC_TRANSITIONAL_DEFINITION at certifications.ts:29-41 is shadowed — CER-06) | committed-artifact | Exposed | PASS (terms present) |
-| get_certifications / get_programs exposure | certification.ts:338-439 (yes) / observe.ts:1216 (no) | source-verified | Exposed | PARTIAL — CER-04 |
-| 365-day reachability honest | REACHABLE in-year: 0*365 = 0 is never > 365-day (certifications.ts:176-181); `createCertificationApplication` sets status `certified` and `certifiedAt` at enrolment (certifications.ts:718-721). It is the only organic-category id reachable in one run; `organic` (3y) is not. | source-verified | Reachable | REACHABLE in 365 days |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Catalog row | `catalog/data/certifications/certifications.json:34-61` | committed-artifact | `organic_transitional`, 0 years, 9%, 1,500¢/acre, 2 records, 35% audit |
+| Engine definition | `certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION:29-41` | source-verified | identical terms; used as fallback |
+| Only reachable organic id | `certifications.ts#certificationUnreachableThisRun:176-181` + catalog | source-verified | organic (3y), welfare (1y), grass_fed (1y) all unreachable; transitional (0y) reachable |
+| Agent exposure | `registry/certification.ts#get_certifications:340-439` | source-verified | `availablePrograms[]` with terms and `reachableThisRun` |
 
 ## Complete trace
 
-- **Public tool / action & schema:** Certification tools `apply_certification`, `log_certification_record`, `get_certifications` (certification.ts:43-439); sale tools carry no premium argument (premium is state-derived).
-- **Registration & availability predicate:** One entry per tool in `certificationToolEntries`; phase M/A/E (reads `*`); domain `certification`; no placeholder/shadow registration (certification.ts:42-440).
-- **Handler:** `apply_certification` (66-206), `log_certification_record` (237-334), `get_certifications` (347-437); sale handlers call `resolveCertificationSale` (see stage 4).
-- **Engine mutation:** certifications.ts#createCertificationApplication (697-734), #recordCertificationPractice (737-772), #suspendCertification (775-797), #auditCertificationsNight (592-694), #resolveCertificationSale (884-1048).
-- **Scheduler / Night caller:** `auditCertificationsNight` called from finance/lending-night.ts:132; no certification system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43).
-- **Persisted state & invariants:** `CertificationState` on `extendedSystems.certifications`; status derived from clock by `certificationStatus` (69-95) / `certificationStatusFromState` (104-130); night markers in `programsState.applications` (605-615).
-- **Observation / alert:** `get_certifications` (certification.ts:338-439); `buildObservation` credentials slice (observe.ts:1521-1545) built at observe-views.ts:905-934; notice `CERTIFICATION_PREMIUM_WITHHELD` (certifications.ts:1014-1029).
-- **Ledger / NAV settlement:** Fee posts debit `marketing` / credit `cash` (certification.ts:158-174); fraud fine posts debit `fines` / credit `cash`+`accounts_payable` (certifications.ts:510-574); premium rides the paid price into cash at every sale path.
-- **Exact source symbols:** certifications.ts#certificationStatus, #certificationUnreachableThisRun, #certificationCoversCrop, #certificationPremiumPct, #certificationRecordsComplete, #resolveCertificationSale, #certificationPracticeReady, #certificationEvidenceCorroborated, #certificationAuditFires, #auditCertificationsNight, #recordCertificationPractice, #ORGANIC_TRANSITIONAL_DEFINITION; certification.ts#certificationToolEntries; observe.ts#buildObservation; observe-views.ts#buildSalesObservationSlices; tick.ts#runTick.
-- **Evidence class:** All rows source-verified by direct read; committed-artifact used for catalog terms; no runtime probe was executed.
-
-## Findings implicated at this stage
-
-CER-04, CER-06. Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Partially functional (reachable; catalog row shadows engine definition — CER-06)**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+Catalog → `definitionsFrom` (`certification.ts:32-38`) → `certificationsWithTransitional` (dedupe) → `get_certifications`. No runtime probe.

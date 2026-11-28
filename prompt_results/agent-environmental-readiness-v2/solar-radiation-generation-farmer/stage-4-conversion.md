@@ -1,24 +1,22 @@
 # Stage 4 — Conversion
 
-Question: does converting a field to energy produce a real state change with capacity derived from sunlight?
+Question: does converting a field to energy actually change state and capacity?
 
 ## Design intent
 
-`lat.md/enterprise-economics.md#Diversified enterprises`: conversion records a solar/wind site on the field and as a structure (NAV and forced-liquidation haircuts apply), stops crop development via `energyUse`, and records decommissioning liability.
+`lat.md/enterprise-economics.md#Diversified enterprises` defines field-to-energy conversion as a capital decision creating a metered generating structure.
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (`:559-708`) is a genuine mutation: it rejects cropped/already-converted fields (`:571-580`), caps site count (`:581-584`), checks affordability with staged-acre diagnostics (`:585-602`), posts capital and decommission-liability ledger pairs (`:607-632`), writes `field.energyUse` (`:648-656`), appends a `StructureState` at condition 100 with resale basis (`:663-673`) and stores the `EnergySite` with `capacityKw = acres * capacityKwPerAcre` and `performanceRatio` from `ENERGY_METER_PROFILES` (`:633-647`, table `:92-100`).
-- `ENERGY_METER_PROFILES.solar` is 12 kW/acre with PR 0.8 (`:98`); those values feed settlement at `:789-800`.
-- Tool exposure: `src/farmbench/tools/registry/diversification.ts` registers `convert_field_to_energy` at order 131, domain `markets`, phase `M/A/E` (`:132-201`). Its **hand-written** schema includes `technology`, `fieldId`/`field_id`, `acres` and `dry_run` (`:143-171`), so staged conversion is reachable despite the generated fallback key omitting `acres` (`input-schema-fallbacks.json:tools.convert_field_to_energy`).
-- The `energyUse` seam is consumed by agronomy (`lat.md/enterprise-economics.md`; `src/farmbench/engine/agronomy.ts`), so conversion is not notice-only.
+- `diversified-enterprises.ts#convertFieldToEnergy` (`:559-708`) is a real mutation: posts capital and decommission liability, stamps `energyUse`, appends a NAV-bearing structure, computes `capacityKw` from `ENERGY_METER_PROFILES[technology].capacityKwPerAcre` (`:644-646`) and stores `performanceRatio`.
+- The public `convert_field_to_energy` tool has a hand-written schema including `acres` (`diversification.ts:143-171`).
+- `energyCapacityFactor(condition)` (`:120`) derates output by structure condition.
 
 ## What is broken / missing for an AI agent
 
-- `capacityKw` is frozen at installation; structure damage is applied only at settlement through `energyCapacityFactor` (`diversified-enterprises.ts:796`). `get_enterprise_status` publishes `conditionFactor` but not an `effectiveCapacityKw` (`diversification.ts:540-563`), so an agent cannot read derated live capacity directly.
-- The tool returns `paybackYears` and `navDeltaCents` from static constants (`diversified-enterprises.ts:697-698`), not from the just-installed metered configuration.
+- Result data does not expose a forward projected kWh or the condition-aware effective capacity, so the agent cannot judge whether conversion pays back under the current season's radiation.
+- No tool exposes a partial-season conversion (the settlement side integrates a full year — see stage 5).
 
 ## How to fix
 
-- Derive and publish `effectiveCapacityKw = capacityKw * energyCapacityFactor(condition)` on the status row and in conversion result data.
-- Return a metered payback estimate using `energyKwhForDay` and the published tariff.
+Return `effectiveCapacityKw`, projected season kWh and payback estimate from the conversion result.

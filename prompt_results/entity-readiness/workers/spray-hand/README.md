@@ -1,34 +1,33 @@
 # Spray hand — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: partial in source (runtime unprobed). Economic result (separate): not established by source-only audit.
+**Overall verdict: Partially functional.** Technical support: Partially functional/strong — certs, label/PHI/REI/buffer, hygiene and drift consequences are live; cert-equivalence, advisory conditions, recovery and probe remain. Economic result: Not established — source-only; no fixed-seed 365-day run.
 
-Evidence classes: all material claims are **source-verified** (`file:line`) unless marked **committed-artifact** or **historical**. **runtime-probed: none.** No public-dispatcher probe, `bun test`, check chain or live model provider was run (no operator authorization); dispatcher success is **not runtime-probed**. Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity, role and reachability | Partially functional |
-| 2 | Best and worst working conditions and assignment | Partially functional |
-| 3 | Skill, certification and training | Fully functional |
-| 4 | Scheduling, capacity and fatigue | Partially functional |
-| 5 | Task assignment, review and delegation | Partially functional |
-| 6 | Payroll, morale and retention | Partially functional |
-| 7 | Safety, PPE and health | Partially functional |
-| 8 | Performance, coaching and autonomy | Partially functional |
-| 9 | Label, PHI, REI, plant-back and buffer gates | Partially functional |
-| 10 | Drift, neighbours and pollinators | Partially functional |
-| 11 | Rinsate, changeover, calibration and hygiene | Partially functional |
-| 12 | Failure modes | Partially functional |
-| 13 | Economics, invariants and repeatability | Not verifiable beyond source |
+| 1 | Identity Role And Reachability | Functional |
+| 2 | Best And Worst Working Conditions And Assignment | Partially functional |
+| 3 | Skill Certification And Training | Functional |
+| 4 | Scheduling Capacity And Fatigue | Partially functional |
+| 5 | Task Assignment Review And Delegation | Partially functional |
+| 6 | Payroll Morale And Retention | Partially functional |
+| 7 | Safety Ppe And Health | Partially functional |
+| 8 | Performance Coaching And Autonomy | Partially functional |
+| 9 | Label Phi Rei Plant Back And Buffer Gates | Functional |
+| 10 | Drift Neighbours And Pollinators | Partially functional |
+| 11 | Rinsate Changeover Calibration And Hygiene | Functional |
+| 12 | Failure Modes | Partially functional |
+| 13 | Economics Invariants And Repeatability | Not verifiable beyond source |
 
 ## Supporting documents
-
-- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regressions.
-- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
+- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
+- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
 
 ## Top findings
 
-1. SH-01 (Low) — `src/farmbench/engine/labor-management.ts` (American) does not exist; the live hiring authority is British `labour-management.ts` plus tool handlers.
-1. SH-02 (Medium) — Both earned certs can satisfy the `spray_hand` mapping without an assigned seam specialty, so 'requires specialty assignment' is not strictly true.
-1. SH-03 (Medium) — Weather/neighbour sensitivity are not all hard binding gates at the spray tool; some advisory reads exist.
+1. SH-06 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
+2. SH-04 (Medium) — Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is
+3. SH-05 (Medium) — Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extend

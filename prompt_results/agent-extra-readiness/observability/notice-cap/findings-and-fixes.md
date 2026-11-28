@@ -1,35 +1,36 @@
-# Findings and fixes — notice-cap farmer
+# Findings and fixes — notice-cap farmer (current source)
 
 Severity: MEDIUM = enabling-tool notice can be lost on a live path; LOW = clarity/robustness.
 
-## MEDIUM-1 — >100 actionable notices drop enabling-tool notices with no severity triage
+| # | Sev | Finding | Evidence |
+|---|---|---|---|
+| 1 | MEDIUM | >100 actionable notices drop enabling-tool notices with no severity triage | source-verified + runtime-probed |
+| 2 | MEDIUM | `MACHINE_GROUNDED` notice has no enabling tool | source-verified |
+| 3 | LOW | Unpadded duplicate suffixes make id-sort non-monotonic | source-verified |
+| 4 | LOW | `actionableNotices` is a total, not a visible count | source-verified + runtime-probed |
 
-`observe-views.ts#buildObservationTail:2983` keeps `actionableNotices.slice(-MAX_OBSERVED_NOTICES)` and `NoticeObservation` (`observe.ts:1247-1260`) has no severity field. Runtime probe (seed 1, synthetic): 150 `MACHINE_BREAKDOWN` notices (tool `repair_machine`) → `noticeCount:150`, 100 visible, 50 dropped; all 50 dropped carried an enabling tool. `noticeCount` is honest (total), so this is not an undercount — it is a tool-loss risk.
+## MEDIUM-1 — Severity-blind truncation
+`observe-views.ts#MAX_OBSERVED_NOTICES:17` and `buildObservationTail:3031-3043` keep the
+last 100 by id; `NoticeObservation:1265-1277` has no severity field. Seed-1 burst: 150
+actionable notices, 50 dropped, all dropped carrying `repair_machine`.
+**Fix:** add bounded severity to emitters and the observation, sort by severity then
+`byId` before the slice; keep counts unchanged.
 
-**Fix**: add a bounded `severity` to notice emitters and `NoticeObservation`, then sort actionable notices by severity (then `byId`) before the last-N slice. Keep `noticeCount` and `noticesDropped` unchanged.
+## MEDIUM-2 — Grounded notice lacks enabling tool
+`MACHINE_GROUNDED` emitted at `machinery-system.ts:510` but absent from
+`NOTICE_TOOL_BY_CODE:2214-2315` (which has `MACHINE_BREAKDOWN` at 2230).
+**Fix:** add `MACHINE_GROUNDED: 'repair_machine'` and assert it in a test.
 
-## MEDIUM-2 — `MACHINE_GROUNDED` notice has no enabling tool
+## LOW-1 — Unpadded duplicate suffixes
+`core/ids.ts#uniqueId:134-142` uses `-2`, `-10`; `byId` uses `compareCodeUnits`, so `-10`
+sorts before `-2`. **Fix:** pad suffixes behind a schema version.
 
-`machinery-system.ts:499-510` emits `MACHINE_GROUNDED` with text naming `repair_machine`, but `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:2208-2310` maps `MACHINE_BREAKDOWN → repair_machine` and omits `MACHINE_GROUNDED`. `noticeEnablingTool` (2310–2316) therefore classifies it as passive; runtime probe B confirmed no `enablingTool` on those notices.
+## LOW-2 — Ambiguous actionable count
+`observe.ts:2454` emits `actionableNotices` as a total (150 in the burst vs 100 visible).
+**Fix:** add `visibleActionableNotices`.
 
-**Fix**: add `MACHINE_GROUNDED: 'repair_machine'` to `NOTICE_TOOL_BY_CODE`; add a test asserting the observed notice has an enabling tool.
-
-## LOW-1 — Unpadded duplicate suffixes make id-sort non-monotonic
-
-`src/farmbench/core/ids.ts#uniqueId:134-143` suffixes duplicates `-2`, `-3`, …; `byId` uses code-unit comparison (`observe-alerts.ts:2358`), so `-10` sorts before `-2`. Deterministic, but visually out of sequence for a burst.
-
-**Fix**: pad suffixes (e.g. `-002`), accepting a published-id change or gating it behind a schema version.
-
-## LOW-2 — `actionableNotices` is a total count, not a visible count
-
-`observe.ts:2451` emits `actionableNotices` whenever >0; the burst probe reported 150 with only 100 visible. `noticeCount`/`noticesDropped` remain exact.
-
-**Fix**: add `visibleActionableNotices` (or alias `totalActionableNotices`) so the agent can distinguish the two without guessing.
-
-## Non-findings (verified working)
-
-- `MAX_OBSERVED_NOTICES = 100` is applied as a bounded slice; visible list never exceeds 100 — source-verified and probe-observed.
-- The slice is id-sorted with `compareCodeUnits` (locale-independent) — probe-observed `sorted:true`.
-- Actionable notices are prioritised over passive notices — source-verified and probe-observed.
-- `noticeCount` reports `state.notices.length` (the total); no undercount — probe-observed.
-- `uniqueNoticeId` prevents id collisions; state invariants enforce uniqueness — source-verified.
+## Non-findings (verified working, not marked as gaps)
+- Cap is exactly 100, applied as a bounded actionable-first slice — runtime-probed.
+- Slice is id-sorted with a locale-independent comparator — runtime-probed `sorted:true`.
+- `noticeCount` reports `state.notices.length` (the total); no undercount — runtime-probed.
+- `uniqueNoticeId` prevents collisions; invariants enforce uniqueness — source-verified.

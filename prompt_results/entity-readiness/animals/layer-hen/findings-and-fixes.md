@@ -1,53 +1,33 @@
 # Findings and fixes — laying hen
 
-Severity: Critical/High/Medium/Low per prompt. Every finding has an exact file/symbol fix plus positive and negative regression scenarios.
+Severity: Critical/High/Medium/Low per prompt. Every finding has an exact file/symbol fix and positive/negative regression scenarios. All claims are source-verified against current code; no dispatcher runtime success is claimed.
 
----
+## L-F1 — HIGH — HPAI is operator-ordered; no natural poultry draw
+**Finding.** `livestock-disease.ts#pathogensForHerd:34-39` adds `high_path_ai` only for `dairy_cow`; `HERD_PATHOGENS:14-19` has no HPAI for layers. `livestock-reportable.ts:134-137` explicitly declines to introduce a natural poultry HPAI draw to preserve seeded baselines; the 6.2-mile zone (`CALIBRATED_DISEASE_RESPONSE.poultryHpai.controlZoneMiles`) is created only after `report_disease high_path_ai` → `orderStandstill:201` → `depopulateFollowup:501`. This matches `lat.md/livestock-systems.md#Movement, processing, and reportables:63`.
+**Fix.** Add a seeded low-probability HPAI draw behind a ruleset flag (leaving `standard` baselines unchanged), or record the operator-only contract as accepted in the prompt/docs.
+**Regressions.** + order applies zone and one indemnity. − no sale from inside the control zone.
 
-## F1 — HIGH — HPAI is not a naturally occurring poultry event
-**Finding.** The defining catastrophe is operator-ordered only: `livestock-reportable.ts:134-137` states no natural poultry HPAI draw is introduced in `livestock-disease.ts` to preserve seeded baselines; the 6.2-mile zone (`calibrated-livestock.ts:407`) exists only after `orderStandstill`.
-**Evidence.** source-verified chain `report_disease high_path_ai` → `orderStandstill:201-266` → `depopulateFollowup:501-593`.
-**Fix.** Add a seeded low-probability HPAI draw behind a ruleset flag, or document the operator-ordered contract in `lat.md/livestock-systems.md`.
-**Regressions.** +: order applies zone and one indemnity. −: sale from inside zone blocked.
+## L-F2 — MEDIUM — Egg observation is a constant advisory figure, not lay state
+**Finding.** `enterpriseDailyOutput('layer',head)` (`livestock-depth.ts:428-463`) returns `0.85 × head` from the catalog constant and is consumed only by `observe-alerts.ts:2166` as `dailyOutput`. The live egg accrual is `livestock-tick-helpers.ts#computeDailyProductUnits:549-557` via `layerProductionFactor` (photoperiod/molt) and is booked by `species-husbandry.ts#performSpeciesChore('collect_eggs')` (`species-husbandry.ts:115,233`). No `uncollectedEggs` or lay-state figure reaches `buildObservation`.
+**Fix.** Publish `uncollectedEggs`, `layMultiplier` and the enabling `perform_species_chore` id in the herd observation; keep `enterpriseDailyOutput` as the catalogue reference only.
+**Regressions.** + observed eggs match nightly accrual. − molt suppresses both accrual and the published figure.
 
----
+## L-F3 — MEDIUM — Market-weight drift between prompt and shipped curve
+**Finding.** Prompt says 0.04 kg birth → 1.8 kg market at 126 days with 2.0 kg mature; `livestock-growth.ts#SPECIES_GROWTH_CURVES.layer:123-134` sets both `marketWeightKg` and `matureWeightKg` to `2`, and `lat.md/livestock-systems.md#Nutrition and growth:33` documents 2.0 kg at day 126. The calibrated 540-day productive horizon (`calibrated-livestock.ts:70-75`) is a separate curve, as the prompt notes.
+**Fix.** Correct the prompt's 1.8 kg figure to 2.0 kg (do not change the engine or regenerate goldens for a doc-only drift).
+**Regressions.** + `weightAtAgeKg('layer',126) === 2`. − 1.8 asserted in a contract test → doc drift flagged.
 
-## F2 — MEDIUM — `enterpriseDailyOutput` is advisory, not the egg accrual path
-**Finding.** `enterpriseDailyOutput:428-463` computes 0.85 eggs/head/day but is consumed only by `observe-alerts.ts:2160`; actual egg lots come from `manage_livestock action:collect` (`registry-livestock.ts:1203-1206,1588-1590`).
-**Fix.** Expose `uncollectedEggs` in `buildObservation` with the enabling collect tool.
-**Regressions.** +: collect books dozens with persisted grade. −: no collect → no egg revenue.
+## L-F4 — LOW — `survivorsAfterDays` remains an advisory re-export
+**Finding.** `calibrated-livestock.ts#survivorsAfterDays:105-114` has no live caller; the only other occurrence is the re-export at `livestock.ts:8`. `lat.md/livestock.md:9,15,19` correctly labels it a projection, not the settlement authority (`livestock-tick-helpers.ts#settleMortality`). Its 0.0002/day arithmetic cannot change inventory.
+**Fix.** Keep as advisory, or add a cohort-readout caller; never use it to credit deaths.
+**Regressions.** + readout shows expected survivors. − no state mutation from the projection.
 
----
+## L-F5 — LOW — No days-to-molt forecast in observation
+**Finding.** `poultry.ts#layerProductionFactor:446-475` and `#startForcedMolt:368-401` are live (45-day `MOLT_RECOVERY_DAYS`), and `manage_poultry action=status` reports `moltCount`/`photoperiodHours` (`tools/registry/poultry.ts:217-247`), but no observation field names days-to-molt or the photoperiod threshold gap.
+**Fix.** Add `photoperiodHours`, `stimulatoryHours`, `daysToMolt` (or `moltRecoveryRemaining`) to the flock observation with the enabling `manage_poultry action=molt/light` tool.
+**Regressions.** + agent sees the window before cull. − stale or absent field fails the observation invariant.
 
-## F3 — MEDIUM — Prompt/starter drift: catalog declares `starter_head: 60`
-**Finding.** Prompt says the 60-hen starter is only a scenario convention; `animals.json` has `starter_head:60` with no confirmed live consumer.
-**Fix.** Remove the field or cite it as authority in the prompt/docs; add a live consumer or an assertion that it matches `buyLivestock` defaults.
-**Regressions.** +: catalog and handler agree. −: mismatch → catalog lint fails.
-
----
-
-## F4 — MEDIUM — Layer growth figure drift (1.8 kg vs shipped 2.0 kg)
-**Finding.** Prompt says 1.8 kg market weight; `SPECIES_GROWTH_CURVES.layer.marketWeightKg = 2` (`livestock-growth.ts:127`), `weightAtAgeKg('layer',126)=2` (runtime-probed).
-**Fix.** Update the prompt to 2.0 kg or change the curve with golden regeneration.
-**Regressions.** +: weight@126 = 2.0. −: golden drift detected.
-
----
-
-## F5 — LOW — `survivorsAfterDays` is a dead re-export
-**Finding.** `calibrated-livestock.ts#survivorsAfterDays:105` has no live caller (grep only definition/tests); its mortality arithmetic is advisory as the prompt anticipates.
-**Fix.** Give it a live cohort-readout caller or mark it explicitly advisory in docs.
-**Regressions.** +: readout lists expected survivors. −: no code path changes state from it.
-
----
-
-## F6 — LOW — No molt-window forecast in observation
-**Finding.** `layerProductionFactor` is live but no observation field names days-to-molt; heat alerts exist.
-**Fix.** Add `photoperiodDaysToMolt` to flock observation.
-**Regressions.** +: agent sees the window. −: stale field fails invariant.
-
----
-
-## F7 — LOW — Missing layer-specific routine id for egg collection
-**Finding.** `ROUTINE_PROCEDURES`/`CARE_TASK_SPECS` have generic feed/water/bedding tasks; no `egg_collection` routine id, though `collect` persists egg lots.
-**Fix.** Add an `egg_collection` procedure or map `collect product=eggs` into the care ledger.
-**Regressions.** +: claim-once per tick. −: duplicate claim rejected.
+## Now-fixed (stale findings removed)
+- **Stale F3 "starter_head has no live consumer" — FIXED:** `tools/livestock/livestock.ts#livestockGuide:33-50` publishes `layerStarterHead` through the provider-visible `get_livestock_guide` tool.
+- **Stale F7 "no egg-collection routine" — FIXED:** `species-husbandry.ts#SPECIES_CHORES.collect_eggs:115` with `perform_species_chore` and once-per-phase guard; docs `lat.md/livestock-systems.md#Species-specific husbandry:89-93`.
+- Housing cap (1,500), range premium (1.12 via `housing.ts#eggPremiumMultiplierFor` + registry sales), `evaluateRation`, withdrawal gate, cull class and 21-day hatchery seam were all source-verified live and are not findings.

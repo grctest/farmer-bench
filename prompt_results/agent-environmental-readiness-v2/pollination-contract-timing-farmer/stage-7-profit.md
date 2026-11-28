@@ -1,11 +1,13 @@
 # Stage 7 — Profit (pollination-contract timing)
 
-**Intent.** A fixed-seed year should reward timing contracts to bloom and punish misaligned rentals.
+**Intent.** A fixed-seed 365-day year should reward timing rentals to bloom and punish misaligned rentals.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20` seeds 1–3 `profitable:false`; `mechanicScenarios:47+` have no pollination-contract scenario. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has no rental-timing lens. No paired "timed to GDD flowering" vs "nectar-season window" season is published with NAV/profit deltas.
+**Source-verified [S].** Profit from contracts is `settlementCents` (`bees.ts:1530-1538`); full fee requires bloom overlap, misalignment pays 25 %. `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no timing lens.
 
-**Runtime probe.** `stageForGdd(500,1000)='flowering'`, confirming the stage helper used at settlement; no full season run (Bun unavailable, no provider).
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
 
-**Finding (High).** No fixed-seed proof that timing skill pays. **Fix:** add a `pollination_timing` careful/control driver that accepts the GDD-timed offer versus the generic window, then publish settlement totals, booking-fee count and profit deltas in the reference baseline.
+**Findings.**
+- **High (F38-01) [S]/[C]** — no published fixed-seed proof that timing rentals beats misaligned rentals; no timing lens. **Fix:** publish a careful/control `pollination_timing` season with settlement/profit deltas.
+- **Medium (F38-02)/(F38-03) [S]** — free relocation at signing and unstable offer IDs can distort the realized timing edge. **Fix:** see F38-02/F38-03.
 
-**Verdict:** per-contract economics are correct and cash-bearing; season-level payoff unproven.
+**Resolved:** settlement is genuinely timing-sensitive — the gap is proof-of-profit and booking/friction fidelity, not dead mechanics.

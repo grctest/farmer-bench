@@ -1,10 +1,15 @@
-# 4 — Delta encoding
+# Stage 4 — Delta encoding
 
-Dirty-chunk deltas are deterministic and checksummed; the persisted wire format is `grid-chunk-delta-v1`, but one named helper is bench-only.
+`src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:21-45` finds exact-Float32 changes; `#encodeDelta:48-91` sorts chunks and emits a base64 Float32 payload plus FNV checksum; `#decodeDelta:94-124` verifies the checksum before overlaying onto a copy of the base. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:21-45` flags a chunk on exact Float32 inequality (no epsilon) and returns ascending ids; `#encodeDelta:48-91` sorts ids again, packs little-endian Float32 bytes, base64-encodes them, and attaches an FNV-1a checksum; `#decodeDelta:94-124` verifies the checksum before overlaying onto a copy of the base.
-- `[PROBE]` With two changed cells: `dirty = [0,6]`, checksum `23441a3e`, `deterministicAcrossOrder:true` (reversing input ids produced an identical payload/checksum), `roundTrip:true`, `baseUnchanged:true`.
-- `[SOURCE]` Live persisted deltas use the grid-tick variant: `grid-tick.ts#encodeRecordFieldDelta:1217-1245` → `persistence/grid-snapshots.ts:66-78` (layers sorted by name) → `GridChunkDelta` with explicit `chunkLens` so short 5/10 m edge chunks restore correctly via `#decodeFieldDelta:1248-1279` (called at `grid-snapshots.ts:177-182`). `grid-tick.ts#encodeFieldDelta:1186-1210` and `computeDirtyChunks` have no production callers (bench-only).
-- `[PROBE]` After a real commit, `getGridStatus` reported 18 layer rows with dirty chunk ids — the persisted delta format is exercised, not merely asserted in tests.
+## Live wire format
 
-**Works:** deterministic, checksummed, sorted, base-untouched deltas on a live persisted path. **Broken for an agent:** no tool returns delta payloads/checksums to compare across replays. **Fix:** give `encodeFieldDelta` a live caller (session commit) or remove it; expose per-layer delta checksums through `get_grid_status` for agent-side fidelity checks.
+`src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta:1186-1210` wraps dirty *grid* chunks via `encodeChunkSlices:1160-1183`, which supplies explicit `chunkLens` because 5/10 m edge chunks are short. `encodeRecordFieldDelta:1217-1245` is the persisted variant used by `persistence/grid-snapshots.ts#persistGridSnapshots:35-64`; `decodeFieldDelta:1248-1279` is live in replay. `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+`computeDirtyChunks(prev,curr,64)` on a changed ramp returned sorted ids `[0,6]`; `encodeDelta` was deterministic across calls and rejected a tampered checksum. `encodeFieldDelta` on the seeded field returned `gridChunks:2`, `chunkLens:2`, checksum `1508e0ae`, and `decodeFieldDelta` produced a 1,620-float raster.
+
+## Verdict
+
+PASS on determinism and round-trip; F3 notes that the two doc-named entry points (`encodeFieldDelta`, `computeDirtyChunks`) are bench/test-only, with the persisted path going through `encodeRecordFieldDelta`.

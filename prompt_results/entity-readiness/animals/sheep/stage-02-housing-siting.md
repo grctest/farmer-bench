@@ -1,33 +1,30 @@
 # Stage 2 — Housing and siting (best/worst)
 
-**Verdict: Mostly functional.** Housing caps and welfare are live; heat-relief/shear gating exists but siting is not pre-purchase briefed. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Gap SH-04 (no pre-purchase siting brief).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `HERD_HOUSING_CAPS.sheep = 80`, enforced by buy handler | `src/farmbench/engine/livestock-constants.ts:50-59`; `registry-livestock-sales.ts:1472-1485` | source-verified |
-| Buy-side/tick-side cap parity helper | `livestock-constants.ts:67-73` | source-verified |
-| Welfare reads persisted housing, density, bunk/trough/creep | `src/farmbench/engine/livestock-welfare.ts:88-133` | source-verified |
-| Overstocking and grazing-density penalty at tick | `src/farmbench/engine/livestock-tick.ts` (`advanceHerdForTick`); `src/farmbench/engine/grazing.ts:218-344` | source-verified |
-| `shearReliefActive` real relief state | `src/farmbench/engine/livestock-husbandry.ts:1616`, used `:224`, `:411`, `:436` | source-verified |
-| Paddock rest / parasite decay on rest | `grazing.ts:294-345`, required-rest gate `:357-398` | source-verified |
-| Thermal relief from standing shelter | `src/farmbench/engine/livestock-ration.ts:861-1004` | source-verified |
+| `HERD_HOUSING_CAPS.sheep = 80` enforced at purchase | `engine/livestock-constants.ts:55`, `tools/livestock/registry-livestock-sales.ts:1458-1504` | source-verified |
+| Purchase rejects over-cap / bad housing before ledger | `registry-livestock-sales.ts:1444-1485` | source-verified |
+| Pasture capacity & paddock rest reach `availableToolsForState` | `tools/registry.ts:714`, `engine/grazing.ts:120`, `engine/housing-grazing.ts:43` | source-verified |
+| `shearReliefActive` is a live heat-relief state | `engine/livestock-husbandry.ts:1616` | source-verified |
+| Welfare computed from persisted housing/density/health | `engine/livestock-welfare.ts:88-133` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Housing is a `buy_livestock` argument (`housing: 'confined'|'range'`, optional `housingId`) validated at `registry-livestock-sales.ts:1444-1504`; paddock rotation is a separate `manage_grazing` seam (`grazing.ts`).
-- **Registration / availability.** Buy path as stage 1; grazing rotation tools are provider-visible in their domain.
-- **Handler / engine mutation.** `buyLivestock` checks species cap and structure headroom; `grazePaddock` reduces forage/residual and raises parasite load (`grazing.ts:218-284`); `restPaddock` regrows forage and decays `parasiteLoad` (`:294-345`).
-- **Scheduler/Night caller.** `advanceHerdForTick` (`livestock-tick.ts`) consumes density/heat; `grazing.ts` rotation is a synchronous work path.
-- **Persisted state + invariants.** Housing/kind on herd and `state.housings`; paddock state includes `forageKgHa`, `residualCm`, `parasiteLoad`, `restDays` (`grazing.ts:38-83`). `assertStateInvariants` checks facility bounds.
-- **Observation / alert.** `buildObservation` publishes herd housing and heat/stocking views; `shearReliefActive` is consumed by husbandry scoring. No explicit pre-purchase "worst siting" warning for `sheep`.
-- **Ledger / NAV settlement.** Structure capital lives in `state.structures`; NAV includes structures and herd value (`scoring.ts`).
-- **Exact source symbols.** `HERD_HOUSING_CAPS` `livestock-constants.ts:50`; `herdWelfare` `livestock-welfare.ts:88`; `shearReliefActive` `livestock-husbandry.ts:1616`; `restPaddock` `grazing.ts:299`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_livestock` `housing`/`housingId`; `manage_grazing`, `husbandry_task action=shear` in the livestock/garden domains.
+- **Registration/availability:** `availableToolsForState` `tools/registry.ts:714`; grazing/shear tools gated by an owned herd.
+- **Handler:** `buyLivestock` checks housing type then species cap then structure headroom (`registry-livestock-sales.ts:1444-1504`); shear sets `shearReliefActive` via husbandry.
+- **Engine mutation:** overstocking lowers `feedReserveKg`/condition in `advanceHerdForTick` (`livestock-tick.ts`); heat intake via `heatIntakeFactor` (`livestock-ration.ts:800`, caller `livestock-tick.ts:236`).
+- **Scheduler/Night:** `runTick` `engine/tick.ts:80` advances reserves and welfare nightly.
+- **Persisted state/invariants:** `housing`, `head`, `conditionScore`, `healthPct`, `shearReliefActive`; bounded checks in `state/invariants.ts:104`.
+- **Observation/alert:** post-purchase heat/welfare disclosures (`engine/observe-alerts.ts`); **no** pre-purchase worst-siting brief (SH-04).
+- **Ledger/NAV:** no capital post for pasture; welfare losses show as reduced asset value in `engine/scoring.ts`.
+- **Exact symbols:** `HERD_HOUSING_CAPS` `livestock-constants.ts:50/:55`; `shearReliefActive` `livestock-husbandry.ts:1616`; `heatIntakeFactor` `livestock-ration.ts:800`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- **Best/worst housing:** good = pasture with rest (live `restPaddock`), bad = continuous grazing (forage/condition penalty) or unrelieved heat (`heatIntakeFactor`, `shelterThermalRelief`). Source-verified.
-- **`shearReliefActive`:** real persisted relief state with live consumers in husbandry scoring; not cosmetic.
-- **Disclosure gap:** siting/heat are observable after purchase, but there is no sheep-specific pre-buy brief → Medium friction (SH-04).
+Housing cap enforced by live caller (pass). Overgrazing reduces forage/condition (pass at source). `shearReliefActive` real and triggerable (pass). Pre-purchase siting disclosure missing (SH-04). Stroke-risk literal figures are prose-level (SH-05).

@@ -1,9 +1,20 @@
 # Stage 7 — Action
 
-**Claim under test:** can the agent refresh or apply a fresh reading through a real tool and settle it?
+**Lens audit stage** of the stale-observation-farmer operational loop. Verdict: PASS — refresh/apply are real state-mutating actions..
 
-**Source-verified.** `src/farmbench/engine/imagery.ts#applyImageryPrescription` (lines 253–312) is the settlement path: it resolves the order, checks freshness (lines 263–274), resolves management zones (lines 280–295), charges `PRESCRIPTION_COST_CENTS = 45,000` via `postLedgerEntry` (lines 296+, 309+) and writes per-zone factors through `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` (lines 299–307). This is real state mutation, not a notice. `#imageryAdvice` maps the reading to `nitrogenFactor`/`irrigationFactor` and publishes confidence (`lat.md/crops.md` line 93). The registered tool is `apply_imagery_prescription` (`tools/registry/imagery.ts` line 57).
+## What works
+- A stale reading can be refreshed with `order_imagery` (runtime probe returned `code: OK` after expiry) and a fresh reading can be turned into prescriptions with `apply_imagery_prescription`.
+- Both tools settle cash/ledger state through the normal registered tool path.
 
-**Runtime-probed.** No dispatcher action was executed; settlement is **source-verified only**. Observation probes confirmed the `order_imagery` refresh pointer and `imagery:*` alerts are present before an action.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on the existence of a settling action; no runtime settlement claim.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/imagery.ts#imageryToolEntries`.
+- runtime-probed: post-expiry refresh `code: OK`.
+
+## Stage verdict
+PASS — refresh/apply are real state-mutating actions.

@@ -1,16 +1,20 @@
-# Stage 4: Economics
+# Stage 4: Economics — The solar-wind-electricity farmer
 
-Status: **Capital/revenue/payback/NAV terms published and consumed.**
+**Stage verdict: works.** Capital, annual revenue, payback, NAV delta and decommission terms are published and consumed on the live path.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Diversified enterprises` specifies capital and decommission terms; the prompt asks whether `ENERGY_ECONOMICS` defines a real cash obligation.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/diversified-enterprises.ts:81-105` publishes `ENERGY_ECONOMICS` (solar 900,000c capital / 120,000c annual per acre; wind 1,400,000c / 160,000c) and `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`; `#energyPaybackYears` and `#energyNavDeltaCentsPerAcre` consume it.
+- **runtime-probed:** `get_enterprise_status` reports payback 7.5 (solar), 8.75 (wind) and NAV deltas -330,000c / -540,000c per acre; conversion debited exactly 900,000c for one solar acre.
+- **source-verified:** the capital and decommission entries are posted through `src/farmbench/engine/finance.ts#postLedgerEntry` in `convertFieldToEnergy`, so the terms are a cash obligation, not a label.
 
-## What the source shows
-- `src/farmbench/engine/diversified-enterprises.ts:81-89` `ENERGY_ECONOMICS`: solar 900,000c/120,000c per acre, wind 1,400,000c/160,000c.
-- `energyPaybackYears` (`:374-377`), `energyNavDeltaCentsPerAcre` (`:379-395`), `diversifiedDecommissionLiabilityCents` (`:397-405`) have live callers at `:697-699` and `diversification.ts:521,610-611`; `ENERGY_METER_PROFILES` (`:92-100`) feeds settlement. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens53b.ts`
+- Seed: `1`
+- Observed ledger delta: cash -900,000 at conversion; +136,112 at settlement (one acre)
+- Source symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#ENERGY_ECONOMICS`, `#energyPaybackYears`, `#energyNavDeltaCentsPerAcre`, `src/farmbench/engine/ledger.ts#postLedgerEntry`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

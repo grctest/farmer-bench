@@ -1,20 +1,27 @@
-# Stage 5: Failed lot
+# Stage — Failed lot
 
-**Auditor question.** Check FAILED_LOT_DISCOUNT_CENTS_PER_BU; does a failed gate actually discount or reject the lot?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-A failed gate must not earn the premium and should be discounted or rejected.
+Does a failed gate discount or reject the lot?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/specialty-contracts.ts#FAILED_LOT_DISCOUNT_CENTS_PER_BU=40` (`:295`) is the default of `failedLotPriceCents` (`:299-310`), consumed by `identityPreservedSettlementCents` (`:341`). `tools/registry/markets-specialty.ts:1181-1258` returns `INVALID_SALE` with `identityGates` and `identityFailures` when gates fail, except for an explicit `diversion:'feed'` canola route that pays `failedLotPriceCents` (`:1215`). `engine/market-system.ts#lotSaleBlock:1167-1175` also returns `IDENTITY_GATES_FAILED`.
+`specialty-contracts.ts#FAILED_LOT_DISCOUNT_CENTS_PER_BU:40`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Pure-helper probe: failed-lot price 500c−40c = 460c/bu, 100 bu → 46,000c.
+## Verified result
 
-## Verdict
+WORKS — failed lots take the 40c/bu discount or rejection.
 
-**WORKS — failed lots fail closed; a priced feed diversion exists as the documented exception.**
+## Findings
 
+No open finding at this stage.
+
+## Fix pointer
+
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

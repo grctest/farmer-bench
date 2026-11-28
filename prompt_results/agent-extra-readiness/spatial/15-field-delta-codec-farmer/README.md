@@ -1,25 +1,32 @@
-# Audit index — field-delta-codec farmer (spatial/15)
+# 15 — Field-delta-codec farmer: re-run against current source
 
-**Verdict: FAIL.** The persistence path does write and verify `grid-chunk-delta-v1`, and the shared `encodeDelta` codec is genuinely inside the field delta — but replay decodes every layer against a **zero base**, silently zeroing clean chunks, and the named `encodeFieldDelta` helper has no live caller.
+Audit lens: persistence uses the live `grid-chunk-delta-v1` field codec, not the bench snapshot-delta codec. Re-run 2026-11-28; stale deliverables replaced wholesale.
 
-**Lens.** Whether the codec used by persistence is the one exercised by replay — not general profitability.
+Design basis: `lat.md/spatial-realism.md#Grid snapshots`, `lat.md/spatial-internals.md#Delta encoding`, `lat.md/spatial-internals.md#Grid IO`, `lat.md/persistence-formats.md#Grid snapshots`, `README.md`.
 
-**Method.** Non-test `lat.md` docs + root `README.md` read first. Source chains traced by direct reads/grep. Runtime probes via Node 26 native TS loader and an in-memory `node:sqlite` database with a `statement.finalize` shim; scripts in `/tmp/opencode/fb-probe-spatial.mjs`. `bun` is not installed, so `bun run farmbench smoke --seed 1`, `bun test tests/unit/engine/grid-tick-wiring.test.ts` and a persistGridSnapshots TS harness under bun were **not** run; no such probe is claimed.
+## Verdict
 
-## Documents
+**PARTIAL / MOSTLY WORKS.** The suspected "replay uses the wrong codec" seam is **resolved**: persistence writes `grid-chunk-delta-v1` for all 18 layers and replay decodes with `decodeFieldDelta`, while `encodeDelta`/`decodeDelta` are the shared codec inside that format. The stale replay-zeroing defect is **fixed** (`d65e9624`). Open findings: 4 (2 medium, 2 low).
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — snapshot ids/layers/chunk ids visible, checksum not |
-| 2. Dirty chunks | [02-dirty-chunks.md](02-dirty-chunks.md) | Pass in-grid; `computeDirtyChunks` bench-only |
-| 3. Field delta encode | [03-field-delta-encode.md](03-field-delta-encode.md) | Pass for deterministic packing |
-| 4. Field delta decode | [04-field-delta-decode.md](04-field-delta-decode.md) | Pass for byte-identical overlay/geometry checks |
-| 5. Persistence call | [05-persistence-call.md](05-persistence-call.md) | Pass — field-level delta written |
-| 6. Bench codec check | [06-bench-codec-check.md](06-bench-codec-check.md) | Shared codec IS used; suspicion partly false |
-| 7. Replay | [07-replay.md](07-replay.md) | **Fail — clean chunks zeroed** |
-| 8. Evidence/settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Fail — no full-season replay probe |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 5 findings |
+## Stage index
 
-## Key anchors
+1. [Orientation](01-orientation.md) · 2. [Dirty chunks](02-dirty-chunks.md) · 3. [Field delta encode](03-field-delta-encode.md) · 4. [Field delta decode](04-field-delta-decode.md) · 5. [Persistence call](05-persistence-call.md) · 6. [Bench codec check](06-bench-codec-check.md) · 7. [Replay](07-replay.md) · 8. [Evidence and settlement](08-evidence-and-settlement.md) · 9. [Findings and fixes](findings-and-fixes.md)
 
-`lat.md/spatial-realism.md#Grid snapshots`, `lat.md/spatial-internals.md#Delta encoding`, `lat.md/persistence-formats.md#Grid snapshots`; `src/farmbench/engine/spatial/grid-tick.ts:1186` `encodeFieldDelta`, `:1217` `encodeRecordFieldDelta`, `:1248` `decodeFieldDelta`; `src/farmbench/persistence/grid-snapshots.ts:35` `persistGridSnapshots`, `:163` `restoreGridSnapshotsForReplay`; `src/farmbench/engine/spatial/parallel/snapshot-delta.ts:48` `encodeDelta`.
+## Probe log (all re-run against current source, 2026-11-28)
+
+| Command | Result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`; PATH-only `bun` is absent) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass / 0 fail |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`, 4 phase ticks, stateHash `e4f7b0d0…58e8a56` (no field rasters allocated — smoke is a clock smoke, not a spatial probe) |
+| `bun scripts/bench/tick-bench.ts` | standard p95 15.622 ms; synthetic realism p95 0.907 ms; raster 3.7 MB (generated output removed after probe) |
+| `bun scripts/bench/parallel-bench.ts` | parity/determinism true; realism p95 0.333 ms (generated `realism/bench/` output removed after probe) |
+| custom bun harness `/tmp/opencode/probe-022-spatial.ts` | in-memory SQLite grid persist/replay + codec + cache probes (results in stage docs) |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | gate/waiver/calibration probes (results in stage docs) |
+| `bun run farmbench publish <nested-evidence.json>` | exit 2, all V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat-evidence.json>` | exit 2, only V1,V3,V10 fail (verifier/board absent) |
+| `bun run reference:check` | **FAILS** — seed-2 hash/NAV/profit drift + stale README/lat.md prose |
+| `bun run calibration:report -- --report-only` | `status: blocked`, 560 blockers, band gate blocked (2 missing, 2 rejected) |
+
+Evidence labels used throughout: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed above; `[committed-artifact]` = checked-in reference artifact or git blame. No source, test, config, lat.md, prompt, or reference artifact was modified.

@@ -1,10 +1,26 @@
-# 5 — Caller trace
+# Stage 5 — Caller trace
 
-Neither close path is reachable from a runner tick; their live callers are validity/bench code only.
+Both parity closes have live callers now; the stale "published helper with no caller" finding is fixed. `[SOURCE]`
 
-- `[SOURCE]` `nightCloseSync` callers: `src/farmbench/validity/performance.ts:368`, `scripts/bench/parallel-bench.ts:177,234,294`, `scripts/bench/parallel-workers.ts:41,222`, `scripts/bench/year-proof.ts:136,167`. `nightCloseShardedInline` callers: `performance.ts:369,378`, `parallel-workers.ts:42,223`. `referenceNightClose` caller: `pool.ts:43` only.
-- `[SOURCE]` `recombineNightClose` callers: `pool.ts:90`, `parallel-workers.ts:79,284`. Repo-wide grep over `src/farmbench/runner/**/*.ts` finds no reference to any close/shard symbol; `get_grid_status` (`tools/registry/grid.ts`) reads live rasters but never calls a Night-close comparison.
-- `[SOURCE]` `src/farmbench/engine/agronomy.ts:1652` calls `applyGridTickToState`; `closeNightChunks` (`grid-tick.ts:677-800`) calls the *cell* kernel `closeDayCell` (`kernels.ts:271`), not the *parity* close in `parallel/pool.ts`. These are separate mechanisms sharing no code.
-- `[SOURCE]` `runPerformanceProfile` (`performance.ts:335`) itself has zero callers in `src/`, `scripts/`, or `tests/`; it appears only in `scripts/unused-exports-baseline.json:245`. `scripts/validity-gates.ts` calls `runPerformanceSuite()` instead, which never touches either close path.
+## Live-caller chain
 
-**Works:** the call chains that exist are real and testable. **Broken for an agent:** no production or nightly publisher reaches them, so no parity result can influence a run or a release gate. **Fix:** wire `runPerformanceProfile` + `comparePerformanceProfile` into `scripts/validity-gates.ts#runSelfCheck`/`#runCollection` and into `ValidityEvidence`; remove the export from the unused baseline; add a CLI command that emits the verdict.
+```
+scripts/validity-gates.ts#runSelfCheck:278-279
+  → validity/performance.ts#runPerformanceProfile:351
+      → nightCloseSync(input)                         (pool.ts:42)
+      → nightCloseShardedInline(input)                (pool.ts:61)
+      → comparePerformanceProfile(profile)            (performance.ts:541)
+  → harnessPass includes performanceParity.pass        (validity-gates.ts:308)
+scripts/validity-gates.ts#runCollection:576-577
+  → publishable = report.publishable && verifiersSatisfied && performanceParity.pass (`:584`)
+```
+
+Other callers: `scripts/bench/parallel-workers.ts:41-42,222-223`, `scripts/bench/year-proof.ts:136,167`, `tests/unit/parallel-pool-persistent.test.ts`, `tests/unit/parallel-determinism.test.ts`. `[SOURCE][ARTIFACT]`
+
+## Runner trace
+
+`src/farmbench/runner/dispatcher.ts` and `src/farmbench/engine/agronomy.ts` contain no reference to either parity close; the live Night close is `grid-tick.ts#applyGridTickToState:809 → closeNightChunks:677 → kernels.ts#closeDayCell:271`. `[SOURCE]`
+
+## Works / broken / fix
+
+Works: a real caller exists and its result gates publication. Broken: the caller supplies only the default shard count (F1) and a fixed synthetic input (F3). Fix: extend `runPerformanceProfile` options rather than adding a runner call — routing parity into the tick would change run hashes and break comparability.

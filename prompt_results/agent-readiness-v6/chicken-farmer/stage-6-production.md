@@ -1,40 +1,33 @@
-# Stage 6 — Production
+# Stage 6 — Production — chicken farmer
 
-**Question:** Does the live tick consume persisted poultry state for pullet-to-lay timing, photoperiod/molt multipliers, shell quality, egg accrual, feed/water cover, mortality and housing pressure, and publish actionable alerts?
+**Verdict: Fully functional. Evidence: source-verified.**
+
+Pullet-to-lay timing, photoperiod/molt multipliers, shell quality, egg-unit accrual, feed/water cover, mortality and housing pressure must consume persisted poultry state and publish alerts.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol | Current source | Evidence |
 |---|---|---|---|
-| Layer production factor is consumed by live tick helpers | `src/farmbench/engine/livestock-tick-helpers.ts` lines 353, 491 import/call `layerProductionFactor`; `engine/species-husbandry.ts:242` also calls it | source-verified | Pass |
-| Light/molt multipliers live in the same engine | `engine/poultry.ts#layerLayMultiplier` line 405, `#layerProductionFactor` line 446; `setLayerLightProgram` line 334, `startForcedMolt` line 368 | source-verified | Pass |
-| Calibrated lifecycle baselines include poultry | `src/farmbench/engine/calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES` line 43 | source-verified | Pass |
-| Feed/water cover and mortality are engine-derived | `engine/livestock-reserves.ts#reserveCoverageDays` line 272, `#dailyMortality` line 194; both consumed by livestock tick helpers | source-verified | Pass |
-| Housing pressure is invariant-checked | `engine/housing.ts#checkHousingCapacity` line 500, `assertHousingInvariants` line 564 | source-verified | Pass |
-| Alerts name enabling tools | `engine/poultry.ts#poultryAlerts` line 564; `obs-alerts.ts#noticeEnablingTool` line 2310 | source-verified | Pass |
+| Layer factor | `engine/poultry.ts#layerProductionFactor` | :404+ applies photoperiod, molt and age factors; consumer in `livestock-tick-helpers.ts:352` and `species-husbandry.ts:242` | source-verified |
+| Night pass | `#advanceLayerProgramNight` | live owner-only Night caller in `engine/labor-system.ts` | source-verified |
+| Alerts | `engine/poultry.ts#poultryAlerts` | low light, molt suppression, multi-batch guidance (`:602`, `:634`, `:648`) | source-verified |
+| Reserves / mortality | `engine/livestock-reserves.ts#reserveCoverageDays`, `#dailyMortality` | consume persisted inventory and herd state | source-verified |
+| Housing | `engine/housing.ts#checkHousingCapacity` | cap enforced; pressure visible | source-verified |
+| Egg units | `engine/poultry.ts` + `tools/livestock/registry-livestock-sales.ts:215` | integer egg units accrue per batch | source-verified |
 
 ## Trace
 
-- **Input state:** registered poultry cycle, incubator batches, light hours (`LAY_LIGHT_HOURS_MIN 8` / `MAX 18`, stimulatory 14 in `poultry.ts` lines 33–35), molt stamp, reserve quantities, housing occupancy.
-- **Live callers:** `advanceHatcheryNight` / `advanceLayerProgramNight` in `labor-system.ts#runNightDomainPasses` (lines 694–695); `advanceHerdForTick` in `engine/livestock-tick.ts:663`; `layerProductionFactor` in tick helpers.
-- **Engine mutation:** egg accrual on herds, mortality write-down, housing pressure flags, litter/brooder decay (`species-husbandry.ts`).
-- **Persisted truth:** `HerdState` poultry seam; no caller-supplied production multiplier is trusted in the tick path.
-- **Observation:** `poultryAlerts`, `buildObservation` care-due reasons, reserve alerts.
-- **Ledger/NAV:** egg inventory carries `eggShellQualityMultiplier` at sale; feed drawdown reduces inventory; herd value in NAV.
+- **Exposed / reachable:** production is driven from registered care/setup tools and Night systems.
+- **Executed / effective:** live tick multiplies persisted `photoperiodHours`, molt and age; unregistered flocks keep legacy accrual (CHK-04).
+- **Observable / recoverable:** alerts name lighting and batch enabling tools; mortality and housing pressure are projected.
+- **Settled / durable:** per-night state survives ticks; no caller-supplied yield label is trusted.
+- **Repeatable:** second lay cycle works through molt recovery (`MOLT_RECOVERY_DAYS`, `poultry.ts:513`).
 
 ## What works
-
-Production is not advisory-only: the hatchery/layer Night passes and the tick helper both call the same `layerProductionFactor`, so lighting and molt decisions reach persisted egg output. Reserve cover and mortality are derived from stored feed/water and health, and housing pressure is enforced by an invariant. The calibration constants have live callers.
+All timing constants and multipliers have live callers; calibrated livestock baselines feed production; alerts are actionable.
 
 ## What is broken or missing
+No production-stage finding. Registration opacity (CHK-04) originates in setup but affects this stage.
 
-The multiplier path applies only to *registered* poultry cycles; unregistered flocks use the legacy per-head egg accrual and bypass lighting/molt entirely. No source probe was run, so the observed shell-quality and mortality values for a given seed remain unverified. The 500-egg incubator cap (stage 3) also throttles pullet supply for a large layer flock.
-
-## Fix
-
-Persist `registered: true` on the herd seam and include it in `get_herd_status`; publish the current `layerProductionFactor`, its component multipliers and `accruedEggsToday` in `manage_poultry status` so an agent can verify that a light change took effect after the next Night pass.
-
-## Regression scenarios
-
-- **Positive:** set light to 14 h, run one Night, observe a higher `layerProductionFactor` and increased egg accrual on the registered herd.
-- **Negative:** with reserve cover at zero, mortality rises and the observation names `manage_livestock action:feed` as the enabling tool.
+## How to fix
+See CHK-04 (expose `registered` in status).

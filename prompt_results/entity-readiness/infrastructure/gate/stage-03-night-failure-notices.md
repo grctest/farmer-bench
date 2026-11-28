@@ -1,23 +1,16 @@
-# Stage 03 — Night failure and notices — gate
+# Stage 03 — Night failure and notices (gate)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Night overdue failure risk mutates state and publishes specific notices.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Night risk formula is exact | source-verified | infrastructure-assets.ts:1408-1411 |
-| Seeded night stream | source-verified | infrastructure-assets.ts:1412-1418 |
-| Condition loss `max(0, condition-15)` at Night | source-verified | infrastructure-assets.ts:1425 |
-| INFRASTRUCTURE_FAILED / INSPECTION_DUE notices | source-verified | infrastructure-assets.ts:1457-1495 |
-| Kind-specific notice with enabling tool | source-verified | infrastructure-assets.ts:1479-1493; infrastructure-service.ts:238-242 |
-| Live Night caller | source-verified | automation.ts:374-385; scheduler/index.ts:1858 |
+| Caller | `automation.ts#runNightAutomations` line 385 -> `advanceInfrastructureNight` | Pass |
+| Risk | `infrastructure-assets.ts` 1402-1429: `min(0.9, ((100-c)/100)*0.2 + overdue*0.002)`, seed stream `infrastructure-night:<year>:<id>` | Pass |
+| State change | `failed`+date stamps, `conditionPct = max(0,c-15)`, service derates | Pass |
+| Notices | `INFRASTRUCTURE_FAILED` (with ids + enabling tool), `INFRASTRUCTURE_FAILED_GATE`, `INFRASTRUCTURE_INSPECTION_DUE` | Pass/F-04 |
+| Observation | `noticeEnablingTool` maps only `INFRASTRUCTURE_FAILED` | F-04 |
+| NAV | `failed` moves the single NAV bucket once | Pass |
 
-## Trace
+**Evidence matrix:** Night caller [source-verified Pass]; formula + 15 loss [source-verified Pass]; notice codes 1457-1494 [source-verified Pass]; enablement map gap (observe-alerts.ts 2214-2315) [source-verified F-04].
 
-- **Scheduler/Night caller:** `runNightAutomations(state, clock, seed='farmbench')` calls `advanceInfrastructureNight(state, clock, seed)` first (automation.ts:382-385); the scheduler invokes `runNightAutomations` at scheduler/index.ts:1858.
-- **Engine mutation:** `advanceInfrastructureNight` (infrastructure-assets.ts:1394-1496) skips assets already failed or inspected this year, applies risk `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` with `uniform(seed,'machinery',clock.day,'infrastructure-night:<year>:<id>',0)`, and on failure sets `failed/failedYearIndex/failedDay` plus `conditionPct = max(0, conditionPct-15)` (:1419-1427). A failed draw is never silent: notices are emitted for every flagged (failed or overdue-uninspected) asset.
-- **Notices:** each failure notice carries `failedAssetIds:[id]` and `enablingTool:'repair_infrastructure_asset'` (:1472-1477); a second kind-specific notice uses `infrastructureFailureCode(kind)` = `INFRASTRUCTURE_FAILED_{KIND}` with the same fields (:1479-1493). The due notice carries no enabling tool (F-04).
-- **Persisted state / invariants:** asset stamps survive the tick; `assertInfrastructureState` requires failure date completeness (:1344-1351).
-
-Not runtime-probed. The seeded draw paths are source-verified but no dispatcher/Night run was executed.
+**Findings:** F-04 (Medium). No silent failure: the failing draw mutates condition and stamps failure. **Regression:** + overdue uninspected gate fails at Night, loses 15, offers repair; - inspected/pre-due asset skipped; no double stamp.

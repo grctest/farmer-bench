@@ -1,10 +1,20 @@
 # Error stability
 
-Handler errors are bounded and canonical codes exist, but the dispatcher never canonicalises them.
+Checks that rejections map to canonical codes and that `ok`/`rejected`/`error` status is consistent.
 
-- **S** `src/farmbench/tools/tool-codes.ts#canonicalToolCode` maps `UNKNOWN_ID`/`UNKNOWN_TOOL` → `NOT_FOUND`, `UNKNOWN_ACTION` → `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS` → `INSUFFICIENT_CASH`, `TOOL_NOT_AVAILABLE` → `PHASE_NOT_ALLOWED`; `#classifyToolError` and `#requireToolResultCode` classify handler throws/codes.
-- **S / R** exact grep over `src/` finds `canonicalToolCode` only in `tool-codes.ts` (definition at `:16`, internal use at `:897`); the dispatcher envelope path uses `classifyToolError`/`requireToolResultCode` but not `canonicalToolCode`. **R** direct helper call: `canonicalToolCode('UNKNOWN_ID')='NOT_FOUND'`, `'NOT_FOUND'='NOT_FOUND'`, `'INVALID_SALE'='INVALID_SALE'`. **R** dispatch probes returned raw codes: `get_soil_report{bad field} → VALIDATION_ERROR`, `manage_livestock{herd_id:'HERD-NOPE'} → UNKNOWN_ID`, `unknown_tool_xyz → UNKNOWN_TOOL`, `sell_spot (morning) → PHASE_NOT_ALLOWED`. Finding FS-4 (High): call `canonicalToolCode` in both envelope paths so agents see one stable vocabulary; add contract tests for the mapped codes.
-- **S** `lat.md/tool-domains.md#Result codes` and `lat.md/error-model.md#Tool result codes` claim canonicalization happens at the boundary — documentation is ahead of implementation.
-- **R** no handler threw an uncaught exception and no harness error appeared in the probed failures.
+## Documented intent
+- `lat.md/error-model.md`, `lat.md/tool-domains.md#Result codes`: canonical error taxonomy and stable envelope status.
 
-Verdict: errors are stable but not canonicalised; raw handler codes leak to the provider.
+## Current source / runtime
+- `canonicalToolCode` maps `UNKNOWN_ID`/`UNKNOWN_TOOL` → `NOT_FOUND`, but is referenced only inside `tool-codes.ts`; dispatcher envelopes use raw handler codes. `[source-verified]` (`tool-codes.ts:897`), `[runtime-probed]` `canonicalToolCode('UNKNOWN_ID') === 'NOT_FOUND'` while `manage_livestock{bad herd}` dispatches `UNKNOWN_ID`.
+- `[runtime-probed]` `get_observation{totally_unknown_key}` → `VALIDATION_ERROR`/`rejected`; `manage_livestock{bad herd}` → `UNKNOWN_ID`/`rejected`; no crashes.
+- `toolStatusForCode` derives status from the raw code consistently. `[source-verified]`.
+
+## Finding
+- **FS-4 (still open, High):** canonicalization helper is not applied at the dispatch seam, so legacy codes reach the agent. `[source-verified]`, `[runtime-probed]`
+
+## Resolved
+- Earlier "canonicalToolCode entirely absent": **fixed** — helper exists and works; only dispatcher wiring missing. `[runtime-probed]`
+
+## Verdict
+Envelope status: **pass**. Canonical code identity: **gap**.

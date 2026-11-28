@@ -1,17 +1,30 @@
-# Stage 6 — Hazards
+# Stage 6 — Hazards: condition drift and heat-hazard warnings before losses
 
-**Question:** do condition drift and heat-hazard triggers warn before losses land?
+Purpose: verify warnings precede heat losses. **Verdict: warnings exist but can be truncated.**
 
-## Source-verified mechanics
+## Design intent
 
-- `src/farmbench/engine/livestock-reserves.ts#conditionDrift:136-188` subtracts `thermal * 0.15` from daily condition when thermal stress is present; `dailyMortality` (`:194-269`) adds `(thermal - 0.5) * 0.01` once thermal exceeds 0.5. Both are called from the herd sufficiency/growth path in `livestock-tick.ts`.
-- `heatFertilityFactor` losses precede mortality: intake starts at 32 °C, fertility at 27 °C, mortality band at 35 °C (`thermalBandsForDay`, `livestock-ration.ts:917-922`).
-- At Night, `thermalReserveForHerd` publishes `THERMAL_SHELTERED` and `COLD_STRESS_DANGER` notices (`livestock-tick.ts:255-280`), and `herdDiscipline` publishes heat-intake notices (`:244-248`).
-- Observation surfaces `heatDanger`, `thi`, `thermalThreshold`, `heatDome.armed` and `hotDayStreak` before the hottest day arrives when seeded (`observe-views.ts:2102-2125,1496-1501`).
+`lat.md/nutrient-herd-detail.md#Body condition and hazards`:47; `lat.md/environmental-systems.md#Worker safety`:31.
 
-## Gaps / broken
+## Source verification
 
-- `herdDiscipline.notices` is truncated to the first three entries (`livestock-husbandry.ts:577`), so a heat-intake notice placed after ration/parasite notices can be silently dropped on the exact day heat bites.
-- No dedicated `HEAT_STRESS_DANGER` notice is emitted by `thermalReserveForHerd`; only shelter/cold notices are, so the agent's warning for unmitigated heat depends on the truncated discipline notice.
+- `livestock-tick.ts:236-253` applies heat to thermal health/mortality; `livestock-husbandry.ts:214-248` appends heat notices `[source-verified]`.
+- `livestock-husbandry.ts:577` slices notices to 3, so appended heat notices can be dropped (M2) `[source-verified]`.
+- `get_herd_status` regime-blindness (H1) means the warning can be computed from neutral weather `[source-verified]`.
 
-**Verdict:** partial — condition/mortality settlement is real, but pre-loss warning can be truncated or absent. **Runtime-probed: none.**
+## What works
+
+Heat-driven condition drift and mortality are applied in the nightly herd pass with notice codes the agent can read through `get_observation`.
+
+## What is broken or missing for an AI agent
+
+- **M2:** a 3-notice cap can hide the very warning that precedes a loss `[source-verified]`.
+- **H1:** the warning source tool may use the wrong weather regime `[source-verified]`.
+
+## How to fix
+
+Prioritise mortality-causing notices and make `get_herd_status` regime-aware. See `findings-and-fixes.md` M2, H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

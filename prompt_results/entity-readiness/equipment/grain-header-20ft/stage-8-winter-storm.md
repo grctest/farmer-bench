@@ -1,39 +1,32 @@
-# Stage 8 — Winter, cold and storm
+# Stage 8 — Winter, cold and storm exposure
 
-**Entity:** `grain_header_20ft` · **Verdict: Mostly functional**
+**Entity:** `grain_header_20ft` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified**.
 
 ## Full trace
 
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `lay_up_machine`, `protect_assets`, `repair_structure` (`tools/registry/machinery-logistics.ts`, `registry/infrastructure.ts`) | source-verified |
+| Handler / Night caller | `machinery-system.ts#applyMachineLayUp` (`:1584+`), cold pass `:1688`; `events.ts:623` applies structure weather damage | source-verified |
+| Engine mutation | `infrastructure-assets.ts#applyStructureWeatherDamage:751`, `#protectAssetsFromFlood:1070` (`registry/infrastructure.ts:802`); machine storm damage `infrastructure-assets.ts:870+`; cold damage `machinery-system.ts:1688+` | source-verified |
+| Lay-up cover check | `machinery-system.ts#layUpCoverActive:1548` used at `:1717` (cold path checks shed condition) | source-verified |
+| Observation | storm/flood events and deadlines in `observe-alerts.ts`; `observe.ts#buildObservation:2377` | source-verified |
+| Invariant / ledger | `assertStateInvariants` (`tick.ts:103`); repair/damage ledger via `postLedgerEntry` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Storm damages uncovered header | `infrastructure-assets.ts#applyMachineStormDamage` `:870` via `events.ts:615` | source-verified | Effective | PASS |
-| Cold soaks implements | `machinery-system.ts#applyMachineColdExposure` `:1647` via `:522`; `winterExposureEligible` `scenario.ts:399` | source-verified | Effective | PASS |
-| Flood protection reachable | `infrastructure-assets.ts:1070` via `infrastructure.ts:802` | source-verified | Executed | PASS |
+| Stored header takes storm damage when uncovered | `infrastructure-assets.ts:870+` | source-verified | Effective | PASS |
+| Cold exposure harms uncovered header | `machinery-system.ts:1688+` | source-verified | Effective | PASS |
+| Flood protection reachable | `infrastructure-assets.ts:1070`; `registry/infrastructure.ts:802` | source-verified | Executed | PASS |
+| Covered winter lay-up preserves condition | `layUpCoverActive` at `machinery-system.ts:1717` | source-verified | Effective | PASS |
+| Storm observable + recoverable (cover/move/repair) | `observe-alerts.ts`; repair tool | source-verified | Observable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** all PASS.
 
-## Findings
+**Findings:** none for this header. (For the sister barn/shed audit the storm path still spares any `laidUp` stamp without re-checking the shed — see that entity's BS-01.)
 
-No material defect found in this stage from current source.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

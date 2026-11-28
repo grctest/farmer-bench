@@ -1,29 +1,25 @@
-# Stage 6 — Inspection (partially functional)
+# Stage 6 — Inspection (Partially functional)
 
-Waste-duty sampling, outcome grading, notices and fines are implemented and have a live Night caller through the automation system; no direct inspection tool is registered for the agent to trigger or preview an audit.
+Waste-duty sampling and fines run, but only from the automation Night pass with no agent preview or trigger.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `get_waste_status` `operations.ts:71`; constants `WASTE_DUTY_REGULATIONS` `waste-system.ts:552`, `SPILL_RESPONSE_HOURS=24` :45 |
-| Reachable | Partial | source-verified | `wasteInspectionOutcome` has no public invoking tool; only `automation.ts:318` |
-| Executed | Pass | source-verified | `automation.ts:310-330` builds `missed` duties + spill size and calls `wasteInspectionOutcome` with `sampleSize: WASTE_INSPECTION_SAMPLE_SIZE`, then clamps fine to cash |
-| Effective | Pass | source-verified | `noticeFineCents` :291, `wasteDutyCostCents` :142, `pollutionLiabilityCents` :656 |
-| Observable | Pass | source-verified | notices and fines are state-persisted; sampled outcome returned to the system |
-| Settled | Pass | source-verified | fine clamped to cash and posted through `applyEffects`-style path in automation |
-| Repeatable | Pass | source-verified | seeded sample draw |
+| Exposed | Pass | source-verified | `WASTE_DUTY_REGULATIONS`, `wasteDutyCostCents`, `pollutionLiabilityCents`, `SPILL_RESPONSE_HOURS` (`engine/waste-system.ts`) |
+| Executed | Pass | source-verified | `sampleWasteDutiesForInspection:622`, `wasteInspectionOutcome:687`, sole caller `engine/automation.ts:320` |
+| Observable | Fail | source-verified | no `inspect_waste` tool or observation preview |
+| Recoverable | Partial | source-verified | notices/fines post, but no read-only pre-commit check |
 
 ## Trace
 
-`sampleWasteDutiesForInspection` (`waste-system.ts:622`) samples duties with a seed; `wasteInspectionOutcome` (:687) calls it and returns `liabilityCents` from `pollutionLiabilityCents({...})`. `deadStockCompliance` (:252) is the same predicate the disposal clock uses. `automation.ts` is the only observed caller, inside the Night automation pass — so the prior warning "do not assume a published inspection helper runs" is only partly borne out: it runs, but via automation rather than an agent-facing tool.
+`wasteInspectionOutcome` samples duties against `WASTE_DUTY_REGULATIONS` and returns liability/fine outcomes; the automation Night pass invokes it. `get_waste_status` exposes waste state but not a sampled-outcome preview. DS-04 remains: an agent cannot preview inspection liability before committing to a method.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Inspection helper has a live caller | source-verified | `automation.ts:41,318` |
-| No direct inspection tool | source-verified | no `inspect_waste`-style tool found; `get_waste_status` is read-only |
-| Duty cost/fine table | source-verified | `waste-system.ts#wasteDutyCostCents` :142, `#noticeFineCents` :291 |
+| Inspection runs at Night | source-verified | `automation.ts:320` |
+| No agent preview | source-verified | no tool/observation caller of `wasteInspectionOutcome` outside automation |
 
-Finding: DS-04. No runtime probe.
+Finding DS-04 (medium). No runtime probe.

@@ -1,11 +1,9 @@
 # Stage 3 — Source catalog
 
-**Question:** is every catalogued source's hidden truth withheld before it reaches the tool layer?
+All eight catalogued sources are redacted before the tool layer; hidden truth is never stored on the read. **Works.** [source-verified] [runtime-probed]
 
-**Source-verified — yes at the catalog layer.** `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` (lines 53-134) holds eight sources; each record contains only `id`, `kind`, `accuracy`, `bias`, `costCents`, `lagDays`, `ownerHours` and `sellsRecommendation`. There is no `truth`, `value`, `realized` or noise field, so a caller cannot request a hidden value by naming it. `adviceSource` (line 137) resolves by id and throws on unknown ids.
+- `PUBLISHED_ADVICE_SOURCES` has 8 entries, accuracy 0.55–0.9, bias 0.01–0.2, costs 0–50,000 cents, lags 0–3 days — `src/farmbench/engine/info-network.ts:53-134`. Runtime probe printed `SOURCES 8`. [runtime-probed]
+- `adviceObservation(...)` returns only `sourceId, kind, value, errorBand, accuracy, bias, conflictOfInterest` — `info-network.ts:290-354`; `get_advice` stores `value` and `errorBand` on `AdviceRead`, never `truth` or `noise` (`info-advice.ts:499-511`).
+- Delivered signals also store the sanitized `observation` only (`src/farmbench/engine/market-advice.ts:340-358`); `makePendingAdviceRequest` keeps `noise` internally but never publishes it (`:287-315`). [source-verified]
 
-The tool publishes a projection of these records (`info-advice.ts:313-329`) that adds only `conflictOfInterest` and `coveredBySubscription` (derived from subscription state, not hidden truth). `informationNetworkSnapshot` (`registry/info-economy.ts:129-168`) likewise publishes `catalogue.adviceSources` from the same table.
-
-Hidden truth is introduced only inside the invoke handler, where `adviceObservation` is called with `truth` derived from engine state (`marketPrice`, `adviceTopicTruth`, `dailyWeather`/`forecastWeatherWithConfidence`, or cumulative crop quality — `info-advice.ts:409-423`). That `truth` is never assigned to a published field in the observation shape.
-
-**Verdict:** functional at the catalog layer; the only known leak is downstream in `topicData` (stage 8). No finding at this stage.
+Verdict: catalog redaction is complete on the advice path; see stage 7 for the `topicData` side channel.

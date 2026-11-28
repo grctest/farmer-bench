@@ -1,9 +1,11 @@
 # Stage 1 — Soil class orientation
 
-**Verdict: EXPOSED, REACHABLE, FUNCTIONAL.**
+The agent must see each field's soil class and implied yield ceiling before locking the crop plan.
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:435-`) reports `soilClass` (`src/farmbench/engine/observe-views.ts:1691`), `compaction`/`deepCompaction` (`:1650-1655`), `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct` (`:1692-1707`) and `limeStatus` (`:1831-1833`).
-- The class-to-ceiling table lives in `catalog/data/realism/grading.json` and is read by `src/farmbench/engine/soil-grading.ts#buildSoilClassTable:47-58` into `SOIL_CLASS_YIELD_MULT` (`:61-62`), with fallback A+ 1.0 / A 0.97 / B+ 0.92 / B 0.85 / C 0.72 (`:21-27`). `soilClassYieldTableProvenance` (`:65-75`) marks the table `provisional` / `external-review-pending` — the observation does not carry that flag.
-- Stone load is seeded from texture (`initialStoneLoadForTexture:147-163`), so an agent can plan around a known ceiling before the crop is locked.
+**Design intent:** `lat.md/enterprise-economics.md#Varieties and soil grading` documents class ceilings; `lat.md/crops.md#Soil` documents grading, compaction, stones and lime; `lat.md/precision-agronomy.md#Variable rate` covers lime prescriptions.
 
-Design intent: `lat.md/enterprise-economics.md#Varieties and soil grading`; `lat.md/precision-agronomy.md#Variable rate`.
+**What works (source-verified):** `buildObservation` publishes `soilClass` (`observe-views.ts:1727`); `get_soil_report` (`tools/registry/observe.ts:1028-1060`) now publishes `soilClassYieldMultiplier`, `soilClassCeilingProvenance` and lime staleness — the provenance part of old M-2 is resolved in that tool.
+
+**What is broken (source-verified, Medium):** the `buildObservation` field view still exposes only the bare `soilClass`, with no `soilClassMultiplier`, `evidenceStatus` or `review` (residual of old M-2, F-3). **Fix:** add multiplier and provenance to `FieldObservation` as already done in `get_soil_report`.
+
+**Verdict:** class is visible; provenance is tool-specific, not universal.

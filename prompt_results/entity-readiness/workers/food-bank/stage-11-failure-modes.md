@@ -1,26 +1,28 @@
 # Stage 11 — Failure modes
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `DUPLICATE_DONATION` | `src/farmbench/tools/registry/community.ts:198-207` | source-verified |
-| `INTAKE_CAPACITY_EXCEEDED` | `src/farmbench/tools/registry/community.ts:1254-1265` | source-verified |
-| NAV neutralisation | `src/farmbench/engine/scoring.ts:399-422` | source-verified |
+| Cash mint from donation | not present inside `donate` (`community.ts:1195-1369`) | source-verified |
+| Double-sale via generic trade | possible (`community.ts:726-756`) | source-verified |
+| Unsafe/untraceable lot accepted | blocked (`community.ts:1266-1279`) | source-verified |
+| Replayed standing gain | blocked by transfer id (`community.ts:198-207,253-259`) | source-verified |
+| Capacity breach via cash | possible (`community.ts:1319-1366`) | source-verified |
 
 ## Complete trace
 
-- Cash mint from donation: no revenue path in product branch; cash gift is an expense.
-- Double-sale/donation: both consume the same lot; replay id prevents double standing.
-- Unsafe lot: refused before mutation. Capacity: enforced for product, bypassed for cash (FB-02).
+- Duplicate donation returns `DUPLICATE_DONATION`; phase/kind failures return specific codes; no cash is minted inside `donate`; no standing reset.
+- Two named failures remain: cash-sale boundary (FB-01) and cash capacity bypass (FB-02).
+- Guard paths otherwise fail safely and recovery is through `donate`/`end_day`.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Named guards exist except cash capacity and the cross-tool kind boundary.
+- Named failures real/consequential — yes. Guard paths safe — except FB-01/FB-02. Recovery actionable — yes.
 
 ## Findings raised here
 
-- FB-01 (High)
-- FB-02 (Medium)
+- FB-01 (High), FB-02 (Medium), FB-03 (Low).

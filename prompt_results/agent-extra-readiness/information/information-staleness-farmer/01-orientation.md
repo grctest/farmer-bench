@@ -1,9 +1,9 @@
 # Stage 1 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface dated records, expiry dates and enabling refresh tools?
+Observation surfaces dated records, expiry dates and enabling refresh tools. **Works.** [source-verified]
 
-**Source-verified — mostly.** `src/farmbench/engine/observe.ts#buildObservation` (lines 2365-2416) publishes `adviceReads` with `expiresAt` and `pendingAdvice` with `dueAt` in `infoView`; `get_observation` (`registry/observe.ts:301`) spreads it. Alert helpers are joined into the observation tail: `imageryAlerts` via `observe-views.ts`, `lettersAlerts` via `observe-alerts.ts`, and `consultationAlerts` via `observe-views.ts`. `get_imagery_status` (`registry/imagery.ts`) returns order expiry and alerts; `manage_mail list` (`registry/letters.ts`) returns arrival, due day, expiry, freshness and alert counts per letter.
+- `buildObservation` joins alert streams including `imageryAlerts` (`src/farmbench/engine/observe-views.ts:2930`), `lettersAlerts` (`:2937`) and `consultationAlerts` (`:2937-2938`).
+- `manage_imagery action:status` publishes `expiresAt`, freshness and `stale: imageryAlerts(state).length` (`src/farmbench/tools/registry/imagery.ts:65-98`); `manage_mail action:list` reports arrival, due, expiry, freshness and alerts per `lat.md/information-programs.md#Physical letters and light triage`. [committed-artifact]
+- `get_advice` publishes `expiresAt`/`freshnessDays` and an `enablingTool: 'get_advice'` on the no-source read (`src/farmbench/tools/registry/info-advice.ts:343-348,609-610`).
 
-**Gap:** for advice, the observation shows `expiresAt` but no alert and no `enablingTool` attached to the expiry; the agent must compare dates itself. Imagery and letter alerts do carry `enablingTool` (`order_imagery`, `manage_mail`).
-
-**Verdict:** dated records and most enabling tools are visible; advice lacks a proactive hint. **Fix (Medium, stage 6):** add an advice freshness alert.
+Verdict: the agent can see dates and enabling tools before acting.

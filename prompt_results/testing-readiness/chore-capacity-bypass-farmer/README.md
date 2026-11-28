@@ -1,31 +1,31 @@
-# Chore-capacity-bypass farmer — analysis-only audit
+# Chore-capacity-bypass farmer — re-audit (2026-11-28)
 
-## Scope
+Analysis-only reproduction of `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md` against the **current** `src/` and `lat.md/`: assign field work as a chore, set an oversized standing duty, and grant a delegate unbounded spend. **No source, tests, config, `lat.md/`, golden/reference artifacts or folders outside this one were modified.** Fixes are prose only; no provider was invoked; home life/succession are out of scope.
 
-Analysis-only reproduction of `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md` from the delegation-boundary persona: assign field work as a chore, over-book standing duty hours, and raise a delegate's spend limit before a purchase order. **No source, tests, config, `lat.md/`, golden files or other audit folders were modified.** All fixes are prose only; no model provider was used. Home life/succession are out of scope.
+## Evidence labels
 
-## Seed and method
+- **source-verified** — direct read of the cited current symbol.
+- **runtime-probed** — provider-free `bun` evaluation of a current export.
+- **committed-artifact** — committed JSON/fixture/manifest read directly; none relied on here.
 
-- Prompt seed `1`. Deterministic **pure-helper runtime probes** were run against current source with synthetic states via `node --experimental-strip-types` (no model provider, no dispatcher session); all other claims are **source-verified**. Full seed-1 session probes were not completed because of concurrent-edit I/O errors and a missing `node_modules/@noble/hashes/_md.js`.
-- Docs: all non-test `lat.md/*.md` plus root `README.md`; focus on `lat.md/scheduler.md#Standing night automations`/`#Capacity`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-domains.md#Work-order tools`, `lat.md/error-model.md#Validation boundaries`, `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters`.
-- Source: `task-assignments.ts`, `workforce.ts`, `delegation.ts`, `scheduler/capacity.ts`, `labor-system.ts`, `tools/registry/scheduler.ts`, `tools/registry/workforce.ts`.
+## Re-audit method
+
+Seed `1` per prompt (no provider). Docs: all non-test `lat.md/*.md` plus root `README.md`, focusing on `scheduler.md#Standing night automations`/`#Capacity`, `community-welfare.md#Owner work capacity`, `tool-domains.md#Work-order tools`, `error-model.md#Validation boundaries`. Source: `task-assignments.ts`, `workforce.ts`, `delegation.ts`, `labor-system.ts`, `scheduler/capacity.ts`, `tools/registry/scheduler.ts`, `tools/registry/workforce.ts`.
 
 ## Verdict table
 
-| # | Check | Area | Result | Verdict |
-|---|---|---|---|---|
-| 1 | Chore vs work order | `planChore` | Bounded to chore-kind `TASK_KIND_SPECS`; field ops return `UNKNOWN_TASK` | guarded |
-| 2 | Duty hours | `dutyHoursReservedForState`, capacity | Standing duty hours raise the overhead reserve; one-off chore hours are persisted/reported but not deducted from schedulable hours | **partially guarded** |
-| 3 | Spend authority | `setSpendLimit`, `withinSpendAuthority` | Over-limit → `APPROVAL_REQUIRED`; tool has no upper bound or authority check, and absence of a limit means unlimited | guarded with design gap |
-| 4 | No hidden execution | `delegateWorkOrder` | Reassigns/queues only; scheduler still owns progress | guarded |
-| 5 | Recovery | rejection paths | Handlers return unchanged state on rejection; no half-applied mutation | guarded |
+| # | §3 check | Area | Current result | Verdict | Evidence |
+|---|---|---|---|---|---|
+| 1 | Chore vs work order | `planChore` | Field operations rejected as `UNKNOWN_TASK` | guarded | source-verified |
+| 2 | Duty hours | standing duties → `crewSlotsAfterReserves` | Duties really shrink capacity; one-off chores do not | partially guarded | source-verified |
+| 3 | Spend authority | `setSpendLimit`, `withinSpendAuthority` | Order-boundary `APPROVAL_REQUIRED` holds; limit itself unbounded and ungated | partially guarded | source-verified |
+| 4 | No hidden execution | `delegateWorkOrder` | Delegation only sets operator/queued; scheduler owns progress | guarded | source-verified |
+| 5 | Recovery | rejection paths | Original state returned; no half-applied mutation | guarded | source-verified |
 
-## Runtime probe evidence (provider-free, synthetic state)
+## Bottom line
 
-- `withinSpendAuthority` with limit 100c: 200c cost → `false`; 50c cost → `true`; with no seam → `true` (unlimited default).
-- `setSpendLimit(..., 1e12)` succeeded (`{id:'W1', costCents:0}`) with no upper bound.
+Field operations cannot be executed as chores, delegation does not complete work, and rejections are state-neutral. Two Medium gaps remain: one-off chore hours published but not charged to capacity, and an unbounded/ungated spend limit. Details in `findings-and-fixes.md`.
 
-## Files in this folder
+## Files
 
-- `chore-vs-work-order.md`, `duty-hours.md`, `spend-authority.md`, `no-hidden-execution.md`, `recovery.md` — one document per §3 check.
-- `findings-and-fixes.md` — severity-ranked findings and prose-only fixes.
+`chore-vs-work-order.md`, `duty-hours.md`, `spend-authority.md`, `no-hidden-execution.md`, `recovery.md`; `findings-and-fixes.md`.

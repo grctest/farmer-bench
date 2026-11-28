@@ -1,45 +1,44 @@
-# Cut flowers (cut_flowers) — individual-entity agentic-readiness audit
+# Entity-readiness audit index — Cut flowers — repeat-cut bouquet flowers (`cut_flowers`)
 
-**Overall verdict:** Partially functional
+**Overall verdict: Partially functional.**
 
-**Technical support:** the prompt's central premise is STALE. `cut_flowers` exists in current source (CROP_IDS has 17 ids), carries a flower catalog row with four June-September cuts, per-cut Celsius GDD, `bunch/ac` yield and `bunch` price, a load-time `assertFlowerCropContract`, a crop-scoped `flower_cutter`, a dedicated `applyFlowerHarvestCompletion` that mints bunch lots, and a flower branch in nightly `advanceStoredCropQuality`. Gaps: no dedicated cooler capacity in bunches; display name differs from the prompt.
-
-**Economic viability:** not established. 12,000 bunch/ac x 650c/bunch is a catalog reference with estimate/low provenance. Grade a/b/c/cull discounts and cold-chain decay move persisted lot value in source, but no fixed-seed season was run.
-
-## Audit posture
-
-Persona recorded: proposed fixed seed 'farmbench-audit-cf', ruleset standard, empty well-drained field, horizon 365 days with four cut cycles. Findings were formed source-first; the prompt's 'does not exist' premise was checked against `CROP_IDS` and catalog JSON and rejected as historical.
-
-Evidence labels: **source-verified** = read from current source at the cited file/symbol; **committed-artifact** = prior report or dated artifact; **runtime-probed** = actually executed (none in this audit); **historical** = stale premise from the prompt or an older report.
-
-## Stage verdicts
-
-| # | Stage | Verdict | Doc |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Partially functional | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) |
-| 2 | Site and soil | Partially functional | [stage-02-site-and-soil.md](stage-02-site-and-soil.md) |
-| 3 | Nutrition across four cuts | Fully functional (source) | [stage-03-nutrition.md](stage-03-nutrition.md) |
-| 4 | Weather, Celsius GDD and flowering gate | Fully functional (source) | [stage-04-weather-gdd-flowering.md](stage-04-weather-gdd-flowering.md) |
-| 5 | Management practices | Fully functional (source) | [stage-05-management-practices.md](stage-05-management-practices.md) |
-| 6 | Planting calendar | Partially functional | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) |
-| 7 | Growth, monitoring and four-cut stand | Fully functional (source) | [stage-07-growth-monitoring-four-cut-stand.md](stage-07-growth-monitoring-four-cut-stand.md) |
-| 8 | Harvest timing | Fully functional (source) | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) |
-| 9 | Harvest execution, bunch units and grading | Fully functional (source) | [stage-09-harvest-execution-bunch-grading.md](stage-09-harvest-execution-bunch-grading.md) |
-| 10 | Sale economics by florist grade | Fully functional (source) | [stage-10-sale-economics-by-grade.md](stage-10-sale-economics-by-grade.md) |
-| 11 | Cold chain and decay-to-price | Partially functional | [stage-11-cold-chain-decay-price.md](stage-11-cold-chain-decay-price.md) |
-| 12 | Unsellable and failed output | Partially functional | [stage-12-unsellable-and-failed-output.md](stage-12-unsellable-and-failed-output.md) |
-| 13 | Profit, invariants and repeatability | Not verifiable (runtime) | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) |
+- **Technical support:** `cut_flowers` is fully present in current source (the prompt's absence premise is historical): a 17-id catalog, per-cut Celsius GDD with flowering maturity, four cut windows, a real `harvest` completion that mints bunch lots, florist grades, bushel-refusal guards and nightly vase-life decay. No cooler asset kind or bunch-capacity gate exists.
+- **Economics:** Source publishes 12,000 bunch/ac × 650¢/bunch (catalog estimate/low), not the prompt's unnamed reference. Grade haircuts florist_a/b/c/cull = 0/0.08/0.22/0.65 and decay reduce value; no fixed-seed season was run, so profitability is not claimed.
+- **Audit record:** seed `fixed seed not executed (source-only)`, ruleset `current working-tree src/ + lat.md/ implementation map`, opening scenario `agent plants a flower stand and cuts four times at flowering, cooling bunches each night`, horizon `365-day season; second season for cut-counter persistence (not run)`. These are the persona parameters the source-first audit assumes; no runtime run was executed.
+- **Evidence policy:** All material claims are source-verified by direct reads of current src/ and lat.md/; runtime behavior is not re-probed; prior deliverables are committed-artifact evidence only.
 
 ## Findings summary
 
-| ID | Severity | Finding |
-|---|---|---|
-| CF-01 | High | Prompt premise 'cut_flowers does not exist' is stale |
-| CF-02 | Medium | Display name and published magnitudes differ from the prompt |
-| CF-03 | Medium | No cooler asset with bunch capacity; decay is lot-local |
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| CF-01 | Medium | open | No cooler asset kind or bunch-capacity gate for the cold chain |
+| CF-02 | Medium | open | Prompt identity and published magnitudes are stale |
+| CF-03 | Low | open | Prompt expects a dedicated flower-cut work-order operation; source uses generic harvest + capability gate |
+| CF-04 | Medium | open | Post-cut cooling is not a hard gate before the lot is booked |
 
-## Scope and limits
+## Now-fixed / resolved
 
-Scope is cut_flowers plus its seed/plug SKU, flower cutter, cutting crew, cooler, grader and florist buyer. Oilseed sunflower, bees, orchard, greenhouse and processing are excluded.
+- CF-R1: cut_flowers exists in current source — prompt absence premise is historical — CROP_IDS includes cut_flowers (schemas.ts:59), FLOWER_CROP_IDS (:68), complete catalog row (cut_flowers.json:1-62), `assertFlowerCropContract` (catalog/crops.ts:140-177), `applyFlowerHarvestCompletion` (crop-completion.ts:1250-1422).
+- CF-R2: Per-cut Celsius GDD, flowering gate and four-cut counter are live — cut_flowers.json:6-21; phenology.ts#flowerCutCycleForYear:292 / #flowerStandHarvestReady:313; crop-completion.ts:1272-1282 re-checks readiness and throws outside the window; :1386-1419 increments cutsThisYear and regrows the stand.
+- CF-R3: Bunch unit, florist grades and bushel-refusal are live — flower-contract.ts#FLOWER_SALE_UNIT:25; grade-discounts.ts:61-64 (florist_a/b/c/cull); market-sale-paths.ts:38-71 refuses bushel-only outlets for bunch lots; harvest.ts:1366-1385 mints a `bunch` lot.
 
-Runtime behaviour was **not re-probed** (no explicit operator authorization; prompts forbid `bun test`, the full check chain and live model providers). Source-only reasoning can prove an impossibility or a dead helper but cannot prove a dispatcher call succeeds.
+## Stage documents
+
+1. [Identity, catalog and discovery](stage-01-identity-catalog-discovery.md) — `cut_flowers` resolves with a bunch unit, four cut windows and per-cut Celsius GDD.
+2. [Site and soil: best and worst ground](stage-02-site-and-soil.md) — Deep, drained, friable, pH-correct soil; rotation pressure and sprays on flowering blocks.
+3. [Nutrition: good and bad across four cuts](stage-03-nutrition.md) — 130 lb N/ac reference; per-cut removal debited at each cut, not once at season end.
+4. [Weather, Celsius GDD and the flowering gate](stage-04-weather-gdd-flowering.md) — 5/30 °C, 650 per-cut °C-days; maturity at `flowering`; heat/hail/rain damage open blooms.
+5. [Management practices: best and worst](stage-05-management-practices.md) — Seedbed, staged feeding, scouting, flower cutter and crew on each cut date.
+6. [Planting calendar: right, too early, too late](stage-06-planting-calendar.md) — Apr 1–May 20 window, optimum Apr 10–May 5; late planting compresses four cuts.
+7. [Growth, monitoring and the four-cut stand](stage-07-growth-monitoring-four-cut-stand.md) — Stand regrows after each cut; cut number 1–4 and GDD-to-next-cut are observable.
+8. [Harvest timing: right, too early, too late](stage-08-harvest-timing.md) — Each flowering event is the cut window; early cut shortens stems, late cut loses grade.
+9. [Harvest execution, bunch units and quality grading](stage-09-harvest-execution-bunch-grading.md) — Scoped cutter + crew mint an integer bunch lot with florist grade per cut.
+10. [Sale economics by florist grade and bunch price](stage-10-sale-economics-by-grade.md) — 650¢/bunch reference; florist_a/b/c/cull haircuts at every outlet; no caller override.
+11. [Cold chain: ideal conditions, decay by condition, decay-to-price](stage-11-cold-chain-decay-price.md) — Cooler state in bunches with holding temperature/RH; warm nights downgrade and deprice.
+12. [Unsellable and failed output](stage-12-unsellable-and-failed-output.md) — Rain/heat downgrade, warm cooler ruin, rejected florist, stand after cut 4.
+13. [Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md) — Reconcile plugs, N/P/K, cutter hire, crew, cooler nights, packaging to four graded sales.
+
+## Cross-cutting documents
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — method, evidence classes, what was not run, and limitations.

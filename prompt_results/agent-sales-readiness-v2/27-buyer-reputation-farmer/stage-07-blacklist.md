@@ -1,24 +1,27 @@
-# Stage 7: Blacklist
+# Stage — Blacklist
 
-**Auditor question.** Check buyerChannelGate; is a blacklisted buyer actually removed from the dispatcher sale tool?
+Audit lens: Counterparty scores move effective price and terms; defaults blacklist buyers.
 
-## Design claim
+## What this stage checks
 
-The named helper should remove a buyer from sale access.
+Is a blacklisted buyer removed from the dispatcher sale tool?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-**Scope mismatch:** `engine/apiary-quality.ts#buyerChannelGate` (`:867`) is the honey buyer-band capacity gate; its only live caller is `tools/livestock/registry-livestock-sales.ts:877` for `honey_extracted`. General blacklist removal is implemented by `engine/buyer-standing.ts#buyerStandingBlock` (`:129-136`), called by `tools/registry/markets.ts:132,1065`, `tools/registry/market-channels.ts:359`, `tools/registry/markets-tool-sell-spot.ts:157,270`, `engine/market-system.ts#lotSaleBlock:1140` and `marketing-contracts.ts:1019`. `getBuyerStanding.blacklisted` (`:118-122`) combines the score band with the persisted marker.
+`engine/buyer-standing.ts#buyerStandingBlock:129`; `engine/apiary-quality.ts#buyerChannelGate:867` (honey only, `registry-livestock-sales.ts:877`)
 
-## Runtime / artifact evidence
+Design intent: `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-Source-verified across six call sites; no blacklist sale rejection was dispatcher-observed.
+## Verified result
 
-## Verdict
+WORKS for blacklist — `buyerStandingBlock` refuses at six sale call sites; the prompt's `buyerChannelGate` is the honey band gate, not the blacklist gate.
 
-**WORKS for the mechanic; the prompt's cited helper is not the blacklist authority — recorded as a stale/scope finding.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Cite `buyerStandingBlock` as the blacklist gate; keep `buyerChannelGate` scoped to honey bands.
+## Fix pointer
 
+Correct the symbol pairing; no code change required.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

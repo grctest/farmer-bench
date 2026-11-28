@@ -1,27 +1,28 @@
 # Stage 13 — Donation record durability across ticks
 
-**Verdict: Mostly functional (source-only).** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Persisted donations/donationStandingPoints | `src/farmbench/engine/state/community-state.ts:86-100` | source-verified |
-| Nightly reset preserves receipts | `src/farmbench/engine/community.ts:279-295` | source-verified |
-| `get_community` donations | `src/farmbench/engine/community.ts:382-458` | source-verified |
+| Non-cash `DonationRecord` persisted | `src/farmbench/tools/registry/community.ts:243-253` | source-verified |
+| Intake reset keeps receipts/points | `src/farmbench/engine/community.ts:279-295` | source-verified |
+| Duplicate standing gain rejected | `src/farmbench/tools/registry/community.ts:198-207` | source-verified |
+| `get_community` standing gain visible | `src/farmbench/engine/community.ts:382-458` | source-verified |
+| 3.1 km south placement | `src/farmbench/catalog/data/community/neighbours.json:62-71` | source-verified |
+| No settlement-ticket receivable | `src/farmbench/tools/registry/community.ts:1195-1369` | source-verified |
 
 ## Complete trace
 
-- Receipts persist through ticks and year boundary; `resetFoodBankIntake` restores only `remainingUnits`.
-- Replay id is year/day/neighbour/source derived, so a second standing gain for the same transfer is rejected after a tick.
-- The 3.1 km south placement makes the food bank a real nearby neighbour.
+- Donation receipts and donated points survive `resetFoodBankIntake`; replay of the same transfer id is rejected; standing persists in neighbour and reputation state.
+- NAV neutralizes donated points but status reads do not disclose the split (NB-03); generic trade can still emit a sale (FB-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Donation record is durable and non-cash; no ticket receivable is produced.
-- Pricing visibility gap remains NB-03.
+- Non-cash record durable — yes. Second standing gain rejected — yes. Nearby neighbour — yes. No receivable — yes.
 
 ## Findings raised here
 
-- FB-01 (High)
-- FB-02 (Medium)
+- FB-01 (High), NB-03 (Low).

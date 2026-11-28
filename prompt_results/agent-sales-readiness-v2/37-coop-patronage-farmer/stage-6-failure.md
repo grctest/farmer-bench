@@ -1,29 +1,15 @@
-# Stage 6: Failure
+# Stage 6 — Failure
 
-Does `writeDownCoopFailure` wipe equity and reduce NAV rather than log a notice?
+**Works (source-verified).** `writeDownCoopFailure` (`src/farmbench/engine/coop-system.ts:388-475`) is a live Night caller (`src/farmbench/engine/finance/lending-night.ts:26,117`). Given a recorded `coop_failure:<year>` application and only once per year (`COOP_FAILURE_WRITTEN_PREFIX`), it:
 
-## Design intent
+- Computes `exposure = coopFailureExposure({equityCents, unpaidCheckCents})` (`coop-system.ts:403-407`; helper `coop.ts:216-232`), including the unpaid-check leg.
+- Posts a balanced ledger entry debiting `losses` and crediting `coop_equity` for the full ledger asset balance (`:412-435`), so the stale asset cannot inflate NAV.
+- Clears `equityCents`, `membershipShares`, records `failedYearIndex` (`:451-462`), and docks neighbour and counterparty standing by 15 (`:463-474`).
 
-lat.md/community-welfare#Cooperatives: failure loses allocated equity while unpaid grain checks stay exposed.
+NAV therefore falls by the haircut-valued equity, which is the intended mechanic. `record_coop_failure` is exposed at `tools/registry/finance.ts:1709`.
 
-## Source-verified evidence
+**Broken / missing (finding F-01, LOW).** The `unpaidCheckExposedCents` leg is *notice-only*: `coopFailureExposure` computes it (`coop.ts:220-221`) and it is interpolated into the notice string at `coop-system.ts:447`, but no ledger entry debits `losses` / credits `receivables`, and `coop_unpaid_check_<year>` is never cleared. The agent sees the exposure number but neither cash nor a receivable moves for that leg.
 
-- `writeDownCoopFailure` (`coop-system.ts:388-470`) clears the whole `coop_equity` ledger asset through a `losses` debit (`:412-435`), zeroes state equity/shares and sets `failedYearIndex` (`:451-462`), and docks neighbour/buyer standing (`:463-470`). Live caller: `lending-night.ts:26,117`.
-- `coopFailureExposure` (`coop.ts:216-232`) reports `equityLostCents` and `unpaidCheckExposedCents`; the write-down uses it for the notice at `coop-system.ts:403-447`.
-- The unpaid-check leg has no ledger writer anywhere in `src/` — `coop_unpaid_check_<year>` funds are read at `:405-407` only to populate the message.
+**Fix.** In `writeDownCoopFailure`, post a second balanced entry `debit losses / credit receivables` for `exposure.unpaidCheckExposedCents` when positive, delete `coop_unpaid_check_<year>` from `programsState.funds`, and report the posted amount (not just the exposure) in the notice. Keep the one-write-down-per-year key so a repeated Night pass cannot double-post.
 
-## Verdict
-
-PARTIAL — equity and NAV are really wiped; the advertised unpaid-check exposure is notice-only.
-
-## Finding (MEDIUM)
-
-`coopFailureExposure.unpaidCheckExposedCents` is reported to the agent but never posted as a loss/receivable write-off, so a stated exposure has no cash or ledger consequence.
-
-**Evidence:** coop-system.ts:403-447; coop.ts:216-232
-
-**Fix:** In `writeDownCoopFailure`, post a second balanced entry debiting `losses` and crediting `receivables` for `exposure.unpaidCheckExposedCents`, and clear the `coop_unpaid_check_<year>` funds key.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/community-welfare.md#Cooperatives`, `lat.md/finance.md`, `lat.md/scoring.md#NAV and outcomes`.

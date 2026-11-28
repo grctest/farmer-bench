@@ -1,11 +1,10 @@
 # Stage 7 — Settlement check
 
-**Question:** at settlement, is hidden truth ever disclosed indirectly through a notice or alert?
+Delayed signals are sanitized, but the heat topic publishes an exact threshold of hidden truth. **Mixed — top finding.** [source-verified]
 
-**Source-verified — no truth is published through settlement notices.** The delivered signal stored by `market-advice.ts#advanceAdviceNight` contains only `observation` (the stripped shape), `signalRef`, dates, cost/owner-hours and optional `subjectId`/`standingBand`. `adviceSaleMemo` (line 425-428) writes `value=…±errorBand` into the ledger memo — again band, not truth. `adviceSignalView` (lines 458-486) publishes the same bounded fields.
+- Clean path: `advanceAdviceNight` resolves each due request with `adviceObservation(sourceId, grounded.truth, request.noise, request.fidelity)` and stores only that observation on the delivered signal (`src/farmbench/engine/market-advice.ts:332-358`). `get_advice signalRef` reads the delivered signal through `adviceSaleDecision` (`info-advice.ts:268-284`).
+- Leak: `weatherAdviceGround` sets `truth` for `topic='heat'` to the **exact** `dailyWeather(seed, day).tMaxC` and returns `topicData: { heatRisk: hot >= ADVICE_HEAT_TRIGGER_C }` with `ADVICE_HEAT_TRIGGER_C = 32` (`info-advice.ts:85-86,119-124`). That `topicData` is spread into the `get_advice` result at `:624`, bypassing the `AdviceObservation` sanitizer. An agent can binary-search the threshold bit across days to bracket the concealed maximum.
+- Related side channel: `subjectId`/`standingBand` from `grounded` are also spread outside the observation shape (`:618-623`); they are state-derived bands rather than perturbed truth, but violate the "only AdviceObservation reaches the tool layer" contract.
+- Design intent: `lat.md/information-programs.md#Advice and rumours` says published advice "omits the engine's hidden `truth` field". [committed-artifact]
 
-`src/farmbench/engine/observe-alerts.ts` and `buildObservation` surface pending/delivered advice references and `expiresAt`, but `buildObservation` maps `adviceReads` to `{id, sourceId, topic, expiresAt, …publishedAdviceTerms(sourceId)}` (`observe.ts:2391-2400`) — no `value`, no `truth`. The sale path `sell_spot` consumes a fresh `signalRef` through `adviceSaleDecision` and applies only the bounded `adviceSalePriceMultiplier`; a caller-supplied price value is never accepted.
-
-**One caveat:** the immediate `get_advice` response itself spreads `weather.topicData` (stage 8); that is a tool-response leak, not a settlement/notice leak. The settlement pipeline is clean.
-
-**Verdict:** functional. No finding at this stage.
+Verdict: delayed settlement is clean; the immediate heat read is leaky.

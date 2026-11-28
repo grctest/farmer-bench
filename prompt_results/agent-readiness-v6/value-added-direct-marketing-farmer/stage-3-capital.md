@@ -1,19 +1,23 @@
-# Stage 3 — Capital
+# Stage 3 — Capital (lines)
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Processing and postharvest lines are built from catalog kinds, require cash, carry NAV-bearing structure and expose daily capacity.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `build_postharvest_line` (`crop-animal-expansion.ts`), `build_processing_line` (`value-added-processing.ts`) — one entry each (source-verified) |
-| Reachable | Pass | Catalog `PROCESSING_LINES`/`POSTHARVEST_LINES` kinds, cash prerequisite (source-verified) |
-| Executed | Pass | `buildProcessingLine` posts `equipment` debit / `cash` credit and appends a NAV-bearing structure (source-verified) |
-| Effective | Pass | `capacityKgPerDay`, `condition:100`, `resaleValueCents:capitalCents` persisted on the line/structure (source-verified) |
-| Observable/recoverable | Pass | `UNKNOWN_PRODUCT`, `ALREADY_INSTALLED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` codes (source-verified) |
-| Settled/durable | Pass | Structures included in `scoring.ts#computeDetailedNav` structures bucket (`:344,559-610`) (source-verified) |
-| Repeatable/economical | Pass | One owned line per kind; a repeat build is rejected without a second capital posting (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Processing line catalog/build | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES`, `#buildProcessingLine:502` | source-verified | pass |
+| Postharvest line build | `src/farmbench/engine/postharvest.ts#buildPostharvestLine:320` | source-verified | pass |
+| Public tools | `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries:22`; `crop-animal-expansion.ts#cropAnimalExpansionToolEntries:68` | source-verified | pass |
+| NAV / condition / resale | `src/farmbench/engine/scoring.ts#computeDetailedNav:1484` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`PROCESSING_LINES` (`engine/value-added-processing.ts:44`) publishes capital, capacity, labour/energy, yield ratio, shelf life, grade, input id/aliases and engine sale price per kind. `buildProcessingLine` (`:502`) rejects duplicate kinds before any mutation, posts capital and creates a `StructureState` with `resaleValueCents`. `assertValueAddedState` (`invariants-extra.ts:863`) is live via `invariants.ts:133`. No runtime probe was run.
+- **Exposed:** `build_processing_line` and `build_postharvest_line` each registered once; schema admits catalog `kind`.
+- **Reachable:** cash prerequisite and catalog kind validation; unknown kinds are rejected before posting.
+- **Executed:** handler → `buildProcessingLine`/`buildPostharvestLine` → persisted line with unique id, installed day and condition.
+- **Effective:** daily capacity counters keyed by day and line; condition/resale value feed NAV; no duplicate ids found.
+- **Observable/recoverable:** `get_value_added_status`/`get_postharvest_status` expose line ids and capacity; rejections non-destructive.
+- **Settled/durable:** capital posts once to ledger/cash; lines survive ticks/year.
+- **Repeatable/economical:** additional lines can be built if cash allows; payback unverified.
+- No open finding in this stage.

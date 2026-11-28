@@ -1,19 +1,7 @@
 # Stage 1 — Orientation
 
-Check: Does `buildObservation` show honey grade, buyer standing, capacity bands and sale terms before a sale?
+Design intent: `lat.md/livestock.md`, `lat.md/marketing-channels.md` and `lat.md/community-welfare.md` require honey grade, buyer standing, capacity bands and sale terms before a sale.
 
-## What works
+Current source: the `credentials` observation slice (`observe-views.ts:995-1027`) publishes `honeySaleBlocked` (`:1012-1015`), `honeyGrade` with `grade`/`moisturePct`/`priceMultiplier` (`:1016-1023`) and `honeyBuyerPremiumPct` from `buyerStandingPremiumPct(band)` (`:1024-1026`). The `buyerStanding` slice publishes counterparties/fee bands (`:1041+`). Read tools `get_apiary_quality` (`registry/foundation.ts:136`) and `get_market_standing` exist. Capacity bands (`channelCapacityLb`/`saleableLb`) are **not** published in observation — part of F20-01.
 
-`buildObservation` exposes `credentials.honeyGrade` with `grade`, `moisturePct` and `priceMultiplier`, plus `honeyBuyerPremiumPct` (`src/farmbench/engine/observe-views.ts:984-1015`), and `observe.ts:541` computes grade from hive state. `buyerStanding` counterparties appear in `observe-views.ts:1019-1030`. [[lat.md/enterprise-economics#Apiary quality]]
-
-## What is broken or missing for an AI agent
-
-The observation does not publish the channel capacity in pounds (`channelCapacityLb` in `buyerChannelGate`, `apiary-quality.ts:867-897`) or the band label for the apiary buyer, so an agent cannot predict a `BUYER_CHANNEL_CAP` refusal.
-
-## How to fix
-
-Publish `honeyChannelCapacityLb`, `saleableLb` and the standing band in the credentials slice.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **partial.** Grade/standing/premium are observable; capacity is only discoverable by invoking the sale. Fix: publish `buyerBand`, `channelCapacityLb` and `saleableLb` in the credentials/standing slice. [source-verified]

@@ -1,15 +1,11 @@
 # Stage 1 — Orientation
 
-Intent: programme terms, filed documents, identity/variety requirements, delivery slots and settlement status must be visible before a delivery (`lat.md/marketing-channels#Specialty contracts`, `lat.md/compliance-trade#Specialty contracts and identity preservation`).
+**Stage verdict: works.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable; each attempt aborted before dispatch with injected `error: EIO reading ".../cli/commands/<module>.ts"`. Source-verified only.
+Intent: `lat.md/marketing-channels.md#Marketing channels#Specialty contracts`.
 
-**Source symbols inspected:** `buildObservation` (`engine/observe.ts:2280`; callers `tools/registry/observe.ts:310`, `runner/play.ts:67`), `SPECIALTY_PROGRAMME_TERMS` read (`tools/registry/observability.ts:1612`), `specialtyProgrammeTerms` (`markets-specialty.ts:824,1047`), `specialtyMarketToolEntries` (`markets-specialty.ts:396`; registered at `tools/registry.ts:77,163`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1`; fixed seed 1.
+- Observed ledger delta: none obtained (Bun absent). Committed proxy delta 11,948c cash on seed 3 is **committed-artifact** and does not expose contract reads directly.
+- Source symbols inspected: `engine/observe.ts#buildObservation` (`:2377`); `tools/registry/markets-specialty.ts#specialtyMarketToolEntries` (`:396`, registered at `tools/registry.ts:163`); `engine/specialty-contracts.ts#specialtyProgrammeTerms` (`:970-980`), `#specialtyProgrammeDeliverySlots` (`:1007`), `#specialtyIdentityFailures` (`:1187`); `tools/input-schema-fallbacks.ts:258`.
 
-- `get_specialty_market_status` (read tool in `markets-specialty.ts`) exposes `programmes: SPECIALTY_PROGRAMME_TERMS.map(...)` (`:814`), including the florist row's documents, obligations, traps, premium and shortfall rate.
-- The sample tool preflights persisted identity (`markets-specialty.ts:702-703`: `deriveIdentityRecord` then `specialtyIdentityGates`) before a claim is possible, so an agent sees gate outcomes and an enabling tool before settlement.
-- `engine/observe.ts:504,595` folds `landEnterpriseStatusView` into observations; specialty programme terms are surfaced by `tools/registry/observability.ts:1612`. Observation is advisory; only the dispatch tools move cash.
-
-**Verdict:** `works` for disclosure; `advisory-only` observation does not itself settle.
-
-**Findings:** F-05 (no runtime proof).
+Programme terms, document requirements, variety gates and delivery slots are observable through the specialty tool entries before any delivery is attempted.

@@ -1,21 +1,14 @@
-# Stage 03 — Application mechanics — lime
+# Stage 03 — Application mechanics (lime)
 
-**Verdict: Pass (source-verified).**
+**Intent.** `applyLime` raises pH after the documented lag; application changes real soil state with published rate/units.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Application mutates persisted soil | source-verified | crop-operations.ts:436-480 (`applyLimeWorkOrder` -> `applyLime`) |
-| Nutrient conversion is exact | source-verified | `applyLime` shifts pH toward 6.8 by `min(1, tonsPerAcre/2)` (soil.ts:672-683); `phQualityFactor` is 1 in [6,7], floors 0.7 at pH 5/8 (:690-697) |
-| Work order requires delivered inventory | source-verified | crop-operations.ts:398-431 (lime lots in `t`) |
-| Settlement posts expense once from consumed value | source-verified | crop-operations.ts:442-461 |
+| Work order | `createLimeWorkOrder` (`registry-work-order-lime.ts`): rate finite, `>0`, `<=10` t/ac (57-60) | Pass |
+| Soil mutation | `applyLime` (`soil.ts` 672-684): pH shifts toward 6.8 by `min(1, tonsPerAcre/2)`, capped at 8.5 | Pass |
+| Lag | surface pass books 30% of rate (`registry-work-order-lime.ts` 181-182, `crop-operations.ts` 435-438); later tillage credits pending remainder (1468+) | Pass |
+| Anti-forgery | no caller pH label; expected delta computed from state (185) | Pass |
 
-## Trace
+**Evidence matrix:** rate ceiling [source-verified Pass — stale F-I2 removed]; applyLime curve [source-verified Pass]; incorporation lag [source-verified Pass]; catalog unit [source-verified F-L0]; schema drift [source-verified F-I4].
 
-- Work-order creation: `createLimeWorkOrder` (registry-work-order-lime.ts:106-202) locks a catalog-derived rate and `incorporationPlanned`, and `applyLimeWorkOrder` consumes `lime` lots in `t`.
-- Completion: `applyFieldOperationCompletion` dispatches lime effects to the helper above. `applyNutrients`/`applyLime` write `soil.nitrogenKgHa`/`phosphorusKgHa`/`potassiumKgHa` or `soil.ph` directly; these are persisted field-state fields.
-- **Reference basis:** stale or over-applied lime must not give an immediate sufficiency credit.
-- **Stale/caller concern:** The 30% surface credit and incorporation lag are state-derived from the persisted `field.lime.status`, but the `incorporationPlanned` flag itself is an order-time declaration (registry-work-order-lime.ts:158-168).
-
-No runtime probe; soil arithmetic is source-derived.
+**Findings:** F-L0 (Medium), F-I4 (Low). **Regression:** + 2 t/ac incorporated -> pH reaches ~6.8; surface -> 30% now, rest on tillage; - rate >10 or <=0 rejected.

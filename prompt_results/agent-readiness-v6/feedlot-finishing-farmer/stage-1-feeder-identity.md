@@ -1,19 +1,22 @@
 # Stage 1 — Feeder identity
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. Bought-in feeders receive a valid purchase age and engine-owned opening weight; no invalid birth year or invented heavy animal path was found.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `buy_livestock` one registry entry in `tools/livestock/livestock.ts:99` (source-verified) |
-| Reachable | Pass | Needs a catalog species, positive integer head within species and housing caps, sufficient cash (source-verified) |
-| Executed | Pass | `buyLivestock` posts `cash` credit / inventory debit and writes a herd with engine-derived age and weight (source-verified) |
-| Effective | Pass | `FEEDLOT_PURCHASE_WEIGHT_KG = 380` (`livestock-growth.ts:45`); feedlot age from `max(WEAN_MIN_AGE_DAYS['feedlot'], ageFromWeightDays('feedlot',380))`, never from caller (source-verified) |
-| Observable/recoverable | Pass | `ignoredPurchaseArgs` (`ageDays`, `adult`, `bred`, `daysSinceBirth`, `sows`) returned as `ignoredArgs` (source-verified) |
-| Settled/durable | Pass | `assertLivestock` bounds herd ids/head; catalog price `purchase_price_cents_per_head = 120000` (source-verified) |
-| Repeatable/economical | Pass | A second batch can be bought in a later phase within the species cap (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Purchase tool / age default | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock:1505-1560` (`feedlotPurchaseAgeDays`, `WEAN_MIN_AGE_DAYS['feedlot']`) | source-verified | pass |
+| Opening weight | `livestock-sales.ts#FEEDLOT_PURCHASE_WEIGHT_KG` used at :1547 | source-verified | pass |
+| Species canonicalization | `livestock-sales.ts#canonicalSpeciesId:1360` maps feedlot aliases | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`buyLivestock` (`registry-livestock-sales.ts:1403`) canonicalises the species, rejects bees, enforces `HERD_MIN_CAPACITY_CAPS`/`HERD_CAPACITY_CAPS`, housing headroom and cash. `ignoredPurchaseArgs` (`:1512`) and the feedlot age derivation (`:1532-1542`) explicitly prevent a caller from supplying `ageDays`, `adult`, `bred`, `daysSinceBirth` or a heavier opening weight; purchase weight is the shared constant. No runtime probe was run.
+- **Exposed:** `buy_livestock` registered once with schema admitting species/count/age; aliases normalize.
+- **Reachable:** requires cash and a valid seller; no hidden state gate.
+- **Executed:** handler creates a herd with derived birth date and opening weight; ledger posts the purchase.
+- **Effective:** age/weight are state-derived, not caller-forged; no heavy-animal mint path found.
+- **Observable/recoverable:** herd status exposes age/weight; rejections non-destructive.
+- **Settled/durable:** purchase posts once; invariants bound herd ids/head.
+- **Repeatable/economical:** a second batch works; this is the wave-1 fix now verified.
+- No open finding in this stage.

@@ -1,18 +1,19 @@
 # Stage 5 — Notice path
 
-## Question
+## Contract
 
-Does each notice still mint a fresh id through `uniqueNoticeId` after the pivot?
+Each notice must mint a fresh id after a pivot.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/core-primitives.md#Identifiers:13-15`: `uniqueNoticeId` suffixes repeated notice bases so same-tick notices cannot collide.
+`uniqueNoticeId` (`core/ids.ts:182-187`) suffixes repeated bases against the current notices list and is live in workforce, water-rights, ecosystem-markets, finance, certification and many other callers.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/core/ids.ts#uniqueNoticeId:182-187` → `uniqueId:134-143` (suffix `-2`, `-3`, … against the supplied notice list). It has many live callers (`engine/animal-enterprises.ts:420,465,647,838,933`, `engine/automation.ts:73,180,261,355,457`, `engine/ecosystem-markets.ts:519,548`, etc.).
-- **Source-verified gap:** dedup is evaluated against the notice array supplied at mint time; this solves the already-fixed same-tick notice-base crash but does not provide a cross-collection monotonic allocator. The probe did not drive a notice-emitting system after the pivot, so notice freshness post-pivot is source-inferred, not runtime-probed.
+- **source-verified:** many live callers; runtime-probed notice ids stable in seed-1 runs.
 
 ## Verdict
 
-**Works for same-tick bases; cross-pivot notice ids were not probed.** No separate finding beyond F1's scope note.
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

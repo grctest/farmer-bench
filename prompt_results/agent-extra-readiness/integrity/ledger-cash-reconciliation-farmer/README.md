@@ -1,34 +1,39 @@
-# Ledger-cash reconciliation farmer — readiness audit index
+# Ledger-cash reconciliation farmer — audit deliverables
 
-Audited the narrow systems lens: **does ledger cash always equal `finance.cashCents` after any posting?** Persona: a fixed-seed (`--seed 1`) agent selling/paying/taking loans and checking equality after each posting; no hand-edited finance state, no live model provider.
+**Lens:** ledger cash always equals `finance.cashCents` after any posting.
 
-## Method and evidence labels
+**Overall verdict:** **IMPROVED, NOT COMPLETE** — the tool-commit equality check is fixed and runtime-probed; postings are reconciled by handler discipline rather than an enforced per-posting assertion, and receivables are outside the hub.
 
-- **Source-verified** = live-caller chain traced in current `src/`.
-- **Runtime-probed** = probes I actually ran:
-  - `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-integ2 bun /tmp/opencode/fb-probes/probe-integ.ts` → `/tmp/opencode/fb-probes/out-integ.json` (posting reconciliation and hub throws).
-  - `FARMBENCH_DATA_DIR=/tmp/opencode/fb-probe-hub bun /tmp/opencode/fb-probes/probe-hub-committed.ts` → `out-hub.json` (invalid cash state through tool commit vs Night).
+This folder is a current-source re-audit. Every claim below was re-verified against `src/` and `lat.md`; gaps resolved by recent source changes are listed as **now-fixed** rather than reported as open findings.
 
-## Stage documents
+## Stage index
 
-1. [Orientation](01-orientation.md)
-2. [Spot cash posting](02-spot-cash-posting.md)
-3. [Receivable posting](03-receivable-posting.md)
-4. [Deferred pay and term loans](04-deferred-pay-and-term-loans.md)
-5. [Night reconciliation](05-night-reconciliation.md)
-6. [Balance computation](06-balance-computation.md)
-7. [Hub assertion](07-hub-assertion.md)
-8. [Evidence and settlement](08-evidence-and-settlement.md)
+| Stage | Document |
+|---|---|
+| 1 | [Orientation](01-orientation.md) |
+| 2 | [Spot cash posting](02-spot-cash-posting.md) |
+| 3 | [Receivable posting](03-receivable-posting.md) |
+| 4 | [Deferred pay and term loans](04-deferred-pay-and-term-loans.md) |
+| 5 | [Night reconciliation](05-night-reconciliation.md) |
+| 6 | [Balance computation](06-balance-computation.md) |
+| 7 | [Hub assertion](07-hub-assertion.md) |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) |
+| — | [README.md](README.md) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Verdict
+## Findings at a glance
 
-**PARTIAL.** Normal postings reconcile exactly and the hub enforces cash equality where it runs, but the tool-commit boundary is not hub-gated and the receivables account has no cross-check against contract state. See [findings-and-fixes.md](findings-and-fixes.md).
+| ID | Sev | One-line |
+|---|---|---|
+| L1 | Medium | `postLedgerEntry` never calls `assertLedgerBalanced` |
+| L2 | Medium | Receivables not reconciled with deferred-pay contracts |
+| L3 | Low | Hub check skipped when state identity is unchanged |
 
-Top three findings:
-1. **High** — invalid cash/ledger state survives `soil_test` commit; rejected only at Night (`dispatcher.ts#invokeToolCore:1560`).
-2. **Medium** — `assertLedgerBalanced` has no caller in `postLedgerEntry`; only the hub/verify-run call it.
-3. **Medium** — hub reconciles `cash` and `term_loan` only; `receivables` ledger balance is never compared to marketing-contract `receivableCents`.
+## Now-fixed (were open in the prior audit)
 
-## Documentation grounding
+- **Stale F1 (tool commits bypass cash equality) — fixed:** `dispatcher.ts:1511-1527` rejects invariant-violating state at tool commit; runtime-probed with a 1-cent mismatch → `INVARIANT_VIOLATION`.
+- **Pass — balance computation:** `accountBalanceCents` is the authoritative ledger sum and `assertLedger:1001-1005` compares it to `finance.cashCents`.
 
-All non-test `lat.md/*.md` plus root `README.md` read. Anchors: `lat.md/finance.md#Ledger`, `lat.md/invariants.md#Invariant hub:9-16`, `lat.md/finance-night.md`, `lat.md/validity.md`.
+## Evidence convention
+
+Evidence labels: **source-verified** = direct file/symbol read plus live-caller chain on current source; **runtime-probed** = fixed-seed `--seed 1` probe executed this session (see `evidence/probe-log.md`); **committed-artifact** = design contract from committed `lat.md`/`README.md`/source definitions.

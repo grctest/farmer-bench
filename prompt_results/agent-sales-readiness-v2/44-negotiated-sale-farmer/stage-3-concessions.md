@@ -1,23 +1,9 @@
-# Stage 3: Concessions
+# Stage 3 — Concessions
 
-Does `counterQuoteForRound` produce a geometric concession schedule a round actually uses?
+**Works (source-verified).** `counterQuoteForRound(input)` (`src/farmbench/engine/negotiation.ts:256`) produces a geometric concession schedule from the reservation and opening quote; it has a live caller at `:445` inside the offer round. `submitNegotiationOffer` (`:366`) is the engine entry that appends a farmer offer and computes the counterparty's next counter-quote through that helper, so a round really uses the schedule rather than a flat reply. `lat.md/marketing-channels.md` documents negotiated sessions; `lat.md/events-markets.md` anchors the market context.
 
-## Design intent
+**Broken / missing.** No concession-stage defect. The suspected "geometric schedule never used" seam is **resolved** by the `:445` caller.
 
-lat.md/marketing-channels#Negotiated sale sessions: counter-quotes converge toward reservation.
+**Fix.** None.
 
-## Source-verified evidence
-
-- `counterQuoteForRound` (`negotiation.ts:256-278`) interpolates `opening + (reservation - opening) * progress`, with progress derived from round number; it calls `seededReservationPriceCents` at `:267`.
-- Live caller: `submitNegotiationOffer` (`negotiation.ts:445-468`) appends the counter-offer to session state and returns `counterOfferCents`.
-- `openingCounterQuoteCents` (`:220-254`) supplies the opening term from the same seed/profile inputs, so the ladder is reproducible.
-
-## Verdict
-
-WORKS — the concession schedule is used by a live round and persisted.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/agent-readiness.md`.

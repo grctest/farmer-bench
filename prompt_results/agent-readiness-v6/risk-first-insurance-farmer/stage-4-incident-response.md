@@ -1,48 +1,48 @@
 # Stage 4 — Incident response
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional** (F16-02, Low). Evidence: **source-verified**.
 
 ## Scope
 
-`open_incident`, `respond_to_incident`, `get_incident_status`; playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge.
+`open_incident`, `respond_to_incident`, `get_incident_status`; exact playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge per missed deadline and recovery after escalation.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `open_incident`, `respond_to_incident`, `get_incident_status`; playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge. | source-verified |
-| Reachable | Emergency tools (emergency-response.ts registry), `get_incident_status` (line 84). | source-verified |
-| Executed | Registered once; action ids come from `INCIDENT_PLAYBOOKS` and the status tool's `remainingActions`. | source-verified |
-| Effective | `respondToIncident` rejects duplicate actions, requires cash, posts the repair charge and applies the playbook asset effect; `advanceIncidentsNight` posts one escalation loss. | source-verified |
-| Observable/recoverable | Alerts and status report remaining actions, deadline and `lossPerDayCents`. | source-verified |
-| Settled/durable | Response charges and escalation loss post once; escalation stops further accrual (F16-02). | source-verified |
-| Repeatable/economical | Open a flood, respond to both playbook actions before the deadline; assert containment, asset protection flags and two cash charges. / Respond twice to the same action or after containment; assert `PRECONDITION_FAILED` with unchanged cash. | source-verified |
+| Exposed | incident tools registered once. | source-verified |
+| Reachable | Incident kind/playbook prerequisites. | source-verified |
+| Executed | `openIncident`/`respondToIncident` mutate incident state. | source-verified |
+| Effective | `advanceIncidentsNight` posts one charge then flips to `escalated`; no further accrual (F16-02). | source-verified |
+| Observable/recoverable | `incidentAlerts` and status disclose deadlines. | source-verified |
+| Settled/durable | Single loss posting once; incident records bounded. | source-verified |
+| Repeatable/economical | Duplicate responses rejected; escalation stops accrual (F16-02). | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `open_incident`, `respond_to_incident`, `get_incident_status`; playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge.
-- **Registration and availability predicate:** Emergency tools (emergency-response.ts registry), `get_incident_status` (line 84).
-- **Handler:** Registered once; action ids come from `INCIDENT_PLAYBOOKS` and the status tool's `remainingActions`.
-- **Engine mutation:** `respondToIncident` rejects duplicate actions, requires cash, posts the repair charge and applies the playbook asset effect; `advanceIncidentsNight` posts one escalation loss.
-- **Scheduler / Night caller:** Night caller is `labor-system.ts#runNightDomainPasses:689`.
-- **Persisted state and invariants:** Incident records are bounded by invariants; status transitions open→escalated→contained.
-- **Observation / alert:** Alerts and status report remaining actions, deadline and `lossPerDayCents`.
-- **Ledger / NAV / settlement:** Response charges and escalation loss post once; escalation stops further accrual (F16-02).
+- **Public tool / action and schema:** `open_incident`, `respond_to_incident`, `get_incident_status`.
+- **Registration and availability predicate:** `emergencyResponseToolEntries`; playbook kind.
+- **Handler:** `openIncident`/`respondToIncident` write incident state and cash costs.
+- **Engine mutation:** `advanceIncidentsNight:412-463` posts one unmitigated-loss charge and sets `status: 'escalated'` (452); guard at 426 requires `status === 'open'`.
+- **Scheduler / Night caller:** `runNightDomainPasses:689` calls `advanceIncidentsNight`.
+- **Persisted state and invariants:** `assertStateInvariants` bounds incident records.
+- **Observation / alert:** `incidentAlerts`, status and enabling tools.
+- **Ledger / NAV / settlement:** One loss posting then escalation; cash updated once.
 
-Exact source symbols: src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS; src/farmbench/engine/emergency-response.ts#openIncident; src/farmbench/engine/emergency-response.ts#respondToIncident; src/farmbench/engine/emergency-response.ts#advanceIncidentsNight; src/farmbench/engine/emergency-response.ts#incidentAlerts.
+Exact source symbols: src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS / #openIncident / #respondToIncident / #advanceIncidentsNight:412-463 / #incidentAlerts; src/farmbench/engine/labor-system.ts#runNightDomainPasses:689.
 
 ## Positive path
 
-Open a flood, respond to both playbook actions before the deadline; assert containment, asset protection flags and two cash charges.
+Open an incident, respond within the deadline with containment; assert one cost posting and no loss charge.
 
 ## Negative / guard path
 
-Respond twice to the same action or after containment; assert `PRECONDITION_FAILED` with unchanged cash.
+Miss the deadline; assert one loss posting and `escalated`, then a second missed deadline shows no further accrual (F16-02).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+F16-02. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `emergency-response.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

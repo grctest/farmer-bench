@@ -1,28 +1,38 @@
-# Stage 4 — Crew operability, qualification and per-cut labour (`flower_cutter`)
+# Stage 4: Crew operability, qualification and per-cut labour — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; FC-03).**
+Per-cut crew, hours and cash are published as booked custom-crew capacity in `HAND_HARVEST_LABOUR`; the worker-skill/stemCutRate path the prompt describes is not implemented.
+## Gate classification
 
-## Full trace
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
 
-| Gate | Evidence |
+**Stage findings:** FC-03.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `start_work_order`/`harvest_field` and `manage_harvest` (`book_crew`) from `registry/harvest-logistics.ts`. |
-| Schema | `start_work_order` admits `fieldId`, `cropId`, `acres`, `machineId`; crew booking uses `manage_harvest` with crop/crew/day arguments. |
-| Availability | `harvest` order creation calls `handHarvestLabourRequirementForCrop` (`registry-work-order-harvest.ts:485-488`). |
-| Handler | If no crew window covers the day with enough pickers, order returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED`, `crewEnablingTool: manage_harvest`, `enablingTool: activate_work_order` (`:489-510`). `handHarvestCrewCovers` checks booked crews by `cropId`, `crewSize` and date (`:48-61`). |
-| Engine | `HAND_HARVEST_LABOUR` publishes `cut_flowers`: 4 crew / 12 h/ac / 48,000¢/ac and `sunflower_flowers`: 3 / 8 / 32,000 (`scheduler/capacity.ts:87-115`); `bookCustomCrew` prices and books the window (`harvest-logistics.ts`). |
-| Scheduler/Night | Crew requirement is a capacity gate at order creation; no per-worker `fatigueGainForHours`/`workerSkillFactor` path for flower cutting was found. |
-| State/invariants | Crew records persisted on the logistics seam; no wage bill posting in the flower-crew path found. |
-| Observation/alert | `QUEUED` response names both `activate_work_order` and `manage_harvest`. |
-| Ledger/NAV | Crew cost is charged by `bookCustomCrew` (`contractor_expense`/`cash`); no separate `settleWorkerPay` for these cuts. |
-| Symbols | `scheduler/capacity.ts#HAND_HARVEST_LABOUR`, `#handHarvestLabourRequirementForCrop`; `registry-work-order-harvest.ts#handHarvestCrewCovers`; `harvest-logistics.ts#bookCustomCrew`. |
-
+| Public action | `start_work_order` / `manage_harvest` crew-window booking. |
+| Handler | `registry-work-order-harvest.ts#handHarvestCrewCovers:48-61,485-510` queues when no crew window covers the day. |
+| Engine mutation | `scheduler/capacity.ts#HAND_HARVEST_LABOUR` publishes cut_flowers 4 crew / 12 h/ac / 48,000¢/ac and sunflower_flowers 3 / 8 / 32,000¢; posted as booked crew cost. |
+| Scheduler / Night | Queued orders activate with an actionable path; `runScheduledMaintenance`-style wage posting is not keyed to a stemCutRate. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Crew binding enforced, zero-labour cut refused | source-verified | `QUEUED` gate above. |
-| Per-cut hours derived from stem rate | **source-verified absence** | No `stemCutRate` symbol in `src/`; hours come from the provisional per-acre `HAND_HARVEST_LABOUR` table. FC-03. |
-| `operatorQualifiedForOperation`/`workerSkillFactor`/`fatigueGainForHours`/`settleWorkerPay` wage bill | source-verified absence in flower path | These helpers exist for other operations, but flower cutting binds a booked custom crew, not a qualified worker; no per-cut wage posting found. FC-03. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Published per-cut crew/hours/cost seam | source-verified | scheduler/capacity.ts#HAND_HARVEST_LABOUR:87-115 | present |
+| No-crew queue gate | source-verified | tools/registry-work-order-harvest.ts:48-61,485-510 | present |
+| `workerSkillFactor`/`fatigueGainForHours`/`settleWorkerPay` keyed to the flower cut | source-verified | engine grep | absent (FC-03) |
+| `stemCutRate`-derived hours | source-verified | engine grep | absent (FC-02/FC-03) |
+## Stage verdict
 
-**Findings:** FC-03 (Medium). Fix: either wire per-cut worker hours into `updateWorkerDay`/`settleWorkerPay` for flower harvest, or document the booked-crew capacity path as the authoritative crew authority and update the prompt. **Regressions:** positive — a booked 4-picker window activates a cut and posts the published cost; negative — no crew → `QUEUED` with no state mutation and no grade change.
+**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

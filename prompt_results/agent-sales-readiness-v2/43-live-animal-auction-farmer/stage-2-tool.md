@@ -1,22 +1,9 @@
-# Stage 2: Tool
+# Stage 2 — Tool
 
-Is `manageLivestockDepth` action=auction exposed and routed by the dispatcher?
+**Works (source-verified + runtime-probed).** `manageLivestockDepth` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:163`) is called by `manageLivestock` at `tools/livestock/registry-livestock.ts:291`, so `manage_livestock action:auction` is dispatcher-reachable. At seed 1 the call with `{"action":"auction","herdId":"H-001","headCount":1,"reserveCentsPerHead":999999999,"commissionBps":0,"shrinkPct":0}` returned `OK` with `ignoredArgs:["reserveCentsPerHead","commissionBps","shrinkPct"]`: caller-supplied price/reserve/fee marks are rejected and the engine-derived schedule is used.
 
-## Design intent
+**Broken / missing.** No tool-wiring defect. The earlier suspicion that auction is unreachable is **resolved** by the caller chain and runtime probe.
 
-lat.md/tool-domains#Registry groups: livestock depth actions are split into a registry module.
+**Fix.** None.
 
-## Source-verified evidence
-
-- `manageLivestockDepth` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:163`) handles `action === 'auction'` at `:243-427`.
-- Live caller: `src/farmbench/tools/livestock/registry-livestock.ts:120,291`, which is the registered livestock tool entry; `manage_livestock` keys (including `action`) are in `src/farmbench/tools/input-schema-fallbacks.ts:244,647`.
-
-## Verdict
-
-WORKS — the auction action is reachable through the public `manage_livestock` tool.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/tool-domains.md`, `lat.md/livestock.md`, `lat.md/agent-readiness.md`.

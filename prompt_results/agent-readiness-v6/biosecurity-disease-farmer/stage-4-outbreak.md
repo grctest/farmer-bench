@@ -1,41 +1,41 @@
-# Stage 4: Outbreak
+# Stage 4 — Outbreak
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Both herd-level and detail-level outbreak paths run at Night; standstill ordering ignores caller-shortened duration for calibrated reportables.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/livestock/registry-livestock-followups.ts; schema: pathogen/severity/duration validated against REPORTABLE_PATHOGENS closed set | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E | source-verified |
+| Executed | Partially functional | advanceHerdDisease (livestock-disease.ts), advanceAnimalsSeir (livestock-cohorts.ts), orderStandstill/depopulationPlan (livestock-reportable.ts); Night caller: advanceHerdForTick / advanceHerdDetail (livestock-tick.ts, livestock-detail-tick.ts) | source-verified |
+| Effective | Partially functional | Seeded infection pressure, severity, quarantine, mortality | source-verified |
+| Observable and recoverable | Partially functional | herdDecisionProjection + namedDeadlines; source symbols: tools/livestock/registry-livestock-followups.ts | source-verified |
+| Settled and durable | Partially functional | No direct cash; state/invariants: Herd disease + standstill persisted | source-verified |
+| Repeatable and economical | Partially functional | Reportable closed set REPORTABLE_PATHOGENS, REPORTABLE_STANDSTILL_DAYS and orderStandstill exist (engine/livestock-reportable.ts); caller severity/duration values are validated. A live outbreak is distinguished from a caller-created order. source-verified. | source-verified |
 
-- **Public tool / action:** manage_livestock action=report_disease|reportable_disease|disease_order
-- **Exact schema / aliases:** pathogen from REPORTABLE_PATHOGENS; standstillDays/severity accepted but ignored/clamped for calibrated pathogens.
-- **Registration & availability predicate:** manageLivestockFollowups (registry-livestock-followups.ts:409-427).
-- **Handler:** orderStandstill (livestock-reportable.ts:201).
-- **Engine mutation:** Writes herd.disease with quarantined=true, daysRemaining standstillDaysFor(pathogen).
-- **Scheduler / Night caller:** advanceHerdDisease (livestock-tick.ts:896) and advanceAnimalsSeir (livestock-detail-tick.ts:233).
-- **Persisted state & invariants:** herd.disease; detail animal SEIR state.
-- **Observation / alert:** standstill_status; reportablePathogens list in response (:427).
-- **Ledger / NAV settlement:** Mortality removes head/value; no cash until sale.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Three action aliases (source-verified). |
-| Reachable | Livestock domain (source-verified). |
-| Executed | Order handler live (source-verified). |
-| Effective | Quarantine and standstill block movement (source-verified). |
-| Observable | standstill_status discloses remaining days (source-verified). |
-| Settled | No immediate cash (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| Calibrated standstill days ignore caller standstillDays | source-verified | livestock-reportable.ts:205-227 |
-| Severity clamped 0.1..1 for non-HPAI | source-verified | livestock-reportable.ts:228-233 |
-| Detail SEIR live caller | source-verified | livestock-detail-tick.ts:233 |
+| Public tool / action | manage_livestock action=report_disease/reportable_disease/disease_order (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | pathogen/severity/duration validated against REPORTABLE_PATHOGENS closed set | source-verified |
+| Registration entry (exactly one) | tools/livestock/registry-livestock-followups.ts | source-verified |
+| Availability predicate | livestock domain; M/A/E | source-verified |
+| Handler | advanceHerdDisease (livestock-disease.ts), advanceAnimalsSeir (livestock-cohorts.ts), orderStandstill/depopulationPlan (livestock-reportable.ts) | source-verified |
+| Engine mutation | Seeded infection pressure, severity, quarantine, mortality | source-verified |
+| Scheduler / Night caller | advanceHerdForTick / advanceHerdDetail (livestock-tick.ts, livestock-detail-tick.ts) | source-verified |
+| Persisted state and invariants | Herd disease + standstill persisted | source-verified |
+| Observation / alert | herdDecisionProjection + namedDeadlines | source-verified |
+| Ledger / NAV settlement | No direct cash | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Reportable closed set REPORTABLE_PATHOGENS, REPORTABLE_STANDSTILL_DAYS and orderStandstill exist (engine/livestock-reportable.ts); caller severity/duration values are validated. A live outbreak is distinguished from a caller-created order. source-verified.
+
+## Findings touching this stage
+
+- **BF-02 [Medium, OPEN]** — Unreported HPAI evasion fine is deferred to a later sale
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

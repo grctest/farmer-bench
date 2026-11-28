@@ -6,26 +6,28 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: build gate and codes | `engine/diversified-enterprises.ts#buildDigester:908` |
-| source-verified: codes registered | `tools/tool-codes.ts (SCALE_NOT_MET, PRECONDITION_FAILED, ALREADY_BUILT, INSUFFICIENT_FUNDS)` |
-| source-verified: ledger post once | `engine/ledger.ts#postLedgerEntry` |
+| source-verified: refuse below 100 head with `SCALE_NOT_MET` + `buy_livestock` | `engine/diversified-enterprises.ts:912-924` |
+| source-verified: power precondition `PRECONDITION_FAILED` + enabling tools | `engine/diversified-enterprises.ts:925-935`; `engine/power-system.ts:155-164` |
+| source-verified: duplicate build `ALREADY_BUILT` | `engine/diversified-enterprises.ts:936-939` |
+| source-verified: cash gate `INSUFFICIENT_FUNDS` with required/cash/annual figures | `engine/diversified-enterprises.ts:940-951` |
+| source-verified: charge 2,000,000¢ once; NAV-bearing structure; cash recomputed from ledger | `engine/diversified-enterprises.ts:952-995` |
 
 ## Full implementation trace
 
-**Public tool/action.** `build_digester` with no caller-supplied head, price or structure value.
+**Public tool/action.** `build_digester` via `tools/registry/diversification.ts` (invoke near `:369`). No caller-supplied capital, head or price argument reaches the engine.
 
-**Availability.** No prerequisite tool; the handler refuses below 100 head with `SCALE_NOT_MET` + `requiredHead`/`currentHead`/`enablingTool:"buy_livestock"`.
+**Registration/availability.** Phase `M/A/E`; reachable only when phase open and herd/cash/power conditions are met. No hidden state.
 
-**Engine mutation.** Checks `powerAvailable` (`:925`), duplicate `current.digesters.length > 0` (`:937`) and cash (`:941`), then posts equipment debit/cash credit 2,000,000¢ once (`:952`), appends a `DigesterState` and a structure with resale 60% of capital and condition 100.
+**Handler → engine mutation.** Head is summed from `state.livestock`; failure branches return `ok:false` before any ledger write. On success `postLedgerEntry` debits `equipment` and credits `cash` for exactly `DIGESTER_CAPITAL_CENTS`, then `accountBalanceCents` recomputes cash. A `DigesterState` (`DIGESTER-<year>-1`) and a structure with `condition:100` / `resaleValueCents = round(capital × 0.6)` are added once.
 
-**Night/scoring.** `powerAvailable` can change at Night via `advancePowerNight`; scoring includes the structure via its resale basis.
+**Scheduler/Night.** Delivery is immediate (no lead-time queue); subsequent ticks persist the structure and digester record.
 
-**Failure/recovery.** Insufficient herd, no power, duplicate and insufficient cash each return a registered, non-destructive code; no partial posting.
+**Persisted state/invariants.** `extendedSystems.diversified.digesters`, `structures`, `ledger`, `finance.cashCents`; state invariants bound structure condition and cash.
 
-**Invariants.** Digester records are now validated by `assertDiversifiedState` (prior gap closed).
+**Observation/alert.** `digesterStatus.installed/gateMet/headShortfall/enablingTool` discloses the gate (`diversification.ts:565-601`).
+
+**Ledger/NAV/settlement.** One equipment↔cash posting; `navDeltaCents` published in result data; no second asset bucket counts the same structure.
 
 ## Conclusion
 
-The build gate charges once, creates a real NAV-bearing structure and posts nothing on failure. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Build is gated, single-shot, non-destructive on rejection and state-derived. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

@@ -1,13 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: PASS.** Both release paths and their inputs are documented and discoverable.
+The agent/operator should see both release paths and their inputs.
 
-**Doc intent.** `lat.md/engine-support.md#Rules and calibration`: `CalibrationBand` registers claims so a published band can be checked against a measurement; `lat.md/validity.md#Calibration and performance`: `calibrationAcceptanceGate` turns band dispositions into a publish decision; `lat.md/scripts-and-tooling.md#Calibration and release`: `buildCalibrationRelease` "collects blockers from rejected deviations, missing source constants, band/exclusion mismatches, untagged provisionals, and the acceptance gate".
+## What works
 
-**Source-verified.** `scripts/calibration-report.ts:1065-1169` exposes `CombinedCalibrationRelease` with both `report: buildCalibrationReport(claims)` (`:1080`) and `acceptanceGate: calibrationAcceptanceGate(acceptanceResults)` (`:1101`). The CLI entry is `runCalibrationReport` (`:1172+`) via `package.json:37` `calibration:report`. `buildObservation` does not project calibration claims to the agent; these are operator/release artifacts.
+`CalibrationClaim`/`buildCalibrationReport`/`calibrationReleaseGate` live in `src/farmbench/engine/calibration-registry.ts:16,175,226`; the band path is `calibration.ts#evaluateCalibrationBands/#calibrationAcceptanceGate` (`:1281,1333`). Both are combined in `scripts/calibration-report.ts#buildCalibrationRelease` (`:1065-1169`). `lat.md/engine-support.md:51-57` and `lat.md/validity.md:23-25` document both.
 
-**Runtime-probed.** A constructed blocked claim produced `status:'blocked'` from `buildCalibrationReport` — both paths are reachable in-process. No `bun run calibration:report` (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The agent cannot query either verdict through tools; this audit evaluates the release seam.
+No in-season tool exposes either path; `buildObservation` has no calibration fields. Both verdicts are CLI/script-only.
 
-**Fix.** See F-05-01/F-05-04.
+## How to fix it
+
+Expose a read-only `get_calibration_status` tool with `registry` and `bands` sub-objects sourced from the two report builders.
+
+## Evidence
+
+[source-verified] `calibration-registry.ts:16-262`; `calibration-report.ts:1045-1169`; `lat.md/engine-support.md:51-57`.

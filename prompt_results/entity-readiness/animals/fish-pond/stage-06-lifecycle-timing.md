@@ -1,28 +1,29 @@
-# Stage 6 — Lifecycle timing and work orders
+# Stage 6 — Lifecycle timing (right, too early, too late)
 
-**Verdict: Mostly functional.** Full chain exists; harvest requires an **active** work order, so activation is a real prerequisite. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `buildFishPond` → `stockFishPond` → `advanceAquacultureNight` → `createFishHarvestWorkOrder` → `harvestFishPond` → `sellFish` → `careForFishPond` | `animal-enterprises.ts:606`, `:692`, `:450`, `:406`, `:770`, `:973`, `:910` | source-verified |
-| `createWorkOrder` defaults to `status:'proposed'` | `src/farmbench/engine/scheduler/work-orders.ts:479`, `:542` | source-verified |
-| `harvestFishPond` requires `order.status==='active'` | `animal-enterprises.ts:792-810` | source-verified |
-| `activateWorkOrder` requires machine + operator | `work-orders.ts:626-644` | source-verified |
+| Chain `buildFishPond`→`stockFishPond`→`advanceAquacultureNight`→`createFishHarvestWorkOrder`→`harvestFishPond`→`sellFish`→`careForFishPond` each real handler | `animal-enterprises.ts:619/:718/:453/:409/:…/:1047/:913` | source-verified |
+| Chain cannot skip prerequisite | `animal-enterprises.ts` guard checks (`UNKNOWN_ID`/`UNKNOWN_FIELD`/season) | source-verified |
+| Early harvest <1.5 lb lower grade; late accrues mortality/feed | `animal-enterprises.ts:819-838`, `:524-529` | source-verified |
+| Growth days/season published in observation | `buildPondStatus` `:309-321` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `create_fish_harvest_work_order(pondId)` returns `WORK_ORDER_REQUIRED`→`activate_work_order` path; `harvest_fish_pond(pondId, workOrderId)`.
-- **Handler.** Work order created with `effectData.kind='harvest_crop'`, `cropId='fish'`, plan `areaRateAcH=acres`, `timeHours=acres`; activation binds machine/operator from real resources.
-- **Night caller.** Growth only advances on Night ticks; wall-clock days alone do not mature a pond (`fishPondStatus` comment `:299-301`).
-- **State + invariants.** Work order status transitions proposed→reserved→active→complete; harvest marks complete.
-- **Observation / alert.** `POND_HARVEST_READY` notice; lifecycle chain names `activate_work_order`.
-- **Ledger / NAV.** Harvest creates inventory, no immediate cash (stage 9).
-- **Exact source symbols.** `createFishHarvestWorkOrder` `animal-enterprises.ts:406`; `harvestFishPond` `:770`; `createWorkOrder` `work-orders.ts:479`; `activateWorkOrder` `:626`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** seven lifecycle actions with exact schemas.
+- **Registration/availability:** each step requires prior state + season/work order.
+- **Handler:** `createFishHarvestWorkOrder` (`:409`) creates a `proposed` work order; `harvestFishPond` requires active order; `advanceAquacultureNight` accumulates growth.
+- **Engine mutation:** pond → fish inventory lot on harvest; grade persisted.
+- **Scheduler/Night:** nightly growth/mortality via `runTick`.
+- **Persisted state/invariants:** pond/work order/lot state; `state/invariants.ts:104`.
+- **Observation/alert:** `daysRemaining = max(0, 120 - growthDays)` (`:309`) disclosed.
+- **Ledger/NAV:** sale cash at graded price.
+- **Exact symbols:** `createFishHarvestWorkOrder` `animal-enterprises.ts:409`; `advanceAquacultureNight` `:453`; `harvestFishPond`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Chain cannot skip prerequisites: not stocked, out-of-season, no work order, or non-active order all return specific codes. Pass.
-- Too-early harvest → lower grade B/C and reduced `growthFactor`; too-late → mortality and season end. Pass (source arithmetic).
+Every step reachable with prerequisites (pass). Too-early yields lower grade, too-late accrues mortality/feed (pass). Work-order activation real (pass).

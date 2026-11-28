@@ -1,11 +1,20 @@
 # Stage 7 — Feedback
 
-**Claim under test:** after the chore, does readiness update so the agent can confirm resolution?
+**Lens audit stage** of the readiness-blind-spot-farmer operational loop. Verdict: PASS — update works; actionability still missing..
 
-**Source-verified.** `buildObservation` is stateless and rebuilt per round: `src/farmbench/engine/observe.ts#buildObservation` (line 2280) calls `buildObservationContext`, which recomputes `crewReadiness` (line 2440) and `herdCare` (line 2617) from the *current* state each time. `src/farmbench/engine/care.ts#careStatus` recomputes `daysSince*` and `reasons` from `herd.care` and the clock; once a care task appends a record (`care.ts#careTaskRecord`, line 422), the corresponding `lastFedDays`/`lastWaterDays` reset and the reason disappears. Feedback is therefore live at the level of *reason strings*.
+## What works
+- `buildObservation` rebuilds `readiness` from current state every round (`observe.ts#buildObservation` 2377–2383; context 2397) so reason strings update after care work.
+- The observation cache keys on state identity, so mutations invalidate it.
 
-However, since no due day or tool name was ever shown, "confirmation" is only the disappearance of a coarse reason; the agent cannot compare a published due day against a resolved day. `lat.md/tools.md#Observations` describes rebuild-per-round in the provider loop, consistent with this.
+## What is broken / missing for an AI agent
+- Feedback is reason-level only: the agent cannot confirm the exact chore was settled because no due day/tool was present before the action.
 
-**Runtime-probed.** No mutation round was executed; no before/after observation diff was measured. This stage is **source-verified only**.
+## How to fix
+- After F1–F3 land, confirm the `dueDay` disappears or flips to `nextDueDay` in the next round; no state-path change needed.
 
-**Verdict:** PARTIAL — reasons do update, but the loop lacks the due-day/tool fields needed for explicit confirmation. Finding F1 (low-severity aspect).
+## Evidence
+- source-verified: `engine/observe.ts#buildObservation` and `OBSERVATION_CACHE` (638).
+- runtime-probed: day-1 readiness present; subsequent rounds rebuilt from state (cache key includes full state identity).
+
+## Stage verdict
+PASS — update works; actionability still missing.

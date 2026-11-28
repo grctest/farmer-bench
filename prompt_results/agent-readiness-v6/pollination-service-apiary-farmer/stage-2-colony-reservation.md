@@ -1,26 +1,23 @@
 # Stage 2 — Colony reservation
 
-Verdict: **Partially functional** (reservation is live; agent cancellation is unreachable).
-
-## Public tool, schema and registration
-
-- `manage_bees action:'accept_contract'` with `offerId`, `hiveCount` and optional `fieldId`/`cropId` — one registry entry (`apiary.ts:33`), handler `manageApiaryContracts` (`registry-apiary-contracts.ts:316`).
-- `manage_bees action:'cancel_contract'` with `contractId` — handler branch exists at `registry-apiary-contracts.ts:263` but is **not** in the `invokeApiaryTool` routing set (`apiary.ts:20-25`); the call falls through to `manageBees`, which has no `cancel_contract` branch (no match anywhere under `tools/livestock/registry-livestock.ts`), yielding a refusal.
+**Verdict:** Partially functional. Acceptance reserves living own-farm colonies and briefs them onto the field; the matching release path (`cancel_contract`) cannot be reached through the public tool (F100-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Partial | `accept_contract` routed; `cancel_contract` handler present but not routed (source-verified) |
-| Reachable | Pass (accept) / Fail (cancel) | Accept needs a live offer, positive integer `hiveCount <= maxHives`, living healthy colonies (source-verified) |
-| Executed | Pass (accept) | `accept_contract` writes `apiaryContracts` and `apiarySeams` synchronously (source-verified) |
-| Effective | Pass | Each signed colony is seamed to the contracted field at signing (`registry-apiary-contracts.ts:445-466`), so settlement can observe placement |
-| Observable/recoverable | Fail | `CONTRACT_CANCELLED` branch removes the contract and frees seams but is dead to callers (source-verified) |
-| Settled/durable | Pass | `assertApiaryContracts` rejects invalid/overlapping reservations (stage 5) |
-| Repeatable/economical | Pass | Reserved colonies are excluded from later offers via `reserved` set (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Reserved colony ids | `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | source-verified | pass |
+| Reservation at signing | `registry-apiary-contracts.ts:398-414` filters living/healthy, unreserved `state.apiary` colonies, caps at `hiveCount` | source-verified | pass |
+| Field briefing | `registry-apiary-contracts.ts:443-457` writes `fieldId` onto each `apiarySeam` | source-verified | pass |
+| Cancellation release | `registry-apiary-contracts.ts#manageApiaryContracts:263` (removes contract, frees seams) — unreachable via `apiary.ts#invokeApiaryTool:20-24` | source-verified | **F100-02** |
 
-## Trace
+## Complete trace
 
-Signing picks living colonies (`population > 0 && healthPct > 0`) not reserved by an accepted contract for that year, slices to `hiveCount`, and returns `NO_LIVING_COLONIES` rather than forging ids. `activePollinationContractColonyIds` (`engine/bees.ts:635`) filters `status==='accepted' && yearIndex && startDay<=day<=endDay` and flattens `colonyIds`; `isColonyReservedForPollination` (`bees.ts:650`) covers year-agnostic checks. Cancellation, if reachable, deletes the contract and filters `apiarySeams` by released colony ids (`registry-apiary-contracts.ts:295-311`) — a real colony move, not a record-only change — but the dispatcher never reaches it.
-
-Finding **F100-02 (Medium)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed:** no public `cancel_contract` name/action is forwarded; schema admits the action string but the router drops it.
+- **Reachable:** reservation requires living colonies (`population > 0`, `healthPct > 0`) and no prior same-year reservation.
+- **Executed:** acceptance mutates `apiaryContracts` and `apiarySeams` synchronously.
+- **Effective:** `activePollinationContractColonyIds` reads the persisted contract, so the reserved colonies are unavailable for other work and bloom credit is attributed to the contracted field.
+- **Observable/recoverable:** `inspect_contracts` is routed and shows contracts; the only release path is dead (F100-02), so a wrong acceptance cannot be undone by the agent.
+- **Settled/durable:** contract/seams persist; invariants bound them.
+- **Repeatable/economical:** a second-year offer needs the prior year's colonies, which are not freed by a reachable cancel.
+- **Finding link:** F100-02.

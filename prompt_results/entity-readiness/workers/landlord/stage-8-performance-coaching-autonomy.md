@@ -1,27 +1,29 @@
 # Stage 8 — Performance, coaching and autonomy
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Redacted `get_negotiation_status` | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:8-31` | source-verified |
-| `get_lease_status` with enabling data | `src/farmbench/tools/registry/leases.ts:1413-1457` | source-verified |
-| Good conduct credits standing on renewal | `src/farmbench/engine/lease-engine.ts:1221-1231` | source-verified |
-| Counterparty accept/counter/refuse | `src/farmbench/engine/negotiation.ts:421-469` | source-verified |
+| Status tools expose sessions/offers/expiry | `src/farmbench/tools/registry/advanced-systems.ts:137-162` | source-verified |
+| Relationship score/factor published | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:20-41` | source-verified |
+| Standing persisted/mirrored on lease conduct | `src/farmbench/engine/lease-shared.ts:21-32`, `community.ts:461-484` | source-verified |
+| Counterparty autonomy (accept/counter/refuse/expire) | `src/farmbench/engine/negotiation.ts:421-470` | source-verified |
 
 ## Complete trace
 
-- Agent sees reputation band, negotiation rounds/expiry/offers, lease notice/renewal/rent, and notices with enabling tools.
-- Reservation is seeded and hidden; concessions follow the profile; refusal is terminal for the session.
-- Standing moves only through bounded writers; a neglected relationship does not silently recover — but negotiation prices the wrong key (LD-01).
+- Agent reads `get_negotiation_status`, `get_reputation`, `get_lease_status`; next enabling tools `make_negotiation_offer` / `decide_rent_renegotiation` are in responses (`:1507`).
+- Consistent good conduct raises named-lessor score via renewal/renegotiation; negotiation opening ignores it (LD-01), so coaching feedback is split.
+- Autonomy is simulated: seeded reservation price and concession schedule produce accept/counter/refuse; no rubber stamp.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Next enabling tools published: `open_negotiation`, `make_negotiation_offer`, `give_lease_notice`, `decide_rent_renegotiation`.
-- Consistent good dealing improves terms in the lease path; negotiation path reads generic key (LD-01).
+- Standing/rounds/expiry/next action visible — yes.
+- Good dealing improves *lease* terms measurably; negotiation terms do not reflect it (LD-01).
+- Neglected relationship does not silently recover — bounded persisted score, no auto-reset except expiry no-op.
 
 ## Findings raised here
 
-- LD-01 (High)
+- LD-01 (High), LD-04 (Medium).

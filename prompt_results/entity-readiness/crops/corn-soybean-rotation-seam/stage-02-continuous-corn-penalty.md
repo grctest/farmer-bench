@@ -1,29 +1,48 @@
-# Stage 2 — Continuous-corn penalty (corn-to-soybean rotation seam)
+# Stage 2 — Continuous-corn penalty
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify the helper, its caller chain and the resulting harvested yield.
 
-5/10/15% penalties for consecutive corn and release after soybean.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `start_work_order` → harvest |
+| Registration + availability predicate | work-order registry |
+| Handler | yield.ts#continuousCornYieldFactor:326-340 / #continuousCornFactorForHistory:62-68 / #harvestedYield:75-86 |
+| Engine mutation | Harvested yield should be multiplied by the penalty factor |
+| Scheduler / Night caller | Harvest work order binds machine |
+| Persisted state + invariants | Field history context |
+| Observation / alert | No specific alert for missing context |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | yield.ts:41-86,318-340; crop-completion.ts:1662-1666 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Penalty table and function | source-verified | yield.ts#CONTINUOUS_CORN_YIELD_PENALTY_PCT:318-323 / #continuousCornYieldFactor:326-340 | yield.ts:67 | 1 / 0.95 / 0.9 / 0.85 |
-| Consecutive count source | source-verified | field-history.ts#cropHistorySequence / rotationAcceptance.consecutiveYears | planting quality | soybean row breaks the streak |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Penalty constants 5/10/15 present | yield.ts:318-323 | source-verified | PASS |
+| 2 | Helper only applies with rotation context | yield.ts:75-86 | source-verified | PASS |
+| 3 | Live harvest call omits rotation context | crop-completion.ts:1662-1666 | source-verified | GAP — CS-01 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | GAP | CS-01 |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Penalty is a yield-quality factor, not a hard block; source-verified only.
+- **CS-01 (High, open)** — Continuous-corn 5/10/15% penalty has no live caller at harvest
+
+## Stage verdict
+
+Stage 2 verdict: the core advertised mechanic is unwired — highest-severity finding.

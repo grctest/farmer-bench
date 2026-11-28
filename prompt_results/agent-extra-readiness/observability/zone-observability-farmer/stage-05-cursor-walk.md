@@ -1,9 +1,20 @@
 # Stage 5 — Cursor walk
 
-**Claim under test:** page through a large set and confirm every cell appears exactly once, in a stable order.
+**Lens audit stage** of the zone-observability-farmer operational loop. Verdict: PASS — no cell dropped or duplicated..
 
-**Source-verified.** `src/farmbench/engine/zone-observability.ts#paginate` lines 42–51 uses `safeCursor + sliced.length` as the next cursor, so consecutive pages are contiguous and non-overlapping. The same helper is used by the grid tool (`tools/registry/grid.ts` line 170) and herd-detail tool (`tools/registry/foundation.ts` line 538), both of which sort their source rows before paging (grid/foundation call sites build a deterministic ordered array), giving a stable walk.
+## What works
+- Runtime cursor walk over 73 synthetic rows at limit 25 produced pages of 25/25/23, 73 rows seen, 73 unique, every cell exactly once.
+- Stable order follows the source array order; no duplicate or dropped cell observed.
 
-**Runtime-probed.** A 60-row synthetic set (`r0`…`r59`) was walked with `cursor = 0`, `limit = 10` until `nextCursor === null`: **6 pages**, **60 seen**, **60 unique**, first `r0`, last `r59`, and `seen[i] === 'r'+i` for all i. No cell dropped or duplicated.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — cursor math runtime-probed correct. (The probe used a synthetic array, not a live grid raster; live tool paging was not invoked.)
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- runtime-probed: `paginate` walk via the seeded probe (pages 25/25/23, `allOnce: true`).
+- source-verified: `engine/zone-observability.ts#paginate` slice arithmetic.
+
+## Stage verdict
+PASS — no cell dropped or duplicated.

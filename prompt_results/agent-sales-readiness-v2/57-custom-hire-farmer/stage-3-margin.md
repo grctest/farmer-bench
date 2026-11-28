@@ -1,16 +1,20 @@
-# Stage 3: Margin
+# Stage 3: Margin — The custom-hire farmer
 
-Status: **Margin basis posted to cash as net, not only displayed.**
+**Stage verdict: works.** The engine-derived margin basis is posted to cash/net and is not merely displayed.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Ancillary income` describes the margin basis; the prompt asks whether it lands in cash.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** wage-only `record_ancillary_income {offFarmHours:4, wageCentsPerHour:1500}` -> OK, `grossCents:6000`, `recordedCents:6000`, `netCents:6000`; cash +6,000 and custom_work +6,000.
+- **source-verified:** `src/farmbench/engine/ancillary-income.ts#customWorkMarginCents` feeds `netCents`, and `src/farmbench/tools/registry/finance.ts:2242-2320` posts `cash`, `custom_work`, `fuel`, `labor`, `repairs`, `contractor_expense` and `losses` entries accordingly.
+- **runtime-probed:** a second wage-only call in the same phase is capped to `recordedCents:0` (phase cap already consumed), so the cap is enforced at settlement.
 
-## What the source shows
-- `customWorkMarginCents` (`src/farmbench/engine/ancillary-income.ts:135-146`) called at `src/farmbench/tools/registry/finance.ts:2198-2205`; `netCents = margin - liability` (`:2206`).
-- Ledger posts cash debit/credit, cost accounts and `custom_work` credit (`:2229-2307`); `finance.cashCents` recomputed (`:2308-2314`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe57.ts`
+- Seed: `1`
+- Observed ledger delta: cash +6,000 once; repeat call 0 (phase cap)
+- Source symbols inspected: `src/farmbench/engine/ancillary-income.ts#customWorkMarginCents`, `src/farmbench/tools/registry/finance.ts#record_ancillary_income`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

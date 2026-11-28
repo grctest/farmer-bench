@@ -1,23 +1,9 @@
-# Stage 4: Offers
+# Stage 4 — Offers
 
-Does `submitNegotiationOffer` mutate session state through the dispatcher?
+**Works (source-verified).** `submitNegotiationOffer` (`src/farmbench/engine/negotiation.ts:366`) mutates the session (appends the farmer offer, computes the counterparty response, advances the round) and is exposed through `make_negotiation_offer` at `src/farmbench/tools/registry/advanced-systems.ts:486`. The tool description at `:449` states that the fair-price base is fixed at session open and a caller `fairPriceCents` is ignored and reported in `ignoredArgs` (`:511`). Session state persists in `state.negotiation.sessions` and is re-read by settlement (`advanced-systems.ts:544-546`).
 
-## Design intent
+**Broken / missing.** No offer-stage defect; the dispatcher tool and engine mutation are wired.
 
-lat.md/marketing-channels: offer rounds persist in a negotiation session.
+**Fix.** None.
 
-## Source-verified evidence
-
-- `submitNegotiationOffer` (`negotiation.ts:366-471`) persists farmer and counter offers into `session.offers`, sets acceptance/status, and returns the updated session.
-- Public tool `make_negotiation_offer` (`advanced-systems.ts:444-446`, call at `:486`) exposes it with action `offer`; `open_negotiation` (`:305`) creates sessions and `get_negotiation_status` (`:140`) reads them.
-- Provider keys for `make_negotiation_offer`/`open_negotiation`/`get_negotiation_status` exist in `src/farmbench/tools/input-schema-fallbacks.json`; `sessionId` and `quantity` are in `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`).
-
-## Verdict
-
-WORKS — offers are exposed and persisted through the dispatcher.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md`, `lat.md/state-model.md`, `lat.md/tool-plumbing.md`.

@@ -1,17 +1,35 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: Real effect versus recorded-only
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Recorded-only marker | `RECORDED_ONLY_CONTRACTOR_SERVICES` `machinery.ts:423-427`; booking `effectKind:'recorded_only'` `:2458`; Night `:743-749,1141-1146` | source-verified |
+| Immediate exception | `WO-CONTRACTOR-HAUL` `machinery.ts:2957-2985` → `applyHaulWorkOrder` `crop-haul.ts:139-227` (HL-01) | source-verified |
+| Bypassed gates | `haulLoadGate` `crop-haul.ts:59-127` called only from `logistics.ts:675,1014`; `SLOT_FULL` `logistics.ts:648` | source-verified |
+| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
+| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+
+## Gate assessment
+
+Gate failure(s): HL-01 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Hire changes only crew-days + expense ledger | `machinery.ts:2391,2414` (`recordedOnly`), `coop-system.ts:743-749,1141-1146` | source-verified | True for **booked** path only |
-| No hidden caller moves grain on a haul booking | `coop-system.ts:743-749` returns unchanged state for `recorded_only` | source-verified | Present |
-| Immediate hire with lot+bushels moves grain | `machinery.ts:2905-2940` → `crop-haul.ts#applyHaulWorkOrder:139-226` | source-verified | **Contradicts "recorded only"** |
-| Observation tells next enabling tool | `machinery.ts:2557` (`schedule_delivery`), `3025-3027` (`haul_load`), `coop-system.ts:1190` | source-verified | Partial |
 
-## Trace
-Booked path: `RECORDED_ONLY_CONTRACTOR_SERVICES` includes `hauling` (`machinery.ts:423-427`), so the scheduled item gets `effectKind:'recorded_only'` (`2414`) and Night returns unchanged state before any field effect (`coop-system.ts:743-749`), then posts cost, not grain (`1141-1199`). Immediate path: when `lotId` and positive `bushels` are supplied, the handler builds `WO-CONTRACTOR-HAUL` and calls `applyHaulWorkOrder` (`machinery.ts:2905-2940`), which verifies lot quantity (`crop-haul.ts:147-155`), posts `ELEVATOR_HANDLING_CENTS_PER_BU` as `storage`/`cash` (`156-167`), debits the source lot and creates a `L-<order>-ELEV` receiving lot at the elevator (`168-226`). Without `lotId`, `ENABLING_TOOL_REQUIRED` fires (`machinery.ts:2551-2561`). Thus the recorded-only claim is true for the advertised *booking* flow but false for the documented immediate hire — a materially misleading service description (HL-02).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Recorded-only marker | `RECORDED_ONLY_CONTRACTOR_SERVICES` | source-verified |
+| Immediate exception | `WO-CONTRACTOR-HAUL` | source-verified |
+| Bypassed gates | `haulLoadGate` | source-verified |
+| Cost | `machinery.ts:2418,2555` | source-verified |
+| Ledger | `machinery.ts:2987-2999` | source-verified |
 
-## Verdict
-**Partially functional** — recorded-only bookings are honest; immediate hires genuinely move grain.
+## Findings raised by this stage
+
+HL-01

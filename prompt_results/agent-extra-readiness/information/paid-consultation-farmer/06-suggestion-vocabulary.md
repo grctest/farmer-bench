@@ -1,9 +1,9 @@
 # Stage 6 — Suggestion vocabulary
 
-**Question:** are reply suggestions drawn from a closed vocabulary, with no free-form hidden truth?
+Suggestions are drawn from a closed vocabulary; no free-form hidden truth is published. **Works.** [source-verified] [runtime-probed]
 
-**Source-verified — yes.** `src/farmbench/engine/consultation.ts#CONSULT_SUGGESTIONS` (lines 165-171) is a closed five-value tuple: `investigate`, `treat`, `change_plan`, `seek_second_opinion`, `no_action`. `#CONFIDENT_CONSULT_SUGGESTIONS` (lines 180-185) is a subset of four concrete actions. `advanceConsultationNight` chooses by `index = floor(actionDraw × CONFIDENT_CONSULT_SUGGESTIONS.length)` on the seeded `consult.reliability` draw, with low confidence mapped to `seek_second_opinion` (lines 558-564); a conflicted specialist's published bias shifts `actionDraw` toward treatment but does not change the vocabulary.
+- `CONSULT_SUGGESTIONS = [investigate, treat, change_plan, seek_second_opinion, no_action]` and `CONFIDENT_CONSULT_SUGGESTIONS` is a subset typed `satisfies readonly ConsultSuggestion[]` (`src/farmbench/engine/consultation.ts:164-185`).
+- Resolution selects `seek_second_opinion` for low confidence or an indexed entry from `CONFIDENT_CONSULT_SUGGESTIONS` (`:558-564`); the accountant branch overrides from `no_action`/`change_plan` by cash-flow sign (`:584-589`). Probe vocabulary matches the five values. [runtime-probed]
+- Contract replies add a state-derived `contractReviewVerdict` from persisted confidence/suggestion (`:118-128,597-599`) — never a caller-supplied label. [source-verified]
 
-The agent-supplied `brief` is stored trimmed to 500 characters and used only for `briefQuality` and duplicate detection — it is never echoed as a reply or used as a settlement value. The module header (lines 1-6) and the settlement code confirm the reply is a noisy, bounded suggestion "never hidden farm truth". `contractReviewVerdict` and the accountant deliverable are derived from state and published confidence, not caller text.
-
-**Verdict:** functional. No finding.
+Verdict: closed vocabulary holds.

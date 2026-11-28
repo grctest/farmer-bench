@@ -1,24 +1,27 @@
-# Stage 7: Channel access
+# Stage — Channel access
 
-**Auditor question.** Confirm decertification closes premium channels, not merely relabels them.
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-A suspended or decertified claim must stop paying at every outlet.
+Does decertification close premium channels?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`activeCertifications` filters suspended/inactive applications for both `certificationPremiumPct` and `resolveCertificationSale`; `certificationOutletMatches` restricts `local_csa` to a matching outlet. Because crop, livestock and specialty sale handlers all call the same resolver (stage 5), switching channel cannot revive a suspended premium. `certificationStatus` is clock-derived, so a suspension genuinely lapses on its published date rather than being permanently flagged.
+`src/farmbench/engine/certifications.ts#certificationStatusActive`; `resolveCertificationSale` zeroing branch
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Source-verified; no channel-switch counterfactual was executed.
+## Verified result
 
-## Verdict
+WORKS — decertification zeroes the premium before quoting, so channels cannot retain the uplift.
 
-**WORKS — fail-closed across outlets by construction.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-Add a regression test that a suspended claim pays 0 through `sell_spot`, `sell_product` and `settle_specialty_contract`.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

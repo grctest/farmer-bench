@@ -1,34 +1,37 @@
-# Stage 3 — Lease terms and renewal — `river_bottom_80 (River bottom 80)`
+# Stage — Lease terms and renewal (river_bottom_80 (River bottom 80))
 
-Notice day 185, installments [1,215], rent split/flex, crop share and notice-day renewal are live; missed notice and renegotiation expiry have actionable paths.
+`createLeaseAgreement`, `LEASE_NOTICE_DAY=185` (lease-engine.ts:27), `LEASE_INSTALLMENT_DAYS=[1,215]` (:30), `leaseRentDueToday`, `splitLeaseRent`, `flexLeaseRentCents`, `renewLeasesOnNoticeDay` and missed-notice rollover are live; renegotiation requests expire via `expireRentRenegotiations` (live via financial-lifecycle.ts).
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| `LEASE_NOTICE_DAY = 185` / `LEASE_INSTALLMENT_DAYS = [1,215]` | source-verified | PASS | lease-engine.ts:26,29 |
-| `leaseRentDueToday` / `splitLeaseRent` / `flexLeaseRentCents` | source-verified | PASS | lease-engine.ts:334,183,500 |
-| `cropShareSettlement` / `settleDueCropShare` / `leaseStructureSettlement` | source-verified | PASS | lease-engine.ts:425,1022; leases.ts:3 |
-| `renewLeasesOnNoticeDay` + expiry via financial-lifecycle | source-verified | PASS | lease-engine.ts:1193,1362; financial-lifecycle.ts:343 |
-| 14-day pending renegotiation expiry | source-verified | PASS | lease-engine.ts:1362-1419 |
+| Notice/installments | lease-engine.ts:27,30 | source-verified | present |
+| Renewal | #renewLeasesOnNoticeDay; leases.ts#leaseNoticeRequiredDay (15) | source-verified | present |
+| Renegotiation expiry | #expireRentRenegotiations (1358) via financial-lifecycle.ts:343 | source-verified | present |
+| Crop share | leases.ts#cropShareSettlementCents (34) → registry/leases.ts:1363; lending-night.ts:128 | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
-- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
-- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
-- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
-- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
-- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
-- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
-- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
+- **Public tool/action:** `request_rent_renegotiation`, `renegotiate_lease`, lease tools.
+- **Registration/availability:** `TOOL_REGISTRY` (registry.ts:578), `providerVisibleTools` (:736), `exportToolSchemas` (:802), `availableToolsForState` (:714), `findTool` (:674); dispatcher `invokeTool` (runner/dispatcher.ts:835) validates/normalizes before dispatch.
+- **Handler:** Notice-day state transitions.
+- **Engine mutation:** Lease state and rent due.
+- **Scheduler/Night:** lending-night.ts; `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Persisted state/invariants:** `postLedgerEntry` (ledger.ts:141), `accountBalanceCents` (:203), `assertStateInvariants` (state/invariants.ts:106), `runTick` (tick.ts:80), Night systems (finance/lending-night.ts, scheduler/index.ts), `scoreFarmRun` (scoring.ts:968), `computeNav` (:757), `computeDetailedNav` (:1484).
+- **Observation:** Deadlines/alerts disclosed.
+- **Ledger/NAV:** Rent/crop share posted once.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- None: all applicable gates pass source-verified.
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Fully functional** — lease timing is live; the source-current note about renegotiation is confirmed.
+**Confirmed live (source-verified pass):** `expireRentRenegotiations` (lease-engine.ts:1358, live via financial-lifecycle.ts:343) transitions pending→expired; `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` (leases.ts:15,52) are called by lease-engine.ts:1193,1240 and registry/leases.ts:187-188. These are **not** dead/advisory-only. Also confirmed with live callers: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre` (parcel-transfers.ts:248,274,284 → registry/observability.ts:552-560); `cropShareSettlementCents` (leases.ts:34 → registry/leases.ts:1363); `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` (lease-engine.ts:552,579 → registry/leases.ts:1578,1592).
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

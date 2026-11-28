@@ -2,42 +2,37 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior stale-status finding closed.
 
 ## Scope
 
-`get_wildlife_status`, `get_field_status` and `get_observation` exposing noisy observed pressure, staleness, installed controls and enabling tools without hidden draws.
+`get_wildlife_status`, `get_field_status`, `get_observation`: noisy observed pressure, staleness, controls and enabling tools without hidden draws.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry / phase | `get_wildlife_status`: one `field_work` entry, phase `*`, `readOnly: true` | source-verified |
-| Status payload | `observedWildlifePressureStatus(field, clock)` returns pressure, age and `stale`; absent observations return nulls | source-verified |
-| Freshness authority | `freshWildlifeObservation` uses `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30` | source-verified |
-| Controls readout | Each control returns `controlEfficacy` and an advisory payback decision | source-verified |
-| Observation | `buildObservation` publishes the `wildlife.controls` catalogue (targets, cost, efficacy, persistence, habituation) with `enablingTool: 'install_wildlife_control'` | source-verified |
-| Hidden truth | `wildlifePressure` is seeded and not published; only noisy observations are exposed | source-verified |
-| Ledger / NAV | Read-only, no posting | source-verified |
+| Exposed | Single `get_wildlife_status` entry, order 91.3, phase `*`, read-only | source-verified |
+| Reachable | No phase prerequisite; returns nulls before scouting | source-verified |
+| Executed | `observedWildlifePressureStatus` + `freshWildlifeObservation` | source-verified |
+| Effective | Publishes `observedPressure`, `observationAgeDays`, `staleObservation`, controls with efficacy and payback | source-verified |
+| Observable | Freshness and enabling tools disclosed | source-verified |
+| Settled | Read-only | source-verified |
+| Repeatable | Stable across ticks | source-verified |
 
 ## Positive path
 
-An agent sees a 10-day-old noisy pressure reading, installed-control efficacy and the next tool to call, or explicit nulls for never-scouted fields.
+An agent sees observed pressure, staleness, installed controls and a decision threshold before installing.
 
 ## Negative / guard path
 
-A stale observation yields `observedPressure: null` and `staleObservation: true`; the prior v6 finding that stale values were shown as current is **closed**.
+An unscouted field returns nulls, not stale values; an unknown field returns `UNKNOWN_FIELD`.
 
 ## Exact source citations
 
 - src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (order 91.3)
-- src/farmbench/engine/wildlife.ts#observedWildlifePressureStatus#freshWildlifeObservation#WILDLIFE_OBSERVATION_MAX_AGE_DAYS
-- src/farmbench/engine/observe.ts#buildObservation#wildlife
+- src/farmbench/engine/wildlife.ts#observedWildlifePressureStatus#freshWildlifeObservation#controlEfficacy
 
 ## Evidence labels
 
-**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-62-2 (Medium):** advisory payback is published without its advisory flag.
+**source-verified** throughout; no **runtime-probed** claim.

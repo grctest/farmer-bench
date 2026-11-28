@@ -1,16 +1,20 @@
-# Stage 5: Energy cost
+# Stage 5: Energy cost — The net-metering farmer
 
-Status: **Pumping energy is a real utilities/cash debit.**
+**Stage verdict: works.** Pumping energy is debited as a real utilities/cash cost through the water-rights path.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/land-water.md#Farm utilities` and `lat.md/catalog-domains.md` frame power consumption as an operating cost. The prompt asks whether power consumption debits cash.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents` prices kWh from the electricity tariff; `src/farmbench/engine/water-operations.ts` posts the utilities ledger entry when irrigation runs.
+- **source-verified:** `src/farmbench/tools/registry/water-operations.ts#irrigate_field` is the live caller; no credit path reads this cost back as revenue.
+- **runtime-probed:** no irrigation was ordered in the seed-1 export probe, so this stage is source-verified only; the ledger account `utilities` is the posting target used by settlement probes (e.g. lens 55 digestate coproduct).
 
-## What the source shows
-- `src/farmbench/engine/water-rights.ts:518-530` prices pumped Ml; caller `:1237-1242`.
-- Posting `:1359-1375`: utilities debit, cash credit, finance.cashCents reduced. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens54b.ts`
+- Seed: `1`
+- Observed ledger delta: not exercised in this probe; source-verified cost posting
+- Source symbols inspected: `src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/tools/registry/water-operations.ts#irrigate_field`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

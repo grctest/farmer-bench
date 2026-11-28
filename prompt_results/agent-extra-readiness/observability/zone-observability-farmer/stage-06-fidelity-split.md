@@ -1,9 +1,22 @@
 # Stage 6 — Fidelity split
 
-**Claim under test:** confirm these slices are empty in standard and standard observations are unchanged.
+**Lens audit stage** of the zone-observability-farmer operational loop. Verdict: PASS — empty in standard, populated in realism; standard observations unchanged..
 
-**Source-verified.** `src/farmbench/engine/realism/zone-observation.ts` module header (lines 1–8) states that every reader is a pure reader over truth absent in standard, so standard observations are byte-identical with the module present or absent. `#zoneWorkOrderSlice` (lines 22–32) spreads only defined keys, so a legacy work order without `zoneId`/`zoneProgress`/`coverage.doneAcres` gains no fields. `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` iterates `field.zones ?? []`, `herd.cohorts ?? []` and `herd.individuals ?? []`, so a standard state yields no alerts. `src/farmbench/engine/state/nav.ts` / `zoneCropValues` fallback is described in `lat.md/engine-support.md#Zones and spatial readers` line 73: returns null for absent zone stands so scoring falls back to the field stand with no double count. `lat.md/spatial-realism.md` line 5 names `gridTickEnabled` as the gate.
+## What works
+- `engine/realism/zone-observation.ts` is surface-only: `buildZoneAlerts` iterates `zoneProgress`, field `zones`, herd `cohorts` and `individuals`, all absent from the standard opening.
+- Runtime probe: standard `--seed 1` had `zoneAlerts = 0`, `zoneBriefingAlerts = 0`, and no zone-named keys in `Observation`.
+- `lat.md/spatial-realism.md#Field zones` and `lat.md/engine-support.md#Zones and spatial readers` document zones as realism-only and additive.
 
-**Runtime-probed.** `--seed 1` canonical opening: `buildZoneAlerts(state)`, `zoneBriefingAlerts(state)` and zone-sourced `Observation.alerts` were all empty. I did **not** run a byte-for-byte comparison of `buildObservation` with the realism module loaded vs unloaded (module loading is static in this codebase), so the "byte-identical" claim is **source-verified by construction, not runtime-proven**.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS on emptiness (source + probe); byte-identity NOT PROBED. Finding F2 (Low).
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/realism/zone-observation.ts` module contract (1–8) and `engine/zone-observability.ts` (1–7).
+- runtime-probed: standard run zone slices empty; realism run with a stressed zone produced the alert.
+- committed-artifact: `lat.md/spatial-realism.md#Field zones`.
+
+## Stage verdict
+PASS — empty in standard, populated in realism; standard observations unchanged.

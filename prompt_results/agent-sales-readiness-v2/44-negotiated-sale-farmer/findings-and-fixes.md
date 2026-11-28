@@ -1,42 +1,26 @@
-# Findings and fixes — the negotiated sale farmer
+# Findings and fixes — the negotiated sale farmer (re-run)
 
-Severity is relative to the narrow lens of this audit (not whole-farm profitability). Every row is either a source-verified file/symbol caller chain or an artifact-verified reference-year gap; no runtime result is claimed.
+Severity is relative to the negotiated-sale lens. Evidence labels: **source-verified**, **runtime-probed** (seed-1 `farmbench play`), **committed-artifact** (`scripted-year-baseline.json` / `scripted.ts`). The prior EIO block and the "advisory band/reservation" suspicion are resolved.
 
-## Ranked findings
+## Ranked findings (2 open)
 
 | ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| F-01 | MEDIUM | No seed-1 artifact for negotiation settlement or band rejection | scripted-year-baseline.json; scripted.ts |
-| F-02 | LOW | `settle_negotiated_sale` has no per-tool provider schema entry | advanced-systems.ts:538; input-schema-fallbacks.json |
-| F-03 | INFO | Requested caller-price/band probe blocked (EIO) | README Probe note |
-| F-04 | INFO | Hidden reservation and redaction verified statically, not at runtime | advanced-systems-negotiation.ts:30; negotiation.ts:181-217 |
+| F-01 | MEDIUM | No seed-1 artifact for multi-round negotiation settlement or band rejection | committed-artifact: 12 scenarios, none negotiation; `scripted.ts` |
+| F-02 | LOW | `settle_negotiated_sale` has no per-tool provider schema entry | source-verified: `advanced-systems.ts:538-540`, `input-schema-fallbacks.json` |
 
 ## Detailed fixes
 
 ### F-01 (MEDIUM) — No reference-year negotiation evidence
-
-**Evidence:** None of the 12 baseline scenarios opens or settles a negotiation and `scripted.ts` never calls a negotiation tool.
-
-**Fix:** Add a `negotiated_sale` scenario with several offer rounds, an in-band settlement, and a caller `priceCents` override attempt; assert cash delta and rejection code.
+Add a `negotiated_sale` scenario to `SALES_MECHANIC_SPECS` in `scripted.ts`: open a session, submit several offers, assert geometric counter-quote convergence, settle in band, assert the cash/`ignoredPriceCents` delta, and attempt a caller price outside the band asserting `VALIDATION_ERROR`. Register it in the baseline generator and `scripted-year-baseline.json`.
 
 ### F-02 (LOW) — Thin provider schema for settlement tool
+Add a per-tool fallback entry in `src/farmbench/tools/input-schema-fallbacks.json` for `settle_negotiated_sale` with `sessionId`, `lotId`, `quantity`, `priceCents`; `schemaWithExtraArgs` currently falls back to `COMMON_TOOL_ARG_KEYS`.
 
-**Evidence:** `settle_negotiated_sale` is absent from `input-schema-fallbacks.json`; `schemaWithExtraArgs` (`advanced-systems.ts:538`) falls back to `COMMON_TOOL_ARG_KEYS`.
+## Resolved since the prior sweep
 
-**Fix:** Add a per-tool fallback entry with `sessionId`, `lotId`, `quantity`, `priceCents`.
-
-### F-03 (INFO) — Runtime probe unavailable
-
-**Evidence:** CLI attempts aborted with EIO before any tool call.
-
-**Fix:** Re-run on a clean mount and record the cash delta and out-of-band rejection.
-
-### F-04 (INFO) — Redaction verified in source only
-
-**Evidence:** `advanced-systems-negotiation.ts:30` exposes only the agreed price; `negotiation.ts:181-217` computes the reservation internally.
-
-**Fix:** Confirm via a seed-1 status read that no reservation field is present in the returned session.
-
----
+- **Prior F-03 (INFO, "caller-price/band probe blocked by EIO") — RESOLVED, runtime-probed.** Seed-1 play works: `get_negotiation_status` returned `OK` with `sessions:[]` and fee bands; `open_negotiation` returned `UNKNOWN_PROFILE` for a bogus profile. Full multi-round settlement is a scenario gap (F-01), not a runtime block.
+- **Prior F-04 (INFO, "redaction verified statically only") — RESOLVED, runtime-probed + source-verified.** Seed-1 status read exposed no reservation field; `publicNegotiationSessions` (`advanced-systems-negotiation.ts:8-42`) was recently strengthened to expose only the latest counterparty round plus agreed price, never `seededReservationPriceCents`.
+- **"Band/reservation advisory-only" suspicion — RESOLVED, source-verified:** live callers at `negotiation.ts:267,305,402,445` and `advanced-systems.ts:560,599`; settlement uses `agreedPriceCents` (`advanced-systems.ts:625-635`) and reports caller price as `ignoredPriceCents` (`:662-664`).
 
 Back to [README](README.md)

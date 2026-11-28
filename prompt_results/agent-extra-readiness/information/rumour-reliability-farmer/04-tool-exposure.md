@@ -1,13 +1,9 @@
 # Stage 4 — Tool exposure
 
-**Question:** are rumour reads and event attendance registered, routed and callable from the public surface?
+Rumour reads and event attendance are registered, routed and callable. **Works.** [source-verified]
 
-**Source-verified — yes.** Rumour reads arrive through `get_observation` (`registry/observe.ts:301`, order 0, phase `*`), assembled by `registry.ts:125` and dispatched by `runner/dispatcher.ts#findTool` (line 971). Event attendance is `attend_event` (`registry/info-events.ts#infoEventsToolEntries`, order 85, domain `observe`, phase `*`), spread into `infoEconomyToolEntries` (`info-economy.ts:1221`) and then into `TOOL_REGISTRY` (`registry.ts:136`).
+- `get_observation` delivers rumours (`registry/observe.ts:310-323`, registered at `registry.ts:125`); `attend_event` is registered through `infoEconomyToolEntries` (`registry/info-economy.ts:76,1221`, `registry.ts:136`).
+- `attend_event` resolves offer via `farmEventOffer`, rejects `UNKNOWN_ID`, `ALREADY_ATTENDED`, `NO_OPERATOR`, `INSUFFICIENT_FUNDS`, `WRONG_PHASE`, and on success debits the fee and records the flag (`src/farmbench/tools/registry/info-events.ts:23-88`).
+- Fixed seed only controls the rumour draw; event offers are a closed published catalog (`info-network.ts:464-501`). [source-verified]
 
-The handler (`info-events.ts:33-86`) resolves an offer via `farmEventOffer`, rejects unknown ids, duplicate flags, wrong phase, insufficient owner hours and insufficient cash, debits the fee via `payCash`, records owner hours, and persists the granted flag into `extendedSystems.infoNetwork.knowledgeFlags`. It returns `attendance` and the full `knowledgeFlags` list.
-
-Schema fallbacks for these tools are handled through the generic `action`/`eventId` aliases (`registry-types.ts#stringArgAny`), and `info-advice.ts` consumes the same `knowledgeFlags` block.
-
-**Runtime status:** not probed (`bun` unavailable).
-
-**Verdict:** functional. No finding.
+Verdict: exposed, reachable, functional.

@@ -1,30 +1,29 @@
 # Stage 4 — Weather and thermal conditions
 
-**Verdict: Mostly functional.** Heat/humidity reach intake and mortality; strike risk is husbandry-scored. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Finding SH-05 (Low, prose-level strike figures).
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `heatIntakeFactor` consumes tMax, humidity, airflow, density, water | `src/farmbench/engine/livestock-ration.ts:795-845` | source-verified |
-| Thermal bands (35°C mortality, 32°C health, humid uplift) | `livestock-ration.ts:905-946` | source-verified |
-| Standing shelter relief applied at tick | `livestock-ration.ts:861-889`; `livestock-tick.ts` (`mitigateThermalLoad`) | source-verified |
-| `shearReliefActive` strike/drift relief | `src/farmbench/engine/livestock-husbandry.ts:1616`, `:224`, `:411`, `:436` | source-verified |
-| Weather is required input at tick (no mild silent default) | `livestock-ration.ts:912-914` | source-verified |
+| Daily temp/humidity reach `heatIntakeFactor` | `engine/livestock-ration.ts:796-800`, caller `engine/livestock-tick.ts:236-237` | source-verified |
+| Heat cuts intake and raises strike/health risk | `livestock-tick.ts:739`, `engine/livestock-welfare.ts:88-133` | source-verified |
+| `shearReliefActive` gives thermal relief | `engine/livestock-husbandry.ts:1616` | source-verified |
+| Season/strike state reaches health and wool quality | `engine/livestock-husbandry.ts`, `engine/animal-enterprises.ts:34-42` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Weather is not caller-supplied at the tick; `runTick` supplies the day's weather from `dailyWeather`. Shelter/relief are persisted seams.
-- **Registration / availability.** Persisted shelter/season state reached through livestock tools.
-- **Handler / engine mutation.** Hot spell lowers intake (`heatIntakeFactor`) and raises thermal health/mortality bands; `shearReliefActive` reduces strike exposure in husbandry scoring; `mitigateThermalLoad` applies shelter factors.
-- **Scheduler/Night caller.** `advanceHerdForTick` (`livestock-tick.ts`) evaluates bands each night.
-- **Persisted state + invariants.** Herd `healthPct`, `conditionScore`, shelter/housing; health bounded by invariants.
-- **Observation / alert.** `buildObservation` publishes heat/stocking views and shear state; forecast warning is general, not a sheep-specific "shear before strike window" alert → Medium friction.
-- **Ledger / NAV settlement.** Weather effects consume health/condition and thus downstream value write-downs; no direct cash.
-- **Exact source symbols.** `heatIntakeFactor` `livestock-ration.ts:800`; `thermalBandsForDay` `:905`; `mitigateThermalLoad` `:861`; `shearReliefActive` `livestock-husbandry.ts:1616`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `husbandry_task action=shear`/`manage_grazing` (relief/pasture); forecast via `get_weather_forecast`/`buildObservation`.
+- **Registration/availability:** weather tools provider-visible; husbandry requires an owned herd.
+- **Handler:** `heatIntakeFactor({tMaxC, humidity})` (`livestock-ration.ts:800`) consumes persisted weather; `advanceHerdForTick` applies it (`livestock-tick.ts:236`).
+- **Engine mutation:** intake reduction → lower reserves/gain; strike exposure from fleece state → health hit; clip grade from health (`animal-enterprises.ts:34-42`).
+- **Scheduler/Night:** tick-driven (`engine/tick.ts:80`); weather seeded by `engine/weather.ts`.
+- **Persisted state/invariants:** `healthPct`, `conditionScore`, `shearReliefActive`, fleece state; bounded by `state/invariants.ts:104`.
+- **Observation/alert:** heat-window disclosures in `engine/observe-alerts.ts`; literal `0.15`/`0.4` strike probabilities not named constants (SH-05).
+- **Ledger/NAV:** effect via herd value/condition; no separate cash post.
+- **Exact symbols:** `heatIntakeFactor` `livestock-ration.ts:800`; `shearReliefActive` `livestock-husbandry.ts:1616`; `woolGradeForHerd` `animal-enterprises.ts:34`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Good = moderate/dry, bad = hot-humid with full fleece: both directions are modelled (intake, health, strike relief).
-- "strike risk 0.15 shorn vs 0.4 unshorn" is a **brief-level figure**; the live seam is `shearReliefActive` in husbandry scoring, not a literal 0.15/0.4 constant pair in current source — record as figure-level drift (SH-05, Low).
+Hot spell cuts intake and raises risk (pass at source). Observation discloses heat so agent can shear (pass). Seasonality/strike are live state, not cosmetic text (pass). Prose-vs-constant drift (SH-05).

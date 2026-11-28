@@ -1,9 +1,9 @@
 # Stage 1 — Orientation
 
-**Question:** do observation tools surface purchasable sensors, their noise effect and the `buy_sensor` enabling tool?
+Observation surfaces the sensor catalog, buy_sensor and the sensor NAV line. **Works.** [source-verified]
 
-**Source-verified — partial.** `src/farmbench/tools/registry/info-economy.ts#buy_sensor` (order 79) and `#get_sensors` (79.5) are registered into `TOOL_REGISTRY` (`registry.ts:136`) and dispatched by `runner/dispatcher.ts#findTool`. `get_sensors` publishes `sensors: activeSensors(...)`, `expired`, and `catalogue` (`SENSOR_CATALOG` with published `noiseMultiplier` per device) at lines 387-400. `buildObservation` also surfaces the info network's active sensors through `informationNetworkSnapshot` (`registry/observe.ts:1441`, `info-economy.ts:137`).
+- `get_sensors` publishes `activeSensors(info.sensors)`, expired records and `SENSOR_CATALOG` (`src/farmbench/tools/registry/info-economy.ts:379-402`); `buy_sensor` is registered in `infoEconomyToolEntries` (`registry.ts:136`).
+- `get_observation` joins info views including sensors (`src/farmbench/engine/observe-views.ts`); NAV status publishes `nav.sensors` (`src/farmbench/tools/registry/observability.ts:1231`).
+- Design intent: `lat.md/information-programs.md#Sensors and subscriptions`, `lat.md/land-water.md#Farm utilities`. [committed-artifact]
 
-**Gap:** the `get_sensors` description promises "the current observation-noise multiplier by focus", but the handler's `data` object contains only `sensors`, `expired` and `catalogue` — no multiplier field, no `enablingTool: 'buy_sensor'`. An agent must compute the multiplier itself from the catalogue and the active list. The tool name `buy_sensor` is discoverable via the registry, but no read names it as the remedy for a noisy reading.
-
-**Verdict:** sensors and catalogue are exposed; the advertised multiplier readout is missing. **Fix:** add `noiseByFocus` computed from `sensorNoiseMultiplier`/`scoutingSensorMultiplier` for each `ScoutingFocus`, plus `enablingTool: 'buy_sensor'`, to the `get_sensors` result.
+Verdict: agent can see purchasable hardware, published noise multipliers and enabling tool.

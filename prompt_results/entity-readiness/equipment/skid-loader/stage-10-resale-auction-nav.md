@@ -1,27 +1,34 @@
 # Stage 10 — Resale, auction and NAV value (skid loader)
 
-Every disposal outlet prices from persisted condition/hours/age and posts one balanced ledger entry.
+All applicable gates were located in current source for this stage.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Resale basis | source-verified | `engine/machinery.ts:400-492` `resaleValueAtCondition` → `realisticResaleValueCents` → `withRecomputedResale`; leased kit prices at 0 (`:482`). |
-| Auction math | source-verified | `engine/machinery.ts:1426-1443,1560-1616,1711-1730` 3% commission, 15,000¢ transport, 4%/yr to 0.4 floor, ±10% noise, 7,500¢ relist fee. |
-| Handlers | source-verified | `tools/registry/machinery-auction.ts:28-430` list/settle/relist enforce lien release (`SALE_REQUIRES_LIEN_RELEASE`), lease and in-use guards; `tools/registry/machinery.ts:1493-1624` `sell_machine` posts cash/equipment/gain/loss once. |
-| Caller-proof price | source-verified | no sale handler reads a caller price; `auctionRealisedGrossCents` draws from the seeded `machinery.auction` stream. |
+| Disposal | source-verified | `resaleValueAtCondition` (`:400`), `auctionRealisedGrossCents` (`:1560`), `auctionSettlement` (`:1711`); three auction tools in `machinery-auction.ts:28,114,369`. |
+| Defect | source-verified | `auction-fee` is prompt-wording divergence only. |
 
 ## Complete trace
 
-- **Exposed** — four distinct, single-registered disposal tools.
-- **Reachable** — M/A/E; lien, lease and in-use gates name enabling tools.
-- **Executed** — settlement mutates `machinery.machines` and `machineAuctions` once.
-- **Effective** — cash and NAV change together; a second settle is `AUCTION_CLOSED`/`NEEDS_RELIST`.
-- **Settled** — gain/loss accounts absorb the book-value difference.
-- **Repeatable** — listing id is the idempotency key across ticks and years.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Fully functional**
+## Stage-specific symbols
 
-Applicable findings: auction-fee.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **auction-fee** (Low) — The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence). Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Fully functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

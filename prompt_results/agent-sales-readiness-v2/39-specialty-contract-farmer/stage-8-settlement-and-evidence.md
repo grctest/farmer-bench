@@ -1,29 +1,9 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show the premium landing in cash?
+**Committed artifact (committed-artifact).** `docs/reference/scripted-year-baseline.json` includes `specialty_ip_malting_sale` at seed 1, but `src/farmbench/runner/scripted.ts:1172-1191` builds a lot with `specialtyIdentity: {programmeId: 'identity-preserved'}` and then calls `get_malting_n_guidance`, `end_phase` ×2 and `sell_spot` with corn. It never calls `sign_specialty_contract`, `file_specialty_document`, `sample_lot` or `settle_specialty_contract`, so the scenario's `targetValueFlowCents` does not evidence specialty settlement (finding F-03).
 
-## Design intent
+**Verified reality.** IP settlement is live in source (`identityPreservedSettlementCents` → `markets-specialty.ts:1380`) and the tool is dispatcher-reachable (seed-1 `UNKNOWN_LOT` probe). The mechanic is not cosmetic: gates re-check persisted state and the premium is bounded by programme terms. What is missing is an end-to-end artifact that reconciles the premium to `cash`/`receivables`.
 
-lat.md/validity-evidence#Baselines.
+**Fix (F-03).** Replace the scenario steps with `sign_specialty_contract` → `file_specialty_document` → `sample_lot` → `record_isolation` → `settle_specialty_contract`; assert the premium cash delta and add a failed-gate counterfactual that posts no cash.
 
-## Source-verified evidence
-
-- `docs/reference/scripted-year-baseline.json` scenario `specialty_ip_malting_sale` exists but `src/farmbench/runner/scripted.ts:1172-1191` only calls `get_malting_n_guidance`, `end_phase` ×2 and `sell_spot` (corn) — no specialty tool.
-- No conforming-vs-failed cash counterfactual is committed; the premium/discount chain is source-verified only.
-- Fixed-seed probe blocked by EIO (README Probe note).
-
-## Verdict
-
-GAP — no committed artifact exercises an identity-preserved specialty sale.
-
-## Finding (MEDIUM)
-
-The named reference scenario does not actually use the specialty sale tool, so it cannot evidence specialty settlement.
-
-**Evidence:** scripted.ts:1172-1191; scripted-year-baseline.json scenario list
-
-**Fix:** Rewrite the scenario to sign a contract, call `sample_lot`, then settle a conforming lot through `settle_specialty_contract`; add a failed-gate counterfactual and assert both cash deltas.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/cli-and-operations.md` (reference year), `lat.md/scoring.md`, `lat.md/compliance-trade.md`.

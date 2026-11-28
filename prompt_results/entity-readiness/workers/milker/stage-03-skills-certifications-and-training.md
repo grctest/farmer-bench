@@ -1,33 +1,34 @@
-# Stage 3 — Skills, certifications and training
+# Stage 3 — Skills Certifications And Training
 
-**Stage verdict: Partially functional.** `workerSkillFactor` applies to parlour-sensitive settlement and `trainWorker` can reach 0.5; `vet_assistant`/`livestock_safety` exams exist, and no milker wage band exists.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | cert/train exposed |
-| Reachable | PASS | cash+worker |
-| Executed | PASS | exam charged |
-| Effective | PASS | skill factor |
-| Observable and recoverable | PASS | status read |
-| Settled and durable | PASS | cost posted |
-| Repeatable and economical | PASS | persist |
+| Exposed | PASS | cert/training tools once |
+| Reachable | PASS | train to 0.5 |
+| Executed | PASS | certs earnable |
+| Effective | PARTIAL | no milker band |
+| Observable/recoverable | PASS | skill observable |
+| Settled/durable | PASS | gain persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| Specialty assigned through `manage_workforce` to `workerSeams.specialty` | `tools/registry/workforce.ts:33; engine/workforce.ts:930` | source-verified |
-| `trainWorker` +0.1 skill | `engine/labour-management.ts:514` | source-verified |
-| `CERT_EXAM_IDS` include vet_assistant | `engine/workforce.ts:1104` | source-verified |
-| No `milker` band in wage bands | `catalog/data/labour/labour.json` | source-verified |
+| `WORKER_SPECIALTIES.milker` label 'Milking and parlor care', minSkill 0.5 | `src/farmbench/engine/workforce.ts:30` | source-verified |
+| Specialty assigned via `manage_workforce`, persisted on `workerSeams[].specialty` | `src/farmbench/engine/workforce.ts:930-950` | source-verified |
+| No separate milker wage band — pay from hired role band | `src/farmbench/engine/labour-management.ts:139-146; src/farmbench/catalog/data/labour/labour.json` | source-verified |
+| Performance/coaching/autonomy tools once | `src/farmbench/tools/registry/labor-performance.ts:23,51,69,111` | source-verified |
 
 ## Full trace
 
-- **Handler.** Exam costs 6000¢; pass raises skill. _[source-verified]_
-- **Observation.** status reports skill and certAttempts. _[source-verified]_
+- **Handler.** `trainWorker` (src/farmbench/engine/labour-management.ts:514), `attemptCertification` (src/farmbench/engine/workforce.ts:976+). _[source-verified]_
+- **Payroll.** Underlying role band only (src/farmbench/engine/labour-management.ts:139); no `milker` wage band exists. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-No separate wage band — confirmed; pay flows from hired role band.
+Training/certs live; no separate milker band — do not fabricate one.

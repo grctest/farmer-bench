@@ -1,20 +1,39 @@
 # Stage 6: Losses — farm-security farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — severity loss is scaled and posted once, but capped by available cash with no receivable.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Theft event timing | `theftNight` `transfers-night.ts:155-163` filters `eventId==='theft' && startTick===clock.ticks` | source-verified | pass |
-| Severity scaling | 25k/10k/2.5k × `theftDeterrenceFactor` `:166-174` | source-verified | pass |
-| Cash cap | `Math.min(next.finance.cashCents, rawLossCents)` `:175`; `if(loss<=0) continue` `:176` | source-verified | **gap (F3)** |
-| One ledger posting | `applyEffects` `losses` debit/cash credit `:177-190` | source-verified | pass |
-| Night ordering | `createFinanceSystem` `finance-system.ts:89,133` after rent/patronage/tax passes; registered `systems.ts:215` | source-verified | pass |
-| Observation | notices via `applyEffects`; `securityStatusView` factor | source-verified | pass |
+| Theft event generation / timing | `engine/finance/transfers-night.ts:163` | source-verified | pass |
+| Severity loss scaled by deterrence | `engine/finance/transfers-night.ts:175` | source-verified | pass |
+| Cash cap / one posting | `engine/finance/transfers-night.ts:175` | source-verified | partial: no receivable (F3) |
+| Invariants / scheduled items intact | `state/invariants.ts:106` | source-verified | pass |
 
 ## Complete trace
-- **Event source**: `state.events` theft events (`startTick` gate) — no reprocessing on later ticks.
-- **Invariants**: `assertStateInvariants` after tick.
+- **Public tool/schema**: No new tool; Night finance pass.
+- **Registration/availability**: Theft event with `startTick === clock.ticks`.
+- **Handler**: `theftNight` consumes event once.
+- **Engine mutation**: Loss scaled by `theftDeterrenceFactor`, capped by cash, posted to ledger.
+- **Scheduler/Night caller**: Night ordering in `createFinanceSystem`.
+- **Persisted state/invariants**: No receivable for uncovered portion (F3).
+- **Observation/alert**: Loss observable via notices.
+- **Ledger/NAV settlement**: Single `postLedgerEntry`; NAV liability missing (F3).
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Executed pass; Settled partial (F3).
+
+## Findings
+F3 (Medium), F1 (Medium). Source-verified.

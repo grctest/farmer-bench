@@ -1,16 +1,20 @@
-# Stage 6: Standing feedback
+# Stage 6: Standing feedback — The florist-direct-bunch farmer
 
-Status: **Delivery outcome is state-derived and feeds the next premium.**
+**Stage verdict: works.** Standing is derived from recorded bookings and misses and feeds the next premium; a caller delivery flag cannot manufacture an on-time result.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/community-welfare.md#Community and welfare#Counterparty reputation` describes standing changes realized terms; `lat.md/marketing-channels.md#Marketing channels#Direct channels` describes missed deliveries.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** a fulfilled sale moved `reputation.counterparties["florist_direct"].score` 50 -> 51 with `lastReason:"sale settled"` and no caller flag was supplied.
+- **source-verified:** `src/farmbench/engine/direct-channels.ts#directDeliveryOutcome:167` and `#directStandingDelta:147` derive the outcome from state bookings/misses; `#clampStanding:208` bounds the score, which `#directPremiumPct` then consumes.
+- **source-verified:** `sell_direct` has no `onTime`/`delivered` input in its closed schema, so a caller cannot assert a delivery outcome.
 
-## What the source shows
-- `directDeliveryOutcome` (`src/farmbench/engine/direct-channels.ts:167-197`) called at `src/farmbench/tools/registry/market-channels.ts:707`; `directStandingDelta` (`:147-152`) at `:831,1001`; `clampStanding` (`:208-210`) at `:829,999`.
-- Misses come from `state.programsState.funds["delivery_miss:<channelId>"]` and past-due bookings; caller flags cannot manufacture an on-time delivery. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59b.ts`
+- Seed: `1`
+- Observed ledger delta: standing 50 -> 51 from state-derived fulfilment
+- Source symbols inspected: `src/farmbench/engine/direct-channels.ts#directDeliveryOutcome`, `#directStandingDelta`, `#clampStanding`, `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

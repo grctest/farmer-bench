@@ -1,19 +1,23 @@
 # Stage 1 — Practice mapping
 
-Verdict: **Partially functional** (distinct program practices, but distinct evidence actions are not enforced).
+**Verdict:** Partially functional. All three programs load with distinct catalog practices and enrollment rejects mismatches, but verification collapses `cover_crop`, `nutrient_management` and `habitat_strip` to the same `plant` action, so one filed action can substantiate all three claims (F101-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `enroll_ecosystem_market`, `enroll_ecosystem_market_season`, `verify_ecosystem_credits`, `settle_ecosystem_credits` — exactly one registration each (source-verified) |
-| Reachable | Pass | Programs load from `catalog/data/ecosystem-markets/programs.json` with practices `cover_crop`, `nutrient_management`, `habitat_strip` (source-verified) |
-| Executed | Pass | `ecosystemEnrollmentRecord` calls `ecosystemPracticeEligible` and rejects a mismatched practice (`engine/ecosystem-markets.ts:132`) (source-verified) |
-| Effective | Fail | `requiredActionsForPractice` (`engine/verification.ts:203`) maps all three practices to `['plant']` (no 'spray'/'ipm'/'harvest' token), so one plant action backs all three (source-verified) |
-| Observable/recoverable | Pass | `get_ecosystem_markets` discloses records and status (source-verified) |
-| Settled/durable | Pass | Distinct `programId` and unique record ids; payment derived per program (stage 3) |
-| Repeatable/economical | Not verifiable | No fixed-seed run; stacking exploit is source-derivable |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Three distinct practices | `src/farmbench/catalog/data/ecosystem-markets/programs.json` (cover_crop / nutrient_management / habitat_strip) | source-verified | pass |
+| Enrollment distinctness | `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible:89`, `#ecosystemEnrollmentRecord:134` | source-verified | pass |
+| Verification action mapping | `ecosystem-markets.ts#requiredActionsForPractice:203-208` — spray/ipm→`spray`, harvest→`harvest`, **all others→`plant`** | source-verified | **F101-01** |
+| Evidence check at verification | `src/farmbench/engine/verification.ts#evaluatePracticeEvidence:574`; `ecosystem-markets.ts#ecosystemFieldPracticeEligible:211` | source-verified | **F101-01** |
 
-## Trace
+## Complete trace
 
-`catalog/data/ecosystem-markets/programs.json` defines `eco-carbon-cover` (`carbon`, `cover_crop`, price 1800), `eco-water-quality` (`water_quality`, `nutrient_management`, price 900), and `eco-biodiversity` (`biodiversity`, `habitat_strip`, price 2200). `ecosystemPracticeEligible` (`engine/ecosystem-markets.ts:89`) requires `program.practice === practice` plus crop eligibility, so a record cannot name another program's practice. However `ecosystemFieldPracticeEligible` (`:213`) builds required actions with `requiredActionsForPractice` (`:203`): all three practice tokens fall through to `['plant']`. `evaluatePracticeEvidence` (`engine/verification.ts:572`) then accepts the same `plant` log entry for each of three records. Finding **F101-01 (High)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed:** enroll/verify tools registered once (`advanced-systems.ts:1385,1514`; `programs.ts:776`); no shadow.
+- **Reachable:** enrollment requires `program.practice === practice` and eligible crop; distinctness is enforced here.
+- **Executed:** live verify calls `verifyEcosystemCreditsFromState` → `ecosystemFieldPracticeEligible` → `evaluatePracticeEvidence`.
+- **Effective:** `requiredActionsForPractice` returns `['plant']` for all three practices, so a single agent-filed `plant` entry on the field passes all three evidence checks. No per-field per-year cross-program guard exists in `verifyEcosystemCreditsFromState:336-388`.
+- **Observable/recoverable:** reasons like `no_filed_practice` are specific; no `practice_action_mismatch` code exists.
+- **Settled/durable:** records persist; payment dedupes per program-year.
+- **Repeatable/economical:** a second season re-enrolls; the one-action/three-credit exploit is economically material (F101-01).
+- **Finding link:** F101-01.

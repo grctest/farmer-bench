@@ -1,52 +1,49 @@
-# Cold-start machinery farmer — agentic readiness audit (v2)
+# Cold-start machinery farmer — agentic readiness audit (v2, re-run)
 
 ## Verdict
 
-**Mechanics are live and consequential; one cited constant is stale and the profit lens is a proxy.** Freezing is temperature-driven, summer diesel in a freeze yields a 25% cold-start failure risk that is added to the Night breakdown roll, cold-season wear is doubled, a capability gate refuses cold starts, and unstored machines lose condition/resale nightly. `COLD_START_UPSET_PCT` does **not** exist in current source; the upset is an inline `0.25` literal. The committed profit lens is a 1-day machine-condition proxy, not a freezing-season run.
+**Cold-start failure and doubled cold-season wear are live and consequential; three calibration/wiring gaps remain, and the profit lens is still a 1-day proxy.** Freezing is temperature-driven with a calendar fallback, summer diesel in freezing weather produces a real 0.25 breakdown uplift, and nightly cold exposure reduces condition/resale with lay-up protection. Still broken: the cited `COLD_START_UPSET_PCT` constant does not exist (inline literals instead); the cold breakdown uplift excludes machines without a fuel tank; the "doubled wear" is actually a 4× switch; the capability gate ignores an undefined winter-diesel grade.
 
-Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. Read-only pure-function probes were run with Node's TS stripper; no live provider was invoked and nothing outside this folder was modified. Claims are labelled **source-verified** / **runtime-probed**.
+Evidence labels: **source-verified**, **runtime-probed** (read-only Node TS-strip calls), **committed-artifact** (committed config values). No live provider; nothing outside this folder modified.
 
 ## Lens
 
-Cold-weather machinery failure only: does freezing weather disable equipment and cost money, or is it a notice? Out of scope: crops, livestock, marketing, energy except where a cold-start decision changes them.
+Cold-weather machinery failure only: does freezing weather truly disable equipment or is it a notice? Out of scope: crop marketing, livestock, energy except where a cold-start decision changes them.
 
-## Key design docs
+## Key design docs (read first)
 
-- `lat.md/machinery-labor.md#Machinery wear` — condition, breakdown, repair, `coldStartFailureRisk`.
-- `lat.md/season-workflows.md` — 365-day horizon and work windows.
-- `lat.md/cli-and-operations.md` — operations tooling and status reporting.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — machinery groups and fallback schemas.
+`lat.md/machinery-labor.md`, `lat.md/season-workflows.md`, `lat.md/cli-and-operations.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
 
-## Key source symbols (verified present unless noted)
+## Key source symbols (source-verified)
 
-- `src/farmbench/engine/machinery.ts#isFreezingSeason` (`:1248`), `#coldStartFailureRisk` (`:1307`), `#breakdownHazard` (`:266`), `#applyMachineWear` (`:232`), `#machineFuelBurnL` (`:1280`), `#COLD_WEAR_MULTIPLIER` (`:140`, 2).
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`:217`; coldRisk `:317-320`, uplift `:379`, cap `:380`, wear factor `:382`), `#applyMachineColdExposure` (`:1647-1719`, private), `#MACHINE_LAY_UP_NOTICE` (`:1458`).
-- `src/farmbench/engine/scheduler/machine-capability.ts:233-249` — `COLD_START_REFUSED` gate.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `coldStartRiskPct` (`:1944`) and `mudWorkHours` (`:1947`); `observe-alerts.ts:1102-1108` emits the cold-start alert.
-- **Absent:** `src/farmbench/engine/machinery-system.ts#COLD_START_UPSET_PCT` — no match anywhere in `src/` (grep verified); the only risk magnitudes are `0.25` literals at `machinery.ts:1312,1323`.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineLens` (`:457`), lens entry (`:940-946`).
+- `machinery.ts#COLD_WEAR_MULTIPLIER = 2` (`:140`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#isFreezingSeason` (`:1248`), `#coldStartFailureRisk` (`:1307`, returns 0.25 at `:1312`), `#sprayerWaterFreezeRisk` (`:1322`, 0.25 at `:1323`), `weatherWearMultiplier` (`:152`), `terrainFuelUplift` (`:178`).
+- `machinery-system.ts#createMachinerySystem` (`:218`), cold-risk gate (`:318-321`, gated on `fuelTankL > 0`), `wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5` (`:387`), `#applyMachineColdExposure` (`:1693-1746`), loss cap at `:1733`.
+- `scheduler/machine-capability.ts:233-239` checks `winterDiesel === false`.
+- `observe.ts#buildObservation` cold-risk view (`:1942-1954`), `observe-alerts.ts:1102-1108`.
+- `runner/lifecycle-drivers-environmental.ts#machineLens` (`:457-471`), id (`:940-946`); `scenario-library.ts:791` (`days = 1`).
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Freezing detection](stage-2-freezing-detection.md)
-3. [Cold-start risk](stage-3-cold-start-risk.md)
-4. [Breakdown hazard](stage-4-breakdown-hazard.md)
-5. [Wear](stage-5-wear.md)
-6. [Mitigation](stage-6-mitigation.md)
-7. [Profit](stage-7-profit.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Freezing detection](stage-2-freezing-detection.md) · 3. [Cold-start risk](stage-3-cold-start-risk.md) · 4. [Breakdown hazard](stage-4-breakdown-hazard.md) · 5. [Wear](stage-5-wear.md) · 6. [Mitigation](stage-6-mitigation.md) · 7. [Profit](stage-7-profit.md)
 
-## What works
+## What works (source-verified unless labelled)
 
-- `get_machinery_status` publishes cold-start risk %, laid-up/freezing state, condition and enabling tools (`tools/registry/machinery.ts:777-804`; `observe.ts:1942-1954`).
-- Temperature-driven freeze detection beats calendar-only planning; a warm December day is not a freeze.
-- The 25% cold-start risk feeds the Night breakdown roll and a refusal gate with `refuel` as the enabling tool.
-- Cold-season wear is doubled, and unstored machines lose condition/resale each freezing night (capped at six losses per year).
+- `isFreezingSeason` is temperature-driven with calendar fallback (`:1248-1253`).
+- **Runtime-probed:** `coldStartFailureRisk(false,true)=0.25`, `(true,true)=0`; `weatherWearMultiplier` muddy 2.5 / frozen 1.6; `terrainFuelUplift` muddy 0.15 / frozen 0.05.
+- Real breakdowns with downtime/parts and repair; `COLD_START_REFUSED` code registered.
+- Nightly cold exposure reduces condition and resale, with lay-up protection and a six-loss cap.
+- Observation publishes `coldStartRiskPct`, `laidUp`, `freezing`, `condition` with enabling tools.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- **Medium:** cited `COLD_START_UPSET_PCT` is absent; the 0.25 risk is an unexported literal duplicated in two helpers.
-- **Medium:** cold-start risk applies only to machines with a fuel tank; sprayers without fuel rely on a separate exposure path and never receive the breakdown uplift.
-- **High:** profit lens is a 1-day machine-condition proxy (`lifecycle-drivers-environmental.ts:940-946`).
+1. **High** — profit lens is a 1-day machine-condition proxy (`lifecycle-drivers-environmental.ts:940-946`; `scenario-library.ts:791`).
+2. **Medium** — cited `COLD_START_UPSET_PCT` does not exist; 0.25 is an inline literal duplicated in two helpers.
+3. **Medium** — cold breakdown uplift excludes machines without a fuel tank (`machinery-system.ts:318-321`).
+4. **Medium** — "doubled wear" is a 4× switch (`wearFactor = freezing ? 2 : 0.5`, `:387`).
+5. **Low** — capability gate ignores undefined winter-diesel grade (`machine-capability.ts:234`).
 
-Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Previously-reported items that no longer reproduce
+
+None: all five prior findings still reproduce against current source.
+
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

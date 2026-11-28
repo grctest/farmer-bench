@@ -1,18 +1,19 @@
 # Stage 3 — Advancement
 
-**Verdict: FAIL.** M/A/E ticks advance water, nutrient uptake and the six running-day accumulators; Night closes `qDay`. Thirteen of eighteen declared layer rasters are never written by any live system.
+M/A/E/N ticks must update all running-day quality channels and weights per cell.
 
-**Doc intent.** `lat.md/spatial-realism.md#Grid truth`: layers are "advanced on a fixed grid cadence in dirty chunks"; `lat.md/spatial-internals.md#Cell kernels` describes water/nutrient/quality kernels closing to `q_day` at Night.
+## What works
 
-**Source-verified chain.** `applyGridTickToState` (`src/farmbench/engine/spatial/grid-tick.ts:809-969`) is the live insertion (after scheduler, before livestock). For non-night phases it marks chunks dirty on work/precip/hail (`:911-919`) and calls `updateDirtyChunks` (`:930-946`). That function (`:519-669`):
-- writes `layers.moistureMm` from `waterCellTick` (`:582-591`);
-- reads N/P/K into `nutrientCellTick` with `demandX = totals.X / GRID_TICKS_PER_YEAR`, fixation/mineralization 0 (`:599-615`);
-- reads `layers.compaction01` as a water modifier (`:589`) but never writes it;
-- accumulates all six `runningDayQ` channels (`:633-654`) and weights (`:655-662`), then calls `markRollupDirty` (`:665-668`).
-`closeNightChunks` (`:677-800`) calls `closeDayCell` per dirty cell (`:761-765`), zeroes the accumulators (`:766-775`), and rolls `qDay` via `qDayRollup` (`:788`). The `qWater…qManagement` layer rasters in `LAYER_NAMES` are **not** written at close; only the separate `qDay` array is. `ph`, `organicMatterPct`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01` have no live writer. `sprayDepositCell` is advisory-only (doc: `lat.md/spatial-internals.md#Cell kernels`).
+`updateDirtyChunks` (`grid-tick.ts:519-669`) accumulates all six `runningDayQ` channels plus plain/thermal weights and thermal sums for every dirty cell, then calls `markRollupDirty` (`:665`). `closeNightChunks` (`:677-800`) closes `qDay` via `closeDayCell` and zeroes the accumulators; `qDayRollup` (`:788`) produces zone and field quality that reaches scoring through `gridQualityFactorFor` (`:189`, called at `src/farmbench/engine/crop-completion.ts:1297,1503`).
 
-**Runtime-probed.** Fresh `allocFieldGrid` plus `ensureFieldGrid` shows `qWaterAllZero: true`. No 365-day dispatcher probe was possible (bun absent); the "stays at seed value" conclusion is source-verified from the absence of live writers.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The documented full-channel inventory is largely cosmetic. Four of six running-day channels are literal neutral constants (`waterQuality: 1`, `thermalQuality: 1`, `pestQuality: 1`, `managementQuality: 1` at `:634-640`); only nutrient (crop demand) and physical (hail) can vary. An agent sees quality change only through `qDay`, never per-channel.
+Only `moistureMm`, N/P/K (read) and `compaction01` (read) are touched by the water/nutrient kernels; `ph`, `organicMatterPct`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01` and all six `q*` rasters are never advanced. `lat.md/spatial-realism.md:21` explicitly calls these "reserved storage until a kernel consumes them"; `sprayDepositCell` is advisory-only per `lat.md/spatial-internals.md:13`.
 
-**Fix.** Write the six closed quality channels into `layers.qWater…qManagement` at Night (or into a documented per-channel result), and route spray/pest/thermal/damage systems into their named rasters; mark genuinely deferred layers as reserved rather than "tracked".
+## How to fix it
+
+Either (a) write closed per-channel quality into `layers.qWater…qManagement` during `closeNightChunks` and advance the remaining agronomic rasters in `updateDirtyChunks`, or (b) keep them reserved but stop describing the inventory as "advanced" in the docs and tool descriptions. Add a 4-phase seeded test that asserts every `LAYER_NAMES` entry changes at least once.
+
+## Evidence
+
+[source-verified] `grid-tick.ts:519-669,677-800`; `crop-completion.ts:1297,1503`; design disclosure `lat.md/spatial-realism.md:21`. [runtime-probed] `grid-tick-wiring.test.ts` 17/17 pass; changing `phosphorusKgHa[7]` moved `hashCells` `6e566a87→cd6ea103`.

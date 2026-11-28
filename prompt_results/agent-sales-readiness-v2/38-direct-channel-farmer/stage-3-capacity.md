@@ -1,23 +1,16 @@
-# Stage 3: Capacity
+# Stage 3 — Capacity
 
-Does `directCapacityRemaining` cap daily sales with a clear rejection?
+**Works (source-verified).** `directCapacityRemaining(capacity, soldToday)` (`src/farmbench/engine/direct-channels.ts:115`) is enforced on two live paths:
 
-## Design intent
+1. Sale tool: `market-channels.ts:712-727` computes the counter key `channel:crop:unit`, reads `soldToday` from `marketSalePaths.directSales`, and returns `CAPACITY_EXCEEDED` with `remaining` before any ledger write when `remaining < quantity`. The same counter is used after a successful sale (`:1006-1014`) so a second same-day call sees the reduced balance.
+2. Haul path: `tools/registry/logistics.ts:24,419` applies the same helper before a delivery is accepted.
 
-lat.md/marketing-channels#Direct channels: per-channel daily capacity; counter key shared by seller and reader.
+`channelSaleUnit` resolves per-crop units (lb for sunflower, bunch for florist) so the cap and the counter agree (`market-channels.ts:463-471`).
 
-## Source-verified evidence
+**runtime-probed**: at seed 1 `get_market_channels` reports `daily_capacity_units`/`remainingCapacity` for every capped channel (`direct_csa` 600, `food_hub` 2500, `florist_direct` 2400 bunches, `oil_crush` 500000 lb). An over-capacity `sell_direct` attempt with no inventory returned `INSUFFICIENT_INVENTORY` before a sale could post; the capacity guard itself is source-verified at `:713-727`.
 
-- `directCapacityRemaining` (`direct-channels.ts:115-126`) is enforced in `sell_direct` at `market-channels.ts:713-727`, returning `CAPACITY_EXCEEDED` with `requested`/`remaining` and no state change.
-- The counter is `directSalesCounterKey(channelId, crop, saleUnit)` (`direct-channels.ts:21-27`), incremented only after a successful sale (`market-channels.ts:844-849`, `:1014-1017`) and reset per day (`:700-704`).
-- Unit resolution uses `channelSaleUnit` (`:42-47`) so pounds/bunches do not masquerade as bushels.
+**Broken / missing.** No capacity-stage defect. Over-capacity attempts are rejected with a machine-readable code and the remaining amount.
 
-## Verdict
+**Fix.** None.
 
-WORKS — a real daily cap with an observable remaining amount.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md#Direct channels`, `lat.md/catalog-domains.md`.

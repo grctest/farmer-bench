@@ -1,19 +1,21 @@
 # Stage 4 — Alerts and windows
 
-Verdict: **Partially functional** (alerts fire, but no next enabling tool or graded recovery hint).
+**Verdict:** Partially functional. Readiness/expiry alerts are published with a 3-day lead, but they carry no `requires`/`enablingTool`, and the expiry/nursery rejections name no next action (F102-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `transplantAlerts` projected by `get_postharvest_status`/greenhouse status (`tools/registry/greenhouse.ts:227`) (source-verified) |
-| Reachable | Pass | Alerts appear from 3 days before ready through expiry (source-verified) |
-| Executed | Pass | `transplantAlerts` filters batches by absolute day and emits ready/expired messages (source-verified) |
-| Effective | Partial | Severity is `low`/`high` only; no `requires`/`enablingTool`, and greenhouse status projects only `id`, `message`, `severity` (source-verified) |
-| Observable/recoverable | Partial | Expiry/missed window returns `TRANSPLANT_EXPIRED` with no enabling tool/discarded-batch recovery path (source-verified) |
-| Settled/durable | Pass | Batches persist in `extendedSystems.transplants.batches` (source-verified) |
-| Repeatable/economical | Pass | A missing window fails non-destructively: state is unchanged on `TRANSPLANT_EXPIRED` (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Alert source | `src/farmbench/engine/transplants.ts#transplantAlerts:261-287` (3-day lead, expired flag) | source-verified | pass |
+| Alert shape | Only `id`/`kind`/`message`/`severity` — no `requires` or `enablingTool` | source-verified | **F102-02** |
+| Rejection data | `raiseTransplants` `TRANSPLANT_REQUIRES_NURSERY`; `useTransplantBatch` `TRANSPLANT_NOT_READY`/`TRANSPLANT_EXPIRED` carry no next-step hint | source-verified | **F102-02** |
+| Greenhouse projection | `src/farmbench/tools/registry/greenhouse.ts:227` mirrors the same fields | source-verified | **F102-02** |
 
-## Trace
+## Complete trace
 
-`transplantAlerts` (`engine/transplants.ts:245`) returns objects with exactly `id`, `kind`, `message`, `severity` — unlike `apiaryAlerts` (`bees.ts:728`), which carries `requires` and `enablingTool`. `tools/registry/greenhouse.ts:227` projects those three fields only. `raiseTransplants` returns `TRANSPLANT_REQUIRES_NURSERY` with no `enablingTool` (e.g. `build_greenhouse`/`build_postharvest_line` for a nursery). `useTransplantBatch` returns `TRANSPLANT_NOT_READY`/`TRANSPLANT_EXPIRED` without a next-step hint. Finding **F102-02 (Medium)** and part of **F102-03 (Low)** are recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed / reachable / executed:** alerts derive from persisted batches and the clock; no caller input.
+- **Effective:** the agent is told a batch is ready/past window but not which tool to call next; `noticeEnablingTool` (`observe-alerts.ts:2318`) has no transplant code.
+- **Observable/recoverable:** messages disclose days remaining; rejections are non-destructive but do not name the enabling tool (`build_greenhouse`, `plant_transplants`).
+- **Settled/durable:** alerts are derived, not persisted; snapshots stay comparable.
+- **Repeatable/economical:** a missed window fails safely with unchanged state; recovery friction is F102-02.
+- **Finding links:** F102-02, F102-03.

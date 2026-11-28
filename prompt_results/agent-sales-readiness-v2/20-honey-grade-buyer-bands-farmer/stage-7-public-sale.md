@@ -1,19 +1,7 @@
 # Stage 7 — Public sale
 
-Check: Call the honey sale tool; confirm the engine-derived quote is used and caller prices rejected.
+Design intent: call the honey sale tool and confirm the engine-derived quote with caller prices rejected.
 
-## What works
+Current source: the dispatcher tool is `sell_product` (`tools/registry/markets.ts:654`); internal helper `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:356`). Caller grade/standing/price inputs are ignored and echoed in `ignoredArgs` (`:365-380`). `baseRevenueCents` is composed from catalog base price × certification/welfare/honey gate (`honeyGate?.priceMultiplier`, `:979`) × product quality (`:980`) × housing (`:981`), with grade multiplier applied at `:511` — no caller price enters.
 
-The public dispatcher tool is `sell_product` (`tools/registry/markets.ts:654-659`), routed through `withPersistedResidueResults` and `sellLivestockProduct` (`:758-777`). Price is catalog-based (`:975-982`); caller grade/standing/delivered-contract arguments are ignored (`registry-livestock-sales.ts:363-380`); cash/receivables post at `:1159-1201` and `recordSaleReputation` updates standing (`:1193-1212`).
-
-## What is broken or missing for an AI agent
-
-The returned `priceCentsPerUnit` is the catalog base (`:1218`), while `buyerStandingPremiumPct`, `honeyBuyerPriceMultiplier` and `honeyGradeMultiplier` are reported separately (`:1238-1246`) — the agent must combine them itself.
-
-## How to fix
-
-Add an `effectiveUnitPriceCents` field computed from `revenueCents / quantitySold`.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Residual F20-04 (Low): the result reports catalog `priceCentsPerUnit` (`:1218`) and separate multipliers (`:1238-1246`), not an effective unit price. Fix: add `effectiveUnitPriceCents`. [source-verified]

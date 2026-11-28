@@ -1,4 +1,4 @@
-# Stage 7 — Repair and parts — Row-crop tractor (300 hp) (`row_crop_tractor_300`)
+# Stage 7 — Repair and parts — Row-crop tractor (300 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,32 +6,10 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: downtime 2/4 + 0/5/2 − express − yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824, #repairPartsDelayDays:810` |
-| source-verified: express 1.5× quote | `engine/machinery.ts#repairQuoteCents:855, #REPAIR_EXPRESS_MULTIPLIER:807` |
-| source-verified: NAV gain − cash charge | `engine/machinery.ts#repairNetNavCents:912` |
-| source-verified: auction 3% + 15,000¢, ±10% noise, 4%/yr floor 0.4, relist 7,500¢ | `engine/machinery.ts#auctionSettlement:1711, #auctionRealisedGrossCents:1560, #AUCTION_RELIST_COST_CENTS` |
-| source-verified: lien release gate on sale/auction | `tools/registry/machinery.ts#sell_machine:1493, tools/registry/machinery-auction.ts:164` |
-| source-verified: yard skill/crew gate | `tools/registry/machinery-repair.ts#repairToolEntries:45` |
-| source-verified: shop parts/lead seam | `engine/shop.ts#SHOP_PARTS` |
+| source-verified: quote/NAV helpers | `engine/machinery.ts#repairQuoteCents:855`, `#repairNetNavCents:912` |
+| source-verified: 2/4 days, parts 0/5/2, −1 express/−1 yard, floor 1 | `engine/machinery.ts#repairDowntimeDays:824` |
+| source-verified: express 1.5×; yard half + parts lot + skill ≥0.5/4 h | `tools/registry/machinery-repair.ts#repairToolEntries` |
 
-## Full implementation trace
+## Trace
 
-**Public tool/action.** `repair_machine` (`machinery-repair.ts:45`), `schedule_maintenance`, optional shop job.
-
-**Schema/registration.** One repair entry; closed schema admits express/yard/vendor/parts flags and worker id.
-
-**Availability.** Cash, parts and worker skill gates are handler-side; `hasSpareParts` sets `partsStatus`.
-
-**Engine mutation.** `repairDowntimeDays` = 2/4 + 0/5/2 − 1 express − 1 yard, floored at 1; `repairQuoteCents` applies 1.5× for express; `repairNetNavCents` = value gain − cash charge; condition writes route through `withRecomputedResale`.
-
-**Scheduler/Night.** `completeReadyRepairs` (`machinery-system.ts`) restores readiness at `readyTick`; yard repair requires a spare-parts lot and skill ≥0.5 worker for 4 crew-hours.
-
-**Observation.** Repair quotes and downtime are returned in tool data and notices.
-
-**Ledger/NAV/invariants.** NAV debits the true cost once via the changed resale and cash posting.
-
-## Conclusion
-
-Quote, downtime, parts delay and NAV consequence are state-derived and live. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+`repair_machine` derives cash/NAV from the stable full-condition basis. `repairDowntimeDays` adds parts delay (0/5/2), subtracts 1 for express and 1 for yard, floors at 1; express 1.5×, yard half cash plus a spare-parts lot and 4 crew-hours of a skill ≥0.5 worker. NAV debits true cost once without compounding. Evidence class: **source-verified**; no dispatcher probe.

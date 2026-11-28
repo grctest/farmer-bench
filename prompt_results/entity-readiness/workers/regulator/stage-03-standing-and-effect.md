@@ -1,36 +1,37 @@
-# Stage 3: Standing and effect
+# Stage 3 — Standing and effect
 
 ## Claim under audit
 
-Verify regulator's persisted standing changes real buyer price/terms through `reputationPriceMultiplier`/`reputationTermsMultiplier`, not a caller label.
+Do `DEFAULT_REPUTATION_SCORE=50`, band/multipliers and `adjustReputation` change real price/terms from the regulator's persisted standing rather than a caller label?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `REGULATOR_COMPLIANCE_WEIGHT=0.25`; `regulatorComplianceFactor(state)` reads `getReputationScore(state, COUNTERPARTY.regulator)` and folds 25% of the price-multiplier deviation into every buyer's price and terms (`buyer-standing.ts:53-72,100-116`). | source-verified | Regulator standing is a live cross-buyer price/terms input. |
-| `getBuyerStanding` is the canonical resolver used by `sell_spot` and other outlets; `buyerStandingBlock` returns `BUYER_SUSPENDED` for a blacklisted buyer. | source-verified | Effect reaches every priced outlet via one authority. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `reputation.ts#reputationPriceMultiplier:106-109` | source-verified | 50→1.000, 0→0.950, 100→1.050 |
+| `reputation.ts#reputationTermsMultiplier:112-114` | source-verified | 50→1.000, 0→0.900, 100→1.100 |
+| `buyer-standing.ts#REGULATOR_COMPLIANCE_WEIGHT:60` | source-verified | `0.25` share of regulator price carried into buyer terms |
+| `buyer-standing.ts#regulatorComplianceFactor:63-72` | source-verified | `1 + (regPrice-1)*0.25`, rounded 4 dp; neutral = 1 |
+| `buyer-standing.ts#getBuyerStanding:100,112,115` | source-verified | factor multiplies both `priceMultiplier` and `termsMultiplier` |
+| Live consumers | source-verified | every priced sale outlet calls `getBuyerStanding` (e.g. `markets-tool-sell-spot.ts:365-368`) |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Price | no caller score argument | n/a | `getBuyerStanding` computes score/compliance factor from state | sale handlers consume the resolver each invocation | regulator score persists | echoed through buyer standing reads | price multiplier multiplies realized sale cents | `buyer-standing.ts#regulatorComplianceFactor`, `#getBuyerStanding` | source-verified |
-| Terms | same resolver | n/a | `termsMultiplier` also multiplied by `complianceFactor` (`:114-116`) | n/a | n/a | n/a | no separate regulator fee, but terms move | `buyer-standing.ts:114-116` | source-verified |
+| Effective | any priced sale | markets/direct/elevator tools | quote × compliance factor | sale-time | `state.reputation.regulator` | generic counterparty slice | realized cash/receivable changes | `buyer-standing.ts:63-72,100-116` | source-verified |
+
+At score 0: regulator price 0.950 → factor 0.9875 → a buyer's price multiplier is cut by ~1.25% (bounded); at 100: factor 1.0125. Callers cannot supply a score/band/multiplier; all derived from persisted state.
 
 ## Verdict
 
-**Fully functional (effect).** Regulator standing changes both price and terms across all priced outlets source-verified; the effect is deliberately attenuated to 25% of the reputation band. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for price/term effect — the stale "write-only" condition is **resolved**. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: severe violation lowers regulator score and lowers every buyer's priceMultiplier. Negative: at neutral 50 the factor is exactly 1.0 and golden prices are unchanged.
+Positive: after regulator standing drops, the same lot sells for less at a buyer outlet. Negative: a forged compliance factor argument changes the quote; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

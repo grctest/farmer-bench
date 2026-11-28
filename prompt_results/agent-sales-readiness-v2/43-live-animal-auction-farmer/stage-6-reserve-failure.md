@@ -1,29 +1,9 @@
-# Stage 6: Reserve failure
+# Stage 6 — Reserve failure
 
-Does a below-reserve auction leave the animal unsold and record a real loss in state or ledger?
+**Works (source-verified).** `auctionSale` detects a losing bid (`winning.priceCentsPerHead < reserve`) and returns `{sold:false, ..., settlement:null, reason:'RESERVE_NOT_MET'}` with all cash fields zero (`src/farmbench/engine/livestock-processing.ts:523-541`). The tool sees `!result.sold` at `src/farmbench/tools/livestock/registry-livestock-depth.ts:384`.
 
-## Design intent
+**Broken / missing (finding F-01, HIGH).** The unsold branch returns `{state, code:'AUCTION_UNSOLD', data:result}` (`:384-390`) — the **original state**, unchanged. There is no ledger entry for yardage/handling, no reputation change, no persisted `auction_unsold:<herdId>:<day>` marker and no herd movement. An agent running a below-reserve auction therefore records no real loss, exactly the seam the prompt flags. Unlike the sold branch (`:391-411+`), nothing mutates.
 
-lat.md/marketing-channels: reserve failure must record a real unsold loss, not just a notice.
+**Fix.** In the `!result.sold` branch: post a balanced loss entry debiting `losses` and crediting `cash` for the published yardage/handling cost (bounded by available cash), call `adjustReputation` for the failed outing with the buyer authority, append a movement/marker `auction_unsold:<herdId>:<day>`, and return the mutated state with a `lossCents` field in `data`. Keep the animal in the herd.
 
-## Source-verified evidence
-
-- `auctionSale` returns `sold: false`, `reason: 'RESERVE_NOT_MET'`, all monetary fields 0 and `settlement: null` (`livestock-processing.ts:523-541`).
-- The tool returns `{ state, code: 'AUCTION_UNSOLD', data: result }` with the **unchanged** state (`registry-livestock-depth.ts:384-390`): no ledger posting, no loss expense, no standing penalty and no persisted unsold marker.
-- The herd remains intact (correct for 'unsold'), but no cost of the failed auction is recorded anywhere in `src/`.
-
-## Verdict
-
-BROKEN for this lens — the animal stays unsold, but no real loss is recorded.
-
-## Finding (HIGH)
-
-A reserve-failed auction is a pure no-op on state and ledger; the advertised unsold loss does not exist.
-
-**Evidence:** registry-livestock-depth.ts:384-390; livestock-processing.ts:523-541
-
-**Fix:** On `!result.sold`, post a balanced `losses`/`cash` (or `accounts_payable`) entry for the published yardage/handling cost, dock seller standing via `adjustReputation`, and persist an `auction_unsold:<herdId>:<day>` marker so the attempt is observable.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/livestock.md`, `lat.md/finance.md`, `lat.md/scoring.md#NAV and outcomes`.

@@ -1,22 +1,14 @@
 # Step 1 — Inventory throws and codes
 
-Find raw throws, string-returned codes, and catch blocks that cast the caught value.
+The error vocabulary and throw conventions are present; the remaining escape is inline string extraction from caught values.
 
-## Source-verified taxonomy
+## Evidence
 
-`src/farmbench/core/errors.ts:18-58` — `ERROR_CODES` has 39 stable codes; `:64-104` `ERROR_MESSAGES` has one string per code; `:114-134` `FarmBenchError`; `:137-146` `FarmBenchValidationError` (fixed `VALIDATION_ERROR`); `:149-157` `ToolInputError`; `:159-170` `HarnessFault`/`MAX_HARNESS_FAULTS = 32`/`MAX_HARNESS_FAULT_MESSAGE_CHARS = 2048`; `:206-216` `HarnessError`.
+- **source-verified:** `src/farmbench/core/errors.ts:18-58` `ERROR_CODES` (39 codes), `FarmBenchError`, `FarmBenchValidationError`, `ToolInputError`, `HarnessError`; `:167` `MAX_HARNESS_FAULTS` = 32; `:178` `errorMessage`; `:183` `harnessFaultFrom`.
+- **source-verified:** `src/farmbench/tools/tool-codes.ts:31` `CANONICAL_TOOL_ERROR_CODES`, `:56` closed `ToolResultCode`, `:881` `requireToolResultCode`, `:941-942` `classifyToolError` via `errorMessage`.
+- **runtime-probed:** 36 sites still inline `error instanceof Error ? error.message : String(error)`; 40+ sites already call `errorMessage`. Priority leftovers: `src/farmbench/season/orchestration.ts:290,377,531`, `src/farmbench/providers/session.ts:284,401,442,452,639,695,713,848`.
+- **source-verified:** `ProviderError` and its seven-value code set remain separate from farm/tool codes (`src/farmbench/providers/types.ts`), by design (`lat.md/error-model.md:25-31`).
 
-## Runtime-probed inventory
+## Proposed work
 
-- `grep -rn "@ts-ignore\|@ts-expect-error" src tests scripts` → 1 intentional negative type test (`tests/unit/core/ids.test.ts:33`). No `as Error` casts were found in catch blocks by the scanned patterns; the dominant pattern is an inline ternary (next step).
-- `grep -rn "catch (error)" src --include=*.ts` → **143 catch blocks**.
-- `grep -rn "error instanceof Error ? error.message : String(error)" src --include=*.ts` → **33 sites** outside the definition at `errors.ts:179`.
-- Tool handler codes are registered: `src/farmbench/tools/tool-codes.ts:149-664` `TOOL_RESULT_CODES` is a generated literal tuple, and the boundary test re-extracts `code: '...'` literals from `src/farmbench/tools` (documented at `:12-17`). No unregistered code was observed in the sampled handlers; the dispatcher fails closed at `dispatcher.ts:1457-1470`.
-
-## Source-verified loose seam
-
-`src/farmbench/tools/registry-types.ts:35-41` — `ToolInvocationResult.code: string` (and optional `status?`). `lat.md/error-model.md:21` describes this as deliberate: engine helpers return `string`, and `requireToolResultCode` narrows at the dispatcher. `dispatcher.ts:631` performs that narrowing; `:1457` verifies registration before envelope construction.
-
-## Proposed changes
-
-F1 (inline extractors) and F2 (loose handler code seam) in [findings-and-fixes.md](findings-and-fixes.md).
+Normalize the 36 sites (E1); keep the provider/domain namespaces distinct.

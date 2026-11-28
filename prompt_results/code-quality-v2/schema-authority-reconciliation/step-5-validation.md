@@ -1,23 +1,14 @@
 # Step 5 — Validation
 
-Commands actually run:
+All commands read-only; outputs under `/tmp/opencode/evidence/`. Evidence: **[RT]**.
 
-| Command | Exit | Evidence |
-|---|---|---|
-| `bun run catalog` | 0 | catalog hash `e0adb84bb32dc1f57befb5b8f3fab48050a645abd7e6265e7db1f59852978a02` |
-| `bun test tests/unit/crossfixes-codes-schema.test.ts` | 0 | `4 pass, 0 fail` |
-| `bun run types` | 0 | `gate-types.log` |
-| `bun run check` | 1 | stops at `file-size` (unrelated audit-artifact misclassification + two one-line source growths) |
-| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tool-schema-parity.test.ts` | PASS — 4 pass / 0 fail, 987 expects (`test-tool-schema-parity.txt`) |
+| `bun test tests/unit/crossfixes-codes-schema.test.ts` | **FAIL — 3 pass / 1 fail**, `WINDOW_OVERLAP` (`test-crossfixes-codes-schema.txt`) |
+| `bun run catalog` | PASS — catalog hash `408500d47430f6…` (`catalog.txt`) |
+| `node_modules/.bin/lat check` | PASS — `All checks passed in 40.8s` (`lat-check.txt`) |
+| `bun run types` | PASS (`types.txt`) |
+| `bun run check` | Not completed: chain stops at `file-size` (four grown source files) |
 
-## What this proves
-
-- Valid catalog inputs still pass and the catalog hash is stable.
-- Published tool codes/types are mutually consistent (crossfixes suite green).
-- TypeScript contracts compile.
-
-## What this does NOT prove
-
-No argument-schema change was applied, so no "valid inputs still pass / malformed inputs still fail" comparison after a consolidation exists. C1/C3 must be validated with new argument-schema tests (unknown-key rejection, alias acceptance, persisted-state missing-field rejection) in the implementation pass. Full `bun test` was terminated by the 600 s harness timeout during `cli.test.ts`; no failure was observed before termination.
-
-No repository file was modified.
+No file was changed to force a gate green.

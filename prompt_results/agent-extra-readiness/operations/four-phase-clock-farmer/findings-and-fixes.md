@@ -1,83 +1,49 @@
 # Findings and fixes — Four-phase clock
 
-Lens: a crop year advances exactly 1460 ticks in canonical system order, with every phase commit surviving day advance and multi-day sleep.
+Lens: a crop year advances exactly 1460 ticks in canonical system order, with every phase commit surviving day advance and multi-day sleep. Re-verified against current `src/` this run; stale content replaced.
 
 ## Severity summary
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| FC-01 | Medium | `assertSameSystemSet` is opt-in, so a subset run can pass silently | Source-verified |
-| FC-02 | Medium | `PHASES_PER_DAY` is a mirrored constant, not derived from `PHASES` | Source-verified |
-| FC-03 | Low | Stale claim: multi-day sleep does not skip a phase commit | Source-verified (claim corrected) |
-| FC-04 | Low | No fixed-seed 365-day trace was captured in this environment | Scope note |
+| FC-01 | Medium | `assertSameSystemSet` is opt-in, so a subset run can pass silently | OPEN — source-verified + runtime-probed |
+| FC-02 | Low | `PHASES_PER_DAY` is a mirrored constant, not derived from `PHASES` | OPEN — source-verified (latent) |
+| FC-03 | Low | Stale premise: multi-day sleep skips a phase commit | RESOLVED — runtime-probed |
+| FC-04 | Low | No fixed-seed probe executed | RESOLVED — bun available this run |
+
+**Open findings: 2 (1 Medium, 1 Low). Two stale items resolved.**
 
 ## Detail
 
-### FC-01 — `assertSameSystemSet` is opt-in, so a subset run can pass silently (Medium; Source-verified)
+### FC-01 — `assertSameSystemSet` is opt-in (Medium; source-verified + runtime-probed)
 
-**Evidence:**
+- `src/farmbench/engine/tick.ts:87-89` calls `assertSameSystemSet` only when `expected !== undefined`; `validateSystemOrder:130-149` checks only the order of supplied systems.
+- **runtime-probed** — `runTick(state, [], {})` ran without throwing; `runTick(state, [], {}, ['clock'])` threw `missing [clock], extra []`.
+- **Impact** — a caller that omits `expected` can drop a physics system without error, breaking seed comparability; `lat.md/architecture.md#Rulesets and comparability` describes the check as unconditional.
+- **Fix** — make `expected` mandatory for production callers or default it to `standardSystemNames`.
 
-- `src/farmbench/engine/tick.ts:80-89` — `runTick` calls `assertSameSystemSet(systems, expected)` only when `expected !== undefined`.
-- `tick.ts:113-127` — `assertSameSystemSet` throws exact missing/extra names; `validateSystemOrder` (`tick.ts:130-149`) only checks order of systems actually supplied.
-- `lat.md/architecture.md#Rulesets and comparability` claims `runTick` throws on system-set divergence.
+### FC-02 — `PHASES_PER_DAY` mirrored, not derived (Low; source-verified)
 
-**Impact:**
+- `src/farmbench/core/calendar.ts:21,30` — `PHASES_PER_DAY = 4`, `TICKS_PER_CROP_YEAR = 365 * 4`; the authoritative `PHASES` list is in `src/farmbench/engine/clock.ts`.
+- **runtime-probed** — `TICKS_PER_CROP_YEAR === 1460` and `PHASES.length === 4`; current values agree but no assertion ties them.
+- **Fix** — assert `PHASES_PER_DAY === PHASES.length` at module load or derive from one authority.
 
-- A caller that omits `expected` can drop a physics system without any error, breaking seed comparability.
+### FC-03 — Stale premise resolved (Low; runtime-probed)
 
-**Fix:**
+- The prompt suspected "multi-day sleep may skip a phase commit." `src/farmbench/runner/phase-advance.ts#advanceSleepDays` steps per phase; `parseSleepRequest` admits `wake_in_days` in (1,30].
+- **runtime-probed** — seed-1 `end_phase {wake_in_days:2}` advanced day 1/tick 0 → day 3/tick 8 (eight phase steps), `simulatedDays:2`, `reflectionsSkipped:2`, wake reason `completed`.
+- **Resolution** — no code defect; keep a regression assertion of one commit per phase.
 
-- Make `expected` mandatory for all production callers or derive the expected set from `standardSystemNames` when omitted.
+### FC-04 — Scope note resolved (Low)
 
-### FC-02 — `PHASES_PER_DAY` is a mirrored constant, not derived from `PHASES` (Medium; Source-verified)
+- `bun` is available at `/workspace/.bun/bin/bun` v1.4.5; fixed-seed smoke and dispatcher traces were captured. A full 1460-tick season artifact was not captured, so end-to-end count evidence remains constant + short traces.
 
-**Evidence:**
+## Now-fixed items (previous claims that no longer hold)
 
-- `src/farmbench/core/calendar.ts:12-30` — `TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY` with `PHASES_PER_DAY = 4`.
-- `src/farmbench/engine/clock.ts:4, 60-65, 100-131` — the authoritative four-phase list and `advancePhase` live in a different module.
-- Runtime-probe: `TICKS_PER_CROP_YEAR === 1460`.
-
-**Impact:**
-
-- Changing the phase list in `clock.ts` would not change the tick base, so golden horizons could silently desync.
-
-**Fix:**
-
-- Derive or assert `PHASES_PER_DAY === PHASES.length` at module load, keeping the layer boundary by a published invariant check.
-
-### FC-03 — Stale claim: multi-day sleep does not skip a phase commit (Low; Source-verified (claim corrected))
-
-**Evidence:**
-
-- Prompt section 4 suspected "multi-day sleep may skip a phase commit".
-- `src/farmbench/runner/phase-advance.ts:275-348` — `advanceSleepDays` calls `advanceInteractivePhase` per phase; guard `wakeInDays * MAX_END_DAY_TRANSITIONS`.
-- `phase-advance.ts:210-253` — `advanceInteractivePhase` calls `advanceSessionPhase`; `phase-advance.ts:98-159` — `advanceSessionPhase` calls `endPhase` then `commitSessionPhase`.
-
-**Impact:**
-
-- Every slept phase still settles and commits; reflection windows are suppressed and counted, not skipped as settlement.
-
-**Fix:**
-
-- Correct the audit premise and add a regression test asserting one commit per phase across a 3-day sleep.
-
-### FC-04 — No fixed-seed 365-day trace was captured in this environment (Low; Scope note)
-
-**Evidence:**
-
-- `bun` is not on PATH; `farmbench run --seed 1` was not executed.
-- `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears` requests `years * 1460` steps (documented in `lat.md/runner-internals.md#Scripted dispatch`).
-
-**Impact:**
-
-- Tick/phase trace claims are source-verified, not runtime-probed.
-
-**Fix:**
-
-- Capture a `--seed 1` trace in a bun-enabled environment and reconcile tick counts at each phase boundary.
+- " Multi-day sleep may skip a phase commit " — **resolved**: fixed-seed probe shows all intervening phases stepped.
+- " No runtime probe possible (bun unavailable) " — **resolved**: bun v1.4.5 used for all runtime evidence this run.
 
 ## Verification method
 
-- **Source-verified**: direct reads of the cited `src/` symbols and their live-caller chains; line numbers refer to the current checkout.
-- **Runtime-probed**: Node 26 native TypeScript stripping (`node --input-type=module`, with a `bun:sqlite` loader shim where the import graph required it). No live model provider was invoked; no fixed-seed `farmbench` dispatcher run was performed because `bun` is not on PATH in this environment.
-- Probes used deterministic in-process inputs only; the seed is not a factor in these pure-function probes.
+- **source-verified** — direct reads of cited symbols and live-caller chains in the current checkout.
+- **runtime-probed** — bun v1.4.5, `seed=1`, `createRun → createSession → invokeTool`, pure-function probes; no live model provider invoked.

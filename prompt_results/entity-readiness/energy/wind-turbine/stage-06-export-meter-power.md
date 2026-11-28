@@ -1,28 +1,48 @@
-# Stage 6 — Export meter and power (wind)
+# Stage 6 — Export meter and power
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify quote/settle agreement and lien gate.
 
-Export share and power tools post state meter truth.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `sell_power_export` (alias `settle_power_export`) |
+| Registration + availability predicate | diversification.ts:245-359 |
+| Handler | power-system.ts#creditPowerExportMeter:369 / #powerExportQuoteCents:441 / #settlePowerExport:464 |
+| Engine mutation | Export meter and payable/receivable post once |
+| Scheduler / Night caller | Market tool invocation |
+| Persisted state + invariants | Meter balance; settlement stamp |
+| Observation / alert | Quote in result; enabling tools |
+| Ledger / NAV settlement | postLedgerEntry once |
+| Exact source symbols | power-system.ts:369,441,464; diversification.ts:254-300; diversified-enterprises.ts:280,816 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Export | source-verified | diversified-enterprises.ts:816,882; power-system.ts#settlePowerExport:464; tools/registry/diversification.ts:245-355 | sell_power_export | 0.5 share, caller args ignored, lien gate |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Export share 0.5 | diversified-enterprises.ts:280,816 | source-verified | PASS |
+| 2 | Caller args ignored | diversification.ts:254-258,282 | source-verified | PASS |
+| 3 | Lien block | diversification.ts:259-270 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No runtime export probe.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 6 verdict: export sale is caller-proof.

@@ -2,32 +2,30 @@
 
 ## Verdict
 
-**Partially guarded.** Out-of-band terms are echoed in the engine result's `data.ignoredArgs` and reach the agent through the tool handler, but `src/farmbench/runner/dispatcher.ts#invokeTool` has no special handling for them — the prompt's attribution is drifted.
+**Guarded.** Out-of-band floor/basis values are surfaced in `ignoredArgs` with the engine-derived term applied.
 
 ## Design intent (lat.md)
 
-- `lat.md/tool-domains.md#Argument normalization` (`:53-59`) says arguments are normalized at the invoke boundary (`TOOL_ARG_ALIASES`, `normalizeToolArgKeys`) and `invokeToolCore` applies it before `tool.invoke`.
-- `lat.md/marketing-channels.md#Forward contracts and collections` (`:31-33`) says `signForwardContract` "clamps caller floors and basis spreads … and reports ignored arguments".
-- The prompt §3.2 expects out-of-band values to "appear in `ignoredArgs` with the engine-derived term applied".
+`lat.md/tool-domains.md#Argument normalization` documents which caller arguments are ignored rather than applied; prompt §3.2 requires them to appear in `ignoredArgs`.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/marketing-contracts.ts:535` — `const ignoredArgs: string[] = []`; `:551` (invalid floor rejection data), `:564-566` (clamped floor → pushes `'floorPriceCentsPerUnit'`, `'floor'`), `:571-573` (clamped basis → pushes `'basisCentsPerUnit'`, `'basis'`); `:682` attaches `ignoredArgs` to the success `data` only when non-empty.
-- `src/farmbench/tools/registry/markets.ts:454-488` — the `sign_forward_contract` handler returns `signForwardContract(...)` unchanged, so `data.ignoredArgs` is present in the tool envelope.
-- `src/farmbench/runner/dispatcher.ts:832-852` (`invokeTool`) handles idempotency, round limits and phase closure; repository-wide search finds **no** `ignoredArgs` token anywhere in `dispatcher.ts`. There is no dispatcher-level aggregation, deduplication or telemetry for ignored arguments — they are simply per-handler `data`.
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore:915` applies `normalizeToolArgKeys` before the handler, which is a different concern from reporting ignored values.
+- **source-verified** `marketing-contracts.ts:535,551,565-573,682` — `signForwardContract` builds `data.ignoredArgs` for floor aliases (`floorPriceCentsPerUnit`, `floor`) and basis aliases (`basisCentsPerUnit`, `basis`); `:682` returns it in the result.
+- **source-verified** `tools/registry/markets.ts:454-488` returns that `data` unchanged through the public tool.
+- **source-verified (corrected citation)** `runner/dispatcher.ts` has **no** `ignoredArgs` handling (repository grep found no token) — the prompt's citation of `dispatcher.ts#invokeTool` as the reporter is inaccurate; the engine helper is the authority and the tool handler is the pass-through.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** signing a `min_price` contract with a 10× floor yields `data.ignoredArgs = ['floorPriceCentsPerUnit','floor']` and a floor at `offer + 10%`; a basis of 999 yields `['basisCentsPerUnit','basis']` and ±50c/bu. Values within band produce no `ignoredArgs` array.
-- **Rejection codes:** none triggered by the clamp itself; `VALIDATION_ERROR` only for a malformed floor/basis before clamping.
-- **Score effect:** none — `ignoredArgs` is transparent reporting, not a state or scoring change.
+- **source-verified:** a forged floor/basis call succeeds with clamped terms and a result payload listing the ignored aliases; the agent can see exactly which arguments were discarded.
+- **Rejection codes:** none — ignoring is the designed normalization outcome.
+- **Score effect:** no effect from the ignored values; settlement uses the clamped stored price.
 
 ## Gap
 
-Documentation/symbol drift: the prompt cites `dispatcher.ts#invokeTool` as the recorder of `ignoredArgs`; in reality the engine handler builds the list and the dispatcher passes it through. Severity Low/Design, not a functional bypass.
+No functional gap; only a citation correction (dispatcher does not build `ignoredArgs`).
 
 ## Fix direction (prose only)
 
-1. Correct the prompt/`lat.md` citation to name `marketing-contracts.ts#signForwardContract` as the authority for `ignoredArgs`.
-2. If dispatcher-level visibility is desired, aggregate `data.ignoredArgs` into the tool envelope metadata (or `sessionOperatorTelemetry`) without altering the handler result, so forgery attempts are observable across calls.
+Correct the prompt/`lat.md` citation to `marketing-contracts.ts#signForwardContract` (and the tool pass-through at `tools/registry/markets.ts`), and optionally aggregate ignored arguments into dispatcher envelope metadata for cross-call visibility. No engine change required.
+
+**Evidence: source-verified.**

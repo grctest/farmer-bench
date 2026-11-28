@@ -6,23 +6,25 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: no power-export conversion site | `engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES` |
-| source-verified: export/buy tariffs | `engine/power-system.ts#POWER_EXPORT_CENTS_PER_KWH:48, #POWER_BUY_CENTS_PER_KWH:51` |
-| source-verified: export share/floor | `engine/diversified-enterprises.ts#ENERGY_GRID_EXPORT_SHARE:280, #ENERGY_CONTRACTED_FLOOR_SHARE:105` |
-| source-verified: status exposure | `tools/registry/diversification.ts#get_enterprise_status:488` |
+| source-verified: `POWER_EXPORT_CENTS_PER_KWH=8`, `POWER_BUY_CENTS_PER_KWH=8` | `engine/power-system.ts:48,51` |
+| source-verified: `ENERGY_GRID_EXPORT_SHARE=0.5`; technologies only solar/wind | `engine/diversified-enterprises.ts:280,77` |
+| source-verified: `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport` exported | `engine/power-system.ts:369,441,464` |
+| source-verified: status tools expose metered balance from state | `tools/registry/operations.ts:1027`; `diversification.ts:558-562` |
 
 ## Full implementation trace
 
-**Public tools.** `settle_energy_contracts`, `sell_power_export`, `settle_power_export`, `get_enterprise_status`, `get_power_status`.
+**Public tool/action.** `get_power_status` (`tools/registry/operations.ts:996`) and `get_enterprise_status.energySiteStatus` (`tools/registry/diversification.ts:540-563`) are the read surfaces; there is no `power export` field-conversion tool and no purchasable meter asset. `ENERGY_TECHNOLOGIES = ['solar','wind']`.
 
-**Identity.** `ENERGY_TECHNOLOGIES` is only `["solar","wind"]`; the meter is state (`extendedSystems.power.exportMeterKwh`), not a purchasable asset or a converted field.
+**Schema/registration/exposure.** One entry per tool name in `TOOL_REGISTRY`, provider-visible; no placeholder. The meter is a field on `extendedSystems.power` (`exportMeterKwh`, credit/total, sequence, last export year/day).
 
-**Registration.** Each export tool has one entry; the alias pair is documented in data and manifest (F-PE-03).
+**Availability/reachability.** Status is phase `*`; settlement is phase `M/A/E` and requires a positive metered balance.
 
-**State/observation.** `get_power_status` returns raw power including meter/credit/sequence; `get_enterprise_status.energySiteStatus` publishes `gridExportShare` 0.5 and `contractedFloorShare` 0.4.
+**Handler → engine → scheduler/Night.** `settleEnergyContracts` computes `exportKwh = round(kwhGenerated × 0.5)` and calls `creditPowerExportMeter` (`diversified-enterprises.ts:795-883`); Night power handling runs through `advancePowerNight`.
+
+**Persisted state/invariants.** Meter kWh, credit sequences and year/day stamps persist; integer kWh and cents.
+
+**Observation/ledger/NAV.** Balance disclosed by status and observation; cash posted by settlement. The power-continuity NAV factor is neutral with no exporter credit.
 
 ## Conclusion
 
-Metering authority is state-derived and no field-conversion claim survives source verification. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Identity is a state-owned meter fed by solar/wind settlement, not a purchasable asset. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

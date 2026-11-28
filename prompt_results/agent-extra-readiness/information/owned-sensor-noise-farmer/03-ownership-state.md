@@ -1,12 +1,10 @@
 # Stage 3 — Ownership state
 
-**Question:** does the purchase mark the sensor as owned and persist it for later ticks?
+Purchase marks ownership in both `info.sensors` and `state.sensors`, but they have divergent expiry semantics. **Works with divergence — finding F1.** [source-verified]
 
-**Source-verified — yes, with a deliberate dual write.** `buy_sensor` (`info-economy.ts:336-362`) creates each record with `createInstalledSensor` (which uses `addInfoDays` to set expiry from the catalog `lifetimeDays`) and writes it into two places:
+- `buy_sensor` appends `InstalledSensor` records to `infoNetwork.sensors` and `SensorState` records to top-level `state.sensors` via `toSensorState` (`src/farmbench/tools/registry/info-economy.ts:336-362`).
+- `toSensorState` maps catalog kind/field/coverage, sets `accuracy = 1 - noiseMultiplier`, `drift = 0`, `active: true`, and copies `installedYearIndex/installedDay` (`src/farmbench/tools/registry/info-records.ts:28-50`).
+- `info.sensors` expires via `activeSensors` + `infoNotExpired` (`info-sensors.ts:144-158`); `state.sensors` has no expiry field and no Night pass flips `active=false` (grep across engine/tools finds no such writer), so NAV and irrigation keep counting a device whose info-side record has lapsed. [source-verified]
+- All shipped lifetimes are 1,460–3,650 days, so the divergence is only visible in multi-year runs. [committed-artifact]
 
-1. `info.sensors` — the `InstalledSensor[]` info-economy seam, read by `activeSensors`, `sensorNoiseMultiplier`, `weatherSensorMultiplier`, `marketSensorMultiplier` and `informationNetworkSnapshot`;
-2. `state.sensors` — the `SensorState[]` sensing seam, via `toSensorState` (`src/farmbench/tools/registry/info-records.ts:28-51`), which maps catalog kinds into `SensorState['kind']` and sets `accuracy = clampUnit(1 − noiseMultiplier)`, `active: true` and `drift: 0`.
-
-Both are part of the returned `FarmState`, so the installed sensor survives subsequent tool calls and Night ticks. `activeSensors` re-checks expiry through `info-state.ts#infoNotExpired`, so a lifetime-expired sensor stops contributing.
-
-**Verdict:** functional. The dual representation is the bridge that makes scouting fidelity and `sensorIrrigationAdvice` agree (stage 5). No finding.
+Verdict: ownership persists for later ticks as promised; long-horizon divergence is the gap.

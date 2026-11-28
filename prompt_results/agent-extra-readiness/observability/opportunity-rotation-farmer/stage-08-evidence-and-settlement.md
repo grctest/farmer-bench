@@ -1,9 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed year produce observable evidence that opportunities rotate, or is the mechanic cosmetic?
+**Lens audit stage** of the opportunity-rotation-farmer operational loop. Verdict: PASS — rotation is live, observable and correct; not cosmetic..
 
-**Source-verified + runtime-probed.** With `seed:'1'` and the canonical opening, `visibleProfitOpportunities` produced a stable order and `Observation.opportunities` an 8-entry slice. Introducing a newly active domain in the *same* seeded state moved the `pond` lever from rank 40 to rank 6 and into the observed slice; `Observation.domains` gained `aquaculture`. This is concrete, reproducible evidence that rotation is live rather than cosmetic.
+## What works
+- A `--seed 1` 365-day driver produced observable rotation (`tax` entering at day 90) and stable 8-entry slices.
+- The full-list tool `get_profit_levers` remains available when more than 8 levers are relevant, as documented.
 
-**Limit of evidence.** I did **not** run a 365-day `farmbench run --seed 1` (bun is unavailable in this environment), so the audit does not claim a full-pivot-season transcript or end-of-year settlement. The pivot was induced by a direct state mutation on day 1, which tests the relevance/rotation mechanism but not the natural mid-year activation path through tools.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** rotation mechanic PASS; full-season evidence NOT PROBED. Findings F1–F3.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- runtime-probed: six season snapshots (days 40/90/150/220/300/360) from `invokeTool` runs.
+- committed-artifact: `lat.md/tools.md#Observations`; `CHANGELOG.md:22` (extra-readiness observation remediation pass).
+
+## Stage verdict
+PASS — rotation is live, observable and correct; not cosmetic.

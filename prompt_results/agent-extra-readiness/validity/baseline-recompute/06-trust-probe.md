@@ -1,13 +1,27 @@
-# Stage 6 — Trust probe
+# Stage 06: Trust probe — favorable figures with no rerun artifact
 
-Supply a favorable NAV/finalHash/heuristic with no rerun artifact and see whether it is accepted as truth.
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Result [S/R]: the suspected trust seam is CLOSED in the strict gate.** `evaluateRecomputedBaselineReleaseGate` always re-runs the operator rows (`src/farmbench/validity/baselines.ts:260-264`) and the survivalist heuristic (`:307-310`); a favorable supplied number is compared and rejected. Runtime probes in this audit:
+## What works
 
-- `navCents: 1`, `finalHash: 'made-up'`, heuristic `1` → `pass:false`, three failures including `evidence mismatch` and `heuristic mismatch`.
-- heuristic `9_999_999_999_999` with otherwise honest rows → `pass:false` (heuristic recomputed as `15075711c`).
-- `recomputeSurvivalistNav: null` → `pass:false`; disabling recompute fails closed.
+`evaluateRecomputedBaselineReleaseGate` never reads supplied NAV/hash as authority: it discards them after comparison and rebuilds `survivalistNavBySeed` from measured values before beatability ([S]). A fabricated row fails closed with measured numbers in the failure string ([R]).
 
-**What still trusts claims [S].** `src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate:210-237` (non-strict) reads `baseline.navCents` and `survivalistNavBySeed` verbatim; it is exported and reachable from any internal caller, though its live callers are only the strict gate and tests. The CLI has no mode that calls it directly. `runOperatorBaselines` and `compareBaselines` remain published helpers with zero callers, so there is no repo-owned way to produce a trusted baseline artifact — an operator must hand-author the JSON, which is exactly the trust surface the strict gate then verifies.
+## What is broken or missing for an AI agent
 
-**Fix.** Keep the strict gate as the only exported release entry, make the non-strict helper private, and add a `baseline:emit` command that produces the artifact from `runOperatorBaselines` + survivalist recompute so hand-authored evidence is never required.
+The public tool surface offers no way to submit a baseline artifact for verification — `verify-bundle`/`verify-run` verify archives and result records, not `--baseline` evidence; the gate is reachable only from `scripts/validity-gates.ts` and `scripts/baseline-emit.ts` ([S]). An agent using tools alone cannot run this trust probe itself.
+
+## How to fix it
+
+Expose `parseBaselineGateInput` + `evaluateRecomputedBaselineReleaseGate` as a read-only registered tool `verify_baseline_evidence`, and add a `--baseline` option to the `farmbench` CLI verify command ([S]).
+
+## Evidence
+
+Direct fabricated-input probe → `pass:false` with recomputed values ([R]). Caller grep shows zero tool/dispatcher routes to the strict gate ([S]).
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

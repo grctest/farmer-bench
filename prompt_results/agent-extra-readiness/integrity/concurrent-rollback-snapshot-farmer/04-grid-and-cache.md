@@ -1,18 +1,17 @@
 # Stage 4 — Grid and cache
 
-The grid must be deep-copied rather than aliased, and the rollup cache cleared, so restored rasters cannot be referenced by a stale aggregate.
+The grid must be deep-copied, not aliased, and the rollup cache cleared on restore.
 
 ## Intent (docs)
 
-`lat.md/engine-support.md#Zone commits and spatial health` says zone commits bump the memo cache while `applyGridTickToState` advances the grid; `lat.md/runner-internals.md#Session snapshots and perturbation` requires a deep-cloned grid store and cleared roll-up cache.
+`lat.md/engine-support.md#Zone commits and spatial health`: grid and rollup-cache restore obligations; `lat.md/runner-internals.md#...`: deep-cloned grid store.
 
-## Source-verified chain
+## Source-verified
 
-- `snapshotSessionMutable` calls `cloneGridStore(session.gridWorld.store)` (`session-snapshot.ts:90`). `cloneGridStore` (`:55-63`) iterates every entry and calls `cloneGridEntry` (`:38-52`).
-- `cloneGridEntry` creates a new `DirtyChunks(entry.dirty.chunks)` and calls `dirty.restore(entry.dirty.snapshot())` (`:39-40`). `DirtyChunks` allocates its own `Uint8Array` in the constructor (`engine/spatial/grid.ts:215-221`) and `snapshot()` returns `this.bits.slice()` (`:269-271`), so the clone cannot share dirty bits with the live entry.
-- The raster `field` is `structuredClone`d and the `thermalUnweighted`/`thermalCount` arrays are `.slice()`d (`:43-46`); `zoneIndexCache` is either omitted or `structuredClone`d (`:48-50`). **No aliasing of any mutable grid field remains.**
-- Restore clears the live store and writes the snapshot entries back (`session-snapshot.ts:141-144`), then clears `session.gridWorld.rollupCache.entries` (`:145-147`) so an aggregate computed from a rolled-back raster is recomputed. `session.snapshotCache = null` (`:150`) forces the next `snapshotCached` call (`dispatcher.ts:587-612`) to recompute hash/NAV from the restored run state.
+- `src/farmbench/runner/session-snapshot.ts#cloneGridEntry:38-52` creates a fresh `DirtyChunks`, `structuredClone`s the field SoA record, slices the thermal arrays and clones `zoneIndexCache`. `#cloneGridStore:55-63` applies it to every entry. **[source-verified]**
+- `restoreSessionMutable:141-147` clears the live store and re-inserts the cloned entries, then clears `gridWorld.rollupCache.entries` so a rollup computed before the failed batch cannot reference rolled-back rasters. **[source-verified]**
+- Durable grid rows are reverted by `run-store.ts#truncateRunAfterImpl:1049` (`DELETE FROM grid_snapshot WHERE run_id = ? AND snapshot_id > ?`). **[source-verified]**
 
 ## Verdict
 
-**Functional.** This stage holds honestly in source. The cross-session weakness is not the raster clone but the durable `truncateRunAfter` scope (F1): grid snapshots are deleted by global `snapshot_id > checkpoint` for the whole run, not per session.
+**In-memory copy is correct; the durable rollback is not session-scoped** (F1). Two sessions on one run share the same `run_id` watermark, so one session's restore can delete the other's committed `grid_snapshot` rows.

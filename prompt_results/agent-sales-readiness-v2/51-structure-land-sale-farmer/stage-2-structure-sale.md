@@ -1,14 +1,7 @@
 # Stage 2 — Structure sale
 
-**Question.** Is there a dedicated structure sale tool — and does it settle? **Verdict: YES (premise stale).**
+The stale "no dedicated structure sale tool" finding is fixed: `sell_structure` is live, settled and engine-quoted.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `structuresToolEntries` (`tools/registry/structures.ts:131-464`) registers `sell_structure` at order 46.6 in the `machinery` domain; it is spread into `TOOL_REGISTRY` at `tools/registry.ts:95,134`. The handler checks occupancy (`structureInUse`, `:49-117,162-173`), liens (`:174-188`), ignores caller price/transport keys (`:189-192`), quotes `structureResaleValueAtCondition` (`:120-127`), nets `auctionSettlement` (`:193-198`), posts cash/structures/gain/loss (`:205-229+`) and removes the structure. Seed-1 probe: selling `grain_bin_hopper` yielded cash +761,000c, gross 800,000c, book 800,000c, loss 39,000c, `ignoredArgs:['priceCents','transportCents']`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `sell_structure` is declared at `src/farmbench/tools/registry/structures.ts:135-140` (machinery domain, phase M/A/E, order 46.6) and exported in `structuresToolEntries` (`:131`), spread into the registry at `registry.ts:134`.
-- `[SV]` Quote: `structureSaleGrossCents` (`:120-127`) calls `structureResaleValueAtCondition` (`src/farmbench/engine/machinery.ts:420-425`), the same basis NAV uses; `auctionSettlement` nets commission/transport (`:194-198`).
-- `[SV]` Guards: in-use structures (`structures.ts:162-173`), liens (`:174-188`) and caller price/transport marks ignored into `ignoredArgs` (`:189-192`). Gain/loss and machine-like removal follow at `:199-240+`.
-- `[SV]` No caller price is accepted; fallback schema lists price keys only to echo them as ignored (`src/farmbench/tools/input-schema-fallbacks.json`, `sell_structure`).
-
-No functional gap; only the observation hint from stage 1.
+**Fix.** None for functionality; add an observation hint so agents discover the tool (stage 1).

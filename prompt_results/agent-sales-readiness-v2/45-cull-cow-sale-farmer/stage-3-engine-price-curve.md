@@ -1,14 +1,9 @@
 # Stage 3 — Engine price curve
 
-**Question.** Do `defaultCullPriceCentsPerHead` and `cullPriceCurve` drive the settled quote? **Verdict: WORKS in `sellLivestock`; DIVERGES in `cull_livestock`.**
+`defaultCullPriceCentsPerHead` and `cullPriceCurve` are authoritative in `sellLivestock`. The second cull outlet still prices off the flat listed value.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV]`.** `defaultCullPriceCentsPerHead` (`engine/livestock-breeding.ts:140`) converts species weight × price/kg × condition into a listed value. `cullPriceCurve` (`engine/livestock-ration.ts:1228-1264`) applies a class multiplier (`prime 1`, `aged_sow .4`, `open_cow .72`, `lame_ewe .55`, `spent_hen .25`) and a lateness slide up to 50%. `sellLivestock` calls both at `:2175` and `:2211`, with a catalog spent-hen floor (`:2218-2223`), so the realized `priceCentsPerHead` is engine-derived. Commission is also engine-owned via `auctionFeeSchedule` and settled buyer standing (`:2237-2245`).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Broken `[SV][RP]`.** `cull_livestock` (`tools/registry/animal-care.ts:855-1007`) calls only `defaultCullPriceCentsPerHead` at `:929`; it never calls `cullQuoteForHerd` or `cullPriceCurve`, uses fixed standard transport (`:908-913`), no commission and no `recordSaleReputation`. Seed-1 probe: selling 5 head from `H-001` through `sellLivestock` with `transport:'poor', transportHours:30` posted 335 cents net; the same 5 head through `cull_livestock` posted 582 cents. Both outlets share the gate but not the curve or standing, so an agent can pick the better-paying outlet without changing herd condition.
 
-- `[SV]` `defaultCullPriceCentsPerHead` (`livestock-breeding.ts:140-158`) uses weight/price/condition defaults; `cullPriceCurve` (`livestock-ration.ts:1228-1263`) applies class multiplier x lateness slide (`:1245-1254`).
-- `[SV]` Live callers: `registry-livestock.ts:2038,2048,2175,2211`; `src/farmbench/tools/registry/quotes.ts:530`; `src/farmbench/tools/registry/animal-care.ts:929`. No dead export.
-- `[SV]` In `sellLivestock` the engine quote is authoritative (`:2211-2223`); caller `priceCentsPerHead`/`priceCentsPerKg` are only echoed in `ignoredArgs` (`:2161-2174`).
-- `[SV]` `cull_livestock` (`animal-care.ts:929-947`) uses the default price only — no class curve and no reputation — while reporting a `cullClass` advisory (`:862`).
-
-**Finding (HIGH).** Two live outlets price the same animal differently. **Fix:** route `cull_livestock` through `cullQuoteForHerd` and the shared settlement helper, or retire one outlet.
+**Fix.** Route `cull_livestock` through `cullQuoteForHerd(state, herd, context)` and the shared `auctionSettlement`/`recordSaleReputation` path, or retire `cull_livestock` and advertise `manage_livestock action:sell` from the cull observation slice.

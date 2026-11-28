@@ -1,40 +1,56 @@
-# Sprayer-hygiene farmer — agent readiness v6 (current-source re-audit)
+# Sprayer-hygiene farmer — agent readiness v6
 
-**Overall verdict: Partially functional** — technical support partial; persona economics **not verifiable** from source.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads. The engine `sprayer-hygiene.ts` is byte-stable at its prior line numbers; the work-order and fallback callers were re-checked in their current owners.
 
-## Run context recorded for all evidence
+## Overall verdict: Partially functional
 
-No dispatcher run, `bun test`, check chain, CLI call, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was used because no probe was run; the audited horizon is the nominal 365-day `standard` season described in `lat.md/season-workflows.md`/`README.md`. Every material claim below is **source-verified** against the current tree, **committed-artifact** where it quotes the published reference, or **historical** where it mentions a prior audit. Nothing is **runtime-probed**.
+Technical support: registration, priced cleanout, rinsate, label/resistance gates and compliance Night enforcement are source-supported. Five defects remain: two High (invented-apiary notice coverage; free/unlinked stored pesticide), two Medium (per-machine contamination never written or consumed; unvalidated sprayer registration) and one Low (dead residue-preview helper).
 
-## Technical support (source-verified)
+Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed; no runtime probe was run.
 
-`manage_sprayer` is a single `field_work` entry at phase `M/A/E` (`tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`, order 93.1). Its register/clean/rinsate/notify/inventory/status actions reach real engine functions (`engine/sprayer-hygiene.ts#registerSprayer|cleanSprayer|disposeRinsate|notifyPollinators|inventoryPesticide`) with record caps, unique ids, cash gating and balanced ledger postings via `pay()` (line 148). The advertised *production* effects are live: `changeoverReason` gates `createSprayWorkOrder` (`tools/registry-work-orders.ts:1471`), `recordSprayResidue` and `recordContamination` are called at spray completion (`engine/crop-operations.ts:984-997`), `sprayEfficacyMultiplier` feeds coverage efficacy (line 712), and `pollinatorNoticeActive` both gates bee outcomes (`engine/bees.ts:992,1493`) and applies a 0.9 efficacy debit on unnotified bloom sprays (`crop-operations.ts:717-720`). Label checks, complaint standing and Night inspection have live callers. Support is partial because of the identity and expiry-authority gaps below.
+## Persona parameters and evidence policy
 
-## Economic viability (not verifiable from source)
+- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
+- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
-Not verifiable from source. No fixed-seed 365-day persona run was executed. The published reference in `docs/reference/scripted-year-baseline.json` is a **committed-artifact** for the scripted driver, not this persona; seed 1 profitability or generic reference profitability does not establish persona profit.
+## Scope
+
+Chemical-handling steward: register sprayers, clean changeovers, dispose rinsate legally, notify pollinators, keep applications inside label. No pest-threshold strategy, grain trade or livestock audit.
 
 ## Severity counts
 
-Critical 0 · High 2 · Medium 3 · Low 2
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 2 |
+| Medium | 2 |
+| Low | 1 |
+| Economic (not verifiable) | 1 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Registration and loads | [stage-2-registration-and-loads.md](stage-2-registration-and-loads.md) | Partially functional |
-| 3 | Changeover | [stage-3-changeover.md](stage-3-changeover.md) | Partially functional |
-| 4 | Rinsate | [stage-4-rinsate.md](stage-4-rinsate.md) | Fully functional (technical) |
-| 5 | Pollinators and storage | [stage-5-pollinators-and-storage.md](stage-5-pollinators-and-storage.md) | Partially functional |
-| 6 | Label gates | [stage-6-label-gates.md](stage-6-label-gates.md) | Partially functional |
-| 7 | Standing | [stage-7-standing.md](stage-7-standing.md) | Partially functional |
-| 8 | Profit | [stage-8-profit.md](stage-8-profit.md) | Not verifiable |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Registration and loads | Partially functional | [stage-2-registration-and-loads.md](stage-2-registration-and-loads.md) |
+| 3 | Changeover | Partially functional | [stage-3-changeover.md](stage-3-changeover.md) |
+| 4 | Rinsate | Fully functional by source | [stage-4-rinsate.md](stage-4-rinsate.md) |
+| 5 | Pollinators and storage | Partially functional | [stage-5-pollinators-and-storage.md](stage-5-pollinators-and-storage.md) |
+| 6 | Label gates | Fully functional by source | [stage-6-label-gates.md](stage-6-label-gates.md) |
+| 7 | Standing | Fully functional by source | [stage-7-standing.md](stage-7-standing.md) |
+| 8 | Profit | Not verifiable | [stage-8-profit.md](stage-8-profit.md) |
 
 ## Top open issues
 
-- **H-36-1:** `notifyPollinators` never validates `apiaryId`; `pollinatorNoticeActive` keys only on field/year/day — a bogus apiary id counts as bloom-spray coverage.
-- **H-36-2:** `inventoryPesticide` seeds arbitrary free litres and shelf life; `storageEfficacyFactor` reads only the first matching product record, ignoring quantity and later lots.
-- **M-36-3:** `recordContamination` is called without `machineId`, so `cleanSprayer` cannot clear the resulting field debit.
+1. H-36-1 (**High**) — `notifyPollinators` validates only `fieldId`; `pollinatorNoticeActive` ignores `apiaryId`, so an invented apiary gives 30-day bloom-spray coverage.
+2. H-36-2 (**High**) — `inventoryPesticide` mints free litres with arbitrary shelf life; `storageEfficacyFactor` reads only the first matching record, ignores quantity, and stored litres are never consumed by the spray work-order path.
+3. M-36-3 (**Medium**) — `recordContamination` and `sprayEfficacyMultiplier` are called without `machineId`, so per-machine debits are never written or consumed and a cleanout cannot clear its own field debit.
+
+## Now-fixed / re-verified fixed items
+
+- **L-36-5 — FIXED (re-verified).** `fallbackArgKeysFor('manage_sprayer')` now admits `verb` (via `COMMON_TOOL_ARG_KEYS`/`V3_HANDLER_ARG_KEYS`) and `siteId` (`input-schema-fallbacks.ts:740`). The JSON subset still omits them but the exported schema surface does not. **source-verified.**
+- **L-36-7 — FIXED (re-verified).** `spray_field` now admits `product`/`rate` via `COMMON_TOOL_ARG_KEYS` (`:744`, `:759`) and `rateLPerAc` via `SPRAY_HANDLER_ARG_KEYS` (`:855`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

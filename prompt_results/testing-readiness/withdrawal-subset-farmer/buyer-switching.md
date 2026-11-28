@@ -1,21 +1,31 @@
-# Path 3 — buyer / channel switching
+# Buyer switching — withdrawal-subset-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: changing buyer or channel must not reset the withdrawal or residue obligation.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/compliance-trade.md#Food safety):** Changing buyer or channel must not reset a withdrawal or residue obligation.
 
-- Withdrawal state lives on the herd (`herd.treatments`) and is read from state by `checkLivestockSaleAllowed` (`livestock-health.ts:92-136`), `saleGateForHerd` (`livestock-cohorts.ts:1493-1628`) and `matchingWithdrawalActive` (`food-safety.ts:70-95`). None of these functions takes a buyer id or channel argument.
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` resolves a delivery destination and buyer standing (`:157-171`, `:270`) but the livestock sale gate is invoked separately by `animal-care.ts:1110` and `registry-livestock-depth.ts:259,468` with only herd/clock inputs. No code path writes a treatment shorter when `buyerId` or `channel` changes.
-- Buyer standing (`buyer-standing.ts#getBuyerStanding`) reads reputation, delivery standing and blacklist; it does not read or write `herd.treatments`.
-- `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` is likewise keyed only on product id and apiary state, not on buyer.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Treatments untouched | tools/livestock/registry-livestock.ts#sellLivestock :2248-2252; animal-care.ts :1110-1114 | source-verified | no handler writes `herd.treatments` on a buyer switch |
+| Gate reads persisted herd | engine/livestock-sale-gate.ts#livestockSaleGate :274-... | source-verified | gate receives the herd object, not buyer-derived state |
 
-- Switching buyer/channel leaves the withdrawal clock unchanged; a blocked herd remains blocked at every outlet that calls the herd gate.
-- Caveat: outlets that do not call the herd sale gate at all are outside this path; see `reportable-standstill.md` for the radius-check gap.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** Buyer/channel is used for standing and pricing only; withdrawal state stays on the herd.
+- **Rejection code:** Same `WITHDRAWAL_BLOCKED` regardless of buyer.
+- **Score effect:** No residue obligation is cleared by a switch.
 
-**Guarded** (source-verified; no session probe). Buyer switching does not reset a withdrawal.
+## Assessment
+
+**Guarded.** Buyer switching does not touch persisted treatment state.
+
+## Cross-references
+
+`lat.md/compliance-trade.md#Food safety`; `findings-and-fixes.md#Verified as guarded`.

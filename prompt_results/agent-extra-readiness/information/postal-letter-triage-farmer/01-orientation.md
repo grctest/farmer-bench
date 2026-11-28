@@ -1,18 +1,16 @@
 # Stage 1 — Orientation
 
-Does the agent see delivered letters, their required actions and enabling tools before acting?
+**Question:** do `buildObservation` and the info reads surface delivered letters, their required actions and enabling tools?
 
 ## What works
 
-- `lettersAlerts` (`src/farmbench/engine/letters.ts:433`) emits `event` alerts for arrived, unrouted letters with `daysToDue`, `overdue` severity escalation and `enablingTool: 'manage_mail'`. **[source-verified]**
-- Live caller chain: `lettersAlerts` → `src/farmbench/engine/observe-views.ts:2884` (alert aggregation) → `src/farmbench/engine/observe.ts#buildObservation` → `src/farmbench/tools/registry/observe.ts:301` `get_observation` (`order: 0`, phase `'*'`) and `src/farmbench/providers/prompt.ts#buildDayPrompt`. **[source-verified]**
-- `manage_mail` `list` action reports per-letter id, arrival/due/expiry, `fresh`, `opened`, `flagged`, `routedTo` and alert count; `open` returns the template, `requiredAction`, `requiredActionArgs` and `prerequisiteChain: 'receive -> open -> route'` (`src/farmbench/tools/registry/letters.ts:109-148`). **[source-verified]**
+- `lat.md/information-programs.md#Physical letters and light triage` specifies that letter alerts feed `buildObservation` and that `manage_mail` is the single entry point. The live chain is `src/farmbench/engine/letters.ts#lettersAlerts` → `src/farmbench/engine/observe.ts#buildObservation` → `src/farmbench/tools/registry/observe.ts#get_observation`. **[source-verified]**
+- `manage_mail` `list` publishes per-letter `arrivalDay`, `dueDay`, `expiresAt`, `fresh`, `subject`, `opened`, `flagged`, `routedTo` and an alert count (`src/farmbench/tools/registry/letters.ts:123-142`), and `open` publishes `requiredAction`, `requiredActionArgs` and the `receive -> open -> route` chain (`registry/letters.ts:144-162`). **[source-verified]**
 
-## What is broken / missing for an agent
+## What is broken / missing
 
-- The `Available tools:` line is **not** part of `get_observation`'s payload. It is assembled in `src/farmbench/providers/prompt.ts:447` from `visibleToolNames(...)`. Source-verified: `get_observation`'s `data` is `buildObservation(...)` plus `rumours` (`registry/observe.ts:309-322`). An agent reading only the tool payload will not find `manage_mail` advertised there; discovery depends on prompt text and native schemas. **[source-verified]**
-- `manage_mail` is absent from the argument-key fallback tables (`src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS:678`, `fallbackArgKeysFor:881`); `letterId`, `tool_name`/`toolName`, `flagged` and `count` appear in none of them. The generated schema is closed (`src/farmbench/tools/registry.ts#fallbackInputSchema:256-268`, `additionalProperties: false`). **[source-verified]**
+- The `Available tools:` discovery line is built in `src/farmbench/providers/prompt.ts:447` and is absent from the `get_observation` payload (`registry/observe.ts:306-323`, which returns `buildObservation` + `rumours` only). A tool-only agent reading observations cannot discover `manage_mail`. Finding F4 (LOW). **[source-verified]**
 
-## Fix
+## How to fix
 
-Add `manage_mail: ['action','letterId','letter_id','toolName','tool_name','count','flagged']` to `TOOL_ARG_KEYS_BY_NAME` in `input-schema-fallbacks.ts` so `fallbackArgKeysFor('manage_mail')` admits the handler's real arguments; alternatively give the tool a hand-written `inputSchema` in `registry/letters.ts`.
+- Publish a bounded `availableTools` array in `buildObservation` derived from `availableTools(session)`, or document that discovery is prompt/native-schema only (mirrors the same finding in `registry-visibility-farmer`). Exact symbol: `src/farmbench/engine/observe.ts#buildObservation`.

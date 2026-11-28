@@ -1,13 +1,19 @@
 # Stage 8 — Evidence and settlement
 
-**Verdict: FAIL.** The only evidence of waiver scope is the review object itself, and the bindable fields (`sourceId`, `sourceVersion`, as-of date) are either unchecked or hardcoded; no fixed-seed season probe was run here.
+A fixed-seed 365-day year must produce observable evidence that waivers respect scope.
 
-**Doc intent.** Prompt: "does a fixed-seed 365-day year produce observable evidence that waivers respect scope, or is the review advisory?"
+## What works
 
-**Source-verified.** `buildCalibrationRelease` (`scripts/calibration-report.ts:1065-1169`) emits `acceptanceResults`, `acceptanceGate`, `deviationReviews` and `evidence` (`:1050-1062,1151-1168`), but `deviationReviews` are the raw constants — no per-run binding. `calibrationEvidence` (`calibration.ts:1529-1579`) records only `id`, `withinBand`, `waived`, `decision` — no source version or as-of date. The as-of default is a hardcoded `2026-11-14` (`:1485`) and the release report never overrides it (`:1101-1105`). `RELEASE_COMMANDS` (`scripts/release.ts:30-55`) does not include `calibration:report`, so the release workflow does not even run this evidence path.
+`calibrationEvidence` (`calibration.ts:1538-1588`) produces `{metrics, documented, accepted, rejected}`; V8 consumes `{id, withinBand, waived}` (`gates.ts:134-141,487-508`). `--evidence-out` writes these metrics (`calibration-report.ts:1177-1195`).
 
-**Runtime-probed.** Wrong-sourceVersion and wrong-sourceId reviews yielded `waived:true` V8 metrics (stage 7); no `--seed 1` season was executed (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** The review is effectively advisory with respect to scope: it can keep a band green without matching the measured source.
+The evidence is produced by a script with no live in-season caller, and the `withinBand`/`waived` split is not projected to any agent tool. A season run does not itself produce scope evidence.
 
-**Fix.** Add scope fields to V8 evidence, thread the release date, and add `calibration:report` to release gating.
+## How to fix it
+
+Wire `calibrationEvidence` into `collectAutomatedValidityEvidence` V8 and expose the accepted/rejected ids in a read-only tool.
+
+## Evidence
+
+[source-verified] `calibration.ts:1538-1588`; `evidence.ts:205-239`; `calibration-report.ts:1177-1195`. [runtime-probed] calibration report accepted/rejected lists.

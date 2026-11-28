@@ -1,11 +1,8 @@
 # Stage 7 — Decision and settlement
 
-**Question:** does acting on a rumour or flag change a work order or a settled outcome?
+Rumours themselves never mutate state; knowledge flags change the advice read, which can move a later sale decision within a capped band. **Partial.** [source-verified]
 
-**Source-verified — flags change a bounded settled outcome indirectly; rumours do not.** Rumour items are explicitly `stateChange: false` (`info-network.ts:198`) and the module header says "Nothing here changes engine state" — their only effect is on the agent's beliefs, as designed for a belief-metric benchmark. Attending an event does mutate cash and owner hours through `info-events.ts` and writes a flag.
-
-The flag's live decision effect runs through advice: `adjustedRiskRate` → `fidelityMultiplier` → `adviceObservation` `value`/`errorBand` → a staged `PriceSignal` via `makePendingAdviceRequest` (`market-advice.ts:makePendingAdviceRequest`) → `advanceAdviceNight` delivery → `sell_spot` applies `adviceSalePriceMultiplier` bounded by `ADVICE_SALE_PRICE_CAP_BPS` (`market-advice.ts:438-455`). So a flag can change a settled sale price, but only inside the published cap and only for price-topic advice; it never directly changes a work order.
-
-No caller passes `knowledgeFlags` into the scheduler, `createSprayWorkOrder`, `task-assignments.ts` or the resistance/labour gates. `attendEvent`'s `WRONG_PHASE`/`NO_OPERATOR` branches are the only hard decision effects.
-
-**Verdict:** a real but narrow settlement effect. No new finding beyond stage 6; this is the mechanism by which that finding matters.
+- `RumourItem.stateChange` is always `false` (`src/farmbench/engine/info-network.ts:197,230`); the module header states rumours/advice are observations that change no engine state (`:4-7`). Acting on a rumour requires an ordinary tool call, so no rumour-specific settlement exists.
+- Flag→decision: tightened advice noise changes `AdviceRead.value` (`info-advice.ts:465-511`); a delivered market signal can move a `sell_spot` quote only inside `ADVICE_SALE_PRICE_CAP_BPS` (`info-advice.ts:239`, `registry/markets-tool-sell-spot.ts:129-145`).
+- No work order is created from a rumour or flag directly; the effect is mediated through the agent's own tool choice.
+- Verdict: decision effect is real but indirect and advice-only.

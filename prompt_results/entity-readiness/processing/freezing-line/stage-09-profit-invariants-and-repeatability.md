@@ -1,38 +1,27 @@
-# Stage 9: Profit, invariants and repeatability — freezing
+# Stage 09 — Profit, invariants and repeatability — freezing line
 
-**Verdict: Partially functional.**
+**Stage verdict:** Not verifiable economically (source mechanics source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Capital 5,600,000¢, labour/energy cost, spoilage and the 1,500¢/kg register price are source-present; realised profit and a second-season replay are not established without a runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| `runTick` asserts invariants each tick | `src/farmbench/engine/tick.ts#runTick:80-106` | source-verified | — |
-| Line/batch caps enforced | `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState:864-869` | source-verified | — |
-| NAV counts structures and lot value once | `src/farmbench/engine/scoring.ts#collectRawSums:540-565, #computeNav:757` | source-verified | — |
-| No runtime 365-day probe | `This audit` | source-verified | CF6 |
+| NAV contribution | `engine/scoring.ts#computeNav:540-610` | source-verified | PASS — inventory and structures buckets include finished lots and line structures exactly once. |
+| Cash single-post | `engine/value-added-processing.ts#buildProcessingLine:522-555 / #processValueAddedBatch:723-742` | source-verified | PASS — each build/batch posts once; cash recomputed from ledger. |
+| Tick survival | `engine/tick.ts#runTick / engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS-ish — source-level invariants cover cash/lots; no runtime replay was run. |
+| Economic result | `PROCESSING_LINES.salePriceCentsPerKg` | source-verified | NOT DEMONSTRATED — register price is provisional (`lat.md/crop-operations.md:74-76`); realised channel price and payback require runtime evidence. |
 
 ## Complete trace
 
-- **Tick / Night:** Canonical order includes `labor` -> `advanceProcessingNight`; `markets` -> settlement.
-- **Scoring:** `scoreFarmRun` uses `computeNav` on opening/terminal states (scoring.ts:968-990).
-- **Year boundary:** Lines and batches persist in `extendedSystems.valueAdded`; no year-scoped wipe.
-- **Economics:** Not demonstrated: capital, labour, energy, spoilage and sale price are source facts; no fixed-seed season was run.
+1. Public tools for a full loop: `build_processing_line` → (raw lot acquisition) → `process_value_added_batch` → `get_value_added_status` → `sell_direct`/`sell_product`.
+2. Registration/availability: all registered and provider-visible; `sell_product` livestock-gated (VF3); produce lines redirect to `sell_direct`.
+3. Handler/engine mutation chain: capital debit → transformation cost debit → finished lot → sale credit; each step keyed to a unique id so a replay cannot double-post.
+4. Scheduler/Night: `advanceProcessingNight` (via `labor-system.ts:691`) applies dated spoilage; capacity counters reset on `processedDayKey` day change.
+5. Persisted state/invariants: lines ≤ 6, batches ≤ 24, integer kg, one line per kind, one batch per source lineage, non-negative cash, ledger-balanced write-downs, NAV includes the structure and lot once.
+6. Observation/alert and ledger/NAV: status discloses register revenue (estimate only, VF1); settlement posts cash/crop-sales. Repeatability across a second season is source-plausible but `runtime-probed` is absent, so economic viability is explicitly **not demonstrated**.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF6
-- CF7
-
-## Regression proposals
-
-- **Positive:** With operator authorization, a fixed-seed season builds the line, processes a lot, sells it and a second season retains line and stock with invariants holding.
-- **Negative:** A second build is refused (`ALREADY_INSTALLED`) and a spoiled lot is refused at both outlets (`EXPIRED_PRODUCT`).
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

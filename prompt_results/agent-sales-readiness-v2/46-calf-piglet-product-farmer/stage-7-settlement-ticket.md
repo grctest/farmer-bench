@@ -1,13 +1,9 @@
 # Stage 7 — Settlement ticket
 
-**Question.** Is cash/receivable posted and buyer standing affected? **Verdict: WORKS.**
+For mapped products the settlement path posts real cash and quality-adjusted value; the path is unreachable for piglet.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `sellLivestockProduct` applies lot holds, residue tests (`:598-629`), withdrawal gates (`:589-595`), food-safety/tax/friction helpers, and posts a balanced cash/inventory entry with `recordSaleReputation` at `:1193`. `productQualityMultiplier` reaches the gross at `:980` and the result data at `:1231`. Buyer standing and grade both move payable cash.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Runtime `[RP]`.** `beef-calf` reached the inventory check (`INSUFFICIENT_INVENTORY`, available 0), confirming the route; `piglet` never reached it (`INVALID_SALE` at species mapping).
 
-- `[SV]` Ledger entries at `registry-livestock-sales.ts:1159-1185`: debit `cash` (or `receivables` on scheduled processor pickup), credit `inventory` for book value, and credit/debit `livestock_sales` for the gain/loss; posted at `:1186-1191`.
-- `[SV]` `finance.cashCents` recomputed from ledger when no pickup (`:1196-1202`); `recordSaleReputation(..., 'processor', revenueCents)` at `:1193-1212`.
-- `[SV]` Residue rejection posts a fine and cuts standing rather than settling a sale (`:630-698`).
-
-No settlement defect.
+**Fix.** No settlement change needed once the mapping is restored; add a regression probe that mints a piglet lot and asserts cash > 0 with `ignoredArgs` empty.

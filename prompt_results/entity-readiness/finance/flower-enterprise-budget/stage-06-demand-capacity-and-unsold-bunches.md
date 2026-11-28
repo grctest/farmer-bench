@@ -1,21 +1,26 @@
 # Stage 06 — Demand capacity and unsold bunches
 
-**Verdict: Functional.**
+Verify a demand/capacity gate limits sellable bunches and observation discloses headroom. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Demand/buyer capacity gate limits bunches sold | `catalog/data/markets/markets.json` `florist_direct.daily_capacity_units = 2400`, `capacity_unit:'bunch'`; `tools/registry/market-channels.ts:712-724` `directCapacityRemaining(capacity, soldToday) < quantity` → `CAPACITY_EXCEEDED` with `remaining` | Capacity enforced per sale in the matching unit | S |
-| Unsold lot uses documented fallback, not minted cash | `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR = 0.8`, `#contractSettlementMode` (`1024-1062`); unsold inventory stays in `state.inventory` at cost basis | No sale → no cash; decay applies at Night | S |
-| `buildObservation` discloses demand headroom | Not present: no flower demand field in `buildObservation` (`engine/observe.ts` grep for flower/bunch returns none) | FBE-03 | S |
+| Capacity | markets.json:91-98 `florist_direct` capacity_unit `bunch` | source-verified | published |
+| Gate | market-channels.ts buyer/capacity gate | source-verified | live |
+| Fallback | timing-curves.ts:1036 `CONTRACT_FALLBACK_FACTOR=0.8`; `contractSettlementMode` | source-verified | live |
+| Observation | no demand headroom field in buildObservation | source-verified | FBE-03 |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / action**: `sell_direct` / channel dispatch in `market-channels.ts`; `get_buyer_status`/channel readouts.
-- **Handler / mutation**: capacity check at `712-724`; sale counter increments only on success.
-- **Night caller**: `market-system.ts#applyDeliveryWindowMisses` and inventory quality decay.
-- **Persisted state / invariants**: `marketSalePaths` counters, inventory lots.
-- **Observation / alert**: no headroom disclosure (FBE-03); fix `buildObservation` to publish `floristCapacityRemainingBunches` from the channel catalog plus today's sold counter.
-- **Ledger / NAV**: no cash for unsold bunches; held lots remain inventory at cost basis.
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: sale channels
+- **Reachable**: buyer capacity enforced
+- **Executed**: over-capacity sale rejected or falls back
+- **Effective**: no cash minted for unsold bunches
+- **Observable**: headroom not disclosed before cutting (FBE-03)
+- **Settled / durable**: unsold lots still incur holding cost
+- **Repeatable**: second cycle capacity resets
+
+## Verdict
+
+Partially functional. Finding: FBE-03 (High).

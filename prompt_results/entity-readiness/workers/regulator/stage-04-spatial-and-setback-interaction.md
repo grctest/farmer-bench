@@ -1,44 +1,36 @@
-# Stage 4: Spatial and setback interaction
+# Stage 4 — Spatial and setback interaction
 
 ## Claim under audit
 
-Verify `recordViolationReputation` (−12 severe, −4 otherwise) follows a compliance breach and that spatial flags are used where a neighbour seam requires them.
+Does `recordViolationReputation` (−12 severe / −4 otherwise) follow a compliance breach, and are neighbour spatial flags used where a documented seam requires them?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `recordViolationReputation` uses `severe ? 12 : 4` and writes `COUNTERPARTY.regulator` with reason `violation: <kind>` (`reputation.ts:269-293`). | source-verified | Published hit magnitudes are exact. |
-| `adjustReputation`'s regulator one-hit-per-day suppression test compares `reason` to the mark key with `===`/`reason.startsWith(kind+' ')`, but `recordViolationReputation` supplies `violation: <kind>`; the predicate never matches, so the suppression branch is dead (`reputation.ts:212-222,279-291`). | source-verified | Guard is ineffective; duplicate suppression relies on the `apps` marker in `compliance.ts:374` instead. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `reputation.ts#recordViolationReputation:270-293` | source-verified | `hit = severe ? 12 : 4`; reason `violation: <kind>`; writes regulator key + mark |
+| `compliance.ts:369-373` | source-verified | late filing calls `recordViolationReputation(next, requirement.id, severe)` |
+| `compliance.ts:489` | source-verified | audit finding calls it with `'application_records', true` |
+| `compliance-night.ts:119` | source-verified | inspection calls it with `'inspection', caught>1` |
+| `catalog/data/community/neighbours.json` | source-verified | spatial fields exist for neighbour/water seams, not regulator |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Violation | no caller severity override in the scoring path | n/a | `recordViolationReputation` computes hit from `severe` argument supplied by the engine | Night and tool callers | regulator record + `violationMarks` | COMPLIENCE_AUDIT_FINDING / notices | penalty ledger posted; score not NAV | `reputation.ts#recordViolationReputation` | source-verified |
-| Spatial | neighbour flags are not regulator inputs | n/a | none | none | n/a | n/a | n/a | `reputation.ts#recordViolationReputation` | source-verified |
+| Effective | compliance event | compliance tools | regulator score −4/−12 + mark | `sweepComplianceFilings`/Night | `state.reputation.regulator`, `violationMarks` | `COMPLIANCE_PENALTY` notice | later sale reads score via compliance factor | `reputation.ts:270-293` | source-verified |
+
+No regulator spatial seam is documented; neighbour `distance_km`/`bearing`/`sensitive_crop`/`water_body` flags belong to the drift/setback seams and are out of this counterparty's scope. A later sale consumes the updated score through `buyer-standing.ts#regulatorComplianceFactor`. The same-day suppression that should bound repeated breaches is the open R-01 defect, not a spatial gap.
 
 ## Verdict
 
-**Partially functional (spatial/guard).** The violation hit magnitude is exact; the `adjustReputation` one-hit-per-day predicate is dead source-verified. No runtime probe.
-
-## Findings raised by this stage
-
-### R-01 — Medium — Regulator one-hit-per-day suppression never matches the writer
-
-`adjustReputation` suppresses a negative regulator delta only when `reason===kind` or `reason.startsWith(kind+' ')` (`reputation.ts:217-220`), but `recordViolationReputation` passes `violation: <kind>` (`:281`), so the check is unreachable. Duplicate protection currently comes from the `apps` marker in `compliance.ts:374`, which is a different authority.
-
-**Fix:** Key marks by the full reason string, or change `recordViolationReputation` to pass the bare kind and let `adjustReputation` build the reason.
-
-**Positive regression:** Two violation writers in one day produce exactly one −4/−12 hit even without the `apps` marker.
-
-**Negative regression:** Two writes in one day produce two hits; test must fail after fix.
+**Partially functional (source)** — the hit is real and read back; the suppression seam is dead (R-01). Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: a severe filing miss applies exactly −12. Negative: an on-time filing applies no hit and leaves the score at 50.
+Positive: a severe breach posts −12 and the next buyer quote is lower. Negative: a repeated same-day breach posts a second hit; test must fail after R-01 fix.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

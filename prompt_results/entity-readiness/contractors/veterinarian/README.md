@@ -1,43 +1,50 @@
-# Veterinarian — FarmBench entity audit
+# Veterinarian — FarmBench entity audit (re-run 2026-11-28)
 
-Entity: the single paid `vet` specialist ("Veterinarian") — not the whole consultation system.
+Entity: the single paid `vet` specialist. This re-audit re-derived every claim from current `src/` and `lat.md/`; the 2026-11-27 deliverables were replaced, not edited.
 
 Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-Identity: `vet` is the `health`-topic specialist (Veterinarian, 25000¢, 2-day lag, 0.9/0.04, conflict=false).
+Identity: `vet` is a first-class `SPECIALISTS` entry routed from the `health` topic.
 
-Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
+Persona adopted (not probed): fixed seed `farmbench` (handler fallback), ruleset `standard`, shipped opening farm with the relevant herd/cash seam, horizon 365 days / 1,460 ticks / four phases. No dispatcher probe or model provider was run; runtime success is never claimed.
+
+Re-verification outcome: VET-05 is **now-fixed** since the prior audit; cross-cutting S-01..S-04 remain open. No new specialist-specific source defect was introduced by this re-run.
 
 ## Findings summary
 
-High 1, Medium 4. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
+| Severity | Open | Now-fixed |
+|---|---|---|
+| Medium | 5 | 0 |
+| Low | 0 | 0 |
+
+Note: VET-05 was **High** and is now-fixed; it is not counted as open. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index (§3)
 
 | Stage | Document | Stage verdict | Findings |
 |---|---|---|---|
-| 1 Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | S-01 |
-| 2 What it does vs what it only records | [stage-02-real-vs-recorded.md](stage-02-real-vs-recorded.md) | Partially functional | VET-05 |
-| 3 Best/worst time: lag windows | [stage-03-lag-windows.md](stage-03-lag-windows.md) | Partially functional | S-01 |
-| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | S-01, S-02, S-04 |
-| 5 Pricing, accuracy, bias and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional | — |
-| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | — |
+| 1 Identity, specialist ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | S-01 |
+| 2 What it actually does versus what it only records | [stage-02-real-vs-recorded.md](stage-02-real-vs-recorded.md) | Partially functional | S-03, VET-06 |
+| 3 Best and worst time to hire: lag windows | [stage-03-lag-windows.md](stage-03-lag-windows.md) | Partially functional | S-03 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | S-01, S-04 |
+| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional | S-02, S-04 |
+| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | VET-06 |
 | 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | S-02, S-04 |
-| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
-| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | S-04 |
-| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional | S-02 |
-| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | S-03 |
-| 12 Preventive, diagnostic and reproductive economics | [stage-12-preventive-economics.md](stage-12-preventive-economics.md) | Partially functional | — |
-| 13 Profit, invariants and repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (economic); source-only technical | S-02, S-04 |
+| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | VET-06 |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | S-03, S-04 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional | S-02, S-04 |
+| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | S-03, VET-06 |
+| 12 Preventive, diagnostic and reproductive economics | [preventive-economics.md](preventive-economics.md) | Partially functional | VET-06 |
+| 13 Profit, invariants and repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (economic); source-only technical | S-02, S-03, S-04 |
 
 ## Cross-cutting documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix symbols, positive and negative regression scenarios.
-- [verification.md](verification.md) — evidence labels, what was and was not probed, gate-by-gate rationale.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked, re-verified findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — evidence labels, probe status and what remains unproved.
 
 ## Headline source facts
 
-- Profile `vet`: 25000¢, 2 days, 0.90/0.04, conflict false, `health` (`consultation.ts:31-38`) — **source-verified**.
-- `callVetLivestock` applies +10 health, clears disease/quarantine, refuses a healthy herd, requires `VET_SCRIPT_REQUIRED` (`registry-livestock-husbandry.ts:924-1007`) — **source-verified**.
-- Fee is standing-multiplied (25000 × `reputationServiceFeeMultiplier`), so "fixed 25000" is only the neutral case (`consultation.ts:389-400`) — **source-verified**.
-- Named engine module `src/farmbench/engine/livestock/call-vet.ts` is absent — **source-verified** (VET-05).
+- `SPECIALISTS.vet`: 25,000¢, 2-day lag, 0.90 accuracy, 0.04 bias, no conflict, `health` topic (`consultation.ts:31-38`); `call_vet` is 8,000¢ flat, +10 health, clears disease/quarantine and refuses a healthy herd (`call-vet.ts:16-95`). — **source-verified**.
+- Fee is fixed in `SPECIALISTS` and posted once to `professional_fees`/`cash` (`consultation.ts:441-464`) — **source-verified**.
+- Advice is advisory; real state change requires a distinct action — **source-verified**.
+- Cross-cutting gaps S-01..S-04 are unchanged in current source — **source-verified**.

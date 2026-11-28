@@ -1,40 +1,34 @@
-# Stage 2 — Capital and setup
+# Stage 2 — Capital and setup — greenhouse farmer
 
-**Question:** Do `build_protected_structure` and `manage_greenhouse enable/climate` create NAV-bearing structure records with field eligibility, frost buffer, Night energy billing, humidity drift and condition recovery?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+`build_protected_structure` and `manage_greenhouse enable/climate` must create NAV-bearing records, enforce field eligibility/frost buffer, bill Night energy and recover from controller faults.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol / action | Current source | Evidence |
 |---|---|---|---|
-| `buildProtectedStructure` exported and tool-backed | `src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure` line 209; `cropAnimalExpansionToolEntries` line 204 | source-verified | Pass |
-| `enableGreenhouseClimate` / `setGreenhouseClimate` exported and tool-backed | `engine/greenhouse-climate.ts` lines 90,148; `tools/registry/greenhouse.ts:60,95` | source-verified | Pass |
-| Night energy/disease/condition drift has live callers | `advanceGreenhouseNight` (`greenhouse-climate.ts:313`) called by `engine/labor-system.ts:698`; `advanceProtectedNight` (`protected-cultivation.ts:289`) called by `runNightAutomations` (`engine/automation.ts:634`), which is called by `runScheduler` (`scheduler/index.ts:1858`) | source-verified | Pass |
-| Frost buffer and protected yield factor feed crop settlement | `protected-cultivation.ts#frostBufferC` line 92, `#protectedYieldFactor` line 126; consumed by `engine/agronomy.ts:1274,1349` | source-verified | Pass |
-| Duplicate-install rejection and field bounds | `buildProtectedStructure` validation; `assertGreenhouseState` (`engine/state/invariants-extra.ts:1006`, called from `invariants.ts:167`) | source-verified | Pass |
-| Climate modes `vent`/`heat`/`closed` admitted by schema | `tools/registry/greenhouse.ts#greenhouseToolEntries` | source-verified | Pass |
+| Exposed | `build_protected_structure`, `manage_greenhouse enable/climate/service` | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, `tools/registry/greenhouse.ts#greenhouseToolEntries` | source-verified |
+| Engine | `engine/protected-cultivation.ts#buildProtectedStructure`, `#protectedYieldFactor`, `#frostBufferC` | structure ids, field bounds, capital/resale value | source-verified |
+| Climate | `engine/greenhouse-climate.ts#enableGreenhouseClimate`, `#setGreenhouseClimate` | vent/heat/closed modes; humidity drift | source-verified |
+| Night | `#advanceGreenhouseNight` (`labor-system.ts:698`); `#advanceProtectedNight` (`automation.ts:636`, called by `scheduler/index.ts#runScheduler`) | both live, different owners (GRH-02) | source-verified |
+| NAV | `engine/scoring-nav-helpers.ts`, `engine/scoring.ts#environmentalQualityBreakdown` | structure value, one signed bucket | source-verified |
+| Invariant | `engine/state/invariants-extra.ts#assertGreenhouseState` | protected-field bounds | source-verified |
 
 ## Trace
 
-- **Public tools/actions:** `build_protected_structure`, `manage_greenhouse action:enable|climate|status|scout|beneficials`.
-- **Handler:** structure build derives capital from a published table, writes a NAV-bearing record and field `covered` seam; climate handler validates mode and writes climate state.
-- **Engine mutation:** structure record with id/condition/resale value, field coverage, climate humidity/temperature targets.
-- **Night caller:** `advanceGreenhouseNight` in the labor Night composer; `advanceProtectedNight` in the scheduler Night automations; energy postings through the finance/labor Night paths.
-- **Observation:** structure/climate status; `assertGreenhouseState` checks protected-field bounds at commit.
-- **Ledger/NAV:** capital debit at build, nightly energy charges, condition-scaled resale value in NAV.
+- **Exposed / reachable:** structure/climate tools registered; field eligibility and duplicate-install rejection enforced.
+- **Executed / effective:** frost buffer and quality effects reach agronomy (`agronomy.ts:1274,1349`); Night energy posted once per covered acre.
+- **Observable / recoverable:** climate status and enabling tool published; faulted controller has `service` action.
+- **Settled / durable:** structure value in NAV; invariants hold after Night/year boundary.
+- **Repeatable:** second structure/climate cycle works.
+- **Drift:** `advanceProtectedNight` is owned by `automation.ts#runNightAutomations` via the scheduler, not `labor-system.ts#createLaborSystem` as cited (GRH-02). Capability is live; only the citation is stale.
 
 ## What works
-
-Protected structures are real assets: build posts capital, Night passes bill energy and drift humidity/condition, and `frostBufferC`/`protectedYieldFactor` feed crop settlement via agronomy. The field-bound invariant keeps structure seams consistent.
+Both Night passes execute; frost/yield factors and energy are live.
 
 ## What is broken or missing
+GRH-02 (Low) — stale symbol-owner citation; consolidate or update docs.
 
-The prompt expects `advanceProtectedNight` to be called through `createLaborSystem`; current source calls it through `runNightAutomations` inside `runScheduler` instead. A live caller exists, but the owner differs from the cited symbol — an important stale-citation finding for an agent following the prompt's map. No runtime probe verified that nightly energy is actually debited on an owner-only farm.
-
-## Fix
-
-Either call `advanceProtectedNight` from `engine/labor-system.ts#runNightDomainPasses` alongside `advanceGreenhouseNight` (single Night owner), or update the design doc to name `runNightAutomations` as the owner. Add a regression asserting one energy posting per Night for one covered acre.
-
-## Regression scenarios
-
-- **Positive:** build a structure, enable climate, run Night → condition/humidity update and one energy posting; frost buffer protects an early stand.
-- **Negative:** building a second structure on the same field returns `DUPLICATE_INSTALL` with no capital debit.
+## How to fix
+Consolidate both passes under `engine/labor-system.ts#runNightDomainPasses`, or update `lat.md/crop-operations.md` and stage docs to name `engine/automation.ts#runNightAutomations` as the `advanceProtectedNight` owner.

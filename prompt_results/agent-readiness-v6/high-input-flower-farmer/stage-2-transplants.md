@@ -1,28 +1,27 @@
-# Stage 2: Transplants — The high-input premium flower farmer (protected, irrigated, contracted stems)
+# Stage 2 — Transplants — high-input flower farmer
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
-
-**Stage verdict:** Not functional.
-
-## Gate assessment
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Fail | no registered tool/action for the persona-specific operation |
-| Reachable | Fail | prerequisite identity/state cannot be created through public tools |
-| Executed | N/A | no handler exists |
-| Effective | Fail | no state variable changes |
-| Observable/recoverable | Fail | no observation line |
-| Settled/durable | N/A | nothing to settle |
-| Repeatable/economical | Not verifiable | no path to repeat |
+Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
 
 ## Evidence matrix
 
-| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Transplant establishment | raise_transplants / plant_transplants | cropAnimalExpansionToolEntries registered | TRANSPLANT_CROPS has no flower ids — handler rejects flower crop | none | no flower transplant batch state | no flower transplant alert | no capital posted for flower plugs | engine/transplants.ts:15-50; tools/registry/crop-animal-expansion.ts | source-verified |
-| Plant a flower stand | plant_field with crop=cut_flowers|sunflower_flowers, fieldId, seedUnits | REQUIRED_TOOL_ARGS plant_field registry.ts:266; field-work entry | registry-work-order-planting creates plant work order; seed inventory consumed at :354-378; applyCropWorkOrderCompletion creates stand with flowerCutting at crop-completion.ts:1004,1040 | scheduler/index.ts:2228 completes order with try/catch → failCropSettlement | stand.flowerCutting persisted; invariants.ts:894-927 | work-order status/alerts | seed cost and establishment posting in completion | tools/registry-work-order-planting.ts; engine/crop-completion.ts:994-1050; engine/phenology.ts:createCropStand | source-verified |
+| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+|---|---|---|---|---|
+| Exposed | `raise_transplants`, `plant_transplants` | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | single registrations | source-verified |
+| Reachable | flower plug profiles | `engine/transplants.ts#TRANSPLANT_CROPS` | both flower ids present with days-to-ready/cost/bonus — **now fixed (HI-04)** | source-verified |
+| Executed | batch consumption | `engine/transplants.ts#useTransplantBatch`, `engine/crop-completion.ts#applyCropWorkOrderCompletion` | one-time batch use; work-order activation | source-verified |
+| Effective | establishment bonus | `engine/transplants.ts#transplantAlerts` | bonus folds into stand establishment | source-verified |
 
-## Complete trace
+## Trace
 
-Establishment uses the same `order_input` → `plant_field` → work-order → `createCropStand` chain as food crops, with the flower cutting plan copied from the catalog into `stand.flowerCutting` at planting. A plug/transplant route does not exist for flowers (see NO_TRANSPLANT). Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.
+- **Exposed / reachable:** a premium plug batch can establish a flower stand.
+- **Executed / effective:** batch dating/expiry, cell/capacity limits and one-time consumption are live; no helper silently plants.
+- **Settled / repeatable:** source-verified; no runtime replay.
+
+## Gaps / now-fixed
+
+- **Now-fixed HI-04:** do not report flowers as absent from `TRANSPLANT_CROPS`.
+- No runtime probe; cap on cell capacity is generic, not flower-specific.
+
+## Verdict rationale
+
+The premium transplant route is present and complete in source; "functional" is qualified as source-only.

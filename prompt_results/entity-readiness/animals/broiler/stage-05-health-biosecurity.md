@@ -1,19 +1,7 @@
-# Stage 5 — Health and biosecurity (broiler)
+# Stage 5 — Health and biosecurity
 
-Intent: treatment/withdrawal, disease progression, welfare and HPAI depopulation with 6.2-mile zone and once-only indemnity.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+`recordTreatment` (`livestock-health.ts:35`) persists care; `withdrawalTicksRemaining:66` gates meat-chicken sale via `livestockSaleGate:142,274-411`; `get_herd_status` shows withdrawal ticks and the enabling tool (`observe-alerts.ts:1841-1844,2172-2175`). `advanceHerdDisease:151` progresses disease and quarantines; `herdWelfare:88` reflects condition/health; `callVetLivestock` (`tools/livestock/registry-livestock-husbandry.ts`) settles fees through the ledger.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Treatment/withdrawal | source-verified | `livestock-health.ts#recordTreatment:35`, `#withdrawalTicksRemaining:66`, `isWithdrawalActive:81`; `livestock-sale-gate.ts:142,360-376` blocks active withdrawals. |
-| Disease/welfare | source-verified | `advanceHerdDisease:151`, `herdWelfare:88`. |
-| Vet call | source-verified | `registry-livestock-husbandry.ts#callVetLivestock:924`, fee through ledger. |
-| HPAI zone/indemnity | source-verified | `calibrated-livestock.ts:406-408` (`controlZoneMiles:6.2`, `depopulate:true`); `orderStandstill:201-266`; `insideControlZone:139-150`; `depopulationPlan:377`; `depopulateFollowup:501-593` posts indemnity exactly once and ignores caller `indemnityRate` (`:587-589`). |
-| Natural HPAI draw | source-verified (negative) | `livestock-reportable.ts:134-137` — no natural poultry HPAI draw, to preserve baselines. |
-
-## Verdict
-Policy is live when operator-ordered; not naturally triggered in a seeded season.
-
-## Fix / regression
-Document operator-only HPAI or add a seeded draw. +: order → zone + once indemnity; −: withdrawn batch cannot ship as premium carcass.
+HPAI gap (B-F2): natural HPAI is dairy-only (`livestock-disease.ts:34-39`); a broiler batch can only be depopulated after an operator `report_disease high_path_ai`/`orderStandstill` (6.2-mile zone, once-only indemnity at `livestock-reportable.ts:377`), after which it cannot gain or sell.

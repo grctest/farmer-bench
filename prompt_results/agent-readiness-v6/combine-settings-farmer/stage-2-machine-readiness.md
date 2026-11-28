@@ -1,36 +1,29 @@
-# Stage 2: Machine readiness
+# Stage 2 — Machine readiness (combine-settings farmer)
 
-Trace service intervals, parts/downtime, grounded machines, cold starts, fuel reserve, Night service and paused-order recovery.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`schedule_maintenance` (machinery.ts `machinery/E`), `repair_machine` (machinery-repair.ts M/A/E), `manage_shop` (shop.ts M/A/E), `calibrate_equipment`/`refuel` (machinery-logistics.ts M/A/E).
+Service intervals, parts/downtime, grounded machines, cold starts, fuel reserve, Night service and paused-order recovery are source-supported.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | machinery.ts; machinery-repair.ts; shop.ts; machinery-logistics.ts | source-verified | Pass — one entry each |
-| Executed | machinery.ts#repairQuoteCents:855/#repairDowntimeDays:824 → machinery-repair.ts:256-267 | source-verified | Pass |
-| Effective | machineGrounded→scheduler/capacity.ts:149/217/257 | source-verified | Pass |
-| Observable | get_machinery_status grounded | source-verified | Pass |
-| Recovery | runner/scripted-recovery.ts resume | source-verified | Pass |
-| Settled/durable | repair ledger posting | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `schedule_maintenance` (E) / `repair_machine` (M/A/E) | `machinery.ts:1644` / `machinery-repair.ts:45` | source-verified |
+| `manage_shop` (M/A/E) | `shop.ts:26` | source-verified |
+| `calibrate_equipment` / `refuel` (M/A/E) | `machinery-logistics.ts:110` / `:487` | source-verified |
+| Repair/wear/grounding helpers | `machinery.ts#repairMachine:360/#repairQuoteCents:855/#machineGrounded:578/#coldStartFailureRisk:1307` | source-verified |
+| Axle limit owner | `calibrated-livestock.ts#axleLimitLb:499` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `schedule_maintenance` (E), `repair_machine` (M/A/E), `manage_shop` (M/A/E), `calibrate_equipment` (M/A/E), `refuel` (M/A/E)
-- **Registration and availability predicate:** Active machinery domain, cash/parts checks; `schedule_maintenance` only in phase E.
-- **Handler / dispatcher validation & normalization:** Repair computes downtime, parts delay and quote before charging.
-- **Engine mutation:** Condition restored; grounded flag cleared.
-- **Scheduler / Night caller:** Fleet pass applies wear and breakdown hazard (machinery-system.ts:368/384).
-- **Persisted state and invariants:** Machine state persisted and validated.
-- **Observation / alert / recovery:** Paused orders expose repair/refuel enabling tools.
-- **Ledger / NAV settlement:** Repair and fuel costs posted once.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** five tools, phases E/M-A-E, single-registered.
+- **Registration & availability:** owners above; gated by machine ownership/cash/parts.
+- **Handler:** schedule/repair/calibrate/refuel mutate machine state and ledger.
+- **Engine mutation:** wear, downtime, parts delay and grounding applied.
+- **Scheduler/Night caller:** Night service advances intervals; paused orders resume when machine ready.
+- **Persisted state/invariants:** machine condition persists; unique maintenance IDs.
+- **Observation/alert:** `get_machinery_status` and notices disclose readiness.
+- **Ledger/NAV settlement:** repair parts/fuel post once.
+- **Exact source symbols:** `machinery.ts#repairMachine/#machineGrounded`, `machinery-system.ts#createMachinerySystem`, `calibrated-livestock.ts#axleLimitLb`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Fleet recovery and current axle-limit owner verified.

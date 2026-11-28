@@ -1,17 +1,26 @@
-# Equipment operator (operator) — verification record
+# Equipment operator — verification record (re-run 2026-11-28)
 
-## Verified by direct read
-- Tool registry and plumbing: tools/registry.ts (TOOL_REGISTRY :578, availableToolsForState :714, providerVisibleTools :736, exportToolSchemas :802), dispatcher.ts (:832/:857/:915), tool-validation.ts:39, registry-types.ts:325.
-- Worker engines: labor.ts, labor-system.ts, wellbeing-system.ts, workforce.ts, labour-management.ts, delegation.ts, worker-performance.ts, crew-morale.ts, task-assignments.ts, scheduler/index.ts, scheduler/capacity.ts, observe.ts / observe-views.ts, ledger.ts, scoring.ts, invariants.
-- Design docs named in the prompt and root README.md / CHANGELOG.md metadata.
+## What was verified
 
-## Not verified
-- No runtime dispatcher invocation, no fixed-seed 365-day run, no `bun test`, no `lat check`, no live model provider.
-- No runtime proof that a worker action reaches settlement or survives a tick/year boundary; no claim of runtime success is made.
-- Prior audit folders were not consulted as evidence of current status.
+- Direct reads at HEAD `b22a8a34` of `labor.ts`, `labor-system.ts`, `labour-management.ts`, `labour-ramp.ts`, `workforce.ts`, `crew-morale.ts`, `worker-performance.ts`, `task-assignments.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `machinery-system.ts`, `observe.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `tools/registry/labor.ts`, `labor-payroll.ts`, `labor-performance.ts`, `workforce.ts`, `delegation.ts`, `field-work.ts`, `machinery-configure.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `lat.md/machinery-labor.md`, `lat.md/tools.md`, `README.md`, `CHANGELOG.md`.
+- Exact symbols/lines for `WorkerState`, `workerAvailable`, `updateWorkerDay`, `settleWorkerPay`, `OWNER_OPERATOR_BANDS`, `withinOperatorDailyShiftCap`, `ROLE_WAGE_BAND`, `hireWorker`, `hireMarketCandidate`, `trainWorker`, `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6`, `CERT_EXAM_IDS`, `attemptCertification`, `operatorQualifiedForOperation`, `SPRAY_REQUIRED_CERTIFICATION`, `WPS_REQUIRED_CERTIFICATION`, `HAUL_MIN_SKILL`, `OPERATOR_EXHAUSTED`, `noShowProbFor`, `moraleBand`, `resignationRisk`, and single tool registrations.
+- Git diffs for commits `d65e9624` and `b22a8a34` confirming the OPE-02/OPE-03 fixes.
 
-## Evidence classes
-source-verified: every stage claim. committed-artifact: none relied on. runtime-probed: none. historical: pre-existing audit folders, excluded.
+## What was NOT verified
 
-## Verdict
-Partially functional. Technical support and economics reported separately; profitability is not inferred from the scripted reference or one seed.
+- No `bun test`, no `lat check`, no full check chain, no public-dispatcher invocation, no live model provider, no fixed-seed 365-day run.
+- No runtime proof that the fixed overtime/description paths behave as intended through the dispatcher; no runtime proof of cert exams, haul gates or year-boundary persistence.
+- Prior audit folders are **historical** only.
+
+## Evidence classification
+
+| Class | Used for |
+|---|---|
+| source-verified | All stage claims and symbol citations (direct reads, 2026-11-28) |
+| committed-artifact | Commits `d65e9624` / `b22a8a34` as dated evidence of OPE-02/OPE-03 fixes, not runtime proof |
+| runtime-probed | None |
+| historical | Pre-existing `prompt_results/entity-readiness/**`, not used for status |
+
+## Verdict reconciliation
+
+Overall **Partially functional**: both original engine-level defects are source-fixed; remaining findings are Low-severity doc/citation drift, and economics/durability were not runtime-established, so no runtime success or entity profitability is claimed.

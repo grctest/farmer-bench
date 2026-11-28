@@ -1,28 +1,24 @@
-# Stage 7 — Profit (not verifiable)
+# Stage 7 — Profit (Not verifiable)
 
-Cost/revenue seams exist, but no authorized disciplined-vs-overholding-vs-overpaying 365-day comparison was run.
+Turnover cash flows are real in source, but persona profitability needs an authorized counterfactual.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | cull quote, processing fees, purchase price |
-| Reachable | Partial | source-verified | replacement pressure advisory (DC-02) |
-| Executed | Pass | source-verified | buy/cull/sell handlers and Night settlement |
-| Effective | Partial | source-verified | caller-chosen lactation inflates replacement production at flat price (DC-01) |
-| Observable | Pass | source-verified | cull/empty-stall/slot readouts |
-| Settled | Pass | source-verified | cash/ledger/inventory/NAV via `scoreFarmRun` |
-| Repeatable | Not verifiable | — | no 365-day run; committed reference seeds 1–3 unprofitable (committed-artifact) |
+| Settled | Pass | source-verified | cull receipts, replacement cost, inventory/receivables and cash post once; `scoreFarmRun` NAV |
+| Durable | Pass | source-verified | invariants bound head/value removal and repeat buy-cull-replace cycles |
+| Economical | Not verifiable | committed-artifact | lens 45 `45-cull-cow-sale-farmer` (metric nav, seed 3) in published baseline; seeds 1–3 unprofitable (`README.md:3`) |
 
 ## Trace
 
-Turnover economics require balancing milk from productive head against purchase price, cull receipts, processing fees/commissions and empty-stall time. Source-derived costs: fixed catalog price per head (default 10,000c), auction spread 0.16, processor capacity 500 head/day default. `buyLivestock` can set a mid-lactation replacement at no extra cost, so a naive comparison would overstate turnover value.
+DC-01 lets a buyer acquire productive lactation at open-heifer price, which can distort turnover NAV; DC-02 leaves replacement pressure advisory. The committed lens shows a positive careful-vs-control delta but is not an exact disciplined-turnover counterfactual and is dated evidence.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Price/fees source-verified | source-verified | `registry-livestock-sales.ts:1568-1576`; `livestock-processing.ts:36,45` |
-| No counterfactual | — | no probe; `README.md:3` committed-artifact |
+| Cash/ledger settle | source-verified | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` |
+| Committed lens | committed-artifact | baseline lens 45 |
 
-Finding: DC-03. No **runtime-probed** claim.
+Finding DC-03 (low). No runtime probe.

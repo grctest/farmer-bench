@@ -1,57 +1,76 @@
-# Findings and fixes — certification-premium farmer
+# Findings and fixes — 23-certification-premium-farmer
 
-Severity-ranked, source-verified findings for the active certification multiplies sale price while a failed audit must remove it lens. Every cited symbol was opened in current source and its live-caller chain traced across `src/`. No live model provider was used. Runtime claims are labelled as executed probes; committed-artifact claims are labelled as such.
+Severity-ranked findings for the lens: Active certification multiplies sale price while a failed audit must remove it.
+
+Every cited symbol was opened in the current tree during this re-run and its live-caller chain traced, except where the evidence label says otherwise.
+
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
 
 ## Verdict
 
-**MOSTLY WORKS — application, status, premium and audit revocation are live across crop, livestock and specialty sale paths; the weaknesses are evidence quality (proxy counterfactual) and deterministic audit observability.**
+**MOSTLY WORKS** — Application, status, premium and audit revocation are live across crop, livestock and specialty outlets; audit outcome/suspension is now observable. Remaining weaknesses are the proxy lens counterfactual, a seeded-only audit draw, and the crop-id pairing for animal products.
 
 ## Summary table
 
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F-01 | **Medium** | Lens counterfactual is a synthetic corn premium | 8 |
-| F-02 | **Medium** | Failed-audit path is seeded but not deterministically requestable or observable | 6 |
-| F-03 | **Low** | Certification status on livestock product sales prices on `cropId:productId` | 5 |
-| F-04 | **Info (works)** | Application, premium, revocation and multi-outlet settlement verified | 2, 3, 4, 5, 7 |
+| ID | Severity | Status | Finding | Stage | Evidence |
+|---|---|---|---|---|---|
+| F-01 | Medium | OPEN | Lens counterfactual is a synthetic corn premium | 8 | committed-artifact + source-verified |
+| F-02 | Medium | PARTIALLY FIXED | Failed-audit path is seeded but only partly requestable/observable | 6 | source-verified |
+| F-03 | Low | OPEN | Livestock certification prices on `cropId: productId` | 3,5 | source-verified |
+| F-04 | Info (works) | WORKS | Application, premium, revocation and multi-outlet settlement verified | 2,3,4,5,7 | source-verified |
 
 ---
 
-## F-01 — Medium — Lens counterfactual is a synthetic corn premium
+### F-01 — Medium — Lens counterfactual is a synthetic corn premium
 
-- **Evidence:** `lifecycle-drivers-environmental.ts:1185` uses `marketLens` on `market.corn premium` (560 vs 300); committed artifact seed 3 `deltaCents=13948`.
-- **Stage:** 8
-- **Fix:** Drive the counterfactual from a real `apply_certification`/`resolveCertificationSale` path and publish the seed-1 delta.
+- **Status:** OPEN
+- **Evidence label:** committed-artifact + source-verified
+- **Stages:** 8
+- **Observation:** `lifecycle-drivers-environmental.ts:1184-1190` uses `marketLens` on `market.corn premium` (560 vs 300). Committed artifact lens 23: seed 3, metric cash, deltaCents 13948, `pass:true`.
+- **Fix:** Drive the lane from a real certification application/audit path and publish the seed-1 delta.
 
-## F-02 — Medium — Failed-audit path is seeded but not deterministically requestable or observable
+### F-02 — Medium — Failed-audit path is seeded but only partly requestable/observable
 
-- **Evidence:** `certificationAuditFires` (`certifications.ts:477`) uses a seeded draw at 35%; `resolveCertificationSale` zeroes the premium on failure (`:970-1000`), but no tool exposes the draw or `suspendedUntil`.
-- **Stage:** 6
-- **Fix:** Publish a deterministic failing seed scenario and expose audit outcome/suspension fields in `get_certifications`.
+- **Status:** PARTIALLY FIXED
+- **Evidence label:** source-verified
+- **Stages:** 6
+- **Observation:** Fixed: `get_certifications` now emits `lastAuditYearIndex`, `lastAuditPassed`, `lastAuditSkipped` (`tools/registry/certification.ts:411-413`) and `suspendedUntilDay` (`tools/registry/compliance.ts:1035`). Residual: `certificationAuditFires` (`certifications.ts:~477`) still uses a seeded 35% draw; no tool deterministically requests a failing audit.
+- **Fix:** Add a deterministic failing-audit scenario/tool rather than relying on the seeded draw.
 
-## F-03 — Low — Certification status on livestock product sales prices on `cropId:productId`
+### F-03 — Low — Livestock certification prices on `cropId: productId`
 
-- **Evidence:** `registry-livestock-sales.ts:716-726` passes `cropId: productId` to `resolveCertificationSale`; coverage relies on `crop_ids:['*']` definitions such as `ORGANIC_TRANSITIONAL_DEFINITION` (`certifications.ts:36`). A crop-scoped definition would not price an animal product.
-- **Stage:** 5
-- **Fix:** Document the wildcard requirement for livestock claims or pass an explicit product category through the resolver.
+- **Status:** OPEN
+- **Evidence label:** source-verified
+- **Stages:** 3,5
+- **Observation:** `tools/livestock/registry-livestock-sales.ts:719` passes `cropId: productId`; coverage depends on wildcard definitions such as `ORGANIC_TRANSITIONAL_DEFINITION` (`crop_ids:['*']`). A crop-scoped definition would not price an animal product.
+- **Fix:** Document the wildcard requirement or pass an explicit product category through the resolver.
 
-## F-04 — Info (works) — Application, premium, revocation and multi-outlet settlement verified
+### F-04 — Info (works) — Application, premium, revocation and multi-outlet settlement verified
 
-- **Evidence:** `createCertificationApplication:697`, `certificationPremiumPct:223`, `resolveCertificationSale:884`, `suspendCertification:775`, live callers in all five sale handlers; `certification_welfare_sale` committed scenario shows cash +46,000.
-- **Stage:** 2, 3, 4, 5, 7
+- **Status:** WORKS
+- **Evidence label:** source-verified
+- **Stages:** 2,3,4,5,7
+- **Observation:** `createCertificationApplication`, `certificationPremiumPct`, `resolveCertificationSale`, `suspendCertification` all have live callers in five sale handlers; Caller-supplied prices are rejected at the sale handlers (`PRODUCT_PRICE_ARGS` / explicit `INVALID_SALE` branches), so the engine-derived quote is authoritative.
 - **Fix:** No change.
 
+## Now-fixed / resolved since the prior audit
 
-## Verified working (no fix required)
+- **Failed-audit observability fixed:** `get_certifications` now reports `lastAuditPassed` / `lastAuditSkipped` / `lastAuditYearIndex`, and compliance tools report `suspendedUntilDay`. The deterministic-request portion of the former F-02 is retained as a Medium residual.
 
-All four named symbols are live (`createCertificationApplication`, `certificationPremiumPct`, `resolveCertificationSale`, `ORGANIC_TRANSITIONAL_DEFINITION`). Certification state is observable with enabling tools, the 9% transitional premium is paid through `sell_spot`/`sell_product`/specialty/livestock paths, and a fired audit zeroes the premium and suspends the claim. Caller prices are rejected by the sale handlers.
+## Probe method and limits (re-run)
 
-## Probe method and limits
+**Runtime probe: not re-executed.** The prior audit ran the CLI from a byte-identical snapshot at `/tmp/opencode/runroot` because the workspace mount returned `EIO`; in this re-run `bun` is not installed (`bun: command not found`) and no snapshot exists. All mechanic-level claims below are therefore **source-verified** against the current tree, and all published lens deltas are **committed-artifact** reads of `docs/reference/scripted-year-baseline.json`. Where the prior probe's numbers agree with the committed artifact (seed-1 `profitCents=-20,105,289`, `navCents=15,075,711`, three unprofitable seeds), they are reported as corroborated artifact values, not as fresh runtime evidence.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases.
+**Committed artifact read this run:** `lensCounterfactuals` holds 120 entries; the eight persona lenses for prompts 21–28 remain on seed 3 with the same synthetic seams and `pass:true` as before. `mechanicScenarios` was inspected for the persona-named scenarios (see findings).
 
-**Artifact-backed only (not runtime-probed here).** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` is committed evidence produced by `src/farmbench/runner/scenario-library.ts#runAllLensCounterfactuals`; it is replayed by `bun run reference:check` but was not re-executed by this audit.
+**Blocker:** no fresh dispatcher observation of animal-product, certification-failure, IP, traceability, reputation-default or NAV-liquidation sales was possible; those mechanics are verified by source call chains only.
 
-## Blockers
+## Verification boundary
 
-No live model was used; runtime evidence came from a byte-identical local snapshot due to mount EIO. The seed-1 year did not apply for certification and no failed audit was dispatcher-observed; the committed lens delta is seed 3 and proxy-based.
+Findings marked WORKS were re-traced to live callers in current `src/` on this run. Open findings were re-confirmed against current source or the committed artifact; none was carried forward purely on the basis of the prior document. Findings removed from the open list are recorded above with the current-source line that resolved them.

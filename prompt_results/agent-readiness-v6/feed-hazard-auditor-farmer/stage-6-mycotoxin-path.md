@@ -1,23 +1,39 @@
 # Stage 6: Mycotoxin path — feed-hazard auditor farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — storage state drives risk readouts and Night spoilage through live callers; feed-time mold labeling is caller-supplied (F2).
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Mycotoxin index state-derived | `mycotoxinRiskIndex` `engine/drying.ts:751`; used in readout `:944`, bin-entry `engine/bin-entry.ts:149`, registry `market-channels.ts`/`logistics.ts` | source-verified | pass |
-| Sale-side readout | `preSaleStorageRiskView` `drying.ts:985` consumed by `get_storage_status` `observability.ts:315` | source-verified | pass |
-| Silo heating from stored moisture/hours | `siloHeatingRisk` `drying.ts` used by `market-system.ts:411` and `observe-views.ts:490-491` with enabling tool | source-verified | pass |
-| Wet clocks advance | `advanceWetHoldingClocks` `storage-logistics.ts:405` called by `market-system.ts:302` each phase window | source-verified | pass |
-| Failed storage spoilage | `failedStorageSpoilageFactor` `infrastructure-assets.ts:700` used in Night shrink `market-system.ts:388` and `storage.ts:1563` | source-verified | pass |
-| Stored-quality aging | `advanceStoredCropQuality` `crop-quality.ts:1005` called by `agronomy.ts:1599` Night pass | source-verified | pass |
-| Caller labels cannot override weather state at sale | readouts derive from `lot.moisturePct`/temperature/hours; no caller price/label in `preSaleStorageRiskView` | source-verified | pass |
+| Wet holding / silo heating / spoilage | `engine/storage-logistics.ts#siloHeatingRisk / #advanceWetHoldingClocks` | source-verified | pass |
+| Sample-grade / stored-quality aging | `engine/crop-quality.ts#advanceStoredCropQuality` | source-verified | pass |
+| Sale-side risk view | `engine/drying.ts#preSaleStorageRiskView` | source-verified | pass |
+| Weather/storage truth drives outcome | `engine/infrastructure-assets.ts#failedStorageSpoilageFactor` | source-verified | pass |
 
 ## Complete trace
-- **Tools**: `get_storage_status`, `manage_storage action=dry|aerate|move`, `manage_livestock action=manage_feed_safety action=hold`.
-- **Night**: `createMarketSystem` `market-system.ts:198` → wet clocks `:302`, shrink/heating `:362-420`; `createAgronomySystem` `agronomy.ts:775` → stored quality `:1599`.
-- **Observation**: `observe-views.ts:433,490-491` surfaces heating + enabling tool.
-- **Ledger/NAV**: Night shrink posts `storage` debit once; NAV via `scoreFarmRun`.
+- **Public tool/schema**: `get_storage_status` / `manage_storage` / `observabilityToolEntries`.
+- **Registration/availability**: Owned storage; phase `M/A/E`.
+- **Handler**: Storage handlers + Night storage aging.
+- **Engine mutation**: Persists moisture/temp/spoilage state; `mycotoxinRiskIndex` read.
+- **Scheduler/Night caller**: `createMarketSystem` / `createAgronomySystem` Night aging; sale gate uses persisted lot truth.
+- **Persisted state/invariants**: Same lot truth consumed by feed and sale.
+- **Observation/alert**: Risk readouts in observation agree with stored-quality views.
+- **Ledger/NAV settlement**: Sale-side spoilage discounts at settlement.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective pass for persisted storage truth; sale-side parity source-verified.
+
+## Findings
+F2 (High) — caller label can diverge from persisted truth at feed time. Source-verified.

@@ -4,14 +4,15 @@
 Does a fixed `--seed 1` season produce observable evidence that this slice holds, or is it cosmetic?
 
 ## Persona framing
-AI agent playing a 365-day season through public tools with `--seed 1`, pausing orders, setting resume conditions and letting days pass to observe bounded auto-resume/auto-cancel and to probe bypasses.
+AI agent playing a 365-day season through public tools with `--seed 1`, pausing orders, setting conditions, letting days pass, and probing bypasses.
 
-## Probes actually executed
-- No dispatcher probe was executed for this prompt; all findings are source-verified with live-caller chains (see 02/07). A paused-order session was not constructed, so no claim of observed auto-resume timing is made.
-- A `--seed 1` `get_action_capacity` probe (shared session harness) confirmed the tool exposes `pausedOrders` with `pausedDay`/`predictedClearTick` on day 1 (empty for a fresh farm).
+## Probes executed in this run
+- **runtime-probed:** `/workspace/.bun/bin/bun /tmp/opencode/probe-batch019.ts` — `createRun({seed:'1'})` → `get_action_capacity` → `pausedOrders`, reserve fields.
+- **runtime-probed:** `/workspace/.bun/bin/bun /tmp/opencode/probe-batch019b.ts` — `start_work_order({operation:'till',fieldId:'F-001',acres:10})` → `OK` (`WO-001`, `proposed`); `set_resume_conditions` → `OK` with `min_soil_temp:10` persisted; `get_work_order_resume` → `OK` (`not_paused`); `cancel_work_order` → `OK` (`cancelled`). `pause_work_order` returned `HARNESS_ERROR` in this session, so no paused-order timing was observed.
+- `invokeBatch([borrow_operating_line(5000), unknown_tool, borrow_operating_line(7777)])` → codes `VALIDATION_ERROR, UNKNOWN_TOOL`; third call skipped; live state hash unchanged after rollback.
 
 ## Settlement summary
-Resume/cancel rules are live state transitions, but bounded decisions are not the only cancel path, so end-to-end 'bounded rules hold' is not fully supported.
+Resume/cancel rules are live state transitions, but bounded decisions are not the only cancel path, so "bounded rules hold end-to-end" is not supported. All bypass findings cite current-source live-caller chains.
 
 ## What remains unverified
-No live model provider was invoked (no operator authorization). No full 365-day `--driver scripted_farm_year` replay was treated as evidence for this narrow lens; stage conclusions rest on the cited live-caller chains and the probes listed above. Where no probe is listed for a stage, that stage is source-verified only.
+No live model provider was invoked. No 365-day replay was treated as evidence for this lens; no paused-order auto-resume timing was runtime-observed. Where a stage lists no probe, it is source-verified only.

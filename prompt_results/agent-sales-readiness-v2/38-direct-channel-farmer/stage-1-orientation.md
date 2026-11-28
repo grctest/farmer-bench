@@ -1,30 +1,15 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-Do observation and channel reads expose headline premium, standing, remaining capacity and gate status?
+**Works (source-verified + runtime-probed).** `get_market_channels` (`src/farmbench/tools/registry/market-channels.ts`) returns every catalog channel with `price_premium_pct`, `effectivePremiumPct`, `daily_capacity_units`, `remainingCapacity`, `soldToday`, `gateSatisfied`, `saleUnit`, `enablingTool` and `provenance`. At seed 1 the observed payload included:
 
-## Design intent
+- `direct_csa`: premium 22%, capacity 600 bu, remaining 600, `gateSatisfied:true`, `enablingTool: sell_direct`.
+- `food_hub`: premium 8%, capacity 2500, `requires_certification: local_csa`, `gateSatisfied:false`, `enablingTool: sell_direct`.
+- `direct_local`: premium 0, no declared capacity; `florist_direct` (18%, bunches) and `oil_crush` (4%, lb) also present.
 
-lat.md/marketing-channels#Direct channels: direct/CSA/food-hub trade premium for labour and standing; lat.md/compliance-trade#Certifications gates a channel.
+`get_market_standing` (`runtime-probed`) returns `counterpartyStanding` and `directSales` maps, so prior standing is observable. `buildObservation` (`src/farmbench/engine/observe.ts`) carries sale-opportunity slices with enabling tools; the tool fallback register (`src/farmbench/tools/input-schema-fallbacks.*`) supplies provider arg keys for these reads.
 
-## Source-verified evidence
+**Broken / missing.** The read reports `gateSatisfied` but does not name the missing certification in its data (only the catalog `requires_certification` field), and the all-direct-rows provenance is provisional (finding F-03). No orientation blocker in this stage.
 
-- `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:335`) is the channel sale tool; `get_market_standing` (`:311-316`) exposes per-buyer score/blacklist/direct sales; catalog channels come from `context.catalog.markets.channels` (`:385-387`).
-- Channel rows in `src/farmbench/catalog/data/markets/markets.json:54-163` carry `price_premium_pct`, `daily_capacity_units`, `labour_minutes_per_unit` and `requires_certification` (`food_hub` → `local_csa` at `:160`); loaded by `src/farmbench/catalog/markets.ts:16`.
-- Observation surfaces sale opportunities with `enablingTool` (`src/farmbench/engine/observe-views.ts:522,679,3422`); `remainingCapacity` is returned by `sell_direct` (`:879-882`, `:1063-1066`).
-- The `CERTIFICATION_REQUIRED` rejection (`:439-446`) returns `required` but no `enablingTool`, unlike buyer-standing/grade blocks (`:353-382`).
+**Fix.** Surface `requiredCertification` alongside `gateSatisfied` in the channel read; see F-03 for provenance labelling.
 
-## Verdict
-
-PARTIAL — premium/capacity/standing visible; certification rejection omits the enabling tool.
-
-## Finding (LOW)
-
-A certification-gated channel tells the agent what is required but not which tool satisfies it.
-
-**Evidence:** market-channels.ts:439-446
-
-**Fix:** Add `enablingTool: 'apply_certification'` (and the exact certification id) to the `CERTIFICATION_REQUIRED` data block.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md#Direct channels`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`.

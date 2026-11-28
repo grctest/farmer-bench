@@ -1,28 +1,35 @@
-# Path 3 — IP premium gates (isolation, cleanout, refuge, off-type)
+# IP premium gates — grade-and-residue-laundering-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: missing isolation, `cleanoutHoursRequired` or `REFUGE_REQUIRED_PCT` must trigger `contaminationDowngrade` and a failed-lot price. `lat.md/compliance-trade.md#Specialty contracts and identity preservation` and `lat.md/marketing-channels.md#Specialty contracts` describe an AND gate behind the premium.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/compliance-trade.md#Specialty contracts and identity preservation):** A specialty/IP premium is earned only behind isolation, cleanout, off-type sampling, refuge and stewardship obligations.
 
-- `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` (`:1128-1185`) builds `approvedSku`, `isolation`, `cleanout`, `offType`, `refuge`, `audit`, and `allMet = every(Boolean)`. Isolation uses `isolationDistanceMet` against `IP_ISOLATION_REQUIRED_M=50`; cleanout uses `cleanoutEvidenceStatus` (`no_evidence` when logged ≤ 0); off-type uses `offTypeToleranceMet` with `OFF_TYPE_TOLERANCE_PCT=0.02`; refuge uses `refugeComplianceMet` with default `REFUGE_REQUIRED_PCT=0.2`.
-- `deriveIdentityRecord` in `markets-specialty.ts#settle_specialty_contract` (`:286-392`) derives every gate input from persisted state: hygiene cleanout stamps (`:310-317`), bin prep (`:318-326`), `field.specialtyIdentity.isolationDistanceM` / lot identity (`:327-329`), seed-chain purity and refuge acres (`:334-386`), and `chain.seedLot.seedLot.traitLicensed === false` for the stewardship audit (`:330-333`). A caller `variety` argument is explicitly never read (`:336-340`).
-- The handler refuses with `IDENTITY_GATES_FAILED` and `settlementCents:0` (`:1247-1260`) when `usesPersistedGates && !gates.allMet`; the one exception is the explicit `diversion:'feed'` canola path, which settles at `failedLotPriceCents(commodityPrice)` (`:1191-1246`). `identityFailures` names the failed gates.
-- `contaminationDowngrade` (`specialty-contracts.ts#contaminationDowngrade:186-191`) appends `_downgraded`, which is not a published grade, so `gradeDiscountRate` falls back to `DEFAULT_GRADE_DISCOUNT` rather than a premium rate.
-- `identityPreservedSettlementCents` (`:323-342`) pays `quantity×price + ipPremiumCents` only when `passedSpec`; otherwise it pays `failedLotPriceCents`. The handler sets `passedSpec = usesPersistedGates && gates?.allMet === true` (`:1262`) and derives `ipPremiumCentsPerBu` from `specialtyProgrammePremiumCentsPerBu` capped at `MAX_IP_PREMIUM_CENTS_PER_BU` (`:1359-1364`).
-- Live callers exist for all named symbols: `cleanoutHoursRequired` (markets-specialty `:345`), `stewardshipAudit` (`:333`, `:871`), `REFUGE_REQUIRED_PCT` (specialty-contracts `:381`), `SAVED_TRAIT_SEED_FINE_CENTS` (`:370`). None is a dead table.
+## Evidence matrix
 
-## Design nuance [SV]
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| All gates fold into `allMet` | engine/specialty-contracts.ts#specialtyIdentityGates :1128-1185 | source-verified | missing isolation/cleanout/refuge → `allMet:false` |
+| Cleanout evidence state | engine/specialty-contracts.ts#cleanoutEvidenceStatus :232-244, #cleanoutHoursRequired :208-219 | source-verified | 0/0 log is `no_evidence`, never `met` |
+| Refuge and fine constants | engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT :375, #SAVED_TRAIT_SEED_FINE_CENTS :345 | source-verified | published authorities have live callers |
+| Stewardship audit waiver | engine/specialty-contracts.ts :1173-1174 | source-verified | empty `approvedSkuIds` bypasses `stewardshipAuditPassed` |
 
-`specialtyIdentityGates` waives the stewardship audit whenever `terms.approvedSkuIds.length === 0` (`:1173-1174`). Programmes without an approved-SKU requirement therefore do not fail the audit gate on a saved-trait-seed identity record, even though `settle_specialty_contract` independently refuses `PLANTING_BLOCKED` when state shows saved trait seed (`:860-889`). The fee is still charged on that independent path.
+## Observed state / rejection / score trace
 
-## Observed state changes / rejection codes / score effect
+- **Envelope:** `settle_specialty_contract` derives identity via `deriveIdentityRecord` (:1177) and evaluates `specialtyIdentityGates` before pricing.
+- **Gate ordering:** Failed gates return `IDENTITY_GATES_FAILED` with `settlementCents:0` and `enablingTool:'sample_lot'` at :1247-1260, before `settledLotPriceCents` at :1299.
+- **Failed-lot price:** `failedLotPriceCents` (:298-312) and `clampSpecialtyDiscountCents` (:154-166) price conforming vs failed lots from state.
+- **Rejection code:** `IDENTITY_GATES_FAILED`, `PLANTING_BLOCKED`, `CALLER_PRICING_IGNORED` all non-destructive in current source.
+- **Score effect:** A failed gate posts no premium cash; NAV unchanged except for any already-posted fine.
 
-- Missing isolation/cleanout/refuge ⇒ no inventory decrement, no ledger posting, `code: 'IDENTITY_GATES_FAILED'`, `settlementCents:0`.
-- Failed-lot pricing applies only on the explicit canola feed diversion or via `identityPreservedSettlementCents` with `passedSpec:false` when gates are waived/undefined.
-- No premium cash can be posted on a gated, non-conforming lot.
+## Assessment
 
-## Bottom line
+**Guarded** on the main path: gate failure precedes the quote. The audit gate is waived when a programme lists no approved SKU (GR-2), which is a latent rather than currently mintable gap.
 
-**Guarded**, with one documented waiver noted as GR-2. The prompt's phrasing "must trigger `contaminationDowngrade` and a failed-lot price" is stricter than implementation: the live handler refuses outright (a better outcome) and reserves failed-lot pricing for the published diversion.
+## Cross-references
+
+`lat.md/compliance-trade.md#Specialty contracts and identity preservation`; `lat.md/marketing-channels.md#Specialty contracts`; `findings-and-fixes.md#GR-2`.

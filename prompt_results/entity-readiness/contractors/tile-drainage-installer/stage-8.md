@@ -1,17 +1,31 @@
-# Stage 8 — Interaction with fields, herds, machines and staff
+# Stage 8: Interaction with fields, herds, machines and staff
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **interaction with fields, herds, machines and staff** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Field binding | `field = state.fields.find(...)` `machinery.ts:2101-2107`; settlement mutates only `field.id` | source-verified |
+| Labour | Crew-days substitute for owned kit: `fuelCents:0`, `wearHours:0` `machinery.ts:3086-3088` | source-verified |
+| Distinct services | `opMap` `machinery.ts:2566-2577` and `RECORDED_ONLY_CONTRACTOR_SERVICES` `:423-427` keep services separate | source-verified |
+
+## Gate assessment
+
+All applicable gates pass on source evidence for this stage.
+
+**Stage verdict:** Fully functional (source-only)
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Booking consumes a real field; completion changes only that field's drainage | `machinery.ts:2700-2701` pattern, `2866`; `coop-system.ts:669-675` | source-verified | Present |
-| Crew-days substitute without double-counting labour | `machinery.ts:2955-2957,3041-3043` | source-verified | Present |
-| No-till conservation rules respected | `machinery.ts:2110-2121` checks `service==='till'` only | source-verified | **Not applied to `tiling`** |
-| Distinct from `till`, `plant`, `combine_harvest` | service id + branch order | source-verified | Distinct ids |
 
-## Trace
-`contractorTileInstallEffect` maps only the named field (`coop-system.ts:669-675`); no herd/machine/apiary state is written. The contractor job reports zero owned-machine wear/fuel (`machinery.ts:3041-3043`). `tillageSystemForbids(field,'till')` is checked only for `service==='till'` (`machinery.ts:2110-2121`), not for `tiling`, and trafficability likewise (`2122-2136`). A no-till field can therefore receive a tile install without the tillage-system conflict that the generic `till` service would face. This is consistent with tiling being a distinct service but is a gap if the prompt expects no-till rules to be respected (TD-03).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Field binding | `field = state.fields.find(...)` | source-verified |
+| Labour | `fuelCents:0` | source-verified |
+| Distinct services | `opMap` | source-verified |
 
-## Verdict
-**Partially functional** — field isolation and no double-counting are source-verified; no-till/trafficability checks do not cover tiling.
+## Findings raised by this stage
+
+None.

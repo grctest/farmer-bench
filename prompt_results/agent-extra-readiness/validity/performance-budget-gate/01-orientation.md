@@ -1,23 +1,9 @@
 # Stage 1 — Orientation
 
-Intent: `lat.md/validity.md#Calibration and performance` and `#Performance profile evidence` promise that budgets, a committed p95 baseline and a calibration gate feed a publish/no-publish decision.
+Verdict: works (documented, with one doc drift). Evidence: source-verified.
 
-## What the agent can see
+`lat.md/validity.md#Calibration and performance` publishes six budgets (tick 50 ms, observation 25 ms, dispatch 100 ms, catalog load 2,000 ms, scoring 50 ms, provider day 120,000 ms) and the committed p95 baseline (`toleranceMultiplier: 3`; grid 100 ms, phase commit 500 ms, archive 2,000 ms, manifest 1,000 ms, scoring 250 ms, provider day 120,000 ms). `lat.md/validity.md#Performance profile evidence` documents labels, CPU/heap metadata and the parity measurement. Source matches: `performance.ts#PERFORMANCE_BUDGETS:34-49`, `#PERFORMANCE_BASELINE:525-538`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Budgets are published | source-verified | `src/farmbench/validity/performance.ts#PERFORMANCE_BUDGETS:33-48` — 6 labels with `maxMs`. |
-| A committed p95 baseline exists | source-verified | `performance.ts#PERFORMANCE_BASELINE:500-513`, `toleranceMultiplier: 3`, 7 expected p95s. |
-| Profiles carry machine metadata | source-verified | `performance.ts#PerformanceProfile:210-220`, `runPerformanceProfile:486-496`. |
-| Gates decide publication | source-verified | `src/farmbench/validity/gates.ts#validityReleaseReport:250-259` — `publishable = results.every(pass)`; V1–V10 only. |
-| Public facet exposes budgets/baseline | source-verified (negative) | `src/farmbench/public/ops-validity.ts:1-47` exports evidence/gate helpers only; zero `performance.ts` imports. |
+Drift: `lat.md/validity.md:41` still calls parity "not a release gate", but `scripts/validity-gates.ts#runSelfCheck:308` and `#runCollection:584` now gate on `performanceParity.pass` (finding P14-F6).
 
-## Works
-The docs are internally consistent about *what* the numbers are: `lat.md/validity.md:25` lists the same limits as `PERFORMANCE_BUDGETS`, and the p95 list matches `PERFORMANCE_BASELINE`.
-
-## Broken / missing for an agent
-- No observation, status tool or public-facet export surfaces a budget, the baseline, or a breach. A planning agent must read source to discover them.
-- `ValidityEvidence` (`gates.ts:151-166`) has no performance or calibration-acceptance field, so the agent cannot supply one even if it wanted to.
-
-## Fix
-Export a read-only `performanceBudgetStatus()` from `src/farmbench/public/ops-validity.ts` returning `PERFORMANCE_BUDGETS`, `PERFORMANCE_BASELINE`, and the latest checks; add a `get_performance_budget` observation field. Add a `v11` performance section to `ValidityEvidence`.
+The agent can see budgets and the committed baseline only by reading docs/source; no dispatcher tool exposes them (P14-F5).

@@ -1,25 +1,17 @@
-# Stage 6 — Tool route
+# Stage 6 — Tool route — options-pricing farmer
 
-WORKS: both routes mutate state and post cash; caller price is rejected..
+**Status: WORKS — both actions mutate real state and post cash.**
 
 ## What works
+- `open_option` (`tools/registry/advanced-systems.ts:673-...`) resolves the contract from the catalog, derives `underlyingPriceCents` from `marketPrice`, builds the position with `openOptionPosition`, computes the premium with standing, refuses when cash is short, and posts premium/margin ledger entries. (**source-verified**)
+- `settle_option` (`:860-995`) resolves the position, derives underlying price from `marketPrice`, chooses exercise from moneyness, applies `optionSettlementCashFlowCents`, posts realized cash and margin release, and reports `ignoredArgs`. (**source-verified**)
+- Design anchor: `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`. (**source-verified**)
 
-- `open_option` validates contract/side/quantity/strike, derives engine underlying and posts premium (long debit, short credit minus margin), then resyncs cash (`advanced-systems.ts:673-856`).
-- `settle_option` resolves position, derives exercise from moneyness at the engine close, posts realized cash and margin release (`advanced-systems.ts:860-930`).
-- Mechanic scenario `futures_options_settlement` seed 1 records `ledgerBalanced: true` with a 3,572c cash flow.
+## Broken / missing
+- No wiring defect. The schema allowlist still exposes `underlyingPriceCents` even though handlers override it (stage 7). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `PRICE_ARGS_USED_BY_TOOL` lists `underlyingPriceCents` as genuinely read for both option tools (`input-schema-fallbacks.ts:270-281`), but handlers ignore it — a stale allowlist entry.
-
-## How to fix
-
-- Remove option entries from the allowlist and regenerate the JSON schema.
+## Fix
+- Keep the routes; remove the stale allowlist entries (stage 7) to avoid wasted calls.
 
 ## Evidence
-
-- Source-verified: `advanced-systems.ts:673-930`; `input-schema-fallbacks.ts:270-281`; committed artifact mechanic scenario.
-
-Lens: Flat catalog premium versus intrinsic plus square-root time value, marks and short-option margin calls.
-
-Persona: Seed-1 agent opening options, checking intrinsic plus time value, watching nightly marks and answering a short-option margin call.
+- `tools/registry/advanced-systems.ts#openOptionTool`, `#settleOptionTool`; `tools/registry.ts` registration; `engine/options.ts#openOptionPosition`, `#settleOptionPosition`.

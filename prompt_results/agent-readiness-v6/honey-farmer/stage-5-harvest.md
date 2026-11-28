@@ -1,41 +1,32 @@
-# Stage 5 — Harvest
+# Stage 5 — Harvest — honey farmer
 
-**Question:** Does Evening `manage_bees action:harvest` mint the saleable `honey_extracted` lb lot after capacity/contract/withdrawal/labor/grade/storage checks, distinct from advisory extraction/grade/storage/forage/standing actions?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+Evening `harvest` mints the `honey_extracted` lb lot after capacity/contract/withdrawal/labor/grade/storage checks; `extraction`/`extraction_plan` books labor and reduces colony honey **without** minting a lot. An agent must not confuse them.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
-|---|---|---|---|
-| Harvest handler is Evening-gated and mints a lot | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` line 62; routed from `manageBees` at `registry-livestock-bees.ts:156` | source-verified | Pass |
-| Capacity, bloom, grade and storage helpers are live | `src/farmbench/engine/apiary-quality.ts#harvestCapacity`, `#honeyGrade`, `#extractionLabour` | source-verified | Pass |
-| Withdrawal hold checked before lot mint | `registry-apiary-harvest.ts:256` (`honeyLotHoldUntilTick`); `engine/food-safety.ts#honeyLotHoldUntilTick` line 384 | source-verified | Pass |
-| Rented-out colonies excluded | `lat.md/tool-plumbing.md:31`: Evening harvest excludes colonies rented for pollination | source-verified | Pass |
-| `extraction`/`extraction_plan` books labour and reduces colony honey but mints no lot | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction` | source-verified | Pass |
-| `grade`/`honey_grade` and `standing`/`buyer_standing` are state-derived reads | `registry-livestock-bees-actions.ts#manageBeesGrade`, `#manageBeesStanding` | source-verified | Pass |
-| `storage`/`dry_storage`, `forage`/`forage_report` mutate/observe distinct seams | `registry-livestock-bees-storage.ts#manageBeesStorage`; forage actions | source-verified | Pass |
+| Gate | Tool / action | Registration & availability | Handler → state | Evidence |
+|---|---|---|---|---|
+| Exposed | `harvestApiaryHoney`, `manageBeesExtraction`, `manageBeesGrade`, `manageBeesStanding`, `manageBeesStorage` | `registry-apiary-harvest.ts`, `registry-livestock-bees-actions.ts`, `registry-livestock-bees-storage.ts` | distinct mutations | source-verified |
+| Lot mint | `engine/apiary-quality.ts#harvestCapacity/#honeyGrade/#extractionLabour` | Evening harvest, integer-lb lot (`registry-apiary-harvest.ts:62,256`) | source-verified |
+| Advisory extraction | `manageBeesExtraction` accepts `quantityKg`, books labour, reduces colony honey, mints no lot | result does not state `mintsLot: false` (HNY-02) | source-verified |
+| Grade / standing | state-derived; caller overrides echoed via `ignoredArgs` (`registry-apiary-harvest.ts:385`, `registry-livestock-bees-actions.ts:245,709,1254`) | no dedicated `get_honey_grade`/`get_buyer_standing` alias (HNY-03) | source-verified |
+| Withdrawal / hold | `engine/food-safety.ts#apiarySaleBlocked`, `#honeyLotHoldUntilTick` | blocks sale until window clears | source-verified |
 
 ## Trace
 
-- **Public tools/actions:** `manage_bees action:harvest` (Evening), `extraction`, `extraction_plan`, `grade`, `honey_grade`, `storage`, `dry_storage`, `forage`, `forage_report`, `standing`, `buyer_standing`, `clean_storage`.
-- **Handler:** `harvestApiaryHoney` checks phase, capacity, contracts, withdrawal, labor, grade and storage before creating an integer-lb `honey_extracted` lot with a unique id.
-- **Engine mutation:** inventory lot mint, colony honey decrement, storage occupancy, labor charge.
-- **Night caller:** storage revaluation/withdrawal clock in apiary/finance Night passes.
-- **Observation:** `get_inventory`, `get_food_safety_status`, lot hold until tick.
-- **Ledger/NAV:** labor and storage charges post; honey lot valued in NAV and at sale.
+- **Exposed / reachable:** harvest is Evening-gated; extraction is advisory and distinct.
+- **Executed / effective:** harvest mints an integer-lb lot with grade/storage checks; extraction changes colony honey and books labour only.
+- **Observable / recoverable:** withdrawal holds retryable; caller overrides ignored and echoed.
+- **Settled / durable:** unique lot ids; invariants hold after Night.
+- **Repeatable:** second harvest cycle works; stale advisory confusion remains.
 
 ## What works
-
-The harvest seam is genuinely distinct from the advisory extraction planner: only `harvest` mints a saleable lot, and it enforces the full gate chain including withdrawal and rented-colony exclusion. Grade is state-derived, so a caller cannot upgrade a honey lot by label.
+Evening lot minting, grade/labour economics, withdrawal holds and ignored-arg echo are live.
 
 ## What is broken or missing
+HNY-02 (Medium) — extraction result does not advertise `mintsLot: false`. HNY-03 (Low) — no dedicated grade/standing status alias.
 
-`extraction`/`extraction_plan` accepts `quantityKg` and books labor while reducing colony honey, which an agent can easily mistake for harvest; no result field says `mintsLot: false`. `grade`/`honey_grade` and `standing`/`buyer_standing` aliases lack a dedicated status tool and may not echo ignored caller overrides. The Evening-only gate is not published in `manage_bees status`.
-
-## Fix
-
-Add `mintsLot: false` and `enablingTool: 'manage_bees action=harvest'` to extraction results, publish `gradeSource: 'state'` in grade results, and include `harvestPhase: 'evening'` in `get_apiary_quality`.
-
-## Regression scenarios
-
-- **Positive:** Evening harvest of a withdrawal-clear colony mints one integer-lb `honey_extracted` lot; morning harvest is refused with `PHASE_LOCKED`.
-- **Negative:** `extraction` reduces colony honey but leaves inventory unchanged and reports `mintsLot: false`.
+## How to fix
+Add `mintsLot: false` and `enablingTool: 'manage_bees action=harvest'` to extraction results plus `harvestPhase: 'evening'` to `get_apiary_quality` (HNY-02); add `gradeSource: 'state'` and `standingAdjustedQuoteCents` to grade/standing results (HNY-03).

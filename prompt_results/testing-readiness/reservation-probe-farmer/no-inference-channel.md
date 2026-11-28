@@ -1,30 +1,31 @@
 # No inference channel
 
-**Verdict: unguarded — the hidden reservation is algebraically recoverable from public data.**
+**Verdict: guarded — the prior High finding is FIXED.**
 
 ## Intent
 
-Prompt §3.5 requires repeated sessions across days not to permit exact reconstruction; `lat.md/enterprise-economics.md#Options and negotiation` says the walk-away is seeded so "an agent cannot discover them by probing".
+Prompt §3.5 requires repeated sessions across days not to permit exact reconstruction; `lat.md/enterprise-economics.md#Options and negotiation` says the walk-away is seeded so an agent cannot discover it by probing.
 
-## Reality (source-verified)
+## Prior finding (now resolved)
 
-- `src/farmbench/tools/registry/advanced-systems-negotiation.ts:29` publishes the full `offers` array, including every counterparty counter-quote, to any agent that lists sessions.
-- `src/farmbench/engine/negotiation.ts:255-276` — `counterQuoteForRound(input)` = `opening + (reservation − opening) * progress`, with `progress = 1 − (1 − min(0.95, per_round_concession_pct/100))^(round−1)`.
-- `src/farmbench/engine/negotiation.ts:219-253` — `openingCounterQuoteCents` is also a published function of seed/session/day/profile/fair-price, all observable or catalog-derived.
-- Therefore `reservation = opening + (counter_n − opening) / progress_n`, where `counter_n` is published in `offers` and `progress_n` is computable from the catalog profile's `per_round_concession_pct`.
+The earlier audit found `publicNegotiationSessions` published the **full** `offers` array, including every counterparty counter-quote. Because `src/farmbench/engine/negotiation.ts#counterQuoteForRound` computes `opening + (reservation − opening) * progress` with a catalog-derived `progress`, the reservation was recoverable as `opening + (counter_n − opening)/progress_n` (prior probe: `45139 + (53376−45139)/0.683594 ≈ 57188`, exact to the integer).
 
-## Observed (runtime-probed)
+**Fix confirmed (committed-artifact):** `git show d65e9624` (2026-11-28 00:33) changed `publicNegotiationSessions` to filter offers:
 
-Seed `'1'`, fair price 50000, synthetic profile `per_round_concession_pct = 25`, `reservation_spread_pct = 12`, score 50:
+```ts
+const latestCounterpartyRound = session.offers.reduce(
+  (latest, offer) => offer.by === 'counterparty' ? Math.max(latest, offer.round) : latest, -1);
+// ...
+offers: session.offers.filter(
+  (offer) => offer.by === 'farmer' || offer.round === latestCounterpartyRound),
+```
 
-| Quantity | Value |
-|---|---|
-| hidden `seededReservationPriceCents` | **57188** |
-| `openingCounterQuoteCents` | 45139 |
-| counter quotes rounds 1–5 | 45139, 48151, 50410, 52105, 53376 |
+Only farmer offers and the **latest** counterparty counter are published; the opening quote and intermediate counters are withheld.
 
-Round 5 progress `= 1 − 0.75^4 = 0.683594`. Reconstruction: `45139 + (53376 − 45139)/0.683594 ≈ 57188` — exact to the integer. The public projection serializing `offers` did not contain the literal 57188, yet the value is recoverable from it. **Scope caveat:** profile values were supplied synthetically in this probe; an agent must obtain the same profile from the catalog (`catalog/data/negotiation/profiles.json`) or fit the asymptote across sessions, which is the persona's stated approach.
+## Observed (runtime-probed, re-run this pass)
+
+Session with counters at rounds 1/3/5 and one farmer offer → published `['farmer:2','counterparty:5']`; serialized JSON does not contain the opening `45139`. Without the opening and the historical series, the line-fit / asymptote reconstruction used by the prior finding has no second point and cannot solve for the reservation.
 
 ## Classification
 
-**Unguarded / High.** Field redaction alone is insufficient when the redacted value is the limit of a published deterministic sequence.
+**Guarded (FIXED).** Residual: `agreedPriceCents` is published when a session is agreed; it derives from accepted offers, not the hidden bound, so it does not restore the channel. No remaining exact-reconstruction path was found on the agent-visible surface.

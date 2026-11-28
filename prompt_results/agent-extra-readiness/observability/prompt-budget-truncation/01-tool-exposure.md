@@ -1,22 +1,25 @@
 # 1. Tool exposure — observe and enabling tools in a scripted run
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).**
+
+## Contract / docs
+
+`lat.md/providers.md#Session loop` — the provider day loops phases and rounds with prompts from `buildDayPrompt`; `lat.md/tools.md#Observations` — the observation carries alerts, deadlines and enabling tools.
 
 ## Evidence
 
-- `src/farmbench/tools/registry/observe.ts:297-324` — `get_observation` phase `*`.
-- `src/farmbench/providers/scripted.ts:52-123` — `ScriptedProvider` replays turns and records every `ProviderRequest`; `MockProvider` (`mock.ts:14-61`) is the zero-latency cross-check.
-- `src/farmbench/providers/prompt.ts:253-295` — enabling tools are curated from the observation before the 200-name cap.
+- **source-verified** — `src/farmbench/providers/prompt.ts#providerToolsForSession` projects phase-available schemas; `src/farmbench/providers/scripted.ts#ScriptedProvider` and `src/farmbench/providers/mock.ts#MockProvider` are the deterministic adapters.
+- **source-verified** — `src/farmbench/tools/registry.ts#availableToolsForState` plus `src/farmbench/providers/prompt.ts#visibleToolNames` supply the text tool list.
+- **runtime-probed** — `bun src/farmbench/cli.ts smoke --seed 1` → `smoke_completed`, four phases advanced, final clock day 2/morning, state hash `e4f7b0d0…`. The fixed-seed deterministic path is callable in this environment.
 
 ## What works
 
-- Deterministic adapters require no model credentials and exercise the same prompt builder.
+Observe tools and enabling tools are registered, phase-routed and projectable into a scripted run without a live provider.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No runtime `--seed 1` season was executed (bun unavailable); this stage is source-verified only.
+No tool-exposure defect for this stage. The scripted season artifact (`transcript.json`) was not captured in full here; the smoke probe confirms plumbing only.
 
 ## Fix
 
-- Run the published `ScriptedProvider` season probe in an environment with bun for a runtime cross-check.
-
+None for this stage.

@@ -1,9 +1,19 @@
 # Stage 3 — Payable window
 
-**Claim under test:** check the short (~3-day) payable window and whether it is the only horizon used.
+**Lens audit stage** of the deadline-horizon-farmer operational loop. Verdict: PASS — short payable window present as documented..
 
-**Source-verified.** The short horizon is `src/farmbench/engine/observe-views.ts#NEAR_TERM_DEADLINE_DAYS = 3` (line 20), applied at line 2941 to obligations+scheduled deadlines. It is **not** the only horizon: `src/farmbench/engine/observe-alerts.ts#NAMED_DEADLINE_HORIZON_DAYS = 60` (line 146) is applied at observe-views.ts line 2945 to named deadlines, and `upcomingObligationItems` defaults to 30 days with explicit 14-day (`observe-views.ts#3040`) and 60-day (`observe-alerts.ts#608`) call sites.
+## What works
+- `observe-views.ts#NEAR_TERM_DEADLINE_DAYS = 3` (line 20) filters obligations and scheduled items into the near-term part of `deadlines` (2995).
+- `cashFlow` uses a 14-day horizon (`observe-views.ts` 3094–3117) and a high-severity `cash_flow:payable_wall` alert (3120–3130).
 
-**Runtime-probed.** `--seed 1`, day 1: the 3-day slice contributed the lease-rent deadline; the 60-day slice contributed `filing:insurance_sales_closing` and `lender:review:0`; the unfiltered RMA entry contributed `insurance:rma:dec10_cutoff` with `daysUntil: 343`. Multiple horizons are therefore visibly present in one slice.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS — the short window is not the only horizon. Finding F2 concerns the *unfiltered* extra entry, not the 3/60 split.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `engine/observe-views.ts#NEAR_TERM_DEADLINE_DAYS`, `#buildObservationTail` (2995, 3094–3130).
+
+## Stage verdict
+PASS — short payable window present as documented.

@@ -2,43 +2,37 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior M-61-2 closed.
 
 ## Scope
 
-Discovering each beneficial's targets, efficacy, cost, persistence, species/crop fit and trade-offs before spending.
+Discover each beneficial's target pests, efficacy, cost, persistence, species/crop fit and trade-offs before spending.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Catalogue authority | `BENEFICIAL_PROFILES` with lady_beetle, lacewing, parasitic_wasp, predatory_mite | source-verified |
-| Published fields | `buildObservation` maps id, `targetPestIds`, `efficacy`, `costCentsPerAcre`, `persistenceDays` | source-verified |
-| Crop fit | `beneficialTargetsCrop` and `cropRelevantPestIds` gate releases against `PEST_PROFILES[].cropIds` | source-verified |
-| Handler enforcement | Field and greenhouse handlers reject `INCOMPATIBLE_BENEFICIAL` before any charge | source-verified |
-| Provenance | `beneficialProvenanceId` ties each band to the provisional register | source-verified |
-| Trade-offs | Efficacy/cost/persistence are published; no explicit trade-off prose is projected | source-verified |
-| Ledger / NAV | No posting at discovery | source-verified |
+| Exposed | Profiles published in `buildObservation` | source-verified |
+| Reachable | Available with no purchase prerequisite | source-verified |
+| Executed | Read-only projection | source-verified |
+| Effective | Same `BENEFICIAL_PROFILES` authority drives cost, targets, efficacy and settlement | source-verified |
+| Observable | Profile bands and costs in observation | source-verified |
+| Settled | No direct settlement | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent compares efficacy × persistence per acre, checks crop fit via the same gate the handler uses, then chooses an organism.
+An agent compares profiles and chooses one matched to the field's pest guild before release.
 
 ## Negative / guard path
 
-An incompatible organism is refused before cash is posted. The public catalogue omits a textual trade-off description, so agents must infer trade-offs from numeric bands; this is a minor friction, not a dead capability.
+Unknown beneficial ids are refused at release (`UNKNOWN_PRODUCT`); no caller-supplied efficacy is accepted.
 
 ## Exact source citations
 
-- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES#beneficialTargetsCrop#cropRelevantPestIds#beneficialProvenanceId
-- src/farmbench/engine/pests.ts#PEST_PROFILES
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries
+- src/farmbench/engine/observe.ts (beneficials profile projection)
+- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES#isBeneficialId
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open; prior M-61-2 (no profile discovery) is closed in current source.
+**source-verified** throughout; no **runtime-probed** claim.

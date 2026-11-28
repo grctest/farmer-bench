@@ -1,24 +1,17 @@
 # Stage 3 — Invariant coverage
 
-Persona step: confirm `assertStateInvariants` validates newly active domains rather than skipping them.
+**Status: PARTIAL.** The hub is live and covers the standard set; bee-specific seams are
+not validated. *Evidence: source-verified.*
 
-## Source-verified hub
+`src/farmbench/engine/state/invariants.ts#assertStateInvariants` (106+) composes
+cross-cutting rules and delegates (`assertLivestockState`, `assertAdvancedSystemsState`,
+`assertExpansionState`, `assertDiversifiedState`, `assertManureManagementPlanState`,
+...). Live callers: `facade.ts` run creation/restore and `runTick:102-104` on validated
+Night close. No `assertBeesState` exists anywhere under `src/farmbench/engine` — grep
+for the symbol returns nothing. Aquaculture pond checks are inline in
+`invariants-extra.ts#assertExpansionState:194-228`. *source-verified.*
 
-`src/farmbench/engine/state/invariants.ts#assertStateInvariants:104-178` calls, in fixed order: `assertClock`, `assertUniqueIds`, `assertMachineInstallSeam`, `assertNonNegative`, `assertFinance`, `assertLand`, `assertCropAnimalCareState`, `assertDrainageState`, `assertDiversifiedState`, `assertLivestock`, `assertPoultry`, `assertPredation`, `assertApiaryContracts`, `assertStorageAssignments`, `assertStructureReferences`, `assertManureStorageState`, `assertComplianceState`, `assertSoils`, `assertCropStands`, `assertHerdWorkState`, `assertCareLedgers`, `assertSensingMarketingWaterState`, `assertFoundationSeams`, `assertAdvancedSystemsState`, `assertExpansionState`, `assertCoopState`, and more. Optional seams return early when absent, which keeps standard runs valid.
-
-Domain mapping:
-- farm → `assertSoils`, `assertCropStands`, `assertFieldChemicalState`, `assertLand`
-- livestock → `assertLivestock`, `assertPoultry`, `assertPredation`, `assertHerdWorkState`, `assertCareLedgers`
-- apiary/bees → `assertApiaryContracts`, apiary checks inside `assertLivestock`
-- machinery → `assertMachineInstallSeam`, `assertShopState`, `assertNonNegative`
-- storage → `assertStorageAssignments`, `assertStructureReferences`, `assertBinEntryState`
-- manure → `assertManureStorageState`, `assertComplianceState`
-- aquaculture → pond checks inline in `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState:194-228` (unique pond ids, `healthPct`, `survivalPct`, `acres`, fingerling cap)
-
-Live callers: `facade.ts#createRun:185`, `restoreRun:245`, `endPhase:306-309`, `tick.ts#runTick:102-104`.
-
-## What works / what is broken
-
-- **Works**: validators are unconditional hub calls; they do not depend on the initial active-domain set. Activating a domain later still routes its state through the same hub.
-- **Broken / missing**: no dedicated `assertBees` validator is named in the hub — bee state is checked via apiary/herd validators. Coverage exists but is not domain-labelled, so a bee-specific corruption may be reported under an apiary/livestock code.
-- **Fix**: extract pond checks from `assertExpansionState` into `assertAquacultureState` and bee checks into `assertBeesState`, and call both explicitly from the hub; this improves failure attribution without changing validation semantics.
+`lat.md/invariants.md#Invariant hub` promises per-domain validators that attribute a
+failure to one subsystem. (committed-artifact)
+**Fix:** extract bee checks into `assertBeesState` and call from the hub; extract pond
+checks into `assertAquacultureState`.

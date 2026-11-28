@@ -1,28 +1,29 @@
 # Stage 1 — Identity and profile
 
-**Verdict: Mostly functional.** Profile values match the brief; definitions live in `automation-profiles.ts`. Runtime not re-probed.
+**Verdict: Fully functional** (RM-04 doc citation only). Source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `robotic_milker`: capital 18,000,000¢, service 900,000¢, 6 kW, 4 h saved, 1.5 h still required, min scale 40, ruleKind `set_milking` | `src/farmbench/engine/automation-profiles.ts:79-90` | source-verified |
-| `targetSpeciesIds: ['dairy_cow']` scopes scale to dairy head | `automation-profiles.ts:88` | source-verified |
-| `MAX_AUTOMATION_ASSETS=20`, `scaleFor` | `src/farmbench/engine/automation-assets.ts:49`, `:73` | source-verified |
-| `get_automation_status` exposes condition/service/load | `tools/registry/operations.ts:922` | source-verified |
+| `AUTOMATION_ASSET_KINDS`/`PROFILES` load `robotic_milker` | `engine/automation-profiles.ts:13/:65`, re-export `automation-assets.ts:19-20` | source-verified |
+| Profile: 18,000,000¢ capital, 900,000¢/yr, 6 kW, 4 h saved, 1.5 h required, min 40, `set_milking`, target `dairy_cow` | `automation-profiles.ts:79-87` | source-verified |
+| `MAX_AUTOMATION_ASSETS = 20`; `scaleFor` counts dairy head | `automation-assets.ts` | source-verified |
+| `get_automation_status` exposes condition/load/due service | `tools/registry/operations.ts:954` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `get_automation_status`, `buy_automation`; all numbers profile-derived.
-- **Handler / engine mutation.** Profile is read-only authority.
-- **Night caller.** `runNightAutomations` uses profile for labour/load.
-- **State + invariants.** Fleet cap 20 (`invariants-extra.ts:322`).
-- **Observation / alert.** Status tool publishes condition/load/service.
-- **Ledger / NAV.** Capital in equipment bucket.
-- **Exact source symbols.** `AUTOMATION_ASSET_PROFILES` `automation-profiles.ts:65`; `scaleForAsset` `automation-assets.ts:111`; re-export `automation-assets.ts:19-20`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `get_automation_status`; profile-derived values only.
+- **Registration/availability:** status provider-visible; owned asset required.
+- **Handler:** profile lookup (`automation-profiles.ts:65`) supplies numbers; no caller-supplied values.
+- **Engine mutation:** none at read.
+- **Scheduler/Night:** condition/load advanced nightly.
+- **Persisted state/invariants:** asset record; `state/invariants.ts:104`.
+- **Observation/alert:** service/condition alerts (`operations.ts:954-955`).
+- **Ledger/NAV:** capital in equipment bucket once.
+- **Exact symbols:** `AUTOMATION_ASSET_KINDS` `automation-profiles.ts:13`; `AUTOMATION_ASSET_PROFILES` `:65`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- RM-01 seed: profile `ruleKind:'set_milking'` at `automation-profiles.ts:89`.
-- RM-04 (Low): cited symbol owner is `automation-profiles.ts`, not `automation-assets.ts` (re-exported).
+Profile loads with exact numbers (pass). Profile-derived (pass). Leaf-module owner (RM-04, low doc drift).

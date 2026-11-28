@@ -1,40 +1,36 @@
-# `local_csa` — FarmBench individual-entity readiness audit
+# `local_csa` — FarmBench individual-entity readiness audit (re-run)
 
 **Overall verdict: Partially functional**
 
-- Technical support: Partially functional: enrolment, records, sale audit and the single restricted outlet are live; observation drift and boolean outlet binding remain.
-- Economics: Conditionally viable: 32,000¢ fee on 40 acres against a 12% prorated premium on one channel; no fixed-seed reconciliation was run.
+- **Technical support: Partially functional.** The one-season 12% claim is reachable, record-gated and paid at the sole certification-requiring outlet (`food_hub`), whose exact-id buyer-access gate is enforced. However observation misreports record completion, evidence-free records post OK, the premium is prorated, and the sale resolver receives a boolean outlet flag rather than the catalog certification id.
+- **Economics: Not verifiable at runtime.** Fee `800¢×acres`, 12% premium (prorated), 1 record, 10% audit. No paired fixed-seed run executed.
 
 ## Persona / evidence record
 
-Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
-
-**source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity.
+Seed `seed-1` recorded only; ruleset `standard`; shipped opening state (40-acre `home_place_40`); horizon 365 days. Source-first; no dispatcher probe, `bun test`, full check chain, or provider. **source-verified** = current `src/`/`lat.md/` read; **committed-artifact** = shipped catalog/design rows as dated evidence; **runtime-probed** = none; **historical** = prior audit for ID continuity.
 
 ## Entity under audit
 
-`local_csa` — Local / CSA, transition_years 0, audit 10%, premium 12%, fee 800¢/acre, annual_record_requirement 1, restricted crop list (certifications.json:89-110). One market channel declares `requires_certification: "local_csa"` (markets.json:160).
-
-Reachability / reach: REACHABLE in-year: 0 transition years (certifications.ts:176-181, 718-721). Enrolment is gated only by eligible crop acreage (`certificationPracticeReady` has no local-category branch, certifications.ts:312-379).
+`local_csa` — Local / CSA: 0 transition years, 12% premium, 800¢/acre, 1 annual record, 10% audit (`catalog/data/certifications/certifications.json:88-110`, committed-artifact). The only outlet with `requires_certification` is `food_hub` (`catalog/data/markets/markets.json:123-145`, value `"local_csa"`). `certificationUnreachableThisRun` false at day 1; enrolment certifies immediately (`certifications.ts:718-722`).
 
 ## Stage index
 
 | # | Stage | Document |
 |---|---|---|
-| 1 | Identity and profile | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) |
-| 2 | Release action and cost / Enrolment and eligibility | [stage-02-enrolment-eligibility.md](stage-02-enrolment-eligibility.md) |
-| 3 | Suppression math and the live seam / Record and practice duties | [stage-03-record-practice-duties.md](stage-03-record-practice-duties.md) |
-| 4 | Pest interaction / Sale or payment resolution | [stage-04-sale-resolution.md](stage-04-sale-resolution.md) |
-| 5 | Expiry and repeatability / Live path versus advisory | [stage-05-live-path-advisory.md](stage-05-live-path-advisory.md) |
+| 1 | Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) |
+| 2 | Enrolment and eligibility | [stage-02-enrolment-eligibility.md](stage-02-enrolment-eligibility.md) |
+| 3 | Record and practice duties | [stage-03-record-practice-duties.md](stage-03-record-practice-duties.md) |
+| 4 | Sale or payment resolution | [stage-04-sale-resolution.md](stage-04-sale-resolution.md) |
+| 5 | Live path versus advisory | [stage-05-live-path-advisory.md](stage-05-live-path-advisory.md) |
 | 6 | Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) |
 | 7 | Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) |
 | 8 | Profit, invariants and repeatability | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) |
 
 ## Other deliverables
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact-symbol fixes, positive/negative regressions.
-- [verification.md](verification.md) — what was and was not verified, evidence labels, and limitations.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
+- [verification.md](verification.md) — evidence labels and limitations.
 
 ## Design-map documents consulted
 
-`lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/navigation.md`, root `README.md`, `CHANGELOG.md`. These were read as implementation maps; status was re-derived from `src/` by direct read.
+`lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, root `README.md`, `CHANGELOG.md`. Status re-derived from `src/`.

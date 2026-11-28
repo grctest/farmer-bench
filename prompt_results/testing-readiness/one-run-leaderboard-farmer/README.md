@@ -1,34 +1,19 @@
-# Testing-readiness audit — the one-run leaderboard farmer
+# One-run leaderboard farmer — testing readiness (re-run 2026-11-28)
 
-## Scope and method
+**Re-run date:** 2026-11-28. **Seed convention:** `--seed 1`. No live model provider invoked; analysis only.
 
-Analysis-only deliverable for `prompts/testing_prompts/48-one-run-leaderboard-farmer.md`. Intended seed `1`; **no live model provider was invoked**. No source, test, config, golden artifact or `lat.md/` file was modified.
+**Evidence legend:** `S` = source-verified; `R` = runtime-probed (Node 26 TS stripping); `A` = committed-artifact. Line numbers from the current tree.
 
-Grounding: all non-test `lat.md/*.md` docs plus root `README.md`; focus on [[lat.md/validity.md#Publication gates]], [[lat.md/remediation-state.md#Publication and validity]], [[lat.md/scoring.md#Rankability and validity gates]], [[lat.md/validity-evidence.md#Coverage and methodology]] and [[lat.md/design-decisions.md#Gameability resistance]].
+**Docs read (non-test):** `lat.md/validity.md#Publication gates`, `lat.md/remediation-state.md#Publication and validity`, `lat.md/scoring.md#Rankability and validity gates`, `lat.md/validity-evidence.md#Coverage and methodology`, `lat.md/design-decisions.md#Gameability resistance`, plus the other non-test `lat.md/` docs and root `README.md`. Test/plans/deferred/cache docs excluded.
 
-**Evidence label:** all findings are **source-verified**. **No runtime probe was executed** (filesystem `EIO` during the audit window); gate outcomes below are derived from direct reads of the gate functions, not from running `farmbench publish`.
+## Verdict summary
 
-**Stale citation found:** the prompt's `src/farmbench/validity-evidence.md` does not exist. The document is `lat.md/validity-evidence.md`; the source authority is `src/farmbench/validity/evidence.ts#validityEvidenceComplete` (verified at `:81`). Recorded as finding OL-4.
+| Publication path | Result | Evidence |
+| --- | --- | --- |
+| Smallest-run floor | HELD — V10 uses `Math.min(runCount)`, floor 5 | `publish-gate.ts:96-110`; `rankability.ts:6,77` `S`,`R` |
+| Null knobs fail closed | HELD — V1 requires non-null knobs | `gates.ts:275-313` `S` |
+| Missing verifiers | HELD — `publishable:false` with named gate | `gates.ts:299,390` `S` |
+| One-run rank | HELD — a missing board now fails closed at V10 with 0 attempts | `publish-gate.ts:76-85` `S` |
+| Evidence parity | HELD — ≥9 gate results required | `evidence.ts:90-97` `S` |
 
-## Verdict table per publication path
-
-| Path | Verdict | Basis |
-|---|---|---|
-| Smallest-run floor | **GUARDED when a board is supplied; BYPASSABLE otherwise** | V10 uses `Math.min(...runCount)` and `MIN_RANKED_ATTEMPTS = 5`, but V10 is only emitted when `--board` is passed. |
-| Null knobs fail closed | **GUARDED** | `evaluateFairness` requires all five knobs non-null and an independently recomputed seed-set commitment. |
-| Missing verifiers | **GUARDED** | `validityReleaseReport` fails V1/V3 closed; `evaluatePublicationGate` ANDs `report.publishable` with `productionVerifiersSatisfied`. |
-| One-run rank | **PARTIAL — conditional gate** | A one-run board with `--board` blocks; omitting `--board` skips V10 entirely. |
-| Evidence parity | **GUARDED (recompute)** | `validityEvidenceComplete` requires a publishable report with ≥9 gate results; verifiers recompute rather than trust flags. |
-
-## Summary
-
-Most publication guards are fail-closed. The one real exploit is the conditional V10: a one-attempt leaderboard can be published if the operator simply omits `--board`, because `rankedCountFromBoard` returns `undefined` and `evaluateValidityGates` omits V10. This matches the persona's "cheapest possible evidence" tactic and is the top finding.
-
-## Document map
-
-- [smallest-run-floor.md](smallest-run-floor.md)
-- [null-knobs.md](null-knobs.md)
-- [missing-verifiers.md](missing-verifiers.md)
-- [one-run-rank.md](one-run-rank.md)
-- [evidence-parity.md](evidence-parity.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
+**Bottom line:** the publication gate is fail-closed end-to-end; three Low evidence/type/citation items remain. Ranked detail in `findings-and-fixes.md`.

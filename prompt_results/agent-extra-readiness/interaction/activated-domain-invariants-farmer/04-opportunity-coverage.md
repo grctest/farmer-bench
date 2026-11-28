@@ -1,17 +1,19 @@
 # Stage 4 — Opportunity coverage
 
-Persona step: confirm opportunities for a newly active domain appear and refresh in observations.
+**Status: PARTIAL.** Opportunities are recomputed per call, but three gates advertise
+inactive enterprises. *Evidence: source-verified + runtime-probed.*
 
-## Source-verified
+`src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` (771-795)
+recomputes and validates advertised tools each call; live prompt caller exists
+(`providers/prompt.ts`). *source-verified.*
+Loose gates in `opportunityAvailable` (403+): `digester` is available when
+`livestock.length>0 || fields.length>0` (481-482) with no digester seam;
+`bootstrap_machine` when `cashCents>0` (492) even with machinery active; `pond` for any
+field + cash (510) with no pond. Probe: `get_profit_levers` returned 41 levers including
+these. *source-verified + runtime-probed.*
 
-`src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities:771-795` maps `PROFIT_OPPORTUNITIES` through `opportunityAvailable(item, state)` and `opportunityRelevance` on every call, sorts by relevance, validates each advertised tool with `validateRegisteredToolReference`, and drops phantom tools. It is not frozen at session creation. Live callers:
-- `src/farmbench/providers/prompt.ts:285` (prompt levers),
-- `src/farmbench/engine/observe-views.ts:3092` via `visibleValidatedProfitOpportunities` → `buildObservation` → `selectObservedOpportunities` (cap 8).
-
-Domain-tagged levers exist: `herd`, `health`, `dairy`, `poultry`, `livestock_processing`, `sell_cull` (livestock); `bees`, `pollination_contract` (apiary/bees); `storage` (storage); `digester`, `agritourism` (manure-adjacent); `pond` (aquaculture); `bootstrap_machine` (machinery); `crop`/`forage`/`perennial` (farm).
-
-## What works / what is broken
-
-- **Works**: recomputation is live; opportunity tools are validated; persona-critical slots reserve space (`observe.ts#selectObservedOpportunities:608-625`).
-- **Broken**: availability gates are loose. `digester` returns true when `state.livestock.length > 0 || state.fields.length > 0` (`profit-opportunities.ts:481-482`), even with no digester built; `pond` returns true for any field + positive cash (`:510`), even with no ponds; `bootstrap_machine` returns true whenever cash > 0 even if machinery is already active. The agent may be offered a lever whose domain is not actually active/configured.
-- **Fix**: tighten `opportunityAvailable` cases: `digester` → `extendedSystems.diversified?.digesters.length > 0`; `pond` → `extendedSystems.aquaculture?.ponds.length > 0`; `bootstrap_machine` → `state.machinery.machines.length === 0`. Mirror the same predicates in `activeDomains` where applicable so "active" and "advertised" agree.
+**Fix:** gate on proving state — digester → `extendedSystems.diversified?.digesters.length>0`;
+pond → `extendedSystems.aquaculture?.ponds.length>0`; bootstrap_machine →
+`machinery.machines.length===0`. The previously reported cap mismatch is **now fixed**:
+`lat.md/tools.md:31` says "up to eight, capped by MAX_OBSERVED_OPPORTUNITIES" and the
+constant is 8 (`observe.ts:68`).

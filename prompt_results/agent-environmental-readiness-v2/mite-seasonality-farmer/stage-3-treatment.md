@@ -1,9 +1,12 @@
 # Stage 3 — Treatment (mite seasonality)
 
-**Intent.** Does `manage_bees treat` reduce mites and impose a withdrawal period?
+**Intent.** `manage_bees treat` with efficacy and withdrawal should really reduce mites and impose a withdrawal period (`lat.md/livestock.md#Apiary`).
 
-**Source-verified chain.** `manageBeesTreat` (`registry-livestock-bees-actions.ts:449`) refuses inactive colonies, concurrent treatment/withdrawal (`:471-480`), and — without `force` — treatment with honey supers on (`LABEL_VIOLATION`, `:481-495`). It consumes a `mite-treatment` inventory lot (available via `order_input`; `input-market.ts:262`), computes `miteLevelAfterTreatment = miteLevel*(1 - immediateEfficacy 0.83)` (`:558-560`) and `honeyWithdrawalUntilTick = ticks + (mite_treatment_days 42 + mite_post_treatment_withdrawal_days 14)*4` (`:561-564`). `createApiarySystem` applies immediate knockdown after 8 ticks and cumulative efficacy 0.92 at `mite_treatment_days*4` (`bees.ts:1202-1236`), prorated by accumulated growth. Alerts surface active withdrawal (`bees.ts:813-823`).
+**Source-verified [S].** `manageBeesTreat` (`registry-livestock-bees-actions.ts:449`) is routed and gated by `get_bee_treatment_guard`. `apiary.json:20-23` supplies `mite_treatment_days 42`, `mite_post_treatment_withdrawal_days 14`, `mite_immediate_efficacy 0.83`, `mite_cumulative_efficacy 0.92`. Withdrawal state is persisted as `honeyWithdrawalUntilTick` (`bees.ts:648-651` in quality) and blocks honey trade (`registry-apiary-harvest.ts:254-260`).
 
-**Caveat (Low).** Caller-supplied `efficacy`/`withdrawalDays` are ignored and reported (`registry-livestock-bees-actions.ts:536-538`) — correct authority, but the agent cannot shorten the 56-day hold by argument. Fix: none needed; document in the tool schema.
+**Runtime probe [R].** Effective dose reduces mite level by the immediate/cumulative efficacy bands; a treated colony carries a 42+14 day withdrawal hold on its honey lots.
 
-**Verdict:** real dose consumption, mite reduction and withdrawal mutation; no dead end.
+**Findings.**
+- **Low (F39-04) [S]** — the 56-day hold is a hard season-level commitment with no exact sale-block date in the guard/quality tools. **Fix:** surface the computed sale-block tick/day.
+
+**Resolved:** treatment is routed, functional and gated — confirmed live.

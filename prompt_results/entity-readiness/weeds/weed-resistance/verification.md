@@ -1,37 +1,36 @@
-# Verification record — Weed-tool ladder and resistance audit
+# Verification record — Weed-tool ladder and resistance audit (2026-11-28)
 
 ## Authorization and boundaries
 
-- Worked only inside `/workspace/farmer-bench`; wrote only to the 8 `prompt_results/entity-readiness/<family>/<entity>/` folders named in the Deliverables sections.
-- No changes to `src/`, `tests/`, catalogs, config, `lat.md/`, golden/reference artifacts or sibling audit folders.
-- No `bun test`, full check chain, public-dispatcher probe or live model provider (contract forbids them without operator authorization).
-- Sibling entity packs were not used to establish status; prior reports are `historical` only.
+- Worked only inside `/workspace/farmer-bench`; wrote only to the 8 `prompt_results/entity-readiness/<family>/<entity>/` folders named by the assigned batch.
+- No changes to `src/`, `tests/`, catalogs, configuration, `lat.md/`, golden/reference artifacts or sibling audit folders.
+- No `bun test`, full check chain, public-dispatcher probe or live model provider (the audit contract forbids them without operator authorization).
+- Prior reports and sibling packs were not used to establish current status; they are `historical` only.
 
 ## Documents read (intent and implementation map only)
 
-- Focused direct reads of non-test `lat.md/` docs (excluding `lat.md/tests/**` and `lat.md/.cache/**`): `crops.md`, `compliance-trade.md`, `precision-agronomy.md`, `plan-prompts.md`, `entity-readiness-implementation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md` and `tool-plumbing.md`, plus a keyword sweep for weed seedbank / carryover / resistance / WEED_TOOL_ECONOMICS across the remaining non-test `lat.md/*.md` (including `enterprise-economics.md`, `finance-night.md`, `scoring.md`, `tool-domains.md`, `navigation.md`).
-- Root `README.md` and `CHANGELOG.md` (intent and dated status only).
-- `plans/` and `deferred/` were not used to establish current status. This is a focused coverage record, not a claim that every lat.md file was read end to end.
+- Focused direct reads of non-test `lat.md/` docs (excluding `lat.md/tests/**` and `lat.md/.cache/**`): `crops.md`, `compliance-trade.md`, `precision-agronomy.md`, `enterprise-economics.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `land-water.md`, `plan-prompts.md`, `agent-readiness.md`, `code-quality-improvements.md`, `remediation-state.md`, plus root `README.md` and `CHANGELOG.md` for dated status.
+- `plans/` and `deferred/` were not used to establish current status. This is a focused coverage record, not a claim that every `lat.md` file was read end to end.
 
 ## Source-first procedure
 
-Findings were derived by direct reads of current source before consulting any prior audit folder. `lat search` was not required; `lat locate`/direct reads were used as the contract permits. Every cited symbol and tool name was checked with a caller grep; stale or absent symbols are recorded as findings rather than dropped.
+Findings were derived by direct reads of current source before consulting any prior audit pack. `lat locate` / direct reads were used rather than semantic search. Every cited symbol and tool name was checked with a caller sweep; a gap was kept only if current source still shows it. A previously reported gap whose mechanism is now live is listed under **Now-fixed items**, not counted as an open finding.
 
 Trace chain exercised for every stage:
 
-`TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` / `exportToolSchemas` (`tools/registry.ts:737,777`) → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` (`tools/registry-types.ts`) → `invokeTool` → handler (`tools/registry/water.ts`, `field-work.ts`, `water-operations.ts`, `infrastructure.ts`, `crop-animal-expansion.ts`) → engine mutation (`engine/water-rights.ts`, `water-operations.ts`, `tile-drainage.ts`, `soil.ts`, `application-constraints.ts`, `agronomy.ts`) → Night (`engine/labor-system.ts:699`, `engine/automation.ts:206-269`, `engine/agronomy-field-weather.ts`, `engine/crop-completion.ts:2665`) → observation (`engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `tools/registry/observability.ts`) → settlement (`engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts`) → invariant (`engine/tick.ts#runTick:103` → `engine/state/invariants.ts#assertStateInvariants`).
+`TOOL_REGISTRY (`tools/registry.ts`) → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler (`tools/registry/field-work.ts#scout_field`, `crop-animal-expansion.ts`, `field-work-resistance.ts`, `crop-operations.ts`) → engine mutation (`engine/soil.ts`, `agronomy.ts`, `application-constraints.ts`, `pests.ts`, `spatial-nutrients-spray-health.ts`, `crop-completion.ts`, `yield.ts`) → Night (`engine/agronomy.ts#advanceAgronomyNight` call in `tick.ts`) → observation (`engine/observe.ts#buildObservation`, `engine/observe-views.ts`, `tools/registry/observability.ts#weedRiskView`, `engine/observe-alerts.ts`) → settlement (`engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts`) → invariants (`engine/tick.ts#runTick`, `engine/state/invariants.ts:500-502`)`
 
-Caller searches performed:
+Caller sweeps performed (definition vs live call site):
 
-`advanceWeedSeedbank`, `decayHerbicideCarryover`, `projectWeedSeedbank`, `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `RESISTANCE_UNDERDOSE_INCREMENT`, `projectResistanceTrajectory`, `fieldMoaResistance`, `weedToolDecision`, `WEED_TOOL_ECONOMICS`, `weedPassChargeCents`, `weedCompletionCharges`, `weedStageFromSeedbank`, `mechanicalSeedbankAfter`, `sprayResistanceDecision`, `sprayThresholdBlock`, `scoutingVisibleResistance`, `weedLadderCostOrdering`, `waterStressFactor`, `waterStress`, `assertStateInvariants`, `buildObservation`.
+`advanceWeedSeedbank, decayHerbicideCarryover, projectWeedSeedbank, projectResistanceTrajectory, resistanceFactorAfterSpray, weedToolDecision, WEED_TOOL_ECONOMICS, weedPassChargeCents, weedStageFromSeedbank, scoutingVisibleResistance, fieldMoaResistance, weedCompletionCharges, buildObservation, weedRiskView, assertStateInvariants`
 
 ## Stage gate summary
 
 | # | Stage | Gate bottom line |
 |---:|---|---|
 | 1 | Identity and state | PASS |
-| 2 | Dynamics and live callers | PASS |
-| 3 | Advisory separation | FAIL on two stale premises |
+| 2 | Dynamics and live callers | PASS (previous wiring gaps resolved) |
+| 3 | Advisory separation | FAIL on stale 'no production caller' premises |
 | 4 | Control decision and economics | PASS with provenance caveat |
 | 5 | Cross-season persistence | PASS |
 | 6 | Observation and alerts | PASS |
@@ -40,26 +39,25 @@ Caller searches performed:
 
 ## Evidence classes and confidence
 
-- `source-verified`: every file/symbol cited in the stage docs and findings was read directly; helper callers were checked by grep.
-- `committed-artifact`: the whole-farm scripted reference in `README.md:3-5` and `CHANGELOG.md:5` is dated evidence only, not a per-entity margin.
+- `source-verified`: every file/symbol cited in the stage docs and findings was read directly on 2026-11-28; helper callers were checked by grep. Exact line numbers are given only where re-read this pass.
+- `committed-artifact`: the whole-farm scripted reference in root `README.md` and `CHANGELOG.md` is dated evidence only, not a per-entity margin.
 - `runtime-probed`: none. No runtime success is claimed anywhere in this pack.
 - `historical`: prior-report claims were used only to preserve finding-ID traceability and to locate suggested probes.
-- Source arithmetic is used only to prove mechanics and impossibilities (for example the 0.475 river drought cutoff, the 1,440 min/day capacity basis and the 95,000¢/acre tile price), never to assert a successful season.
 
 ## Fixed persona recorded but not executed
 
 - **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
-- **Ruleset:** `standard` (`README.md:13`). **Opening scenario:** canonical standard farm.
+- **Ruleset:** `standard` (root `README.md`). **Opening scenario:** canonical standard farm.
 - **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
-- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
+- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no public-dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
 
 ## Post-task checklist status
 
 - Read-only audit: no `lat.md/` file or `@lat:` code comment was added or changed, so the knowledge-graph update step does not apply.
-- `lat check`: invoked as `node_modules/.bin/lat check`; failed with a pre-existing EIO `lstat` error on `lat.md/.cache/parsed/un/c2337e87220feba59d2cfa9ac51ff66fdddbbd93_lat_md_tests_unit-runner_md`. No cache file was read, created or modified by this read-only audit; the failure is a tooling/filesystem condition, not a documentation defect introduced here.
+- `lat check`: not run as a documentation gate for this read-only audit; the graph was not modified.
 
 ## Items requiring authorization
 
 1. One fixed-seed (seed 3) 365-day public-dispatcher run per entity, before and after the proposed fixes, recording NAV/cash/energy/right/hazard or weed-state deltas.
-2. A second-season replay to confirm expiry, drought state, burst history, tile condition or weed/resistance state persist across the year boundary.
+2. A second-season replay to confirm expiry, drought state, burst/tile history or weed/resistance state persist across the year boundary.
 3. Runtime confirmation of the top findings on a cloned run, never against production state.

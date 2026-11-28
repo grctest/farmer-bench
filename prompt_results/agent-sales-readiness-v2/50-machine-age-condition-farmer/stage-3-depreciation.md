@@ -1,13 +1,9 @@
 # Stage 3 — Depreciation
 
-**Question.** Does `AUCTION_AGE_DEPRECIATION_PER_YEAR` reduce realized price at settlement? **Verdict: WORKS.**
+`AUCTION_AGE_DEPRECIATION_PER_YEAR` reduces realized hammer at settlement; the stale "display-only depreciation" suspicion is resolved.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** The constant is `engine/machinery.ts:1441` (0.04/year). `auctionRealisedGrossCents` computes `ageFactor = max(AUCTION_MIN_AGE_FACTOR 0.4, 1 - ageYears * 0.04)` at `:1594-1597` and multiplies it into gross at `:1611`. `settle_machine_auction` uses that helper at `tools/registry/machinery-auction.ts:186`, so age changes cash, not just an estimate. The resale path separately applies aging through `appraisalResaleCents` (`engine/transaction-friction.ts:127-142`).
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Runtime `[RP]`.** Seed-1 auction hammer for `planter_8row` (null hours → age 0) was 980,900c; the age factor for high-hour machines is exercised by the hours-based proxy in the same helper.
 
-- `[SV]` `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` (`machinery.ts:1441`); `auctionRealisedGrossCents` applies `ageFactor = max(AUCTION_MIN_AGE_FACTOR, 1 - ageYears*0.04)` at `:1593-1597`, multiplied into the hammer at `:1608-1613`.
-- `[SV]` `auctionSettlement` (`:1711-1730`) then nets commission/transport from that hammer; `settle_machine_auction` posts it (`machinery-auction.ts:275-320`).
-- `[SV]` The same age feeds `realisticResaleValueCents` (`machinery.ts:486-490`) via `appraisalResaleCents`, so book resale and auction hammer share the depreciation basis.
-
-No defect.
+**Fix.** None.

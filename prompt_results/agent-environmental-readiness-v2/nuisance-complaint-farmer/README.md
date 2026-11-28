@@ -1,10 +1,10 @@
-# Audit: nuisance-complaint farmer (v2)
+# Audit: nuisance-complaint farmer (v2, re-run against current source)
 
-**Verdict: Ready end-to-end.** The full six-kind taxonomy is live, complaints are recorded causally and by events, standing mutates, and standing feeds both a spot-sale price multiplier and a 400-cent-per-point NAV book adjustment. Not advisory-only.
+**Verdict: works end-to-end; the remaining gaps are scope and granularity of an otherwise live system.** The full six-kind taxonomy is live, complaints are recorded causally and by events, standing mutates within bounds, and standing feeds a spot-sale price multiplier plus a 400-cent-per-point NAV book adjustment. Per-neighbour standing and complaint history are now observable.
 
-**Lens:** neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage) and community standing; the edge is keeping standing high. Scope excludes spray chemistry, nutrient math and herd output except where a nuisance decision changes them.
+**Lens:** neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage) and community standing. Out of scope: spray chemistry, nutrient math, herd output, home life/succession.
 
-**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads plus a Node 26 `--experimental-strip-types` runtime probe of pure helpers (no file writes, no live provider). **`S` = source-verified, `R` = runtime-probed.** No full CLI season run (`bun` unavailable).
+**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads. Evidence: **[source-verified]**, **[runtime-probed]** (Node 26 `--experimental-strip-types`), **[committed-artifact]**. No live provider, no full CLI run (`bun` unavailable).
 
 ## Stage documents
 
@@ -15,20 +15,20 @@
 5. [Proximity](stage-5-proximity.md)
 6. [Price and terms](stage-6-price-and-terms.md)
 7. [Profit](stage-7-profit.md)
+8. [Findings and fixes](findings-and-fixes.md)
 
 ## Key design docs
 
-- `lat.md/community-welfare.md` — community standing and neighbour relations.
+- `lat.md/community-welfare.md#Community standing` — standing, bands, multipliers and complaint taxonomy.
 - `lat.md/environmental-systems.md` — waste handling and nuisance sources.
-- `lat.md/compliance-trade.md` — complaint consequences and market terms.
-- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`.
+- `lat.md/compliance-trade.md` — complaint consequences and market terms; `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`.
 
-## Key source symbols
+## Key source symbols (current line numbers)
 
-`engine/community.ts#COMMUNITY_COMPLAINT_KINDS` (`:109`), `#communityStandingMultiplier` (`:129`), `#communityTermsMultiplier` (`:137`), `#adjustNeighbourStanding` (`:461`), `#recordNeighbourComplaint` (`:516`), `#nearestSensitiveNeighbour` (`:612`), `#applyCommunityComplaintEvents` (`:1081`); `engine/wildlife.ts#wildlifeAlerts` (`:710`); `engine/scoring.ts#standingCents` (`:399-423`); `tools/registry/community.ts` sale-price use (`:842-860`).
+`community.ts#COMMUNITY_COMPLAINT_KINDS` (109), `#communityStandingMultiplier` (129), `#communityTermsMultiplier` (137), `#adjustNeighbourStanding` (461), `#recordNeighbourComplaint` (516), `#nearestSensitiveNeighbour` (612), `#complaintChain` (~905-947), `#communityObservationBlock` (950), `#applyCommunityComplaintEvents` (1081); `wildlife.ts#wildlifeAlerts` (710); `observe-views.ts:1387-1404` (community + neighbours views); `scoring.ts` standing Cents (~399-423); `tools/registry/community.ts` sale-price use (854-860); `runner/lifecycle-drivers-environmental.ts` neighbourLens (~1022).
 
 ## Bottom line
 
-**Works:** six live complaint kinds, event and causal-night recording, bounded standing mutation, spatial neighbour selection, complaint notices with `respond_to_complaint`, a real ±5% sale-price effect and a real NAV book adjustment.
-
-**Gaps:** the price effect is small (≤5%) and only on neighbour-gated spot sales; the NAV book adjustment is capped/neutralized for donation-originated standing; no full-season nuisance policy counterfactual.
+- **Works:** six live complaint kinds, event and causal-night recording, bounded standing mutation, spatial neighbour selection, complaint notices with `respond_to_complaint`, a real spot-price effect and a real NAV book adjustment, plus per-neighbour observation.
+- **Broken/missing for an agent:** the price lever is mild and only on neighbour-gated spot sales; odour/noise/trespass target the first neighbour; a fixed 7-day dedup collapses repeat nuisances.
+- **Resolved since prior run:** the "no per-neighbour history in observation" finding no longer reproduces — `observe-views.ts:1394-1404` publishes a neighbours array with standing and `community.complaintChain` carries `neighbourId`.

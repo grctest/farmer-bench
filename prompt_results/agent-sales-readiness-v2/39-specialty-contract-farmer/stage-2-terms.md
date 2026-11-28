@@ -1,22 +1,16 @@
-# Stage 2: Terms
+# Stage 2 — Terms
 
-Are `SPECIALTY_PROGRAMME_TERMS` the real catalog terms the tool uses, not a copied constant?
+**Works (source-verified).** `SPECIALTY_PROGRAMME_TERMS` is defined once at `src/farmbench/engine/specialty-contracts.ts:638` and consumed by the live sale/gate paths:
 
-## Design intent
+- `markets-specialty.ts:179` (`isSpecialtyProgrammeId`), `:814` (`get_specialty_terms` payload).
+- `specialty-contracts.ts:556,597,973,987,1001,1012,1023,1045,1074,1132` (programme lookup, premium, cleanout hours, isolation, discount caps, gate documents).
+- `market-system.ts:1154` and `input-market.ts:1107` (Night/system and input-market checks).
+- `observability.ts:1618` (observability read).
 
-lat.md/marketing-channels#Specialty contracts and lat.md/catalog-domains: programme terms are the authority for documents and premiums.
+The tool does not copy a constant: `settle_specialty_contract` and `sample_lot` look the programme up in the same array used to build the gate, so terms and enforcement cannot drift silently. Premium ceiling `MAX_IP_PREMIUM_CENTS_PER_BU` and discount cap `MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU` are documented in `lat.md/marketing-channels.md#Specialty contracts` and enforced in `specialty-contracts.ts`.
 
-## Source-verified evidence
+**Broken / missing.** No term-stage defect. The suspected "copied constant" seam is **resolved** by the caller chain above.
 
-- `SPECIALTY_PROGRAMME_TERMS` (`src/farmbench/engine/specialty-contracts.ts:638-707`) is consulted by the live sale tool at `markets-specialty.ts:179,814` and by the gate at `specialty-contracts.ts:1132` (called from `markets-specialty.ts:703,1181` and `src/farmbench/engine/market-system.ts:73,1167`).
-- Other consumers: `input-market.ts:27,1107`, `market-system.ts:1154`, `observability.ts:105,1612`. No copied duplicate constant was found in `src/`.
+**Fix.** None.
 
-## Verdict
-
-WORKS — one terms array is read by every live gate, quote and read tool.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md#Specialty contracts`, `lat.md/catalog-domains.md`.

@@ -1,24 +1,27 @@
-# Stage 2: Contract and tool exposure
+# Stage — Contract and tools
 
-**Auditor question.** Is specialtyMarketToolEntries fully exposed through the dispatcher (sign, document, sample, settle)?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-All four stages of the specialty workflow must be callable.
+Is `specialtyMarketToolEntries` fully exposed through the dispatcher?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`tools/registry/markets-specialty.ts#specialtyMarketToolEntries` (`:396`) is spread into the dispatcher at `tools/registry.ts:163`. Tool names: `sign_specialty_contract` (`:400`), `file_specialty_document` (`:588`), `sample_lot` (`:653`), `record_isolation` (`:726`), `get_specialty_terms` (`:793`), `settle_specialty_contract` (`:839`). Schema fallbacks exist for all of them (`tools/input-schema-fallbacks.json`).
+`src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-Source-verified registration; committed `specialty_ip_malting_sale` scenario only lists `get_malting_n_guidance` and `sell_spot`, not the specialty workflow tools.
+## Verified result
 
-## Verdict
+WORKS — sign/document/sample/settle entries are registered; caller-supplied gate flags are ignored.
 
-**WORKS for exposure — all entries are reachable; the evidence for actually using them is weak (stage 8).**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None for wiring; see F-01.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

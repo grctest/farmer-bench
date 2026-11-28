@@ -1,23 +1,27 @@
 # Stage 04 — Field blocking and work gating
 
-**Verdict: Functional.**
+Verify failed-asset field scoping and live work-order consumers. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| `infrastructureBlocksField` / `failedInfrastructureKinds` | `engine/infrastructure-assets.ts:722-744` | Failed asset with matching `fieldId` **or no field scope** blocks/appears for the field | S |
-| Live consumers in `housing.ts` and field-work registry | `engine/housing.ts#pasture gate:431-438` (`PASTURE_ASSET_FAILED`, `repair_infrastructure`); `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:46-65` (`IRRIGATION_ASSET_FAILED` for well/pump) | Live reads of failed kinds | S |
-| Failed ditch blocks field work | `engine/scheduler/index.ts#infrastructureBlocksField` at `828,1073,1433,1491` | Scheduler refuses/queues work on blocked fields | S |
-| Specific gate with ids/kinds/tool | `infrastructure-service.ts#infrastructureFieldGate:266-289` | `{blocked:true, code:'FIELD_BLOCKED_BY_<KIND>', failedAssetIds, failedKinds, scope, enablingTool:'repair_infrastructure_asset'}` | S |
-| Rejection clears when repaired | `repairInfrastructureAsset` sets `failed:false` (`infrastructure-assets.ts:510-520`); gates read live state | Cleared on repair | S |
+| Block predicate | infrastructure-assets.ts:735-744 `infrastructureBlocksField` (matching `fieldId` or unscoped) | source-verified | live |
+| Kinds/count | `failedInfrastructureKinds:722`, `failedInfrastructureCount` | source-verified | live |
+| Structured gate | `infrastructureFieldGate:266-290` names failed ids and `enablingTool: repair_infrastructure_asset` | source-verified | specific |
+| Consumers | housing.ts; tools/registry/field-work.ts; scheduler/index.ts:828,1073,1433,1491 | source-verified | four live sites |
+| Clearance | `repairInfrastructureAsset:498` sets `failed:false` | source-verified | block clears |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / action**: field-work orders, irrigation orders, pasture assignment; repair tool `repair_infrastructure_asset`.
-- **Handler / engine mutation**: gates are read-only; repair mutates asset.
-- **Scheduler / Night caller**: `scheduler/index.ts` four call sites; night failure creates the blocked state.
-- **Persisted state / invariants**: `asset.failed` + `fieldId`; invariant validates field references.
-- **Observation / alert**: `get_infrastructure_status` publishes `blockingCode`, `failedAssetIds`, `failedKinds`, `enablingTool` (`infrastructure.ts:370-383`).
-- **Ledger / NAV**: no cash on block; repair posts cost (stage 05).
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: work-order and field-work tools reject with a specific code
+- **Reachable**: block only when a failed asset matches or is unscoped
+- **Executed**: scheduler and field-work calls enforce the gate
+- **Effective**: field work genuinely stops until repair
+- **Observable**: gate data lists `failedAssetIds`, `failedKinds`, `scope`, enabling tool
+- **Settled / durable**: no cash effect; repair restores access
+- **Repeatable**: second cycle blocks again only if failed again
+
+## Verdict
+
+Fully functional. Finding: none.

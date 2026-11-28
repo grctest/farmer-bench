@@ -1,13 +1,12 @@
 # Stage 8 — Settlement and evidence
 
-**Question.** Does a fixed-seed 365-day year show value landing in cash/receivables/NAV/standing? **Verdict: SOURCE-VERIFIED; NO RUNTIME PROBE.**
+The seed-1 dispatcher probe shows real cash movement, and the committed reference carries a positive lens delta — but that delta is a proxy transform, not a sale-tool replay.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Runtime evidence `[RP]`.** Fixed-seed `createRun({seed:'1'})` probes:
+- `manage_livestock action=sell` 5 head with forged price → `OK`, cash +335c, `priceSource:'cull-value-default'`.
+- `cull_livestock` 5 head → `OK`, cash +582c (pricing divergence).
+- Poor 30-hour transport → reported mortality 1, herd head still reduced by exactly 5.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Committed artifact `[CA]`.** `docs/reference/scripted-year-baseline.json` → `lensCounterfactuals` contains `45-cull-cow-sale-farmer`, seed `3`, metric `nav`, `deltaCents: 418333`, `pass: true`. The transform is `herdLens(..., HEALTHY, WEAK, ['healthy-cull','down-cull'])` at `src/farmbench/runner/lifecycle-drivers-environmental.ts:1331-1334`, so the delta prices a herd-value proxy rather than replaying the cull sale tool. It is honest coverage but not proof of sale settlement.
 
-- `[SV]` Chain `registry-livestock.ts:2332-2340` -> `:2344-2363` (ledger) -> `:2390` (cash) -> `:2364-2371` (herd value) -> `:2384-2396` (standing), all in one returned state.
-- `[SV]` `docs/reference/scripted-year-baseline.json:211-224` has a `livestock_cull_auction` scenario invoking `cull_livestock`; `:1304-1310` carries a `45-cull-cow-sale-farmer` counterfactual lens (`deltaCents: 418333`, `pass: true`). These are committed artifacts, not a probe run here.
-- `[SV]` Lens 45 and 46 entries (`:1304-1319`) are identical in delta and hashes, so the artifact does not distinguish this lens.
-
-`[RP]` **Not run:** no `--seed 1` dispatcher year and no cash/NAV delta measured; `bun` absent, `node_modules/.bin` unreadable, CLI modules return injected EIO. No probe result claimed. **Fix:** on a healthy host run `bun run farmbench smoke --seed 1` and diff cash/livestock_sales/herd value/standing.
+**Bottom line.** The cash/reputation path is real and observable via dispatcher probes. The unresolved items are outlet parity (F-01), mortality settlement (F-02) and pre-sale gate visibility (F-03). A full 365-day scripted driver does not run a cull-focused persona, so persona-pure profit is not measured here.

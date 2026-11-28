@@ -1,24 +1,39 @@
 # Stage 2: Triggering — feed-hazard auditor farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Not functional** for refusal. Hazards are assessed and priced but never block a feed.
+Technical support: **Not functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Dangerous ingredients detected | `assessFeedHazard` `engine/livestock-ration.ts:313-360` returns MYCOTOXIN_RISK (penalty 8/2), COPPER_TOXICITY (12), ACIDOSIS_RISK (4), SPECIES_CROSS_USE (1) | source-verified | pass |
-| Abrupt switch + copper mismatch outcomes | handler :505-532 computes `abrupt = rationChanged && transitionDays<7`; `assessFeedHazard` productId/moldRisk | source-verified | pass |
-| Feed still completes on hazard | handler `registry-livestock.ts:662-690` debits lots, credits `feedReserve`, applies `healthPct - hazard.healthPenalty`, dumps dairy product; no reject branch after `:524` | source-verified | **fail for refusal** |
-| Only pre-existing quarantine rejects | `:428-438` (`lot is under feed-safety quarantine`, enablingTool `manage_livestock action=manage_feed_safety`) | source-verified | pass, but requires earlier hold |
-| `moldRisk` caller-controlled | `:527-531` reads `input['moldRisk']`, accepts only 'moldy'/'suspect', defaults 'none' | source-verified | **fail** |
-| Integer kg / lot integrity | `Number.isSafeInteger(quantityKg) && quantityKg>0 && <=lot.quantity` `:440-449`; component lots backed `:607-623` | source-verified | pass |
+| assessFeedHazard called | `tools/livestock/registry-livestock.ts:524-532` | source-verified | pass |
+| Strict refusal on hazard | `tools/livestock/registry-livestock.ts:524-703` | source-verified | fail: always debits (F1) |
+| Caller moldRisk label | `tools/livestock/registry-livestock.ts:527-530` | source-verified | fail: trusted (F2) |
+| Quarantined lot rejected | `tools/livestock/registry-livestock.ts:428-438` | source-verified | pass |
 
 ## Complete trace
-- **Tool/schema**: `manage_livestock action=feed` with `inventoryLotId` (mirrored from `lot_id` by `normalizeToolArgKeys`, `registry-types.ts:343-352`), integer `quantityKg`, `components`, `rationId`, `transitionDays`, `moldRisk`.
-- **Handler**: lot lookup → quarantine gate → quantity validation → `assessFeedHazard` → debit lots → write `feedLot`/`feedQuality`/health.
-- **Engine mutation**: `hazard.valueFactor` scales credited value (`:662-665`); `healthPct` reduced (`:678`); dairy `productUnits` zeroed (`:679-687`).
-- **Night caller**: `advanceHerdForTick` `livestock-tick.ts:663+` (see stage 3).
-- **Invariants/NAV**: `postLedgerEntry` inventory/lots; `scoreFarmRun` engine/scoring.ts.
-- **Findings**: F1 (High), F2 (High).
+- **Public tool/schema**: `manage_livestock action=feed` with `inventoryLotId`, `quantityKg`, `components`, `rationId`, `transitionDays`, `moldRisk`.
+- **Registration/availability**: Owned herd + backed lots; phase `M/A/E`.
+- **Handler**: Handler `registry-livestock.ts:524-703`.
+- **Engine mutation**: Debits component lots, credits `feedReserveKg/ValueCents`, applies `healthPenalty`, zeroes dairy `productUnits`.
+- **Scheduler/Night caller**: Night tick downgrades active lot (`livestock-tick.ts:1107+`).
+- **Persisted state/invariants**: `feedLot`/`feedQuality` persisted; health delta applied.
+- **Observation/alert**: Notices via `feedHazardLotNotice` (F4).
+- **Ledger/NAV settlement**: No refusal means full value flows; cost posts to ledger.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective fails — no refusal branch (F1); caller-supplied label (F2).
+
+## Findings
+F1 (High), F2 (High). Source-verified.

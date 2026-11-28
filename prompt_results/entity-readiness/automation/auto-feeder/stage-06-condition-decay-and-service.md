@@ -1,28 +1,29 @@
 # Stage 6 — Condition decay and service
 
-**Verdict: Fully functional.** Wear -1/night, service to 100 at 180,000¢, due alert at 10%. Runtime not re-probed.
+**Verdict: Fully functional.** Source-verified; runtime not re-probed. No finding.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `useAutomationAsset` decrements condition by 1; undefined at ≤0 | `src/farmbench/engine/automation-assets.ts:227-250` | source-verified |
-| `serviceAutomationAsset` restores 100 for annual maintenance | `automation-assets.ts:444-485` | source-verified |
-| `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` | `automation-assets.ts:488` | source-verified |
-| Worn-out asset never returned by `assetForRule` | `automation-assets.ts:294-309` (`conditionPct>0`) | source-verified |
+| `useAutomationAsset` decrements condition by 1 per executed night; undefined when worn out | `automation-assets.ts` | source-verified |
+| `serviceAutomationAsset` restores to 100 at 180,000¢ | `automation-assets.ts`, profile `automation-profiles.ts:70` | source-verified |
+| `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives alert | `automation-assets.ts` | source-verified |
+| Worn-out asset stops executing until serviced | `automation.ts:564-572` (`wornAssets`) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `service_automation(assetId)` (`tools/registry/operations.ts:896`); no caller condition value.
-- **Handler.** Wear applied only on real work (`automation.ts:135-138`); service posts `equipment`/`cash` once and sets condition 100.
-- **Night caller.** `runNightAutomations`.
-- **State + invariants.** Condition bounded 0–100.
-- **Observation / alert.** `automationServiceObservation` publishes `serviceDue`, `wornOut`, `serviceDueDay`, enabling tool `service_automation`.
-- **Ledger / NAV.** Service fee posted once; asset stays in equipment bucket.
-- **Exact source symbols.** `useAutomationAsset` `automation-assets.ts:227`; `serviceAutomationAsset` `:444`; `AUTOMATION_SERVICE_DUE_CONDITION_PCT` `:488`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `service_automation` (assetId); `get_automation_status`.
+- **Registration/availability:** requires an owned asset.
+- **Handler:** `useAutomationAsset` on execution decrements condition; `serviceAutomationAsset` posts 180,000¢ and restores 100.
+- **Engine mutation:** condition value; worn assets skipped in Night pass (`wornAssets`).
+- **Scheduler/Night:** decay on executed nights via `runNightAutomations`.
+- **Persisted state/invariants:** condition; `state/invariants.ts:104`.
+- **Observation/alert:** due-service alert when condition ≤10 (`operations.ts:955`).
+- **Ledger/NAV:** service fee posts once; capital in equipment NAV.
+- **Exact symbols:** `useAutomationAsset` / `serviceAutomationAsset` `automation-assets.ts`; `AUTOMATION_SERVICE_DUE_CONDITION_PCT` `automation-assets.ts`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- A worn-out asset stops executing until serviced. Pass.
-- Service restoration reads profile fee, not caller price. Pass.
+Decay/service exact constants (pass). Worn asset stops executing (pass). Alert at 10% (pass).

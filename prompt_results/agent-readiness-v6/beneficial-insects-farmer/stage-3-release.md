@@ -2,46 +2,44 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Low L-61-2 for the greenhouse seam.
 
 ## Scope
 
-`release_beneficials` and `manage_greenhouse action=beneficials`: aliases, phase locks, cash posting, bounded dated records, unique ids, inventory lots and the under-cover prerequisite.
+`release_beneficials` and `manage_greenhouse action=beneficials`: schema aliases, phase locks, cash posting, bounded dated records, duplicate ids, under-cover prerequisite.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry entries | `release_beneficials` (field_work, `M/A/E`, order 24.6); `manage_greenhouse` (field_work, `M/A/E`, order 110.1) | source-verified |
-| Aliases | `beneficialId`/`beneficial_id`; greenhouse adds `beneficial`; `lotId`/`lot_id` | source-verified |
-| Invalid-id handling | `isBeneficialId` rejects unknown ids; greenhouse no longer silently defaults an invalid id | source-verified |
-| Prerequisites | Greenhouse requires an active `cropStand` and an enabled climate; else `NO_ACTIVE_CROP`/`NOT_FOUND` | source-verified |
-| Engine mutation | `releaseBeneficials` posts `crop_protection`/cash, consumes a matching lot once, appends a dated record with `untilDay = min(365, day+persistence)` | source-verified |
-| Cap / ids | Cap counts active records only; id from `uniqueBeneficialReleaseId(taken)` | source-verified |
-| Crop gate | `beneficialTargetsCrop` rejects incompatible releases before charge in both handlers | source-verified |
-| Dispatcher | `invokeToolCore` enforces phase locks; `normalizeToolArgKeys` mirrors snake ids | source-verified |
-| Invariants | `assertCropAnimalCareState` caps only active releases and requires globally unique release ids | source-verified |
-| Observation | Release result reports the same crop-relevant suppression used by settlement | source-verified |
+| Exposed | Single `release_beneficials` entry (field-work) and greenhouse `beneficials` action | source-verified |
+| Schema | `fieldId`/`field_id`, `beneficialId`/`beneficial_id`, greenhouse-only `beneficial` alias; invalid ids fall back to `UNKNOWN_PRODUCT` | source-verified |
+| Reachable | Cash and, for greenhouse, an under-cover climate seam | source-verified |
+| Executed | Real handlers post cash and append records | source-verified |
+| Effective | Bounded, year-aware records; inactive pruned before `MAX_BENEFICIAL_RELEASES_PER_FIELD` cap; unique ids | source-verified |
+| Observable | Release records in field/climate reads | source-verified |
+| Settled | Cash/ledger debits; greenhouse counter capped but undated (L-61-2) | source-verified |
+| Repeatable | Second release cycle bounded by cap | source-verified |
 
 ## Positive path
 
-A valid, affordable, crop-compatible organism posts one cash entry, optionally consumes one persisted lot, and creates a bounded release with a reported suppression factor.
+A timed release posts cost and appends a dated active record that suppresses its target guild.
 
 ## Negative / guard path
 
-`UNKNOWN_PRODUCT`, `INCOMPATIBLE_BENEFICIAL`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED` are specific and non-destructive. Prior M-61-3 (expired records permanently exhausting the cap) is **closed**.
+Invalid id, insufficient funds, duplicate or cap exhaustion return specific codes with unchanged state. **L-61-2:** greenhouse counter never decays or resets.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/field-work.ts#release_beneficials
-- src/farmbench/tools/registry/greenhouse.ts#manage_greenhouse
-- src/farmbench/engine/beneficials.ts#releaseBeneficials#isActiveBeneficialRelease#uniqueBeneficialReleaseId#MAX_BENEFICIAL_RELEASES_PER_FIELD
+- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (release_beneficials)
+- src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries (beneficials)
+- src/farmbench/engine/beneficials.ts#releaseBeneficials#isActiveBeneficialRelease#MAX_BENEFICIAL_RELEASES_PER_FIELD
 - src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-None open at this stage.
+- **L-61-2 (Low):** undated greenhouse release counter.

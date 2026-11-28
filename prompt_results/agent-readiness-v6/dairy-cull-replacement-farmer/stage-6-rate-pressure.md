@@ -1,27 +1,24 @@
-# Stage 6 — Rate pressure (not functional)
+# Stage 6 — Rate pressure (Partially functional)
 
-The published replacement-rate helpers have no live buy/cull production caller; replacement decisions are not driven by an engine-computed pressure signal.
+Replacement-rate helpers are now observable but still advisory rather than driving a buy/cull decision.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `replacementRate` `src/farmbench/engine/livestock-genetics.ts:361`; `replacementTargetForHerd` :611 |
-| Reachable | Fail | source-verified | repo-wide search finds no caller outside `livestock-genetics.ts` itself (:622) |
-| Executed | Fail | source-verified | no tool or tick calls either helper |
-| Effective | Fail | source-verified | no buy/cull decision consumes `replacementTargetForHerd` |
-| Observable | Fail | source-verified | no replacement-due alert in observation from these helpers |
-| Settled | N/A | — | advisory only |
-| Repeatable | N/A | — | advisory only |
+| Exposed | Pass | source-verified | `replacementRate:361`, `replacementTargetForHerd:611` (`engine/livestock-genetics.ts`) |
+| Observable | Pass | source-verified | `registry-livestock-depth.ts:719-758`, `foundation.ts:324` (resolved prior gap) |
+| Effective | Fail | source-verified | no tool/tick consumes `replacementDue` to gate or alert a buy/cull action (DC-02) |
 
 ## Trace
 
-`replacementTargetForHerd` calls `replacementRate` internally (`:622`) but neither is imported by `buyLivestock`, `cullQuoteForHerd`, `buildObservation` or any tick system. A separate `livestock-cohorts.ts:1427` local variable named `replacementRate` exists for cull-class curve math but is not the genetics helper. The persona's "replacement due" signal is therefore absent from live decisions.
+`replacementTargetForHerd` computes rate/target/due from species curve and head; it is surfaced in `get_genetics` and `get_herd_status`. Nothing in `buyLivestock` or the Night tick reads it as a decision driver, so the pressure remains advice. Downgraded to Low.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Helpers have no live caller | source-verified | `grep` across `src/farmbench`: only `livestock-genetics.ts:361,611,622,632` |
+| Helpers now have callers | source-verified | `registry-livestock-depth.ts:719`, `foundation.ts:324` |
+| Advisory only | source-verified | no buy/cull caller of `replacementDue` |
 
-Finding: DC-02. No runtime probe.
+Finding DC-02 (low). No runtime probe.

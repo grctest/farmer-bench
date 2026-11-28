@@ -1,17 +1,9 @@
 # Step 3 — Checkpoint arithmetic
 
-**Source-verified** `src/farmbench/runner/session-commit.ts`:
+Evidence: **[SRC]**.
 
-- `mergeCommittedCheckpoint` (lines 62-75) merges `dayLogId`, `snapshotId`, `transcriptId` with `Math.max(current ?? 0, committed ?? 0)` — monotonic, never regresses on out-of-order commits.
-- `commitSessionPhase` (lines 92-108) takes `slice = transcript.slice(persistedTranscriptLength)`, commits that exact slice with the grid snapshot callback, then sets `lastCommitted` from the merge and `persistedTranscriptLength = transcript.length`.
-- Trimming (lines 109-116): if `transcript.length > MAX_TRANSCRIPT_ENTRIES` (5,000, `runner/limits.ts`), `drop = length - MAX`, `splice(0, drop)`, and `persistedTranscriptLength = max(0, persistedTranscriptLength - drop)`. The same delta is applied to the watermark, so no already-persisted line is re-sent and no unpersisted line is skipped.
+- `session-commit.ts:68-70` merges `dayLogId`, `snapshotId`, and `transcriptId` with `Math.max(current, committed)` — idempotent under repeated commits.
+- `session-commit.ts:111-112` trims the transcript with `splice(0, drop)` and updates `persistedTranscriptLength` via `Math.max`, so no line duplicates or disappears on commit replay.
+- `snapshotSessionGrid:28-43` (finding 2) iterates `session.gridWorld.store.values()` in Map insertion order. `gridLiveChecksum` sorts keys before hashing, so telemetry is order-independent, but the returned *record array* order follows insertion. No current consumer hashes the array directly; the risk is a future seal over that array inheriting scheduling order. [SRC]
 
-## Ordering check
-
-`recordTranscriptEntry` (`runner/dispatcher-transcript.ts:98-111`) appends to `session.transcript` when a tool result is produced; commits happen at phase resolution (`runner/phase-advance.ts:147,185`). Therefore all tool entries for a phase are present before the phase commit's slice is taken; entries appended after a commit are picked up by the next slice. The doc comment at `session-commit.ts:77-82` describes this correctly.
-
-`recordTranscriptEntry` trims in-memory transcript when `persistence === undefined` (lines 103-111), without touching the watermark — safe because `commitSessionPhase` returns early when persistence is undefined (line 92).
-
-## Verdict
-
-Checkpoint merge, slice bounds, and trim deltas are **exact**. No off-by-one or duplication found. No fix proposed. `lat.md/runner-internals.md#Concurrency and commit helpers` accurately describes this arithmetic.
+**Fix (finding 2, Low)**: sort `[...store.entries()]` by key before building `records`, and add a test that two insertion orders produce identical arrays. Pure ordering change; no value change.

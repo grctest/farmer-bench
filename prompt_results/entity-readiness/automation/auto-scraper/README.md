@@ -1,46 +1,40 @@
-# Entity readiness audit: Auto scraper (`auto_scraper`)
-
-Evidence class legend: **source-verified** (read from current source in this audit), **committed-artifact** (dated file, not re-run), **runtime-probed** (a probe actually executed — none here), **historical** (prior report). No `bun test`, full check chain or live provider was run.
+# Entity readiness — Auto scraper (`auto_scraper`)
 
 ## Verdict
 
-**Overall: Partially functional.** Technical support: partial. Economic viability: **not verifiable** by source-only audit (no fixed-seed dispatcher probe executed).
+**Partially functional.** The purchase gate, rule binding, powered Night execution, real effect, condition/service, observation and NAV are present in current source and wired into the standard tick, but the stage gates do not all pass: a misleading worn-out enabling tool, a provider schema omission, no resale path remain. All claims below are **source-verified** direct reads; no runtime probe was executed.
 
-## Persona recorded (not probed)
+- **Technical support:** supported with the listed gaps (see `verification.md`).
+- **Economic viability:** **not verifiable** from source alone. Posted costs are source-derived; no fixed-seed 365-day dispatcher run was authorized, so no runtime profitability claim is made.
 
-Seed 1 (fixed, recorded only), standard ruleset, opening scenario: 60+ head beef/dairy herd, opening day 1, 365-day horizon; horizon 365 days. `runNightAutomations` default seed is `'farmbench'` in source. This scenario is recorded for reproducibility, not claimed as a runtime probe.
+## Persona and evidence frame
 
-## Profile as source-verified
+- Seed: 'farmbench' (engine default; standard scheduler passes the run seed)
+- Ruleset: standard systems (createStandardSystems), ruleset default
+- Opening: late-game opening with the target enterprise already at/above min scale, cash >= capital
+- Horizon: 365 days / 1 crop year; a second season is described but not re-run
 
-| Field | Value | Source |
-|---|---|---|
-| capital | 4,000,000¢ | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` |
-| annual maintenance | 240,000¢ | same |
-| power | 2 kW | same |
-| hours saved / still required | 1 / 0.25 h/day | same |
-| minimum scale | 60 head (head) | same |
-| rule kind | `overnight_work_continuation` | same |
+## Stage index
 
-## Stage documents
+- [Identity and profile](01-identity-and-profile.md)
+- [Purchase and scale gate](02-purchase-and-scale-gate.md)
+- [Rule setup and enabling tools](03-rule-setup-and-enabling-tools.md)
+- [Night execution and advisory trap](04-night-execution-and-advisory-trap.md)
+- [Effect on persisted state](05-effect-on-persisted-state.md)
+- [Condition decay and service](06-condition-decay-and-service.md)
+- [Power and load](07-power-and-load.md)
+- [Interaction with the enterprise](08-interaction-with-enterprise.md)
+- [Observation and alerts](09-observation-and-alerts.md)
+- [NAV, resale and repeatability](10-nav-resale-and-repeatability.md)
+- [Failure modes and recovery](11-failure-modes-and-recovery.md)
+- [Profit, invariants and repeatability](12-profit-invariants-and-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) — Identity and profile
-- [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md) — Purchase and scale gate
-- [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md) — Rule setup and enabling tools
-- [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md) — Night execution and the advisory trap
-- [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md) — Effect on persisted state
-- [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md) — Condition decay and service
-- [stage-07-power-and-load.md](stage-07-power-and-load.md) — Power and load
-- [stage-08-interaction-with-enterprise.md](stage-08-interaction-with-enterprise.md) — Interaction with the enterprise it serves
-- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) — Observation and alerts
-- [stage-10-nav-resale-and-repeatability.md](stage-10-nav-resale-and-repeatability.md) — NAV, resale and repeatability
-- [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md) — Failure modes and recovery
-- [stage-12-profit-invariants-and-repeatability.md](stage-12-profit-invariants-and-repeatability.md) — Profit, invariants and repeatability
+## Findings at a glance
 
-## Cross-cutting traces
-
-`src/farmbench/tools/registry/operations.ts#operationsToolEntries` registers `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status` with no `inputSchema`. `src/farmbench/tools/registry.ts#toolViewFor` and `#exportToolSchemas` therefore publish `{type:'object', additionalProperties:false}` with **no** `properties`, while handlers read `assetKind`/`kind`, `linkedId`, `assetId`, `ruleType`/`rule_type`/`kind`, `triggerPct`, `amount`, `days`. `src/farmbench/runner/tool-validation.ts#validateToolArgs` treats an absent schema as permissive, so a caller who knows the hidden names succeeds, but a schema-following provider cannot construct the call. Evidence: source-verified.
-
-Other shared traces: `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `lat.md/scheduler.md#Capital automation` (documentation drift noted in F-02).
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| ID | Severity | Title |
+| --- | --- | --- |
+| A-F1 | Low | get_power_status exported schema omits generatedKwh |
+| A-F2 | Medium | Worn-out alert names the wrong enabling tool |
+| A-F3 | Low | No resale/liquidation tool for automation capital |

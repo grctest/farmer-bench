@@ -1,21 +1,24 @@
 # 4. Phase advance during Night
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (runtime-probed).**
+
+## Contract / docs
+
+`lat.md/simulation.md#Phase clock` — Night is non-interactive but the clock can still be advanced out of it; `lat.md/runner-internals.md#Phase control and reflection`.
 
 ## Evidence
 
-- `src/farmbench/runner/dispatcher.ts:1069-1070` — `end_phase` and `end_day` are exempt from the Night gate.
-- `dispatcher.ts:1300-1325` — `end_day`/`advance_one_day` drive the cascade through `advanceSessionPhase`.
+- **source-verified** — `src/farmbench/runner/dispatcher.ts:1068-1074` explicitly exempts `end_phase` and `end_day` from the Night rejection.
+- **runtime-probed** — with `clock.phase='night'`, `invokeTool(session,'end_phase',{})` → `OK`. (In the seed-1 four-phase trace, an evening `end_phase` crossed night and landed on day 2 morning, confirming the cascade.)
 
 ## What works
 
-- The agent can always advance out of Night.
+The agent can always leave Night; the gate does not deadlock the clock.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+No phase-advance defect.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage.

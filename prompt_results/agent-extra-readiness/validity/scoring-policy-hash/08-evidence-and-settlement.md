@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — is the hash cosmetic?
 
-Does a fixed-seed 365-day year produce observable evidence that scoring identity travels with results and seeds stay out of public artifacts?
+Audit lens: scoring identity is bound into sealed result provenance and public artifacts must not disclose seeds. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** The sealed identity is concrete and reproducible: `SCORING_POLICY_HASH` probe value `41502674…`, fingerprint `7e0cde8c…` on a sealed record, and three tamper classes all rejected. `assertPublicArtifactDisclosesNoSeed` is invoked on both published artifacts (`results.ts:1246`, `reports.ts:296`), so key-name hygiene is observable. `lat.md/provenance-integrity.md#Cross-linking:41-47` ties rules/catalog/scoring/engine hashes through `ResultProvenanceSchema`.
+## What works
 
-**What is broken [S/R].** Evidence completeness is not enforced: (1) no gate compares the sealed `scoringHash` to the current policy (stages 3/6); (2) seed-value scanning is disabled in both publication paths (stage 7); (3) `src/farmbench/validity/disclosure.ts#assertSeedDisclosure:38` and `#promptParityGate:89` have zero production callers (tests only) — caller grep found none in `src/` runtime or `scripts/`; runtime probe `promptParityGate([],[])` returned `pass:true` with `compared:0`, so an empty transcript set cannot fail parity. The hash is therefore binding for tampering but cosmetic for policy currency and seed disclosure.
+Observable effects: sealed fingerprint tampering is rejected ([R]); private-key fields in a public artifact are rejected ([R]); the policy hash is stable across imports and covers both haircuts ([S]/[R]). These are real checks on the result-sealing path.
 
-**Fix.** Wire `assertSeedDisclosure` into `validity publish` with a real commitment and seed set, make `promptParityGate` reject zero comparisons, add a current-policy check to `validityReleaseReport`, and persist all three statuses in the publication decision.
+## What is broken or missing for an AI agent
+
+For a *publication* decision, the scoring identity is not re-checked against the live policy ([R]: old-policy reseal accepted), a benign-key seed leak is not rejected by the publication writes ([R]), and `dist/release.json` records no scoring-identity or disclosure evidence ([A]/[S]). The hash is therefore partially cosmetic at the release seam.
+
+## How to fix it
+
+Persist `scoringHash`, `SCORING_POLICY_VERSION`, verifier verdict and disclosure scan result in the publication gate result and in `dist/release.json`; make all three blocking ([S]).
+
+## Evidence
+
+Probe + artifact/caller evidence as cited above ([R]/[A]/[S]).
+
+## Design references
+
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — policy hash covers both haircut tables.
+- `lat.md/provenance-integrity.md#Manifest and result sealing` (25-31) — seal verify + seed hygiene.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates should recompute, not trust.
+- `README.md`.

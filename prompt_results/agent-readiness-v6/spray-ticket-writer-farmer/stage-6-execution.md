@@ -6,22 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Activation and qualification | activate_work_order | registry-work-order-activation.ts:129 | Re-derives capacity; checks machine capability and operator | `runScheduler` | order status/assigned hand | activation hints | fuel/wear posted once | activateOperationWorkOrder, operatorQualifiedForOperation | source-verified |
-| Spray settlement | spray_field completion | `applySprayWorkOrder` (crop-operations.ts:965) | Caller in crop-completion.ts | scheduler completion gate | field chemical state | n/a | costs + efficacy | crop-operations.ts, crop-completion.ts | source-verified |
-| Coverage check and spray card | verify_field checkKind=coverage_check\|spray_card | schedulerToolEntries | `evaluateVerificationCheck` (verification.ts:251) | scheduler.ts caller | verification outcomes | findings/rework | `priceMissingRecord` | verification.ts:33, scheduler-verification.ts:23 | source-verified |
-| Applicator skill | n/a | `workerSkillFactor` (workforce.ts:1114) has 3 callers incl. crop-completion | Harvest/field paths, not spray-specific | n/a | worker record | n/a | quality/price effect | workforce.ts, crop-completion.ts | source-verified |
-| Sprayer prerequisites | manage_sprayer | sprayerHygieneToolEntries | `changeoverReason` gate in createSprayWorkOrder | n/a | hygiene seam, invariant | `manage_sprayer register` hint | n/a | sprayer-hygiene.ts, invariants-extra.ts:1485 | source-verified |
+| Activation binds qualified operator and machine | `activate_work_order` | `activateOperationWorkOrder` | binds resources, stamps REI | scheduler activation | order status, `field.rei` | enabling hints | wear/fuel costs | registry-work-order-activation.ts:746-769 | source-verified |
+| Coverage/zone commits and agronomy efficacy run | `verify_field` coverage_check, scheduler completion | `applySprayWorkOrder`, `sprayEfficacyForField` live | efficacy + coverage committed | scheduler completion | zone spray state | observation | priced effect | crop-operations.ts, agronomy-spray-efficacy.ts | source-verified |
+| Operator skill affects spray execution | workforce reads | `operatorQualifiedForOperation` gates qualification | skill factor in efficacy where wired | scheduler | n/a | n/a | n/a | workforce.ts#workerSkillFactor | source-verified |
+| Night inspection consumes violations/complaints | Night pass | `communityComplaintsNight` | posts complaints once | Night | complaint seam | notices | ledger | finance/lifecycle-night.ts | source-verified |
 
 ## Complete source trace
 
-Activation is a real capacity/qualification gate (`activateOperationWorkOrder` at registry-work-order-activation.ts:129), and the scheduler owns progress, fuel and wear. `verify_field` admits all eight checkKind values; `VERIFY_CHECK_OPERATIONS` maps six of them to field operations while `feed_audit` and `calibration_check` are standalone audits evaluated in `verification.ts` (source comment at :30-31). `workerSkillFactor` is live in harvest/field paths but is not a spray-specific caller, so the prompt's caution is correct: do not attribute spray efficacy to a harvest skill factor. Sprayer hygiene blockers are enforced at creation via `changeoverReason`.
+Once activated, the scheduler binds a qualified operator and serviceable machine, commits coverage/zone effects through `applySprayWorkOrder`, and applies agronomy efficacy. Night passes settle complaints and inspection outcomes; `verify_field` with `coverage_check`/`spray_card` reads the persisted prior order. The stop rule is carried as effect data but never re-evaluated mid-pass (T-02), so execution completes even when the ticket cutoff has been breached.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- T-02: scheduler does not pause on a mid-pass cutoff breach.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

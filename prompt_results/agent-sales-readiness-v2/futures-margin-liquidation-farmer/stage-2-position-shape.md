@@ -1,24 +1,17 @@
-# Stage 2 — Position shape
+# Stage 2 — Position shape — futures-margin-liquidation farmer
 
-WORKS: quantity, entry, margin, expiry and nightly mark fields exist..
+**Status: WORKS; one stale comment.**
 
 ## What works
+- `FuturesPosition` (`engine/markets.ts:67-84`) carries `id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents` and optional persisted `markCents`, `unrealizedCents`, `lastMarkYearIndex`, `lastMarkDay`. Settlement reads all of these. (**source-verified**)
+- `buy_futures` constructs a complete position and stores it on `market.positions` (`tools/registry/markets.ts:923-965`). (**source-verified**)
+- Design anchor: `lat.md/events-markets.md#Markets and risks#Contracts and futures` (margin rates 8%/6%, carry 0.6 bps/day, 120-day convergence). (**source-verified**)
 
-- `FuturesPosition` carries `crop`, `expiryDay/expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents` plus optional `markCents`, `unrealizedCents` and last-mark coordinates (`markets.ts:67-84`).
-- `buy_futures` fills all required fields and stores the position on `state.market.positions` (`tools/registry/markets.ts:922-960`).
+## Broken / missing
+- The doc comment at `markets.ts:65` still says "4% maintenance" while `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` at `:95`. An agent/reader can mis-size a hedge. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- The interface comment still says "4% maintenance with forced liquidation" (`:65`) while the constant is 0.06 (`:95`) — stale documentation inside source.
-
-## How to fix
-
-- Update the comment to 6% or remove the number.
+## Fix
+- Correct the comment to 6% (the alias `_MAINTENANCE_MARGIN_RATE` at `:109` already forwards the single authority).
 
 ## Evidence
-
-- Source-verified: `markets.ts:62-95`; `tools/registry/markets.ts:922-960`.
-
-Lens: Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
-
-Persona: Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
+- `engine/markets.ts#FuturesPosition`, `#FUTURES_MAINTENANCE_MARGIN_RATE`, `#_MAINTENANCE_MARGIN_RATE`; `tools/registry/markets.ts#buy_futures`.

@@ -1,22 +1,27 @@
 # Stage 07 — Storm, flood and weather damage
 
-**Verdict: Not functional for this asset kind (ENT-01/ENT-02).**
+Verify the published damage caps, the live event caller and the flood-protection tool's id surface. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Caps 40% storm / 15% flood | `infrastructure-assets.ts:101,104,751-866,1142-1290` | Live caps; assets damaged only with `assetIds` (`811-818`) | S |
-| Live storm caller | `engine/events.ts:609-623` | No `assetIds`/`fieldId` → assets unchanged | S |
-| Flood exposure | `events.ts:624-644`, flood incident at `552-570` | `applyFloodAssetExposure` damages exposed assets including entrances | S |
-| Flood protection | `infrastructure.ts:745-756` | `knownIds` excludes infrastructure assets → entrance id `UNKNOWN_ASSET` | S |
-| `STRUCTURE_DAMAGE_EVENT_IDS` | `infrastructure-assets.ts:92-98` | No caller; live private set differs (`events.ts:74-77`) | S |
+| Caps | `MAX_STORM_STRUCTURE_DAMAGE_PCT=40` (:101), `MAX_FLOOD_EXPOSURE_DAMAGE_PCT=15` (:104) | source-verified | published |
+| Event ids | `STRUCTURE_DAMAGE_EVENT_IDS:92` exported but no caller; live private `STORM_DAMAGE_EVENT_IDS` at events.ts:75 | source-verified | divergent |
+| Weather handler | `applyStructureWeatherDamage:751-866` touches assets only with `assetIds` or `fieldId` (:811-818) | source-verified | conditional |
+| Live caller | events.ts:623 passes `eventId, severity, clock, seed` only — no ids | source-verified | gap |
+| Flood tool | tools/registry/infrastructure.ts:745-748 `knownIds` = structures + machines only | source-verified | gap |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / handler**: `protect_flood_assets` (`infrastructure.ts:727-813`).
-- **Engine mutation**: storm skips assets; flood live; service derates reapplied.
-- **Night caller**: `events.ts#createEventSystem`.
-- **Observation / alert**: `FLOOD_ASSET_DAMAGE` names exposed assets; storm notice never names an entrance on the live path.
-- **Fix ENT-01**: pass `assetIds` from `events.ts:611-616`; **ENT-02**: extend `knownIds` at `infrastructure.ts:745-748`.
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: `protect_flood_assets` and event system
+- **Reachable**: storm path reachable for structures; asset path requires absent ids
+- **Executed**: structures and machines damaged; infrastructure assets returned unchanged
+- **Effective**: asset condition, storm stamp and NAV do not change on a live event
+- **Observable**: no storm stamp for this asset
+- **Settled / durable**: no asset write-down
+- **Repeatable**: not applicable until caller fixed
+
+## Verdict
+
+Partially functional — damage mechanic exists but has no live asset caller; flood tool rejects asset ids. Finding: ENT-01 (High, open), ENT-02 (Medium, open).

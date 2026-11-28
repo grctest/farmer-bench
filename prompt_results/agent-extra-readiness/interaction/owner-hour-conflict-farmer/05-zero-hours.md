@@ -1,17 +1,16 @@
 # Stage 5 — Zero hours
 
-Unavailability must collapse available hours to zero so any off-farm request conflicts.
+Does unavailability collapse available hours to zero so any off-farm request conflicts?
 
 ## Intent (docs)
 
-Prompt lens: "confirm that unavailability collapses available hours to zero so any off-farm request conflicts."
+`lat.md/community-welfare.md#Owner work capacity`: unavailable owner has no productive capacity.
 
 ## Source-verified
 
-- `tools/registry/finance.ts:2091-2094` sets `ownerHoursAvailable = ownerAvailable ? OWNER_ANCILLARY_HOURS_AVAILABLE (12) : 0`. So an owner judged unavailable by `ownerAvailableFromState` has a zero hour budget.
-- The conflict check at `:2095-2106` runs when `input.ownerHours !== undefined || offFarmHours > 0 || !ownerAvailable`. With `ownerAvailable === false`, any request carrying `offFarmHours > 0` and default `ownerHours = units + offFarmHours > 0` conflicts (`ownerHourConflict(hours, 0) === true`) and returns `CAPACITY_EXCEEDED` with no posting.
-- **Exception:** a custom-work call that supplies `ownerHours: 0` explicitly makes `ownerHourConflict(0, 0) === false`, so the check passes despite unavailability (F3). The work-evidence gate (`:2077-2090`) still requires a completed harvest work order bound to a machine, so this is not free cash, but the owner-hours bound is absent.
+- `tools/registry/finance.ts#record_ancillary_income:2104-2106` sets `ownerHoursAvailable = ownerAvailable ? 12 : 0`. **[source-verified]**
+- The conflict check at `:2108-2116` only fires when `ownerHourConflict(ownerHours, 0)` is true, i.e. when `ownerHours > 0`. An explicit `ownerHours: 0` is not a conflict. **[source-verified]**
 
-## Verdict
+## Runtime probe (seed 1) — [runtime-probed]
 
-**Mostly functional.** Zero-hour collapse is real for wage-only work and for custom work using the default `ownerHours`; the explicit-zero input is a gap.
+`ownerHourConflict(0,0) → false`, so an unavailable owner supplying `ownerHours:0` passes the zero-hour gate (F3).

@@ -1,31 +1,44 @@
-# Stage 01 — Identity and registration (`pit` — manure pit facility (12,000 c overflow fine; 1.2 c/kg capacity))
-**Stage verdict:** Partially functional
+# Stage 01 — Identity and registration (manure pit (`pit`))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-pit kind, capacity cost, fine, bounds, tools.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `manure-storage.ts#MANURE_STORAGE_KINDS` (78) has `pit: { label:'Slurry pit', overflowFineCents:12000 }`; `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.pit=1.2` (266-271) (source-verified).
-- `MAX_MANURE_FACILITIES=12` (95); tools `manage_manure`, `get_mmp_status`, `get_waste_status` and `apply_manure` are registered (tools/registry/manure*.ts) (source-verified).
+Verify pit loads from state with its overflow fine and capacity band and is exposed by manure/waste tools.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `manure-storage.ts#MANURE_STORAGE_KINDS.pit` carries a 12,000 c overflow fine (84-88) and 1.2 c/kg provisional capacity band (275,570) (source-verified).
+- `MAX_MANURE_FACILITIES=12` bounds the record set (101,318); `#registerManureFacility` (297) is live (source-verified).
+- `manage_manure`, `get_mmp_status`, `get_waste_status` and scouting expose the facility from state (`tools/registry/manure.ts`, `manure-storage.ts`, `compliance.ts`) (source-verified).
+
+## Now-fixed vs dated audits
+- **FIXED (source-verified):** Pit constants and compliance deadlines are live.
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Pit kind/fine/capacity | engine/manure-storage.ts:78,266-271 | source-verified | yes |
-| Tools registered | tools/registry/manure*.ts | source-verified | yes |
+| Pit catalog constants | engine/manure-storage.ts#MANURE_STORAGE_KINDS:84/#MANURE_PROVISIONAL_CENTS_PER_KG:570 | source-verified | yes |
+| Facility bound | engine/manure-storage.ts#MAX_MANURE_FACILITIES:101 | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: pit kind, capacity cost, fine, bounds, tools.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify pit loads from state with its overflow fine and capacity band and is exposed by manure/waste tools.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-09: Nightly manure fill reads the reconciliation helper rather than dailyManureKg; two helpers are in fact live
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-`pit` — manure pit facility (12,000 c overflow fine; 1.2 c/kg capacity): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+manure pit (`pit`): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

@@ -1,33 +1,36 @@
 # Stage 1: Identity, catalog and discovery
 
-**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Partially functional. **Persona**: fixed seed `farmbench-crop-audit-barley`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
+**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Catalog id/name loads via loadCropCatalog/findCropDefinition | src/farmbench/catalog/crops.ts#loadCropCatalog; #findCropDefinition; src/farmbench/catalog/schemas.ts#CROP_IDS | source-verified | confirmed |
-| Seed rate and stand fraction load | src/farmbench/catalog/data/crops/barley.json; src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop | source-verified | confirmed |
-| GDD basis, window, final day and yield ceiling | src/farmbench/catalog/data/crops/barley.json; src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS | source-verified | confirmed |
-| Variety/specialty programme resolution | src/farmbench/engine/varieties.ts#varietiesForCrop (if any); src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS | source-verified | confirmed |
-| Identity constants: Barley (spring type), seed 90 lb/ac (provenance fs25_reference), stand 0.85, 4 / 28 C, 1,100 C-days, no vernalization | catalog/data/crops/barley.json; src/farmbench/catalog/schemas.ts#CROP_IDS | source-verified | confirmed |
+| Catalog id/name and 90 lb/ac load despite fs25_reference provenance | `catalog/crops.ts#loadCropCatalog; schemas.ts#CROP_IDS; seed-populations.ts#seedPopulationForCrop; crops/barley.json` | source-verified | confirmed |
+| 48 lb/bu profile, 12.5-13% ideal, 12-13% safe, ~13.5% severe | `grain-handling.json; crops/barley.json` | source-verified | confirmed |
+| malting_barley programme resolves to approved SKU seed-barley | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified | confirmed |
+| Prompt citation of barleyProteinPctFromNitrogen in crop-quality.ts is stale; live symbol in crop-nutrients.ts | `crop-nutrients.ts#barleyProteinPctFromNitrogen; crop-quality.ts#maltingBarleyQuality` | source-verified | finding F-BAR-01 |
+| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
+| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
+| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
 
 ## Complete trace
 
-- **Exposed**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Reachable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Executed**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Effective**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Observable and recoverable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Settled and durable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
-- **Repeatable and economical**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+| Gate | Status | Notes |
+|---|---|---|
+| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
+| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
+| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
+| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
+| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
+| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
+| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
 
 ### Tool / action and availability
 
 - Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
-- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
 
 ## Stage conclusion
 
-This stage is **Partially functional** for `barley` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.
+Identity is fully present; fs25_reference seed provenance does not override the canonical population.

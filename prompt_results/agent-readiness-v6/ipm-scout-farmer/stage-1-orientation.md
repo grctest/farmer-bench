@@ -1,45 +1,40 @@
-# Stage 1: Orientation — IPM scout farmer
+# Stage 1 — Orientation
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Pest pressure, crop stage, scouting recency, resistance, sensor/subscription precision and bounded history visible before a decision.
+`get_field_status`, `get_scouting_history`, `get_observation`; pest pressure, crop stage, scouting recency, resistance, sensor/subscription precision, bounded history.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_field_status`, `get_scouting_history`, `get_observation` all phase `'*'` | source-verified |
-| Provider schema / fallback | `cursor`/`limit` bounded at 200 for history reads | source-verified |
-| Dispatcher validation | Read-only; no state mutation | source-verified |
-| Handler | `observability`/`info` read handlers derive from field and info state | source-verified |
-| Engine mutation | None on reads | source-verified |
-| Scheduler / Night caller | Night pest/infection pass writes `infectionPressure` consumed by advice (`agronomy.ts:1471-1472`) | source-verified |
-| Persisted state / invariants | `SCOUTING_HISTORY_LIMIT=12`, `MAX_BENEFICIAL_RELEASES_PER_FIELD=6` | source-verified |
-| Observation / alert | `buildObservation` publishes scouting/resistance opportunities and enabling tools | source-verified |
-| Ledger / NAV / scoring | No posting on reads | source-verified |
+| Exposed | observability/info tools registered once. | source-verified |
+| Reachable | phase `'*'` reads. | source-verified |
+| Executed | read-only projections. | source-verified |
+| Effective | field/scouting truth derived from persisted state. | source-verified |
+| Observable/recoverable | `buildObservation` surfaces enabling tools. | source-verified |
+| Settled/durable | no cash effect. | source-verified |
+| Repeatable/economical | bounded scouting history. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `get_field_status`, `get_scouting_history`, `get_observation`.
+- **Handler:** `tools/registry/observability.ts#observabilityToolEntries`.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** none.
+- **Persisted state/invariants:** scouting history bound; `assertStateInvariants`.
+- **Observation/alert:** `buildObservation`.
+- **Ledger/NAV:** none.
+- Exact symbols: src/farmbench/tools/registry/observability.ts#observabilityToolEntries; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/scouting.ts.
 
 ## Positive path
-
-The agent sees stage, pressure, latest scout age and per-mode resistance before choosing to treat.
+Read field and scouting status; see pest pressure, stage and resistance.
 
 ## Negative / guard path
+Read a field with no scouting; assert empty history and enabling tool.
 
-A bare field returns `NO_CROP` for scouting; history reads are bounded, so stale records cannot accumulate unbounded.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/scouting.ts#SCOUTING_HISTORY_LIMIT`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

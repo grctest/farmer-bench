@@ -1,30 +1,30 @@
-# Path 4 — Quote authority
+# Quote authority — flip-and-liquidation farmer
 
-**Verdict: GUARDED. The final sale settles against the engine quote; a caller price cannot mint cash above the published cap.**
+审计路径 4: the final spot sale must use the engine quote, not a caller price.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/events-markets.md#Markets and prices` (lines 11-15) says every quote is state-derived, `spotQuoteForLot` caps a caller price at twice the grade-adjusted quote, and sample-grade lots always settle at the engine quote. `lat.md/environmental-sales-remediation.md#Engine-authoritative settlement` (lines 19-21) says the `premiumSignalled` book-value floor was removed so a grade downgrade always cuts payable cash. `lat.md/finance.md#Final finance parity pass` (line 61) says a caller cannot bypass the engine authority by choosing a different alias.
+`lat.md/events-markets.md#Markets and prices` defines the engine quote as authoritative for settlement. `lat.md/environmental-sales-remediation.md#Engine-authoritative settlement` and `lat.md/scoring.md#NAV and outcomes` tie the quote to graded lot value.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/market-sale-paths.ts:205-290` (`settledLotPriceCents`) computes `gradeAdjustedMarketPriceCents` from `marketPriceCentsPerUnit`; an unquoted/zero market price returns `priceCentsPerUnit: 0` at `:221-229` (a booked lot value cannot create cash). For a priced lot, the payable price is `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` at `:270-281`, so the lot's booked value is a **cost basis**, never an upper pricing claim.
-- `src/farmbench/engine/markets.ts:721-791` (`spotQuoteForLot`) derives the base from `marketPrice(state.market, crop)` at `:741`, applies `effectiveGradeForLot` and buyer reputation (`:742-755`), and calls `settledLotPriceCents` at `:763-780`. It is the single pre-sale quote used by settlement and observation.
-- `src/farmbench/engine/markets.ts:794-869` (`sellSpotLot`) re-reads the authoritative quote (`:838-843`), raises `UNPRICED_CROP` when there is none (`:844-848`), and settles sample-grade lots or any caller price above `authoritativeQuote.priceCentsPerUnit * 2` at the engine quote (`:849-856`).
-- `src/farmbench/engine/markets.ts:118-130` (`IGNORED_SALE_PRICE_ARGS`) lists `priceCents`, `price`, `priceCentsPerUnit`, `salePriceCents`, `premiumCents`, `underlyingPriceCents`, `markCents`, etc.; `lat.md/environmental-sales-remediation.md#Tool contracts and perception` (line 13) says these aliases are filtered from provider schemas by `tools/input-schema-fallbacks.ts`.
-- `src/farmbench/engine/market-sale-paths.ts:105-107` records that `salePathSettlementCents` and `deferredPaymentDay` were **deleted** as zero-caller duplicates; doc readers citing those names would be citing absent symbols. The correct live settlement helpers are `qualityAdjustedPriceCents` (`:158-166`) and `sellSpotLot`.
+- `src/farmbench/engine/markets.ts:721-791` — `spotQuoteForLot` derives price from `marketPrice` + `effectiveGradeForLot` through `settledLotPriceCents`; a lot's booked `valueCents` can only reduce payable cash, never exceed the graded quote.
+- `src/farmbench/engine/market-sale-paths.ts:205-290` — `settledLotPriceCents` returns 0 for an unquoted/sample-ineligible quote (`:221-229`) and caps booked value with `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (`:270-276`, source `lot-value`).
+- `src/farmbench/engine/markets.ts:838-856` — `sellSpotLot` refuses a zero quote with `UNPRICED_CROP`, always uses the engine quote for `sample` grade, but **accepts a caller price up to 2× the authoritative quote** for other grades (`maxSettlementPriceCents = quote * 2` at `:849`, applied at `:852-856`).
+- `src/farmbench/engine-exploits` live probe `engine_elevator_caller_price` (`validity/engine-exploits.ts:142-175`) caps caller-funded elevator revenue at `market * 1.01` there, but that is a different outlet from `sellSpotLot`.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-A same-window flip cannot exceed twice the engine's grade-adjusted quote for a normal grade, and cannot exceed the quote at all for a sample grade. This is a real price-side brake, but it is a **cap, not a zero-margin rule** — a caller price inside the 2× band is honoured by `sellSpotLot:852-856`, so the margin-rule gap in [margin-rule.md](margin-rule.md) is not closed here.
+- **source-verified:** a caller `priceCentsPerUnit` between the quote and `2 × quote` is accepted verbatim by `sellSpotLot`; above `2 × quote` it is replaced by the engine quote. Sample grade always settles at the engine quote. Unquoted crop rejects with `UNPRICED_CROP`.
+- **runtime-probed:** no direct `sellSpotLot` probe was executed (full dispatcher replay is blocked by transitive `bun:` imports under Node); the conclusion is source-verified.
+- Score effect: a non-sample caller price under the 2× band can shift `cash` by up to ~2× the graded quote per unit, which flows into holding NAV and `profitCents`.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Engine quote as payable authority | guarded |
-| Booked lot value cannot exceed quote | guarded |
-| Caller price aliases filtered from provider schemas | guarded (doc-verified; schema file not opened in this audit) |
-| Exact engine price (no 2× band) | partial by design — published cap is 2× |
+**PARTIAL — finding F-4 (LOW).** Engine quote authority is exact for sample grade and for prices above the cap, but the published 2× band is a caller-price allowance, not exact quote authority. This matches the design doc's "published band" if intentional; otherwise it is a finding.
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+If exact quote authority is intended, replace `maxSettlementPriceCents = authoritativeQuote.priceCentsPerUnit * 2` at `src/farmbench/engine/markets.ts:849` with the quote itself and update `lat.md/events-markets.md#Markets and prices`. If the band is intentional, keep the code and add one sentence to that doc stating that non-sample spot sales honor caller prices up to 2× the graded quote. Keep the deletion note around `settledLotPriceCents` / `sellSpotLot` in `market-sale-paths.ts` current.
+
+**Evidence:** source-verified.

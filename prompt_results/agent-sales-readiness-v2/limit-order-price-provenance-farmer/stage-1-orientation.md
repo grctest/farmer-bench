@@ -1,25 +1,18 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — limit-order-price-provenance farmer
 
-WORKS: limit tool and base-price provenance are exposed before sale..
+**Status: PARTIAL — limit orders are observable; stop orders are absent.**
 
 ## What works
+- `get_observation` publishes a `parkedOrders` slice for resting `kind:'limit_order'` items with the engine quote and status (`engine/observe-views.ts:764-...`), and `place_limit_order` is a registered tool (`tools/registry/markets.ts:302`). (**source-verified**)
+- Spot/direct quote tools (`tools/registry/quotes.ts`) expose `enablingTool:'sell_spot'` beside the engine quote. (**source-verified**)
+- Design anchor: `lat.md/events-markets.md` (limit fills are night-only work in `createMarketSystem`), `lat.md/validity.md` (probe a real fill vs notice-only). (**source-verified**)
 
-- `place_limit_order` is registered (`tools/registry/markets.ts:299-357`) with a description that states no intraday path, Night-close evaluation and no cash at placement.
-- `get_observation` can surface base prices with `sourceId`/`sourceLabel`/`confidence` via `marketPriceProvenance` (`markets.ts:422-430`); `input-schema-fallbacks.ts:273` makes `place_limit_order.priceCents` expressible.
+## Broken / missing
+- No stop-order surface exists anywhere in `src/` (source-verified search for `stop_order`/`stopOrder`/`stopLoss` returned no matches). The "limit/stop" promise is half-implemented. (**source-verified**)
+- Base-price source attribution is not shown in an observation (stage 5). (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- No tool exposes a resting-order list with limit, due day and crossing quote; the agent must remember what it placed.
-- No stop-order tool or field exists (recursive search for stop_order/stopOrder/stopLoss returned nothing).
-
-## How to fix
-
-- Add a `get_open_orders` read tool and either implement stop orders or remove "stop" from the lens vocabulary.
+## Fix
+- Implement stop semantics with a published trigger rule, or drop the stop claim from persona docs; surface `marketPriceProvenance(crop)` in the quote/observation payload.
 
 ## Evidence
-
-- Source-verified: `tools/registry/markets.ts:299-357`; `markets.ts:422-430`; `input-schema-fallbacks.ts:269-281`; recursive stop search.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `engine/observe-views.ts#buildSalesObservationSlices` parkedOrders branch; `tools/registry/markets.ts#place_limit_order`; absence of stop symbols in `src/`.

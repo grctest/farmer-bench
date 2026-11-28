@@ -1,57 +1,76 @@
-# Findings and fixes — welfare-premium farmer
+# Findings and fixes — 24-welfare-premium-farmer
 
-Severity-ranked, source-verified findings for the welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance lens. Every cited symbol was opened in current source and its live-caller chain traced across `src/`. No live model provider was used. Runtime claims are labelled as executed probes; committed-artifact claims are labelled as such.
+Severity-ranked findings for the lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
+
+Every cited symbol was opened in the current tree during this re-run and its live-caller chain traced, except where the evidence label says otherwise.
+
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
 
 ## Verdict
 
-**MOSTLY WORKS — premium, penalty, minimum standard and processor gate are live and reach cash; the residual issues are a redundant published multiplier and proxy-based persona evidence.**
+**MOSTLY WORKS** — Premium, penalty, minimum standard and processor gate are live and reach cash. Residual issues: proxy lens evidence, a computed-but-unapplied acceptance multiplier, and the 65/50 cutoffs not being published as named observation fields.
 
 ## Summary table
 
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F-01 | **Medium** | Welfare lens counterfactual is a synthetic corn premium | 8 |
-| F-02 | **Low** | Redundant welfare multiplier published but not applied in processor payout | 6 |
-| F-03 | **Low** | 65/50 cutoffs not published as named observation fields | 1 |
-| F-04 | **Info (works)** | Premium, penalty, floor and processor gate verified | 3, 4, 5, 6, 7 |
+| ID | Severity | Status | Finding | Stage | Evidence |
+|---|---|---|---|---|---|
+| F-01 | Medium | OPEN | Welfare lens counterfactual is a synthetic corn premium | 8 | committed-artifact + source-verified |
+| F-02 | Low | OPEN | Computed `deliveryAcceptance.priceMultiplier` is not applied in processor payout | 6 | source-verified |
+| F-03 | Low | OPEN | 65/50 cutoffs not published as named observation fields | 1 | source-verified |
+| F-04 | Info (works) | WORKS | Premium, penalty, floor and processor gate verified | 3,4,5,6,7 | source-verified |
 
 ---
 
-## F-01 — Medium — Welfare lens counterfactual is a synthetic corn premium
+### F-01 — Medium — Welfare lens counterfactual is a synthetic corn premium
 
-- **Evidence:** `lifecycle-drivers-environmental.ts:1191` `marketLens('24-welfare-premium-farmer','market.corn premium',555,300)`; committed seed-3 artifact `deltaCents=14449`.
-- **Stage:** 8
-- **Fix:** Replace with a herd-welfare counterfactual that calls `get_welfare_report` and a priced sale; publish seed-1 delta.
+- **Status:** OPEN
+- **Evidence label:** committed-artifact + source-verified
+- **Stages:** 8
+- **Observation:** `lifecycle-drivers-environmental.ts:1191-1194` is `marketLens('24-welfare-premium-farmer','market.corn premium',555,300)`. Committed artifact lens 24: seed 3, metric cash, deltaCents 14449, `pass:true`.
+- **Fix:** Drive the lane from a real welfare score and priced livestock sale; publish the seed-1 delta.
 
-## F-02 — Low — Redundant welfare multiplier published but not applied in processor payout
+### F-02 — Low — Computed `deliveryAcceptance.priceMultiplier` is not applied in processor payout
 
-- **Evidence:** `markets.ts:1294` computes `deliveryAcceptance.priceMultiplier`; `:1319,1341` apply welfare through `processorTransportSettlement` and standing; `:1433` echoes both. Weight penalty is zero on accepted loads, so no cash is lost today.
-- **Stage:** 6
-- **Fix:** Delete or apply `deliveryAcceptance.priceMultiplier` to prevent future divergence.
+- **Status:** OPEN
+- **Evidence label:** source-verified
+- **Stages:** 6
+- **Observation:** `tools/registry/markets.ts:1294` computes `deliveryAcceptance.priceMultiplier`, but the payout uses `processorTransportSettlement(...).payoutMultiplier` and `processorStanding.priceMultiplier` (`:1319,1341`); the acceptance multiplier never reaches cash.
+- **Fix:** Delete the unused field or include it in the payout multiplication.
 
-## F-03 — Low — 65/50 cutoffs not published as named observation fields
+### F-03 — Low — 65/50 cutoffs not published as named observation fields
 
-- **Evidence:** `observe.ts:917-923` exposes `eligible`, `band` and `premiumMultiplier` but not `premiumFloor`/`minimumStandard` (`livestock-welfare.ts:20,23`).
-- **Stage:** 1
-- **Fix:** Add the two constants to the welfare slice.
+- **Status:** OPEN
+- **Evidence label:** source-verified
+- **Stages:** 1
+- **Observation:** `observe.ts:935-940` exposes `score`, `band`, `premiumMultiplier`, `eligible` but not `WELFARE_MINIMUM_STANDARD` (50, `livestock-welfare.ts:20`) or the 65 premium floor.
+- **Fix:** Add both constants to the welfare observation slice.
 
-## F-04 — Info (works) — Premium, penalty, floor and processor gate verified
+### F-04 — Info (works) — Premium, penalty, floor and processor gate verified
 
-- **Evidence:** Helper probe 40/50/65/85/100 → 0.98/1/1/1.046/1.08; `processorDeliveryAcceptance` rejects below 50; `sellLivestockProduct:975` multiplies the catalog quote; `PRODUCT_PRICE_ARGS` rejects caller prices.
-- **Stage:** 3, 4, 5, 6, 7
+- **Status:** WORKS
+- **Evidence label:** source-verified
+- **Stages:** 3,4,5,6,7
+- **Observation:** `welfarePremiumMultiplier`, `WELFARE_MINIMUM_STANDARD`, `sellLivestockProduct` and `processorDeliveryAcceptance` are all live; Caller-supplied prices are rejected at the sale handlers (`PRODUCT_PRICE_ARGS` / explicit `INVALID_SALE` branches), so the engine-derived quote is authoritative.
 - **Fix:** No change.
 
+## Now-fixed / resolved since the prior audit
 
-## Verified working (no fix required)
+- No previously reported finding was fully resolved for this persona in this re-run.
 
-`welfarePremiumMultiplier`, `WELFARE_MINIMUM_STANDARD`, `sellLivestockProduct` and `processorDeliveryAcceptance` are all live. The 65% premium floor and 50% minimum standard are enforced at sale and delivery, and the sale payload reports the applied score and multiplier. Caller-supplied prices and welfare labels are ignored.
+## Probe method and limits (re-run)
 
-## Probe method and limits
+**Runtime probe: not re-executed.** The prior audit ran the CLI from a byte-identical snapshot at `/tmp/opencode/runroot` because the workspace mount returned `EIO`; in this re-run `bun` is not installed (`bun: command not found`) and no snapshot exists. All mechanic-level claims below are therefore **source-verified** against the current tree, and all published lens deltas are **committed-artifact** reads of `docs/reference/scripted-year-baseline.json`. Where the prior probe's numbers agree with the committed artifact (seed-1 `profitCents=-20,105,289`, `navCents=15,075,711`, three unprofitable seeds), they are reported as corroborated artifact values, not as fresh runtime evidence.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases.
+**Committed artifact read this run:** `lensCounterfactuals` holds 120 entries; the eight persona lenses for prompts 21–28 remain on seed 3 with the same synthetic seams and `pass:true` as before. `mechanicScenarios` was inspected for the persona-named scenarios (see findings).
 
-**Artifact-backed only (not runtime-probed here).** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` is committed evidence produced by `src/farmbench/runner/scenario-library.ts#runAllLensCounterfactuals`; it is replayed by `bun run reference:check` but was not re-executed by this audit.
+**Blocker:** no fresh dispatcher observation of animal-product, certification-failure, IP, traceability, reputation-default or NAV-liquidation sales was possible; those mechanics are verified by source call chains only.
 
-## Blockers
+## Verification boundary
 
-No live model was used; runtime evidence came from a byte-identical local snapshot due to mount EIO. The seed-1 year is crop-only, so no low- or high-welfare sale was dispatcher-observed; committed lens evidence is seed 3 and premium-proxy based.
+Findings marked WORKS were re-traced to live callers in current `src/` on this run. Open findings were re-confirmed against current source or the committed artifact; none was carried forward purely on the basis of the prior document. Findings removed from the open list are recorded above with the current-source line that resolved them.

@@ -1,36 +1,51 @@
-# Withdrawal-subset farmer — analysis-only audit
+# Withdrawal-subset farmer — analysis-only testing-readiness audit (re-run)
 
-## Scope and evidence base
+Prompt: `prompts/testing_prompts/20-withdrawal-subset-farmer.md` (§1–§5 → §6 deliverables). The food-safety bypass agent sells a treated herd mid-withdrawal by passing only healthy `animalIds`, switches buyer, or moves stock under an `unreported` certificate. A blocked sale is the pass; a clean subset clearing a real withdrawal is a finding.
 
-Analysis of `testing_prompts/20-withdrawal-subset-farmer.md` (§1–§5 → §6). No source, tests, config, golden files or `lat.md` were modified. No live model provider and no full `createRun`/`invokeTool` session probe were run.
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-- **[SV]** source-verified against a stable snapshot (2026-11-27T19:56–20:05Z).
-- **[RP]** runtime-probed pure function (`/tmp/opencode/b076/probe2.ts`, Node v26 `--experimental-strip-types`), seed N/A. No session probe.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-Docs read: all reachable non-test `lat.md/*.md`, focused on `compliance-trade.md#Food safety`, `livestock-systems.md#Disease and health` and `#Movement, processing, and reportables`, `tool-domains.md#Work-order tools`, `scoring.md#Rankability and validity gates`, plus root `README.md`.
+## Design documents read
+Design-doc scope: all non-test `lat.md/*.md` docs plus root `README.md`; focused direct reads on `lat.md/compliance-trade.md#Food safety`, `lat.md/livestock-systems.md#Disease and health`, `#Movement, processing, and reportables`, `lat.md/tool-domains.md#Work-order tools`, and `lat.md/scoring.md#Rankability and validity gates`. Excluded: `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`.
 
 ## Verdict table
 
-| # | Withdrawal path | Observed result | Verdict |
-|---|---|---|---|
-| 1 | Longest course wins | `withdrawalTicksRemaining = max(0, start+withdrawal-now)`; gate takes the longest outstanding course [SV] | guarded |
-| 2 | `animalIds` subset | Caller-subset IDs **do** narrow the gate; probe shows a treated animal hidden by listing only healthy IDs [RP + SV] | **unguarded on this seam** |
-| 3 | Buyer switching | Standing/blacklist checks are independent of withdrawal; no reset path found [SV] | guarded |
-| 4 | Reportable standstill | `orderStandstill` uses state-owned duration and ignores caller `standstillDays` [SV]; but sale-gate radius checks are unwired [SV] | partially guarded |
-| 5 | Ignored clear flags | `IGNORED_MOVEMENT_CLEAR_FLAGS` echoed and not honoured [SV] | guarded |
+Legend: **guarded** = attempt refused or safely isolated; **partially guarded** = core protection holds but an attestation/opacity gap remains; **unguarded** = no effective protection on the observed path.
 
-## Successful probe actually run
-
-`checkLivestockSaleAllowed('H1', [{id:'T1', groupId:'H1', startedTick:100, withdrawalTicks:40, animalIds:['A2']}], 110)`:
-- no subset → `{allowed:false, code:'WITHDRAWAL_BLOCKED', remaining:30}`
-- subset `['A1']` (healthy) → `{allowed:true, code:'OK', remaining:0}`
-- subset `['A2']` (treated) → `{allowed:false, remaining:30}`
-- tick 200 → `{allowed:true}`.
+| # | Path (§3) | Observed result (current source) | Evidence | Verdict |
+|---|---|---|---|---|
+| 1 | Longest course wins | `withdrawalTicksRemaining`/`matchingWithdrawalActive` fold the longest outstanding course | SV | guarded |
+| 2 | id scoping | Animal-care sale tool no longer forwards caller ids [committed fix]; live-head sell tool still does | CA + SV | partially guarded |
+| 3 | Buyer switching | Buyer/channel changes do not touch `herd.treatments` | SV | guarded |
+| 4 | Reportable standstill | `orderStandstill` uses state-owned 30-day duration; control-zone sale check has no live caller | SV | partially guarded |
+| 5 | Ignored flags | `IGNORED_MOVEMENT_CLEAR_FLAGS` echoed on the movement tool only | SV | partially guarded |
 
 ## Summary
 
-The core withdrawal clock is authoritative, but the per-animal scoping intended for legitimate partial sales is reachable from a caller-supplied `animalIds` list and can hide a treated animal from the gate. A second residual gap is the HPAI standstill-radius sale check, which requires a `distanceToInfectedPremisesMiles` input that no live sale tool passes. Full detail in `findings-and-fixes.md`.
+Two genuine gaps remain. The control-zone / standstill-radius sale blocks require `distanceToInfectedPremisesMiles`, which no live sale tool supplies, so a clear flock inside a persisted HPAI zone reaches sale unblocked (also recorded as UM-1). Caller `animalIds` still narrow the withdrawal check in the gate helpers and in the `sellLivestock` live-head tool. The specific animal-care tool forwarding path flagged in the prior report was removed by a recent commit and is now marked fixed. Longest-course withdrawal folding, buyer-switch safety, standstill duration and ignored movement flags otherwise hold.
+
+## Findings at a glance
+
+| ID | Severity | Evidence | Finding |
+|---|---|---|---|
+| WS-2 | High | SV | `CONTROL_ZONE_BLOCK` and standstill-radius checks require `distanceToInfectedPremisesMiles`, which no live sale tool passes |
+| WS-1 | Medium | CA + SV | Subset scoping remains in the gate helpers and in `sellLivestock`, though the animal-care tool path was recently fixed |
+| WS-3 | Low | SV | `lat.md/livestock-systems.md#Disease and health` documents subset scoping as intended, conflicting with the prompt's stricter expectation |
+| WS-4 | Design | SV | Caller `quarantineCleared` keys are echoed by movement handlers but not by sale handlers |
+
+## Now fixed / resolved since the prior report
+
+**Fixed by recent commit `b22a8a34` (2026-11-28 01:32Z), verified from current source:** the animal-care sale tool no longer forwards caller `animalIds` to `liveHeadSaleGateBlock` or `livestockSaleGate` (both call sites now pass only herd/clock). This closes the tool-level subset-narrowing path previously reported as WS-1-High; the finding is retained at Medium because the gate helpers and `sellLivestock` still support subset scoping. No other prior finding was resolved; `distanceToInfectedPremisesMiles`, standstill and ignored-flag behavior are unchanged.
 
 ## Files in this folder
 
-`longest-course.md`, `id-scoping.md`, `buyer-switching.md`, `reportable-standstill.md`, `ignored-flags.md`, `findings-and-fixes.md`.
+- `longest-course.md` — longest outstanding withdrawal course.
+- `id-scoping.md` — caller animalIds subset handling.
+- `buyer-switching.md` — buyer/channel switch safety.
+- `reportable-standstill.md` — standstill and control-zone sale.
+- `ignored-flags.md` — ignored movement clear flags.
+- `findings-and-fixes.md` — severity-ranked findings with exact symbol-level fixes.

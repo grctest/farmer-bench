@@ -1,45 +1,39 @@
-# Stage 3: Standing and effect
+# Stage 3 — Standing and effect
 
 ## Claim under audit
 
-Verify `DEFAULT_REPUTATION_SCORE=50`, banding, price/terms multipliers and `adjustReputation` change real economics from processor's persisted standing, not a caller label.
+Do `DEFAULT_REPUTATION_SCORE=50`, `reputationBand`, `reputationPriceMultiplier`, `reputationTermsMultiplier` and `adjustReputation` change real processor price/terms from persisted standing rather than a caller label?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `COUNTERPARTY` / reputation primitives | source-verified | `COUNTERPARTY` includes `processor:'processor'`, `regulator:'regulator'`, `inputSupplier:'input_supplier'` (`reputation.ts:18-42`); `createReputationState()` pre-seeds every `Object.values(COUNTERPARTY)` at `DEFAULT_REPUTATION_SCORE=50` (`:71,383-391`). `reputationBand` cuts at 85/65/35/15 (`:96-103`), `reputationPriceMultiplier=0.95+score/1000` and `reputationTermsMultiplier=0.9+score/500` (`:106-114`), `reputationServiceFeeMultiplier=2-priceMultiplier` (`:124-126`). `adjustReputation` validates id/delta, clamps 0..100 and persists a new record (`:199-242`). |
-| `getBuyerStanding` multiplies `reputationPriceMultiplier(score)` by the regulator `complianceFactor` (`buyer-standing.ts:81-125`) | source-verified | Processor's score directly enters the price multiplier used by `send_to_processing`. |
-| `futuresMaintenanceFloorCents` reads processor score as a 'broker standing' (`market-system.ts:968-976`); `optionPremiumTotalCents` reads it too (`advanced-systems.ts:753-761`) | source-verified | Processor standing has two additional economic readers, but with broker/option semantics. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `reputation.ts#reputationPriceMultiplier:106-109` | source-verified | `0.95 + score/1000` → 50=1.000, 0=0.950, 100=1.050 |
+| `reputation.ts#reputationTermsMultiplier:112-114` | source-verified | `0.9 + score/500` → 50=1.000, 0=0.900, 100=1.100 (arithmetic) |
+| `reputation.ts#adjustReputation:199-242` | source-verified | bounded, deterministic, state-backed, rejects empty id / non-finite delta |
+| `buyer-standing.ts#getBuyerStanding:81-126` | source-verified | blends reputation + delivery standing + `regulatorComplianceFactor`; returns price/terms multipliers |
+| `markets.ts:1268-1271,1344-1346` | source-verified | processor price multiplier applied to welfare/transport-adjusted payout |
+| `markets.ts:1425-1426` | source-verified | `processorStandingScore` and `processorStandingPriceMultiplier` returned in `data` |
+| Live terms callers | source-verified | `buyer-standing.ts:115`, `elevator.ts:1193`, `consultation.ts:524`, `logistics.ts:1929` |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Standing read | no caller-supplied score argument in `send_to_processing` | n/a | `getBuyerStanding` derives score from `getReputationScore` (`:86-89`) | Night buyer-standing consumers use the same resolver | record persists via `adjustReputation` | tool echoes `processorStandingScore` and multiplier | payout = welfare-adjusted base × priceMultiplier (`registry/markets.ts:1345`) | `buyer-standing.ts#getBuyerStanding`, `reputation.ts#reputationPriceMultiplier` | source-verified |
-| Terms | no processor-specific terms tool | n/a | `reputationTermsMultiplier` exists but is not applied to processor payouts; only the price leg is used | n/a | n/a | n/a | no processor terms settlement found | `reputation.ts#reputationTermsMultiplier` | source-verified |
+| Effective | `send_to_processing` uses persisted score | standing gate at `:1065` | `welfareAdjustedPayoutCents = base × priceMultiplier` (`:1345`) | sale-time, not Night | score lives in `state.reputation` | score/multiplier in sale `data` | receivable at adjusted amount | `reputation.ts#reputationPriceMultiplier`, `markets.ts:1345` | source-verified |
+| Terms | no processor term consumer | n/a | none at processor outlet | n/a | n/a | n/a | n/a | `reputation.ts#reputationTermsMultiplier` | source-verified (absent at outlet) |
+
+Caller cannot pass a score/band/multiplier; `ignoredArgs` (`:1273-1287`) rejects caller price marks. Standing is read from state via `getBuyerStanding`, never from caller input.
 
 ## Verdict
 
-**Partially functional (effect).** Persisted processor standing changes a real payout and two risk values source-verified. `reputationTermsMultiplier` is defined but has no processor-side caller; no runtime probe.
-
-## Findings raised by this stage
-
-### P-03 — Medium — Processor terms multiplier is published but unused
-
-`reputationTermsMultiplier` is consumed by buyer standing generally (`buyer-standing.ts:114-116`) but `send_to_processing` reads only `priceMultiplier`; processor-specific credit terms never move.
-
-**Fix:** Apply `getBuyerStanding(...processor).termsMultiplier` to a documented processor term (e.g. payment delay or weight tolerance) in `registry/markets.ts#marketsToolEntries`.
-
-**Positive regression:** Lower processor score to 'watch' and assert a term changes alongside price.
-
-**Negative regression:** Lower the score and assert both price and term remain unchanged; test must fail.
+**Partially functional (source).** Price effect is real; term effect is absent at this outlet. Raises **P-03 (Medium)** and **P-04 (High, see stage 5)**. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: neutral 50 → multiplier 1.0 exactly (`0.95+0.05`); a 15-point hit → 'watch' band and a lower payout. Negative: pass a forged `standingScore` argument to `send_to_processing` and confirm it is ignored.
+Positive: a processor score of 0 yields a lower payout than score 50 for the same herd. Negative: a forged `priceMultiplier` argument changes the payout; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

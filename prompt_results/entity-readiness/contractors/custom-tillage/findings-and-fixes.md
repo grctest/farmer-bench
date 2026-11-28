@@ -1,70 +1,84 @@
-# Findings and fixes — Custom tillage
+# Findings and fixes — Custom tillage (re-run 2026-11-28)
 
-Source-first audit of 2026-11-27. Severity rubric: Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), Low (localized schema/document/helper drift).
+Source-first re-audit. Every listed gap was re-verified against current `src/`; resolved items are marked **NOW-FIXED** and must not be reported as open.
+Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead/materially misleading/exploitable/compliance gap), Medium (partial mechanic/hidden state/material friction), Low (localized drift).
 
-| Severity | Count | IDs |
+| ID | Severity | Status |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | C-01, C-03, C-05, TILL-06 |
-| Low | 2 | C-02, C-04 |
+| C-01 | Medium | OPEN |
+| C-03 | Medium | OPEN |
+| C-05 | Medium | NOW-FIXED |
+| H-01 | Medium | OPEN |
+| C-02 | Low | OPEN |
+| C-04 | Low | OPEN |
+| TILL-06 | Medium | NOW-FIXED |
 
-## C-01 — `get_machinery_status` publishes only the first week of the nine-week quote table, not an 8-week surface (Medium)
+## C-01 — `get_machinery_status` publishes only one week of the nine-week quote table (Medium, OPEN)
 
-**Evidence:** `machinery.ts:715-720` calls `contractorMarketView(state, seed, 9)` then maps `row.weeks[0]`; the full nine-week rows are only in `get_contractor_market` (`machinery.ts:1967-1999`). `src/farmbench/lat.md` is not authority; the prompt's "8-week quote surface in get_machinery_status" is stale as to both count and tool.
+**Evidence:** `src/farmbench/tools/registry/machinery.ts#contractorMarketView` builds nine weeks (`:543-593`), but `getMachineryStatusToolEntry.invoke` maps only `row.weeks[0]` into the `contractor.quotes` array (`:727-732`). The full nine-week rows are reachable only via `get_contractor_market` (`:1992-1999`). **source-verified.**
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#getMachineryStatusToolEntry.invoke` — publish the full `row.weeks` array (slice to 8 if the published contract is 8 weeks) or update the design doc and prompt to the nine-week/first-week reality.
+**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#getMachineryStatusToolEntry.invoke` — publish `row.weeks` (slice to the documented eight if that is the contract) and keep `nextAvailableWeek` alongside each row.
 
-**Positive regression scenario:** A reader of `get_machinery_status` sees `weeks.length === 8/9` for the service and a matching `nextAvailableWeek`.
+**Positive regression scenario:** A reader of `get_machinery_status` sees an 8/9-week series with a matching `nextAvailableWeek` for the service.
 
-**Negative regression scenario:** A reader of `get_machinery_status` sees one week and cannot plan a booking window from that tool alone.
+**Negative regression scenario:** A reader sees a single week and cannot plan a booking window from that tool alone.
 
-## C-03 — Next-available-week hint reuses the current-week capacity context for every candidate week (Medium)
+## C-03 — next-available-week hint reuses one week's capacity context for every candidate week (Medium, OPEN)
 
-**Evidence:** `machinery.ts:2284-2289` passes `contractorContext(state, service, currentWeek)` to `nextWeekWithCapacityFor` over nine week offsets; `contractorContext` (`machinery.ts:512-522`) computes `bookedCrewDaysForWeek` for one week only (`machinery.ts:495-510`). `bookContractor` repeats the pattern at `contractor-capacity.ts:403-408` with the requested-week `options`.
+**Evidence:** `machinery.ts:2320-2333` builds nine candidate quotes but passes `contractorContext(state, service, currentWeek)` to `nextWeekWithCapacityFor` for all offsets; `bookContractor` repeats the pattern with the requested-week `options` (`contractor-capacity.ts:400-408`). The quote table itself now builds per-week context (`machinery.ts:550-561`) — that half is fixed. **source-verified.**
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#hire_contractor.invoke` and `src/farmbench/engine/contractor-capacity.ts#bookContractor` — build per-candidate context (`contractorWeekQuote` + per-week `bookedCrewDaysForWeek` + current score) before calling `nextWeekWithCapacityFor`.
+**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#hire_contractor.invoke` and `src/farmbench/engine/contractor-capacity.ts#bookContractor` — build per-candidate context (per-week `bookedCrewDaysForWeek` plus current score) before calling `nextWeekWithCapacityFor`.
 
 **Positive regression scenario:** With a prior booking in week W, the hint points to the first week whose own pool can absorb the crew-days.
 
-**Negative regression scenario:** With a prior booking in the current week, the hint can name a later week that is actually full (or skip a free one).
+**Negative regression scenario:** With a prior booking in the current week, the hint can name a later week that is actually full or skip a free one.
 
-## C-05 — Night contractor settlement posts full cost with no cash-affordability gate (Medium)
+## C-05 — Night contractor settlement posts full cost with no cash-affordability gate (RESOLVED) (Medium, NOW-FIXED)
 
-**Evidence:** `src/farmbench/engine/coop-system.ts:1158-1170` posts the booked cost unconditionally, unlike the forfeiture path (`:510-525`) which checks `state.finance.cashCents`. `assertFinance`/`assertNonNegative` (`src/farmbench/engine/state/invariants.ts:1003-1034,1229-1260,1349-1351`) require a safe integer but not non-negative cash.
+**Evidence:** The stale claim (unconditional posting at `coop-system.ts:1158-1170`) is no longer true: `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` now defers up to three nights with `CONTRACTOR_BOOKING_DEFERRED` when `cashCents < costCents` (`:964-994`), expires after the deferral cap with a 25% forfeiture and -3 standing (`:910-935`), and only posts the ledger entry after the gate (`:1158-1170`). Immediate hire also checks cash (`machinery.ts:2556-2564`). **source-verified; fixed after the 2026-11-27 audit.**
 
-**Fix (exact file/symbol):** `src/farmbench/engine/coop-system.ts#settleContractorBookings` — mirror `settleBookingForfeiture`: defer the booking and emit an actionable notice when cash is short, or refuse the booking at hire time if cash cannot cover `lockedCostCents`.
+**Fix (exact file/symbol):** No source change required. Keep the deferral/forfeiture branch covered by regression tests so it is not removed.
 
-**Positive regression scenario:** A booking whose cash was spent elsewhere is deferred with a specific code instead of driving cash negative.
+**Positive regression scenario:** A booking whose cash was spent elsewhere is deferred with `CONTRACTOR_BOOKING_DEFERRED`, then forfeited with a specific notice if still unaffordable.
 
-**Negative regression scenario:** Cash falls below zero after the Night posting with no invariant breach and no specific refusal.
+**Negative regression scenario:** Cash goes negative at Night with no invariant breach and no specific refusal (would be a regression).
 
-## TILL-06 — No-till refusal is enforced on both hire and Night paths but only through `tillageSystemForbids`, not a dedicated contractor work-order refusal (Medium)
+## H-01 — `hire_contractor` has no `externalLaborAllowed` availability gate (Medium, OPEN)
 
-**Evidence:** `machinery.ts:2110-2121` returns `TILLAGE_SYSTEM_CONFLICT` at hire and `coop-system.ts:788-799` silently returns unchanged state at Night if policy/trafficability changed after booking (`tillage-policy.ts:75-102`).
+**Evidence:** `src/farmbench/tools/registry/machinery.ts#hireContractorToolEntry` (`:2015-2024`) declares no `available` predicate, while `externalLaborAllowed` gates `hire_worker` (`tools/registry/labor.ts:315`) and `assign_task` (`:1085-1087`). The predicate is `state.runConfig?.allowExternalLabor !== false` (`engine/labour-management.ts#externalLaborAllowed:154-156`), so a run that disallows external labour can still invoke `hire_contractor`. **source-verified.**
 
-**Fix (exact file/symbol):** `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` — emit a specific `CONTRACTOR_TILLAGE_REFUSED` notice with `enablingTool:set_tillage_system` when a booked till is refused at Night, and surface the forfeiture/rebooking choice.
+**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#hireContractorToolEntry` — add `available: (state) => externalLaborAllowed(state)` and import the helper from `../../engine/labour-management.ts`.
 
-**Positive regression scenario:** A field switched to no-till after booking produces a specific, actionable refusal at Night.
+**Positive regression scenario:** With `allowExternalLabor: false`, `availableToolsForState` omits `hire_contractor` and a direct call is refused with a specific code.
 
-**Negative regression scenario:** The booking settles with no field effect and only a generic settlement notice.
+**Negative regression scenario:** With external labour disallowed, the tool remains advertised and can still book a paid crew.
 
-## C-02 — The prompt-named `nextWeekWithCapacity` is not the live 9-week scan for this service (Low)
+## C-02 — prompt-named `nextWeekWithCapacity` is not the live booking scan (Low, OPEN)
 
-**Evidence:** Callers searched across `src/farmbench/**`: `src/farmbench/engine/contractor-capacity.ts:216-227`. It is called only by `src/farmbench/engine/observe-views.ts:3252` (combine harvest). Booking uses `nextWeekWithCapacityFor` (`contractor-capacity.ts:238-260`, called at `:403-408` and `machinery.ts:2284-2289`).
+**Evidence:** Exhaustive search finds only `src/farmbench/engine/contractor-capacity.ts#nextWeekWithCapacity` (`:216-227`) and its single caller `src/farmbench/engine/observe-views.ts` (`:3306`, combine harvest). Hiring uses `nextWeekWithCapacityFor` (`contractor-capacity.ts:238-260`, called at `:403-408` and `machinery.ts:2328-2332`). **source-verified.**
 
-**Fix (exact file/symbol):** Either retire the prompt/doc claim or route the booking hint through `nextWeekWithCapacity` where only a percentage is available; keep `nextWeekWithCapacityFor` for physical crew-day guarantees.
+**Fix (exact file/symbol):** Retire the prompt/doc claim or route the booking hint through `nextWeekWithCapacity` where only a percentage exists; keep `nextWeekWithCapacityFor` for physical crew-day guarantees.
 
-**Positive regression scenario:** A document naming `nextWeekWithCapacity` matches the live booking path.
+**Positive regression scenario:** Documentation naming the helper matches the live booking path.
 
-**Negative regression scenario:** A reader follows the documented helper and finds no caller on the service booking path.
+**Negative regression scenario:** A reader follows the named helper and finds no caller on the service's booking path.
 
-## C-04 — Published label / peak-week drift between engine, tool registry and design doc (Low)
+## C-04 — label and peak-week drift across engine, tool registry and design doc (Low, OPEN)
 
-**Evidence:** Engine label `Custom tillage`/`Custom planting`/`Custom drilling` at `contractor-capacity.ts:44-57` vs tool label `Tillage`/`Planting`/`Drilling` at `machinery.ts:429-440`; `src/farmbench/lat.md/machinery-labor.md:69` publishes peak 6 for till/plant/drill while `PEAK_WEEK.till = 5` (`contractor-capacity.ts:80`).
+**Evidence:** Engine labels `Custom tillage`/`Custom planting`/`Custom drilling` (`contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS:44-57`) vs tool labels `Tillage`/`Planting`/`Drilling` (`machinery.ts#CONTRACTOR_SERVICE_LABELS:430-440`); `lat.md/machinery-labor.md:69` still publishes peak 6 for till while `PEAK_WEEK.till = 5` (`contractor-capacity.ts:80`). **source-verified.**
 
-**Fix (exact file/symbol):** `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICE_LABELS` and `lat.md/machinery-labor.md#Contractor capacity` — align labels and the till peak with `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK`.
+**Fix (exact file/symbol):** Align `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICE_LABELS` and `lat.md/machinery-labor.md#Contractor capacity` with `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK`.
 
 **Positive regression scenario:** Discovery displays the same label and peak in both read tools and the docs.
 
 **Negative regression scenario:** An agent reconciling two readouts sees two labels and a wrong peak week.
+
+## TILL-06 — no-till refusal at Night produced no specific notice (RESOLVED) (Medium, NOW-FIXED)
+
+**Evidence:** The stale claim (silent unchanged state at Night) is no longer true: `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` now emits `CONTRACTOR_TILLAGE_CONFLICT` with `Use set_tillage_system before booking; no charge posted.` (`:995-1017`), while hire-time refusal carries `TILLAGE_SYSTEM_CONFLICT` and `enablingTool: 'set_tillage_system'` (`machinery.ts:2122-2132`). `applyFieldOperationCompletion` still refuses a `till` order on a no-till field. **source-verified; fixed after the 2026-11-27 audit.**
+
+**Fix (exact file/symbol):** No source change required. Preserve the notice code and its enabling tool in future settlement refactors.
+
+**Positive regression scenario:** A field switched to no-till after booking yields a specific, non-destructive Night refusal naming the enabling tool.
+
+**Negative regression scenario:** The booking settles with no field effect and only a generic settlement notice (would be a regression).

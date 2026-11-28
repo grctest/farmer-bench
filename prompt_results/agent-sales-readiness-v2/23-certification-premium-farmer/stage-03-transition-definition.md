@@ -1,24 +1,27 @@
-# Stage 3: Transition definition
+# Stage — Transition definition
 
-**Auditor question.** Check ORGANIC_TRANSITIONAL_DEFINITION; is transitional status honoured by the sale path?
+Audit lens: Active certification multiplies sale price while a failed audit must remove it.
 
-## Design claim
+## What this stage checks
 
-A one-season transitional profile must be reachable inside 365 days.
+Is `ORGANIC_TRANSITIONAL_DEFINITION` honored by the sale path?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION` (`:29-38`): `transition_years:0`, `premium_pct:9`, `audit_probability_pct:35`, `fee_cents_per_acre:1500`, `annual_record_requirement:2`, `crop_ids:['*']`. Because transition years are zero, `createCertificationApplication` marks it `certified` immediately. `activeCertifications` and `certificationCoversCrop` are consulted by `certificationPremiumPct` (`:223`) and by `resolveCertificationSale` (`:884-930`), so the profile is honoured at settlement.
+`src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION:36`; `registry-livestock-sales.ts:716-726,977`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
 
-Pure-helper probe confirmed the definition object fields by source; no seed-1 certified sale was dispatcher-observed.
+## Verified result
 
-## Verdict
+WORKS — wildcard `crop_ids:['*']` makes the 9% transitional premium apply on livestock and spot outlets.
 
-**WORKS — the reachable profile is honoured rather than left dead.**
+## Findings
 
-## Fix
+Linked findings: [F-03](findings-and-fixes.md#f-03)
 
-None.
+## Fix pointer
 
+Document the wildcard requirement for animal products.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

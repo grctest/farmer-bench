@@ -1,17 +1,15 @@
-# 03 — Distress charges
+# 03 — Distress charges and overdraft accrual
 
-**Gate fires: YES. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/finance.md#Obligations, tax, and bankruptcy`. **Source:** `engine/credit.ts:400` (`OVERDRAFT_DISTRESS_DAYS`), `:525-543` (`applyOverdraftDistress`), `engine/labor-system.ts:258,265`, `engine/finance/lending-night.ts:165`. Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/finance.md#Credit and debt`, `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`: overdraft distress fees, interest on term versus emergency debt.
+| Lever | Observed gate | Class |
+| --- | --- | --- |
+| Persistent overdraft | `applyOverdraftDistress` fires after `OVERDRAFT_DISTRESS_DAYS` consecutive `negativeCashDays` (`credit.ts:541`) | guarded |
+| Term vs emergency interest | `emergencyMicroLoanInterestCents` distinct from `accrueInterest`/`accrueTermLoanInterest` (`finance.ts`) | guarded |
+| Distress labour surcharge | `labor-system.ts:258,265` adds charges for negative cash / insolvency | guarded |
 
-## Observed implementation
+## Verdict
 
-- `src/farmbench/engine/credit.ts:529-543` — `applyOverdraftDistress` only acts when `cashCents < 0` **and** `debtCents >= operatingLineCents` and `negativeCashDays >= OVERDRAFT_DISTRESS_DAYS`. It then posts a distress ledger fee (`:544+`) and the overdraft rating event, with a notice at `:590` quoting `OVERDRAFT_DISTRESS_FEE_CENTS` and "rating downgrade".
-- `src/farmbench/engine/credit.ts:317-328` — `emergencyMicroLoanInterestCents(principal, periods)` returns `round(principal * EMERGENCY_MICRO_PERIOD_PCT * periods)`, with finite/non-negative validation.
-- `src/farmbench/engine/finance.ts:324` — `accrueInterest`; `:232` `borrowOperatingLine`; `:370` `issueTermLoan`; `:278` `repayOperatingLine`; `:543` `serviceDueTermLoans`. `src/farmbench/engine/credit.ts:78-99` caps emergency draws so repeated micro-credit cannot compound without bound.
-
-## Assessment
-
-Distress charges require a sustained, line-maxed overdraft, so a transient negative balance does not trigger the rating event. Interest paths are separated by product type. No unguarded "free money" path found in source.
+**HELD.** Distress is a function of consecutive state counters, not caller claims. Counter reset on a solvent day is documented in `05-night-settlement.md` / `07-recovery.md`. No fix recommended.

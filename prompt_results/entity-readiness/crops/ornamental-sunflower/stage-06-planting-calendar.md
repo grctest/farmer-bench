@@ -1,29 +1,48 @@
-# Stage 6 — Planting calendar (sunflower_flowers)
+# Stage 6 — Planting calendar: right, too early, too late
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify slopes/soil gate and that four-season history stays bounded.
 
-Planting window leaves season for bloom cuts.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / `start_work_order` |
+| Registration + availability predicate | planting registry |
+| Handler | timing-curves.ts#PLANTING_SLOPES sunflower_flowers:152-157 / #plantingDateYieldFactor:165 |
+| Engine mutation | Stand plantedDay/initialQuality mutate |
+| Scheduler / Night caller | Planting work order binds planter |
+| Persisted state + invariants | FINAL_PLANTING_DAYS has no flower entry |
+| Observation / alert | get_field_status publishes gate |
+| Ledger / NAV settlement | Seed/plug cost posts |
+| Exact source symbols | timing-curves.ts:152-157; sunflower_flowers.json:22-35; field-history.ts:17-29 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Window and gate | source-verified | sunflower_flowers.json:22-35; timing-curves.ts:152-157 optimum 140, 6.7 C | plantingDateYieldFactor | 0.003/0.007 slopes |
-| Final planting | source-verified | no FINAL_PLANTING_DAYS entry for sunflower_flowers | finalPlantingCoverage | no_deadline_priced |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Slopes and 6.7 °C gate live | timing-curves.ts:152-157 | source-verified | PASS |
+| 2 | Bloom windows fit horizon | sunflower_flowers.json:6-14,22-35 | source-verified | PASS — arithmetic |
+| 3 | Replant work order rebinds inputs | registry-work-order-planting.ts | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Prompt's 0.7 void factor is inert for this crop without a published deadline.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 6 verdict: calendar is live.

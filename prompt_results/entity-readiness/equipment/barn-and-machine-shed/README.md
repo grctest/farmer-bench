@@ -1,46 +1,40 @@
-# Barn and machine shed — individual-entity readiness audit
+# Barn and machine shed — individual-entity readiness audit (re-run vs current source)
 
-Entity: `barn / machine_shed` — a 2000 sq_ft barn (cond 70, 2500000¢) and 3000 sq_ft machine shed (cond 70, 2000000¢) (`engine/scenario.ts:83-99`).
+Entity: the `barn` (2000 sq_ft, condition 70, 2500000¢ resale) and `machine_shed` (3000 sq_ft, condition 70, 2000000¢ resale) fixed structures (`engine/scenario.ts:83-99`). Re-audited against current `src/` on 2026-11-28; all claims re-derived from source.
 
 ## Verdicts
-
-- **Overall: Partially functional.** both structures are live assets; two published behaviors are constants/slices rather than dynamic links.
-
-- **Technical support: Partial — identity, storm/flood caps, barn capacity loss, lay-up, repair and sale are live; lay-up protection is stamp-based and doc/anchor drift remains.**
-
-- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
-
+- **Overall: Partially functional.** Structure identity, housing-capacity loss, storm/flood damage, repair and condition-driven sale are live, but lay-up protection is only partly shed-aware and the published resale anchor is a book basis.
+- **Technical support: Partial** — distinct persisted structures, 20-head failed-barn loss, 40% storm cap, 15% flood exposure, storm/cold machine damage with a cold-path shed check, repair and invariants are live. Residual gaps: BS-01 (storm path still spares any `laidUp` stamp without re-checking the shed; no protection-lost notice), BS-03 (cash basis), BS-02 (repair slice alias).
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was authorized.
 
 ## Persona / evidence basis (all stages)
 | Item | Value |
 |---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+| Seed | None executed. Runtime **not re-probed**. Reference seeds are committed artifacts only. |
+| Ruleset | `standard` (default); `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard`. |
+| Horizon | 365 days, 4 phases, 1460 ticks. |
+| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
 
 ## Stage documents
-
 | Stage | File | Bottom line |
 |---|---|---|
-| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Barn and shed resolve as distinct persisted assets. |
-| Capability and compatibility | `stage-2-capability-compatibility.md` | Stocking and lay-up live; protection is a stamp, not a live shed check. |
-| Best and worst conditions | `stage-3-best-worst-conditions.md` | Damage live; lay-up protection not revalidated against shed condition. |
-| Settings and calibration | `stage-4-settings-calibration.md` | Published caps enforced in source math. |
-| Operation and capacity | `stage-5-operation-capacity.md` | Head and area constraints live and idempotent. |
-| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Wear and grounding live; protection link is stamp-based. |
-| Repair and parts | `stage-7-repair-parts.md` | Repair live; cited slice is doc-only. |
-| Winter, cold, storm | `stage-8-winter-storm.md` | Caps live; lay-up protection not tied to shed survival. |
-| Crops, livestock, storage | `stage-9-crops-storage.md` | Capacity and lay-up outputs live; protection link remains stamp-based. |
-| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale; catalog anchors are book values. |
-| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific codes and conservation live. |
-| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
+| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Distinct persisted barn/shed with footprints, conditions, resale. |
+| 2 Capability, compatibility | `stage-2-capability-compatibility.md` | 20-head failed-barn loss live; lay-up consumes shed space. |
+| 3 Best and worst conditions | `stage-3-best-worst-conditions.md` | Storm/flood/overstock change condition and capacity. |
+| 4 Settings, calibration | `stage-4-settings-calibration.md` | 40% storm cap and 15% flood exposure enforced in damage math. |
+| 5 Operation, capacity | `stage-5-operation-capacity.md` | Stocking/lay-up bounded, idempotent, work-order bound. |
+| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Structure aging + machine wear/grounding live. |
+| 7 Repair, parts | `stage-7-repair-parts.md` | `repair_structure` live; slice alias (BS-02). |
+| 8 Winter, cold, storm | `stage-8-winter-storm.md` | Cold path checks shed; storm path does not (BS-01). |
+| 9 Crops, livestock, storage | `stage-9-crops-storage.md` | Failed-barn capacity reaches housing gate; no double counting. |
+| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Source-truth sale once; anchor overstates cash (BS-03). |
+| 11 Failure, recovery | `stage-11-failure-recovery.md` | Specific rejections and recovery paths live. |
+| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; profitability not verifiable from source-only. |
 
 ## Supporting documents
-- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- `verification.md` — what was checked, evidence classes and explicit non-probes.
-
+- `findings-and-fixes.md` — ranked findings with fixes and regression scenarios.
+- `verification.md` — checks, evidence classes, non-probes and now-fixed items.
 
 ## Scope guardrails observed
-No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.
+No source, test, catalog, config or `lat.md/` file was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe was run. Prior reports consulted only after source findings were formed.

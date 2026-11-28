@@ -1,10 +1,17 @@
-# 1 — Orientation (seed 1)
+# Stage 1 — Orientation
 
-The `--seed 1` public surface exposes grid reads but no close-path or worker-count control; both Night-close paths are internal computations, not tools.
+Under `--seed 1` the agent sees a normal run; there is no public tool that varies worker or shard count. `[SOURCE]`
 
-- `[PROBE]` `bun run farmbench smoke --seed 1` advances four phases, ends at day 2 / morning / tick 4, and prints `stateHash e4f7b0d0af969c2fb421411ec6b3aed600c8131664f38a56de6895b335b58e8a` with the notice "This smoke test does not run farm mechanics and is not a scored benchmark run." The smoke driver is clock plumbing only (`src/farmbench/cli.ts` smoke command); it never invokes a close path.
-- `[SOURCE]` Public grid reads are registered in `src/farmbench/tools/registry/grid.ts:78-183` (`get_grid_status`) and `src/farmbench/tools/registry/observability-variable-rate.ts`. The tool registry (`src/farmbench/tools/registry.ts`) contains no `night_close`, `parity`, `shard`, or `worker` tool; `set_workers_comp` (`src/farmbench/tools/registry/labor-payroll.ts`) is a workers'-compensation insurance flag, not a compute knob. This matches `lat.md/spatial-realism.md#Parallel determinism and caching` only in intent — the documented guarantee is not agent-observable.
-- `[SOURCE]` `--cellM` is the only spatial knob on the CLI (`src/farmbench/cli/commands/run.ts:66-69,270`); `--workers` is absent. `lat.md/spatial-internals.md#Shards and reference close:29` confirms threaded fan-out lives in `scripts/bench/parallel-workers.ts`, not in `engine/`.
-- `[SOURCE]` `runTick` (`src/farmbench/engine/tick.ts:80-106`) advances the clock and runs the canonical systems; the grid tick enters via the agronomy system (`src/farmbench/engine/agronomy.ts:1652`), not either close path.
+## What the agent can see
 
-**Works:** the agent can read seeded grid state and advance phases. **Broken for an agent:** it cannot select a worker count, request a parity run, or see a parity verdict through any public tool. **Fix:** add a read-only `get_night_close_parity` tool that reports worker counts, both values and digests, and wire `--workers` only into the harness/bench surface (never into hashed run state).
+- `bun run farmbench smoke --seed 1` [RUNTIME] → `smoke_completed`, 4 phases, clock `day 2 / morning / tick 4`, `stateHash e4f7b0d0…`. This is a no-op clock smoke, not a scored season (`src/farmbench/cli.ts` smoke path).
+- `src/farmbench/cli/commands/run.ts:60-69` registers only `--ruleset` and `--cellM` (`:268-270` passes `spatial = {cellM}`). `[SOURCE]`
+- `src/farmbench/tools/registry.ts` has no worker-count setter; `set_workers_comp` in `tools/registry/labor-payroll.ts` is a workers'-compensation insurance flag, not a compute knob. `[SOURCE]`
+
+## Which close path a run uses
+
+A live run uses neither parity path: `src/farmbench/engine/agronomy.ts` → `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState:809` → `closeNightChunks:677` → `src/farmbench/engine/spatial/kernels.ts#closeDayCell:271`. The parity closes are reached only from `validity/performance.ts` and `scripts/bench/*`. `[SOURCE]`
+
+## Verdict for this stage
+
+PASS on orienting a seeded run; the worker-count question is answerable only by reading source, not through a tool. That is by design for the public surface, so it is recorded as F3 in [findings-and-fixes.md](findings-and-fixes.md) rather than as a broken tool.

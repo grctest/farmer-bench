@@ -1,27 +1,29 @@
-# Stage 3 — Standing as gating credential and reputation
+# Stage 3 — Standing as the gating credential, and reputation
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `COUNTERPARTY`/`DEFAULT_REPUTATION_SCORE=50` | `src/farmbench/engine/reputation.ts:18-42,71` | source-verified |
-| `adjustNeighbourStanding` bounded | `src/farmbench/engine/community.ts:460-484` | source-verified |
-| `mirrorNeighbourStanding` dual write | `src/farmbench/tools/registry/community.ts:102-114` | source-verified |
-| Donated points neutralised in NAV | `src/farmbench/engine/scoring.ts:399-422` | source-verified |
+| `neighbour:<id>` reputation key | `src/farmbench/engine/community.ts:631-633`; `reputation.ts:341-348` | source-verified |
+| `get_reputation` reports neighbour/food-bank key | `src/farmbench/tools/registry/community.ts:303-329` | source-verified |
+| `adjustNeighbourStanding` bounded delta | `src/farmbench/engine/community.ts:461-484` | source-verified |
+| `recordCommunityReputation` bounded delta | `src/farmbench/engine/reputation.ts:341-348,199-242` | source-verified |
+| Donated points tracked separately | `src/farmbench/tools/registry/community.ts:231-242` | source-verified |
+| Donated vs priced split not disclosed | `src/farmbench/tools/registry/community.ts:357-368` | source-verified |
 
 ## Complete trace
 
-- `get_reputation("neighbour:neighbour-foodbank")` returns standing/band; `get_community` returns all neighbours.
-- Each accepted product donation grants +8, bounded and written to both stores together.
-- `deriveDonationTransferId` prevents a second standing gain for the same donor/day/source even if quantity changes.
+- `commitDonation` mirrors neighbour standing and reputation together (`community.ts:255-266`), persists `donationStandingPoints` for NAV neutralization.
+- Replay-stable transfer id (`community.ts:253-259`) prevents a second standing gain for the same donor/day/source.
+- NAV prices standing net of donated points (`scoring.ts:400-422`), but status reads do not disclose the split (NB-03).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Standing changes are observable and persist across ticks.
-- No caller can inject standing; donations earn no NAV credit.
+- Standing bounded/persisted/observable — yes. Caller cannot inject standing — yes. Gain disclosure — NB-03.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- NB-03 (Low).

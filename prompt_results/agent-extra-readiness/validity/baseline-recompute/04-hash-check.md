@@ -1,9 +1,27 @@
-# Stage 4 — Hash check
+# Stage 04: Hash check — mismatch detection
 
-The recomputed `finalHash` must be compared against the supplied `finalHash`, with mismatches detected and blocking.
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate:265-272` compares `measured.finalHash !== baseline.finalHash` alongside NAV, appending a single `evidence mismatch` failure that prints both supplied and recomputed values. The comparison is on the driver's `DriverResult.finalHash` from `runLifecycleDriver` (`:260-264`), not on a doc literal. Runtime probe: a row with `navCents: 1`, `finalHash: 'made-up'` failed with `null:1 evidence mismatch (supplied nav=1 hash=made-up; recomputed nav=12083605 hash=26d5020f7abf0caa62da1f36b2cfd9dcd1f8d08f30ae40147633cbe1999dcdbf)`. With the committed sentinel, null:1's supplied hash `f7cc8a0e…` also fails against recomputed `26d5020f…`.
+## What works
 
-**What is broken [S].** The hash check is conjunctive with the NAV check and uses the same failure string, so an operator cannot tell which dimension drifted without recomputing both. More importantly, `baseline.outcome` is parsed (`:176`, `:186`) but never compared: `measured.outcome` from `runLifecycleDriver` is discarded (`:265-272`). An outcome claim can contradict the recomputed run without a failure. There is no hash of the driver/seed/horizon triple bound into the sentinel, so a mismatched hash is reported but not attributable to a specific engine version.
+The strict gate compares `measured.finalHash !== baseline.finalHash` alongside the NAV comparison and appends a single dimension-combined `evidence mismatch` failure (`:265-272`) ([S]). `finalHash` is produced by the deterministic driver, not supplied by the caller ([S]).
 
-**Fix.** Split the condition into separate `nav mismatch` / `hash mismatch` / `outcome mismatch` failures, include `measured.outcome !== baseline.outcome` in `:265-272`, and add `engineBuildHash`/`catalogHash` to the sentinel so hash drift can be attributed.
+## What is broken or missing for an AI agent
+
+Hash and NAV mismatches share one failure string, so an operator cannot tell which dimension drifted; `outcome` drift is not checked at all ([S]). The non-strict `evaluateBaselineReleaseGate` (`:210-237`) still reads supplied NAVs directly — it is now only called internally by the strict gate with verified values and is no longer exported through the public facet ([S]: `public/ops-validity.ts` exports only the sentinel, parser and strict gate).
+
+## How to fix it
+
+Split the comparison into `nav mismatch`, `hash mismatch` and `outcome mismatch` failures; keep `evaluateBaselineReleaseGate` module-private behind a verified-token type so a future caller cannot bypass recompute ([S]).
+
+## Evidence
+
+Fabricated-hash probe: strict gate rejected `finalHash:'made-up'` and printed the recomputed hash in the failure ([R]). Committed hash values match recompute ([R]).
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

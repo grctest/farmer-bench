@@ -1,33 +1,40 @@
-# Audit index — layer-inventory farmer (spatial/14)
+# 14 — Layer-inventory farmer: re-run against current source
 
-**Verdict: FAIL.** The 18-layer inventory is allocated, checksummed and snapshotted, but most declared layers are never advanced or read by a live tick, the checksum exposed by `get_grid_status` is a stale nightly value, and persisted replay zeroes clean chunks.
+Audit lens: every declared layer and quality channel is allocated, advanced, hashed, persisted and observable — not just moisture. Re-run on 2026-11-28 against current `src/`, `lat.md/` and README; stale deliverables were replaced wholesale.
 
-**Lens.** Whether every declared layer and quality channel is allocated, advanced, hashed, persisted and observable under a fixed seed — not general profitability.
+Design basis (non-test docs only): `lat.md/spatial-realism.md#Grid truth` (18 SoA rasters, live tick reads only N/P/K+moisture+compaction, rest are reserved), `lat.md/spatial-realism.md#Grid snapshots`, `lat.md/spatial-internals.md#Cell addressing and hashing`, `lat.md/spatial-internals.md#Grid IO`, `lat.md/spatial-internals.md#Level of detail`, `README.md`.
 
-**Method.** All non-test `lat.md` docs + root `README.md` read first. Source chains traced with `grep`/direct reads. Runtime probes executed with Node 26's native TS loader (`bun` is NOT on PATH; `bun run farmbench smoke --seed 1` could not be executed — see `findings-and-fixes.md` for that blocker). Probe scripts lived in `/tmp/opencode/` only; no repo file outside these output folders was modified.
+## Verdict
 
-## Documents
+**PARTIAL.** Allocation, hashing and persistence cover all 18 layers and 6 channels; advancement and agent observability do not. The previously reported replay-zeroing defect is **fixed** (commit `d65e9624`). Open findings: 4 (2 medium, 2 low).
 
-| Stage | File | Outcome |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — tool exists but does not expose layer values |
-| 2. Allocation | [02-allocation.md](02-allocation.md) | Pass — all 18 layers + 6 channels allocated |
-| 3. Advancement | [03-advancement.md](03-advancement.md) | **Fail — most layers never advance** |
-| 4. Hashing | [04-hashing.md](04-hashing.md) | Pass for layers; checksum exposed is stale |
-| 5. Persistence | [05-persistence.md](05-persistence.md) | Snapshot pass; persisted replay **fails** |
-| 6. LOD estimate | [06-lod-estimate.md](06-lod-estimate.md) | Pass — 27 estimate = 27 real arrays |
-| 7. Live callers | [07-live-caller.md](07-live-caller.md) | **Fail — dead layers/helpers** |
-| 8. Evidence/settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Fail — no observable full-inventory evidence |
-| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | 5 severity-ranked findings |
+## Stage index
 
-## Key source anchors
+1. [Orientation](01-orientation.md) — declared inventory visible to the agent?
+2. [Allocation](02-allocation.md) — one typed array per declared name?
+3. [Advancement](03-advancement.md) — which layers actually move on M/A/E/N ticks?
+4. [Hashing](04-hashing.md) — does a non-moisture change move the checksum?
+5. [Persistence](05-persistence.md) — full round-trip, byte-for-byte.
+6. [LOD estimate](06-lod-estimate.md) — reconcile 27 vs allocation/bench.
+7. [Live caller](07-live-caller.md) — published helpers with no caller.
+8. [Evidence and settlement](08-evidence-and-settlement.md) — 365-day observable evidence.
+9. [Findings and fixes](findings-and-fixes.md) — severity-ranked, with now-fixed items.
 
-- `lat.md/spatial-realism.md#Grid truth` (18 SoA layers + 6 running-day accumulators).
-- `lat.md/spatial-internals.md#Cell addressing and hashing` / `#Grid IO`.
-- `src/farmbench/engine/spatial/layers.ts:23` `QUALITY_CHANNELS`, `:36` `LAYER_NAMES`, `:97` `allocFieldGrid`.
-- `src/farmbench/engine/spatial/grid.ts:291` `hashCells`.
-- `src/farmbench/engine/spatial/grid-tick.ts:120` `GRID_ESTIMATE_LAYERS`, `:819` `applyGridTickToState`, `:209` `gridLiveChecksum`.
-- `src/farmbench/engine/spatial/io.ts:42` `snapshotGrid`, `:80` `restoreGrid`.
-- `src/farmbench/persistence/grid-snapshots.ts:163` `restoreGridSnapshotsForReplay`.
+## Probe log (all re-run against current source, 2026-11-28)
 
-Labels used throughout: **source-verified** = exact file/symbol/line chain; **runtime-probed** = executed locally under Node 26 with recorded output; **not probed** = probe attempted but blocked (documented explicitly).
+| Command | Result |
+|---|---|
+| `/workspace/.bun/bin/bun --version` | 1.4.5 (bun available at `/workspace/.bun/bin/bun`; PATH-only `bun` is absent) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass / 0 fail |
+| `bun run farmbench smoke --seed 1` | `m0_noop_clock_smoke`, 4 phase ticks, stateHash `e4f7b0d0…58e8a56` (no field rasters allocated — smoke is a clock smoke, not a spatial probe) |
+| `bun scripts/bench/tick-bench.ts` | standard p95 15.622 ms; synthetic realism p95 0.907 ms; raster 3.7 MB (generated output removed after probe) |
+| `bun scripts/bench/parallel-bench.ts` | parity/determinism true; realism p95 0.333 ms (generated `realism/bench/` output removed after probe) |
+| custom bun harness `/tmp/opencode/probe-022-spatial.ts` | in-memory SQLite grid persist/replay + codec + cache probes (results in stage docs) |
+| custom bun harness `/tmp/opencode/probe-022-validity.ts` | gate/waiver/calibration probes (results in stage docs) |
+| `bun run farmbench publish <nested-evidence.json>` | exit 2, all V1–V10 `required evidence was not supplied` |
+| `bun run farmbench publish <flat-evidence.json>` | exit 2, only V1,V3,V10 fail (verifier/board absent) |
+| `bun run reference:check` | **FAILS** — seed-2 hash/NAV/profit drift + stale README/lat.md prose |
+| `bun run calibration:report -- --report-only` | `status: blocked`, 560 blockers, band gate blocked (2 missing, 2 rejected) |
+
+Evidence labels used throughout: `[source-verified]` = current source read with a live-caller chain; `[runtime-probed]` = command/harness executed above; `[committed-artifact]` = checked-in reference artifact or git blame. No source, test, config, lat.md, prompt, or reference artifact was modified.

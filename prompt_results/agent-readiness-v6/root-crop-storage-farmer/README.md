@@ -1,16 +1,16 @@
 # Root-crop storage specialist (potatoes and sugar beets) — agent readiness v6
 
-One overall verdict: **Partially functional**.
+Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
 
-Root harvest quality, root-weight units, root-only storage structures, catalog curing/storability and single-writer Night shrink are wired in current source, and prior holding-window alert gap is remediated. One current economics defect remains: `store_root_crop` lets the caller declare a free `clampCondition` that drives a 1x-3x Night loss multiplier with no structure or cost gate. No runtime success is claimed.
+Root harvest quality, root-weight units, root-only storage structures, catalog curing/storability and single-writer Night shrink are wired in current source, and the prior holding-window alert gap is remediated. One source-verified economics defect remains: `store_root_crop` accepts a caller-declared `clampCondition` (defaulting to `protected`) that drives a 1×–3× Night loss multiplier with no protection-specific structure or cost gate. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** All named tools resolve once; `advanceStoredCropQuality` is the single root-shrink writer (the market Night path explicitly skips root weight units); `rootHoldingAlerts` is published through observation; root quantity/capacity conversions are bounded by catalog profiles.
+**Partially functional.** All named tools resolve once; `advanceStoredCropQuality` is the single root-shrink writer (the market Night path skips root weight units); `rootHoldingAlerts` is published through observation; root quantity/capacity conversions are bounded by catalog profiles.
 
 ## Economic result
 
-**Not verifiable, with a free protection setting.** Grade and storability are engine-derived, but clamp condition is caller-declared at no cost and controls the dominant loss multiplier (F24-01). No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
+**Not verifiable, with a free protection setting.** Grade and storability are engine-derived, but clamp condition is caller-declared (and defaults to `protected`) at no protection-specific cost while controlling the dominant loss multiplier (F24-01). No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
 
 ## Scope
 
@@ -18,11 +18,11 @@ Potato and sugar-beet production, curing, storage and sale only; grain/elevator,
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact**, **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-Critical 0, High 1, Medium 0, Low 0.
+Critical 0, High 1, Medium 0, Low 0. Findings fixed since the prior audit: 0.
 
 ## Stage documents
 
@@ -38,6 +38,6 @@ Critical 0, High 1, Medium 0, Low 0.
 
 ## Top open issues
 
-- **F24-01 (High):** `store_root_crop` accepts `clampCondition` (protected/warm/wet/frozen) or `frostProtection:true` from the caller and persists it on `storageQuality` with no structure, asset or cost requirement. `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` maps that label to 1 / 1.8 / 2.4 / 3 monthly loss, so a caller can self-declare `protected` and avoid spoilage for free.
+- **F24-01 (High):** `store_root_crop` persists a caller-supplied `clampCondition` (default `protected`) with no protection-specific structure/asset/cost requirement; `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` maps it to 1 / 1.8 / 2.4 / 3 monthly loss.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,25 +1,22 @@
-# Step 6 — Validation (evidence attachment)
+# Step 6 — Validation
 
-All commands below were actually run (runtime-probed); no file was changed to make a gate pass.
+The invariant and provenance tests are mostly green; one stale test and the golden/reference gates are red.
 
-```
-$ bun test tests/unit/engine/state-immutability.test.ts tests/unit/architecture.test.ts
-    4 pass, 0 fail (3.58s)
-$ bun run golden             EXIT=0   (1,460-tick no-op hash fixtures)
-$ bun run reference:check    EXIT=0
-$ bun run catalog            EXIT=0
-$ bun run types              EXIT=0
-$ bun run lint               EXIT=0   (478 warnings, 3 infos)
-$ bun run arch               EXIT=0
-$ bun run orphans            EXIT=0
-$ bun run cycles             EXIT=1   (71-module engine SCC)
-$ bun run check              EXIT=1   (file-size baseline drift, before cycles)
-$ ./node_modules/.bin/lat check
-                             EXIT=0   All checks passed in 33.0s
-```
+## Commands and results
 
-Invariant tests named in the prompt ("invariant-violation tests") were not run as a separate targeted command in this session; `tests/unit/engine/invariants.test.ts` exists and the full `bun test` attempt was terminated at 600 s with unrelated failures (missing `plan-prompt/**` fixtures). No claim is made about that file's current result.
+| Command | Result | Evidence |
+|---|---|---|
+| `bun test tests/unit/p0-canonical-persistence.test.ts` | 8 pass, 1 fail (stale in-place-mutation test) | runtime-probed |
+| fixed-seed replay probe (seed `1`, twice) | 13 rows, 0 mismatches | runtime-probed |
+| `bun run golden` | FAIL — catalog hash drift (`408500d4…` vs `e0adb84b…`) | runtime-probed |
+| `bun run reference:check` | FAIL — seed-2 drift | runtime-probed |
+| `bun run check` | FAIL at `file-size` | runtime-probed |
+| `node_modules/.bin/lat check` | PASS | runtime-probed |
 
-## Interpretation
+## Proposed validation order
 
-Golden/reference green plus the three passing immutability tests support the conclusion that current state updates preserve hashes and behavior. The two proposed fixes are preventive: they tighten documentation and remove the one identity-keyed subtree hash cache that relies on conventions rather than enforcement.
+1. Rewrite the stale test (I1) to match the immutable-copy behavior.
+2. Add or decline the envelope-cache regression test (I2); if declined, switch to uncached serialization.
+3. Re-run `bun run check`, golden, `bun run reference:check`, and invariant tests.
+
+Do not change canonical bytes, field order, physics, values or ruleset behavior to reach green.

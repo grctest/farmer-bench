@@ -1,11 +1,9 @@
 # Stage 5 — Enabling tool
 
-**Question:** does each alert name a callable tool that refreshes or replaces the stale item under `--seed 1`?
+Every imagery staleness alert names a callable tool; expiry rejects with `order_imagery` too. **Works.** [source-verified]
 
-**Source-verified — yes for imagery, letters, consultations and recommendations.** `imageryAlerts` names `order_imagery` (`imagery.ts:369`), registered in `registry/imagery.ts#imageryToolEntries`. `lettersAlerts` names `manage_mail` (`letters.ts:453`), registered in `registry/letters.ts#lettersToolEntries`; its `open` response carries the `receive -> open -> route` prerequisite chain. `consultationAlerts` names the concrete recommending tool (e.g. `treat`/`change_plan` enabling tool, `consultation.ts:1264`) and `manage_consultation` is registered. `manureAlerts` names `manage_manure` or `file_report`. `get_advice` returns `enablingTool: 'get_advice'` with `STALE_ADVICE`.
+- `ImageryAlert.enablingTool` is typed `'order_imagery'` and set on every alert (`src/farmbench/engine/imagery.ts:346-354,367-377`); probe confirmed the field. [runtime-probed]
+- `applyImageryPrescription` on expired reading returns `PRECONDITION_FAILED` with `{reason:'imagery reading has expired; re-order before prescribing', enablingTool:'order_imagery'}` (`imagery.ts:269-280`); without zones it names `soil_test` with `samplingMode:'precision_grid'` (`:286-300`).
+- `order_imagery` is registered via `src/farmbench/tools/registry/imagery.ts:41` in `TOOL_REGISTRY`. [source-verified]
 
-All are in `TOOL_REGISTRY` (`registry.ts:125-158`) and dispatched by `runner/dispatcher.ts#findTool`. A stale price signal is resolved only by re-requesting advice (new `signalRef`), which is the same registered tool.
-
-**Nuance:** an imagery alert names `order_imagery` but refreshing alone does not reapply a prescription — the agent must also call `apply_imagery_prescription`. The alert therefore names the first tool in a two-step chain, not the final decision. That is acceptable if the status read explains the chain; it currently does not.
-
-**Verdict:** functional. **Fix (Low):** include the follow-up `apply_imagery_prescription` in the imagery alert message so the agent knows refresh alone is not a decision.
+Verdict: no alert names a missing tool.

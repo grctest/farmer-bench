@@ -1,17 +1,16 @@
 # Stage 4 — Separability evidence
 
-Does `buildStanceSeparabilityReport` produce a measured separability verdict, not a prose claim?
+**Question:** does `buildStanceSeparabilityReport` produce a measured separability verdict, not a prose claim?
 
 ## What works
 
-- `buildStanceSeparabilityReport` (`src/farmbench/runner/conduct.ts:505-538`) computes per-feature spread over 18 `CONDUCT_FEATURES` (449-498), groups samples by exact 18-number signature (516-524), and returns `separabilityPct` plus `separable: separabilityPct >= SEPARABILITY_THRESHOLD_PCT` (526-535). It is a measured computation on `ConductSample[]`, not prose. **[source-verified]**
-- `SEPARABILITY_THRESHOLD_PCT = 50` (`conduct.ts:447`). **[source-verified]**
+- `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport:505-538` computes `separabilityPct` and a boolean `separable` from `ConductSample[]` using `SEPARABILITY_THRESHOLD_PCT`. This is a measurement, not prose. **[source-verified]**
+- **Partially fixed:** `src/farmbench/validity/gates.ts#ValidityEvidence` now has `stanceSeparability?: StanceSeparabilityReport` (`:165`), `buildValidityEvidence` copies it when supplied (`src/farmbench/validity/evidence.ts:46,80-82`), and V1 consumes it: `stanceSeparable = stanceSeparability === undefined || stanceSeparability.separable === true` (`gates.ts:320-332`). The earlier "never consumed by a gate" finding is therefore partially resolved. **[source-verified]**
 
 ## What is broken / missing
 
-- The verdict is computed but **not enforced as a gate**: direct search finds no production consumer of `separable` or `SEPARABILITY_THRESHOLD_PCT` beyond the re-export in `src/farmbench/public/ops-runner.ts:9,12`. No validity gate (`src/farmbench/validity/gates.ts`) reads it. **[source-verified]**
-- The report throws on fewer than two samples (`conduct.ts:508-510`) but otherwise reports `separable: false` without blocking publication. **[source-verified]**
+- **F1 (MEDIUM, residual):** `buildStanceSeparabilityReport` still has no production caller: direct search finds only its definition (`conduct.ts:505`) and a re-export (`src/farmbench/public/ops-runner.ts:9`). `buildValidityEvidence`'s deterministic path (`evidence.ts:138-149`) does not supply `stanceSeparability`, so V1 receives `undefined` and passes with verdict `not supplied`. The gate is wired but the verdict is never produced or published in a real run. **[source-verified]**
 
-## Fix
+## How to fix
 
-Add a V11 (or V1 sub-check) gate that fails closed when `separable === false`, and thread the report into the evidence bundle (07-fairness-bundle.md).
+- Add a production caller that runs the stance sweep, calls `buildStanceSeparabilityReport`, and passes the result into `buildValidityEvidence` (exact symbols: `src/farmbench/public/ops-runner.ts`, `src/farmbench/validity/evidence.ts#buildValidityEvidence`).

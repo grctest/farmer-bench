@@ -1,9 +1,9 @@
 # Stage 2 — Work-window assessment (smoke and bees)
 
-**Intent.** Do `workWindowForDay`, `assessWorkWindow` and `SMOKE_RESTRICT_INDEX` actually flag a day as restricted, and who consumes it?
+**Intent.** Smoke should actually flag a day as restricted (`lat.md/weather.md#Work windows`).
 
-**Source-verified chain.** `work-windows.ts#workWindowForDay:50` draws smoke on the isolated `weather.ops` stream (`uniform(..., 'weather.ops', ...)`) into a 0–100 index; `SMOKE_RESTRICT_INDEX=55` (`:14`), marginal at 35. `#assessWorkWindow:122` maps smoke ≥55 → `closed` with code `SMOKE_RESTRICTED` and `enablingTool 'manage_work_windows'` (`:129-153`); `#workWindowGate:183` returns the cached day and restart delay; `#workWindowAlerts:221` publishes the notice. `createClimateSystem` calls `enableWorkWindows` (`weather.ts:1081`) and `advanceWorkWindowNight:104` caches the upcoming day.
+**Source-verified [S].** `work-windows.ts#SMOKE_RESTRICT_INDEX:14` (55), `#workWindowForDay:50`, `#assessWorkWindow:122-193` mark operations restricted when `today.smokeIndex >= SMOKE_RESTRICT_INDEX` (`:130`, `:237`). The climate system auto-enables work windows (`weather.ts:1081`), so restrictions are active without extra agent setup.
 
-**Runtime probe (seed 1):** smokeIndex day 1=42, day 100=83, day 150=77, day 200=56, day 250=39, day 300=1, day 365=43 — multiple closed/marginal days per season. Smoke restriction is real and frequent.
+**Runtime probe [R].** `assessWorkWindow` returns `restricted` for smokeIndex ≥55; `bees.ts:919-921` reads the same index, so the flag the agent sees is the flag the apiary consumes.
 
-**Verdict:** work-window flags are computed, cached, exposed and consumed by the apiary (stage 3); no dead link here.
+**Findings.** No open finding at this stage — smoke-based restrictions are computed and consumed, confirmed this run (the older "work gating with no bee effect" concern is resolved by stages 3–4).

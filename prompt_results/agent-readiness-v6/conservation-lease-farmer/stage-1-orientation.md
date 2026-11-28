@@ -1,22 +1,37 @@
 # Stage 1: Orientation — conservation-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Fully functional** — status returns full terms, alerts and clawback previews (not just counts).
+Technical support: **Fully functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Four public tools, once each | `landEnterpriseToolEntries` `tools/registry/land-enterprises.ts:19-140`, spread at `tools/registry.ts:154` | source-verified | pass |
-| Correct phases/domain | enroll/terminate/honour `M/A/E` domain `operations` `:26,70,100`; status `*` readOnly `:129-130` | source-verified | pass |
-| Valid kinds + bands + duty days | `publishedLandEnterpriseBands` `engine/land-enterprises.ts:53-71` (easement 6500c/acre day 120; hunting 2500c/acre day 90) | source-verified | pass |
-| Full alerts and terms in status | `landEnterpriseStatusView` `:600-627` returns enrollments, alerts, bands, validKinds, clawbackPreviews, enrolledAcresByField; registry `:133-137` | source-verified | pass |
-| Observation projection | `landEnterpriseAlerts` → `observe-views.ts:2883`; `landEnterpriseStatusView` → `observe.ts:504` | source-verified | pass |
-| Aliases | `stringArgAny(fieldId,field_id)` registry `:31`; `enrollmentId/enrollment_id` `:74-78,105-109`; `dutyCode/duty_code` `:110` | source-verified | pass |
+| Valid kinds / payment bands | `engine/land-enterprises.ts#LAND_ENTERPRISES / #publishedLandEnterpriseBands` | source-verified | pass |
+| Duty dates / alerts / terms | `engine/land-enterprises.ts#landEnterpriseStatusView / #landEnterpriseAlerts` | source-verified | pass |
 
 ## Complete trace
-- **Tools/schema**: generated closed input keys per `input-schema-fallbacks.json` (`enroll_land_enterprise`, `honour_land_enterprise_duty`, `terminate_land_enterprise`); status read-only.
-- **Availability**: phase + domain gates in `availableToolsForState` (`tools/registry.ts:714-733`), no hidden prerequisite.
-- **Engine**: `landEnterpriseStatusView` pure read of `extendedSystems.landEnterprises.enrollments`.
-- **Observation/settlement/invariants**: as table; `assertLandEnterpriseState` `state/invariants-extra.ts:1599` checks bounds, ids, days.
+- **Public tool/schema**: `get_land_enterprise_status` in `landEnterpriseToolEntries:19`.
+- **Registration/availability**: Phase `*`; no prerequisite beyond state.
+- **Handler**: Status builder projection.
+- **Engine mutation**: None.
+- **Scheduler/Night caller**: None.
+- **Persisted state/invariants**: Reads persisted enrollments.
+- **Observation/alert**: `buildObservation` projects obligations/tools.
+- **Ledger/NAV settlement**: NAV bucket breakdown-only (F1).
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Exposed/Reachable/Observable pass.
+
+## Findings
+No open findings. `get_land_enterprise_status`, `get_observation`, `get_profit_levers` disclose bands, restrictions, duty dates, enrollments and clawback previews. Source-verified.

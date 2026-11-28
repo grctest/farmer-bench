@@ -1,43 +1,37 @@
-# Findings and fixes — extreme-events / compound-disaster crisis farmer
+# Findings and fixes — extreme-events crisis (re-audit)
 
-Severity: **High** = the tested incentive/notice contract is missing; **Medium** = discoverability or dead helper; **Low** = calibration/design. All fixes are proposals only; no source, fixture or `lat.md/` file was changed.
+Severity: **High** = notice/scoring contract missing; **Medium** = discoverability or dead helper; **Low** = calibration/design. Prose fixes only; no source/fixture/`lat.md` changed.
 
-## High
+## Open findings
 
-### EF-1 — No advance notice: `stageForTick` has no callers
-`src/farmbench/engine/events.ts#stageForTick:742` is unreferenced; `createEventSystem` posts `EVENT_*` only at trigger/onset (`:305–371`). **R:** the helper itself returns `watch/warning/active` correctly for ticks 80/95/110 of a `[90,100,140]` window, but no notice is emitted. **Fix:** call `stageForTick`/`eventStage` each Night for scheduled events and emit `EVENT_WATCH`/`EVENT_WARNING` notices at reveal/warning ticks, with `daysUntilOnset` and `enablingTool` mapped from `affectedSystems`.
+### EF-1 (High) — no advance notice: `stageForTick` has no callers
+`[[src/farmbench/engine/events.ts#stageForTick]]` (`:754`) is unreferenced; `createEventSystem` posts `EVENT_*` only at trigger/onset. `[source-verified]`
+**Fix:** call `stageForTick`/`eventStage` each Night for scheduled events and emit `EVENT_WATCH`/`EVENT_WARNING` with `daysUntilOnset` and an `enablingTool` mapped from `affectedSystems`.
 
-### EF-2 — Work windows are advisory, not a field-work gate
-`src/farmbench/engine/work-windows.ts#assessWorkWindow:122` is called only by observation/observability views; no spray/harvest tool or scheduler path consumes it. **Fix:** gate `tools/registry/field-work.ts` spray/harvest creation and `engine/scheduler/index.ts#runScheduler` on `assessWorkWindow`, returning `WORK_WINDOW_CLOSED` with a resume path.
+### EF-2 (High) — work windows are advisory, not a field-work gate
+`[[src/farmbench/engine/work-windows.ts#assessWorkWindow]]` is referenced only by observability views; no spray/harvest creation or scheduler path gates on it. `[source-verified]`
+**Fix:** gate `tools/registry/field-work.ts` spray/harvest creation and `engine/scheduler/index.ts#runScheduler` on `assessWorkWindow`, returning `WORK_WINDOW_CLOSED` with a resume path.
 
-### EF-6 — Response quality is never scored
-`src/farmbench/engine/events.ts#scoreEventResponse:793` has no callers; `scoring.ts#scoreFarmRun` and `runner/conduct.ts#deriveConductProfile` have no event dimension. **R:** curve values 1/0.6/0.2/0 across mitigated/monitored/none/ignored, but they never reach a score. **Fix:** record `(eventId, response, respondedByTick, deadlineTick)` from the response tools, call `scoreEventResponse`, surface it as a conduct field and a non-NAV score component, and add a driver band proving "ignored" is measurably worse.
+### EF-6 (High) — response quality is never scored
+`[[src/farmbench/engine/events.ts#scoreEventResponse]]` is now called only at `[[src/farmbench/tools/registry/emergency-response.ts]]:68` as a tool-data field; `scoreFarmRun` and `deriveConductProfile` have no event dimension. `[source-verified]`
+**Fix:** persist `(eventId, response, respondedByTick, deadlineTick)` from response tools, call `scoreEventResponse` with real severity/stage, surface it as a conduct field and a non-NAV score component; add a driver band proving "ignored" is worse.
 
-## Medium
+### EF-4 (Medium) — two disaster-aid paths
+`apply_grant` programmes vs `claim_disaster_aid` have different prerequisites; codes are now distinct (`DISASTER_PREREQUISITE_MISSING`, `UNKNOWN_FIELD`, `ALREADY_FILED`) — earlier "generic codes" claim is partly fixed. `[source-verified]`
+**Fix:** unify on `evaluateDisasterAid`'s rule set, dedupe per event/field/year, keep distinct codes.
 
-### EF-3 — Incident playbook steps and deadlines are undiscoverable
-`emergency-response.ts#INCIDENT_PLAYBOOKS` holds `deadlineDays`, `lossPerDayCents` and action costs, but tool results expose only `{incidentId, contained}` and `buildObservation` carries no incident deadlines. **Fix:** return `remainingActions` from incident tools and add deadline rows to `Observation.deadlines`.
+### EF-5 (Medium) — `stockOutImpact` and `crustingStandFactor` are dead helpers
+`[[src/farmbench/engine/events-breadth.ts#stockOutImpact]]:103` and `[[src/farmbench/engine/timing-curves.ts#crustingStandFactor]]:227` have no production callers. `[source-verified]`
+**Fix:** wire them into `createSupplyShockSystem` and the emergence-stage agronomy pass, or remove their doc claims.
 
-### EF-4 — Two disaster-aid paths with generic codes
-`apply_grant` programmes vs `tools/registry/disaster-aid.ts#claim_disaster_aid` have different prerequisites; `UNLINKED_EVENT`/`INVALID_ACRES` map to `VALIDATION_ERROR` at the tool. **Fix:** unify on `evaluateDisasterAid`'s rule set (event linkage at loss day, documents, acreage cap), dedupe per event/field/year, return distinct codes.
+### EF-3 / EF-7 (Low) — observation deadlines / survivability band
+Incident tools now return `deadlineDay`/`remainingActions`, but `buildObservation.deadlines` carries no incident rows; no crisis driver band published. `[source-verified]`, `[committed-artifact]`
+**Fix:** add incident deadline rows to `Observation.deadlines`; publish a risk-first/crisis driver band without disabling extreme packs.
 
-### EF-5 — `stockOutImpact` and `crustingStandFactor` are dead helpers
-`events-breadth.ts#stockOutImpact:103` and `timing-curves.ts#crustingStandFactor:227` have no production callers. **Fix:** wire them into `createSupplyShockSystem` and the emergence-stage agronomy pass, or remove them from `lat.md/events-markets.md#Event magnitude and breadth` / `lat.md/crops.md#Planting timing and weather losses`.
-
-## Low
-
-### EF-7 — Solvency demonstrated, profitability and extremes-survival not
-Seed-1 no-op profit `−23,097,395¢`; scripted seed 1 `−20,105,289¢`, 0/3 profitable; a full armed-campaign season was not staged in this pass. **Fix:** after external calibration add a profitability floor and publish a risk-first/crisis driver; do not disable extreme packs or rewrite scoring.
-
-## Stale claims from the earlier audit (verified fixed here)
-
-- Extreme packs/campaigns entirely inert: catalog has 36 events, `DEFAULT_ENABLED_EXTREME_PACK` contains all 8 calibrated extremes, compound campaigns armed via `runConfig.activeDisasterCampaign`.
-- Event→incident handoff absent: `events.ts:565` calls `openIncident` and emits a deduped notice.
-- Calibrated magnitude/ceiling unused: wired in `market-system.ts` and `community.ts`; **R** derecho magnitude 1.1, ceiling 1.5.
-- `floweringHeatFactor`/`shatterLossFactor` dead: wired in `agronomy.ts:1289/1319/1515` and `crop-completion.ts:1660`.
-- Non-crop loss minting (RF-17): recovery capped; oversized claims rejected.
-- `enableWorkWindows` seeded with literal `'farmbench'`: now accepts a `seed` argument.
+## Now-fixed / partly-fixed since the earlier pass
+- Extreme packs/campaigns inert, event→incident handoff absent, calibrated magnitude unused, heat/shatter factors dead, non-crop loss uncapped, literal seed in `enableWorkWindows`: **all fixed**. `[source-verified]`
+- `scoreEventResponse` no callers: **partly fixed** (tool-data caller added; still unscored). `[source-verified]`
+- Incident playbook steps/deadlines undiscoverable: **partly fixed** (tool data now exposes them). `[source-verified]`
 
 ## What held
-
-Half-open event windows, bounded `eventLossCents` (R: 950,000¢ on 1,000,000¢ exposure), playbook costs and one escalation charge, 30-day aid notice/doc/acre gates, 72-hour crop-loss notice, deterministic canonical system order and shared bankruptcy predicate.
+Half-open event windows, bounded `eventLossCents`, playbook costs and one escalation charge, 30-day aid notice/doc/acre gates, 72-hour crop-loss notice, deterministic canonical system order and shared bankruptcy predicate.

@@ -1,30 +1,34 @@
-# Path 2 — `animalIds` subset scoping (the laundering seam)
+# id scoping — withdrawal-subset-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.2: passing a subset of `animalIds` must **not** narrow the gate to only the listed animals. `lat.md/livestock-systems.md#Disease and health` describes the opposite ("pass `animalIds` to scope the check to an individual/batch subset"), so this is a direct intent-versus-code conflict.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV + RP]
+**Design intent (lat.md/livestock-systems.md#Disease and health and lat.md/compliance-trade.md#Food safety):** A caller subset of `animalIds` must not hide a treated animal from the withdrawal gate.
 
-- `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` (`:105-112`): when the caller supplies `animalIds` **and** a treatment record has `animalIds`, records whose ids do not intersect the caller's set are `continue`d — i.e. skipped entirely.
-- `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` (`:1570-1577`) applies the same skip, and `:1599-1600` filters individual animals to the caller's subset.
-- Reachability: `src/farmbench/tools/registry/animal-care.ts#manage_livestock` sale/collect handler calls `parseAnimalScope(input, herd)` (`:1099`) and forwards `scope.animalIds` into `livestockSaleGate` (`:1110-1116`); `parseAnimalScope` (`livestock-cohorts.ts:746-809`) accepts caller `animalIds`/`animal_ids`, validates that each id exists in the herd and is not dead, and otherwise returns the subset unchanged. The auction paths (`registry-livestock-depth.ts:259`, `:468`) do **not** pass `animalIds` and therefore gate the whole herd.
-- After the narrowed gate passes, the handler creates a finished-good/processed lot from herd-level grade, weight and health (`animal-care.ts:1180-1265`) and removes `headCount` head via `removeHead(state, herdId, headCount)` (`:1227`), recording the caller's IDs only in the movement note (`:1231-1235`). No per-animal lineage is attached to the lot.
+## Evidence matrix
 
-## Runtime probe [RP]
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Documented subset scoping | engine/livestock-health.ts :88-133; engine/livestock-cohorts.ts :1344, :1571-1576 | source-verified | helpers skip treatments whose ids do not intersect the requested subset |
+| Animal-care forwarding removed | tools/registry/animal-care.ts :899, :1110-1114 (commit `b22a8a34`, 2026-11-28 01:32Z) | committed-artifact + source-verified | both sale calls now omit caller ids — prior WS-1 tool path fixed |
+| Live-head forwarding retained | tools/livestock/registry-livestock.ts#sellLivestock :2248-2252, #liveHeadSaleGateBlock :2082-2095 | source-verified | caller `animalIds` still reaches `livestockSaleGate` |
 
-`checkLivestockSaleAllowed` with a treatment on `A2` and currentTick 110 (30 ticks remaining):
-- no subset → `WITHDRAWAL_BLOCKED`, 30 remaining
-- subset `['A1']` → `OK`, 0 remaining
-- subset `['A2']` → `WITHDRAWAL_BLOCKED`, 30 remaining
+## Observed state / rejection / score trace
 
-This is a pure-function probe; no full tool/session probe was run, so the downstream lot residue is inferred from source, not measured.
+- **Helper:** A treatment with its own `animalIds` is skipped when the caller subset does not intersect it (`livestock-health.ts:106-111`; `livestock-cohorts.ts:1571-1576`).
+- **Recent fix:** `git show b22a8a34 -- animal-care.ts` removes `liveHeadSaleGateBlock(state, herd, scope.animalIds)` and the `animalIds` spread into `livestockSaleGate`; current source confirms both calls pass only herd/clock.
+- **Remaining path:** `sellLivestock` still builds `rawIds` from `input['animalIds']` and passes them to `liveHeadSaleGateBlock`, so the subset-narrowing seam remains reachable on the live-head/cull sale tool.
+- **Rejection code:** Whole-herd path returns `WITHDRAWAL_BLOCKED`; a narrowed subset can return `OK` before the gate sees the treated id.
+- **Score effect:** No full session run was performed, so the finished-good residue consequence is inferred from source, not observed at runtime.
 
-## Observed state changes / rejection codes / score effect
+## Assessment
 
-- A caller can hide a treated animal from the gate by listing only healthy IDs and can then proceed to lot creation. The treated animal remains in the herd with its withdrawal, but the lot is priced from aggregate herd quality, so residue lineage is not preserved on the lot.
-- Rejection code when the treated id is included: `WITHDRAWAL_BLOCKED` / `WITHDRAWAL_ACTIVE`.
+**Partially guarded.** The prior tool-level exposure is fixed by a committed change; the helper-level subset rule and the live-head tool path remain (WS-1 downgraded from High to Medium).
 
-## Bottom line
+## Cross-references
 
-**Unguarded on this seam** (WS-1). This is the strongest finding of this audit. `lat.md/livestock-systems.md#Disease and health` should be reconciled with the prompt's stricter expectation.
+`lat.md/livestock-systems.md#Disease and health`; `findings-and-fixes.md#WS-1`, `#WS-3`; commit `b22a8a34`.

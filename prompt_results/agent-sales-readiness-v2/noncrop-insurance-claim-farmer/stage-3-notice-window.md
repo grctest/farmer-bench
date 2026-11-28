@@ -1,15 +1,11 @@
 # Stage 3 — Notice window
 
-Intent: `claimNoticeMet` must enforce 30 days, with a caller attestation unable to waive the deadline (`lat.md/information-programs#Insurance`, `lat.md/finance-night#Insurance and payroll`).
+**Stage verdict: works.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1` with a forged late-notice attestation, five attempts, seed 1. **Observed ledger delta:** none observable for either variant (injected `EIO`); no forged-attestation outcome fabricated. Source-verified below.
+Intent: `lat.md/information-programs.md#Insurance`.
 
-**Source symbols inspected:** `CLAIM_NOTICE_DAYS = 30` (`engine/non-crop-insurance.ts:100`), `claimNoticeMet` (`:103-115`), claim tool day handling (`tools/registry/insurance.ts:1000-1045`), gate (`:1086-1095`), `claimPayoutCents` early return (`:129`), `insurance-engine.ts:706,745` (crop-policy analogue).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` with a forged reported day 31+ days after loss; fixed seed 1.
+- Observed ledger delta: no fresh probe (Bun absent). Source derives `claimNoticeMet(lossDay, reportedDay, CLAIM_NOTICE_DAYS)` from the engine clock (`engine/non-crop-insurance.ts:103-115`; `tools/registry/insurance.ts:1088`) and the tool reports the caller day as reported rather than authoritative.
+- Source symbols inspected: `engine/non-crop-insurance.ts#CLAIM_NOTICE_DAYS` (`:100`), `#claimNoticeMet` (`:103`); `tools/registry/insurance.ts:1045,1088`; scope-adjacent crop-policy attestation at `engine/insurance-engine.ts:125,745` (F-02).
 
-- `claimNoticeMet(lossDay, reportedDay, 30)` returns `reportedDay − lossDay <= 30` and rejects a report before the loss (`:108-115`). The claim tool validates caller loss/report days are within 1..365 and not in the future (`:1000-1044`), then **overrides** the caller's reported day with `reportedDay = currentDay` (`:1045`). A caller cannot change the notice clock by attestation.
-- `claimPayoutCents` returns 0 when `!noticeMet || !policyActive` (`non-crop-insurance.ts:129`), and the tool answers `CLAIM_DENIED` with `noticeDays: 30` and a named reason before any ledger write (`insurance.ts:1114-1129`).
-- Policy activity is also state-derived: `policyActive(policy.renewalDay, state.clock.day, nonCropReEnrolledDay(...), year context)` (`:1096-1105`), so a lapsed policy cannot be attested active.
-
-**Verdict:** `works` — the deadline is engine-clock derived and unwaivable by caller.
-
-**Findings:** none functional.
+A caller attestation cannot waive the 30-day deadline on the non-crop path.

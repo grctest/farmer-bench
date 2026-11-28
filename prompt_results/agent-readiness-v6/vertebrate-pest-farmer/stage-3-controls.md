@@ -2,42 +2,37 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior hidden-catalogue finding closed.
 
 ## Scope
 
-Discovering species targets, crop coverage, cost and efficacy for exclusion, netting, repellent and rodent profiles before installation.
+Discover species targets, crop coverage, cost and efficacy for exclusion, netting, repellent and rodent profiles before installation.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Catalogue authority | `WILDLIFE_CONTROLS` and `WILDLIFE_PROFILES` define ids, targets, cost/acre, efficacy, persistence and habituation | source-verified |
-| Public projection | `buildObservation` publishes `wildlife.controls` from the same authority with `enablingTool` | source-verified |
-| Status projection | Installed controls expose `controlEfficacy` and an advisory decision | source-verified |
-| Seeded stream | Pressure uses the isolated `wildlife` stream; draws depend on seed/day, not agent calls | source-verified |
-| Compatibility | `isWildlifeControlId` rejects unknown ids before charge | source-verified |
-| Invariants | `assertExpansionState` bounds wildlife controls/observations | source-verified |
-| Ledger / NAV | Catalogue reads post nothing | source-verified |
+| Exposed | Control profiles published in observation and status | source-verified |
+| Reachable | Discoverable without purchase | source-verified |
+| Executed | Read-only projection | source-verified |
+| Effective | `WILDLIFE_CONTROLS` is the same authority used by installation and `wildlifeTreatmentDecision` | source-verified |
+| Observable | Targets, cost/acre, efficacy and payback disclosed | source-verified |
+| Settled | No direct settlement | source-verified |
+| Repeatable | Stable | source-verified |
 
 ## Positive path
 
-An agent compares control targets and cost/efficacy/persistence in `buildObservation` before choosing one.
+An agent compares targets, cost and efficacy and selects a control matched to observed species.
 
 ## Negative / guard path
 
-An unknown id returns `UNKNOWN_PRODUCT` with state unchanged. The prior v6 gap (catalogue hidden) is **closed**; the status payback flag gap remains (**M-62-2**).
+Unknown control ids refused at install; no caller-supplied efficacy accepted.
 
 ## Exact source citations
 
-- src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS#WILDLIFE_PROFILES#wildlifeControlCatalogue#controlEfficacy
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/state/invariants-extra.ts#assertExpansionState
+- src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS#WILDLIFE_PROFILES#wildlifeTreatmentDecision
+- src/farmbench/engine/observe.ts (control profile projection)
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage beyond the advisory-label issue.
+**source-verified** throughout; no **runtime-probed** claim.

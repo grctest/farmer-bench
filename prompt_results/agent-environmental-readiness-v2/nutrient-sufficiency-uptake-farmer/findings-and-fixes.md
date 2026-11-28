@@ -1,27 +1,23 @@
-# Findings and fixes — nutrient-sufficiency uptake farmer
+# Findings and fixes — nutrient-sufficiency uptake farmer (current re-audit)
 
-Severity-ranked, source-verified findings.
+Severity-ranked against current `src/`. Evidence: **S** source-verified, **A** committed-artifact.
 
-## H-1 (High) — `get_nutrient_status` hides the real sufficiency/uptake profile
-**Evidence:** `src/farmbench/tools/registry/observability.ts#get_nutrient_status:2327-2380` publishes crude strings — N defers to a different MRTN tool, P `>=12 ? 'excessive' : 'adequate'`, K `>=90 ? 'excessive' : 'adequate'` (`:2371-2377`). The real model `src/farmbench/engine/nutrient-demand.ts#nutrientUptakeProfile:712-762` has no caller anywhere in `src/`.
-**Why blocking:** the agent cannot see `uptakeFraction`, `betaPeakRelativeThermalTime`, `limitingNutrient`, `nutrientQuality` or `phQuality` before yield is capped.
-**Fix:** call `nutrientUptakeProfile({cropId, actualUptakeKgHa: stand.soilNutrientUptakeKgHa, gddAccrued, gddTarget, soilPh})` in the tool and return the rows plus `limitingNutrient` and `phQuality`.
+## F-1 (Medium-High) — Wet-spring retention not applied to converted N [S]
+`registry-work-orders.ts:1295-1297` stores `nitrogenRetentionFactor`, but `crop-operations.ts:261-265` calls `fertilizerNutrientApplication` with three arguments, so `fertilizer.ts:36` defaults it to 1. **Fix:** pass `effectData.nitrogenRetentionFactor` as the 4th argument in `applyFertilizeCompletion`.
 
-## M-1 (Medium-High) — Wet-spring retention not applied to converted N
-**Evidence:** `fertilize_field` conversion (`crop-operations.ts:259-263`) passes no `nitrogenRetentionFactor`; `fertilizer.ts:32-37` defaults it to 1, while `nutrient-timing.ts#wetSpringRetention:32-50` is advisory only (see wet-soil N-loss findings, H-1).
-**Fix:** pass the state-derived retention factor as the 4th argument.
+## F-2 (Medium) — Unconnected organic-matter mineralization credit [S]
+`crop-nutrients.ts:245-249` credits `max(0, OM−3) × 0.125` to demand without a pool debit at that site. **Fix:** route through the `updateSoilWithFlux` pool flux or subtract from demand only after the pool credit occurs.
 
-## M-2 (Medium) — pH sufficiency is only visible in the live product, not the read
-**Evidence:** `agronomy.ts:1508-1510` applies `phQualityFactor`, but `get_nutrient_status` returns `soil.ph` without the derived `phQuality` (`observability.ts:2365, 2371-2377`).
-**Fix:** include `phQuality: phQualityFactor(soil.ph)` in the tool output (already available in the profile helper).
+## F-3 (Medium) — Counterfactual is starting-pool sensitivity, not physiology proof [S,A]
+`lensCounterfactuals.nutrient-sufficiency-uptake-farmer` (scripted-year-baseline.json, seed 3, delta 142479, pass true) is `soilLens(..., FERTILE, DEPLETED, ['sufficient','deficient'])` (`lifecycle-drivers-environmental.ts:737-743`), identical in hash/delta to six other lenses; all reference seeds unprofitable. **Fix:** sufficiency-driven vs blanket application driver over thermal time, profitable seed.
 
-## M-3 (Medium) — No physiology counterfactual profit proof
-**Evidence:** `docs/reference/scripted-year-baseline.json` seed 1 unprofitable; no uptake/sufficiency-aware driver.
-**Fix:** publish a fixed-seed plan comparing sufficiency-driven vs blanket fertilization.
+## F-4 (Low) — Sufficiency strings reuse runoff thresholds [S]
+`observability.ts:2395-2397` still uses 12 and 90 kg/ha (the P/K runoff cutoffs, `soil.ts:1250`) as adequacy/excess strings, conflicting with the Liebig profile now in the same response. **Fix:** remove the strings now that `sufficiency.profile` is published.
 
-## L-1 (Low) — Sufficiency strings reuse runoff thresholds
-**Evidence:** `observability.ts:2374-2376` uses 12 and 90 kg/ha, the P/K runoff thresholds (`soil.ts:1240-1242`), as "adequate/excessive" cutoffs — not crop demand.
-**Fix:** remove those strings when H-1 lands to avoid two conflicting sufficiency definitions.
+## Resolved (previously reported, no longer reproduces)
+- **Old H-1 — `get_nutrient_status` hides the real uptake profile:** RESOLVED. `observability.ts:2364-2399` calls `nutrientUptakeProfile` and returns `profile` with `uptakeFraction`, `betaPeakRelativeThermalTime`, `limitingNutrient`, `nutrientQuality`, `phQuality` (`nutrient-demand.ts:712-762`).
+- **Old M-2 — pH sufficiency only in live product:** RESOLVED via `profile.phQuality` (`nutrient-demand.ts:760`). The top-level `soil.ph` remains but is now accompanied by the derived quality.
+- **Old M-3 — no physiology proof at all:** RESOLVED at artifact level (counterfactual published); weakness retained as F-3.
 
-## Verified as working
-Product conversion is validated and applied (`fertilizer.ts:32-67`, `crop-operations.ts:259-263`, `soil.ts#applyNutrients:636`); beta uptake draws staged demand from real pools (`nutrient-demand.ts:617-680`, `crop-nutrients.ts:232-280`, `agronomy.ts:929-940`); Liebig min × pH gates daily quality (`crop-nutrients.ts:303-319`, `agronomy.ts:1508-1510`); harvest export debits pools (`crop-completion.ts:1687`).
+## Verified working (not findings)
+Product conversion is validated and applied (`fertilizer.ts:32-67`, `crop-operations.ts:261-276`, `soil.ts#applyNutrients:636`); beta uptake draws staged demand from real pools (`nutrient-demand.ts:617-762`, `crop-nutrients.ts:232-280`, `agronomy.ts:929-940`); Liebig min × pH gates daily quality (`crop-nutrients.ts:303-319`, `agronomy.ts:1510`); harvest export debits pools (`crop-completion.ts:1687`).

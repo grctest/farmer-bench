@@ -1,23 +1,23 @@
-# Stage 1 — Orientation
+# Orientation — grid existence, cellM, gating
 
-Question: under `--seed 1`, does the agent see whether a grid exists, its cell size and its ruleset gating before relying on cell data?
+**Audit lens:** 04 one metre grid farmer  
+**Stage verdict:** Gap: cellM visible, degradation not  
+**Evidence:** source-verified
 
-## What works [source-verified]
+## What the design promises
 
-- `get_grid_status` (`src/farmbench/tools/registry/grid.ts:78-146`) lists every field with a `grid` ref (`cellM`, `widthCells`, `heightCells`, `chunkCells`), a `liveGridSummary` (`:39-75`) and active order dirty-zone ids.
-- `get_zone_detail` (`tools/registry/observability.ts:1133-1183`) publishes `grid: { cellM, widthCells, heightCells, totalCells }` for zoned fields.
-- `README.md#Rulesets` and `lat.md/architecture.md#Rulesets and comparability` state that `realism_v1` enables 1 m grid truth and `standard` uses `cellM: 10` with grid off.
+Prompt 3.1 asks whether the agent sees grid existence, cell size and ruleset gating before relying on cell data.
 
-## Runtime probe [runtime-probed]
+## What I checked against current source
 
-`state.ts`: `gridTickEnabled(standard) = false`; `gridTickEnabled(realism_v1) = true` with one field carrying `gridRef.cellM = 1`, `zones` and `zoneSoils`.
+- `get_grid_status` returns `cellM` when a grid world is attached (`tools/registry/grid.ts:69-74`) (source-verified).
+- `gridTickEnabled:287-292` gates on ruleset + grid ref + zones (source-verified).
+- No `lodDegraded`/`lodWarning` in the same view (source-verified).
 
-## What is broken or missing
+## Verdict
 
-- No tool publishes `rulesetId` or `lodDegraded` alongside the grid ref; an agent must infer gating from `gridRef !== undefined`.
-- `liveGridSummary` returns `null` when the tool context lacks `gridWorld`, `seed` or `rollupCache` (`grid.ts:43-49`), so a fresh session may see the grid ref but no live rasters.
-- `buildObservation` has no grid-availability view.
+Gap: cellM visible, degradation not.
 
-## Fix
+## Related findings
 
-Add `rulesetId`, `gridTickEnabled`, `lodDegraded` and `lastNightClosed` to `get_grid_status` rows and to `buildObservation`; make `liveGridSummary` degrade to a documented `unavailable: reason` object rather than `null`.
+F2

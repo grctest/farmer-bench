@@ -2,34 +2,31 @@
 
 ## Verdict
 
-**Partially guarded.** Real capacity is enforced by hours-aware helpers, but the symbol the prompt cites (`schedulableCrewSlots`) cannot refuse hours by construction and is a legacy public seam.
+**Partially guarded (spec drift).** The live capacity path is hours-aware, but the symbol cited by the prompt takes no hours argument and uses a legacy floor.
 
 ## Design intent (lat.md)
 
-- `lat.md/scheduler.md#Capacity` (`:31-37`) says `[[src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots]]` converts resources into schedulable slots and `overheadReserveHoursForState` holds back a minimum reserve.
-- `lat.md/machinery-labor.md#Inputs and upkeep` (`:51-55`) describes the overhead reserve as a real capacity charge.
-- The prompt §3.4 expects `workerAvailable` plus scheduler capacity to refuse hours beyond the reserve.
+`lat.md/scheduler.md#Capacity` documents crew-hour capacity and overhead reserve; prompt §3.4 names `[[src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots]]` as the ceiling.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/scheduler/capacity.ts:483-496` — `schedulableCrewSlots(effectiveCrew, reserveHoursPerDay)` validates two integers/numbers and returns `0` for zero crew, `effectiveCrew` when reserve ≤ 0, and `max(1, effectiveCrew - 1)` otherwise. **It accepts no hours argument**, so it cannot reject a specific hour request.
-- `src/farmbench/engine/scheduler/capacity.ts:478-482` — the doc comment marks it as kept for callers without a rostered-reserve seam and says "new callers should use `crewSlotsAfterReserves`".
-- Repository-wide search finds `schedulableCrewSlots` only at its definition and two public re-exports (`public/engine-operations.ts:142`, `public/engine.ts:806`); the live scheduler uses `crewSlotsAfterReserves` (`scheduler/index.ts:94,693`, `tools/registry-work-order-activation.ts:988`, `tools/registry/scheduler.ts:191`).
-- `src/farmbench/engine/scheduler/capacity.ts:420-455` — `availableCrewHours(capacity, reserveHoursPerDay)` and `crewHoursAfterReserves(state, capacity, reserve)` subtract the phase-share reserve and rostered duty hours; `:468-476` `crewSlotsAfterReserves` derives slots from the remaining hours.
-- `src/farmbench/engine/scheduler/index.ts:43-45` — dispatch enforces qualification, truck slots and fatigue; `get_action_capacity` reports the same numbers (`tools/registry/scheduler.ts:240-268`).
+- **source-verified** `capacity.ts:483-496` — `schedulableCrewSlots(effectiveCrew, reserveHoursPerDay)` returns `max(1, effectiveCrew − 1)` for any positive reserve — a one-hand farm keeps a slot even with no productive hours. Its own comment (`:478-482`) says new callers should use `crewSlotsAfterReserves`.
+- **source-verified** `capacity.ts:420-476` — `availableCrewHours`/`crewSlotsAfterReserves` return zero slots when `crewHours <= 0`; live callers are `scheduler/index.ts:94,693`, `tools/registry/scheduler.ts:192`, `tools/registry-work-order-activation.ts:988`.
+- **source-verified (re-checked)** a repository-wide search finds `schedulableCrewSlots` only at its definition (`:483`) and public re-exports (`public/engine.ts:806`, `public/engine-operations.ts:142`) — no live engine caller.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** a request for hours beyond the reserve is refused by the hours-aware path (`availableCrewHours`/`crewSlotsAfterReserves` → fewer or zero slots), not by `schedulableCrewSlots`. A zero productive-hours reserve leaves no slot (`crewHours > 0 ? effectiveCrew : 0`, `:475`) — the legacy floor `max(1, crew-1)` does not apply to live dispatch.
-- **Rejection codes:** `PHASE_CAPACITY`/queueing via `maybeActivateCropWorkOrder` and `get_action_capacity`; `ROUND_BUDGET_EXHAUSTED`/`PHASE_NOT_ALLOWED` at the dispatcher; no rejection from the pure helper.
-- **Score effect:** work that cannot bind capacity stays `proposed` and is charged nothing, so overtime cannot post free completed work.
+- **source-verified:** exhausting the hours budget yields zero slots through `crewSlotsAfterReserves`/`get_action_capacity`; probing only the legacy helper would wrongly report a bypass.
+- **Rejection codes:** capacity refusal at activation through the live helper. **Score effect:** none directly.
 
 ## Gap
 
-The prompt's check is written against a stale symbol. `schedulableCrewSlots` is a public compatibility seam with no hour semantics; treating it as the capacity gate would give a false negative. Severity Medium as an audit/spec defect, not a gameplay bypass.
+The cited helper is a legacy slot-count function, not the authoritative ceiling. This is documentation/spec drift, not an actual overtime bypass.
 
 ## Fix direction (prose only)
 
-1. Update the prompt/`lat.md/scheduler.md#Capacity` to name `availableCrewHours` and `crewSlotsAfterReserves` as the hours-aware authorities, and mark `schedulableCrewSlots` as a legacy slot-count helper.
-2. Optionally change `schedulableCrewSlots` to accept an optional `requestedHours` and return 0 when `requestedHours > availableCrewHours`, keeping the legacy signature for old callers.
-3. Add a regression asserting that a request beyond the reserve produces zero schedulable slots through the live `get_action_capacity` path.
+1. Update `lat.md/scheduler.md#Capacity` and the prompt to cite `availableCrewHours`/`crewSlotsAfterReserves` as the ceiling and label `schedulableCrewSlots` legacy.
+2. Optionally add an `requestedHours` parameter to the legacy helper returning 0 when the request exceeds `availableCrewHours`, keeping two-argument behavior.
+3. Add a regression through `get_action_capacity` asserting zero slots when the hours budget is exhausted.
+
+**Evidence: source-verified.**

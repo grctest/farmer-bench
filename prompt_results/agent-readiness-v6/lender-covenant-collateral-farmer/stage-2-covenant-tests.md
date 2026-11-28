@@ -1,45 +1,40 @@
-# Stage 2: Covenant tests — lender-covenant collateral farmer
+# Stage 2 — Covenant tests
 
-## Stage verdict
-
-Fully functional at the technical layer (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Read-only previews versus the Night check; day/package prerequisites, state-derived ratios, breach ordering, waiver fees, rate step-ups, cure/default timing and repeated-night idempotency.
+Read-only previews versus Night check; day/package prerequisites, state-derived ratios, breach ordering, waiver fees, rate step-ups, cure/default timing, repeated-night idempotency.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `get_lender_status` covenant preview (read), Night check via `finance/lending-night.ts#covenantsNight` | source-verified |
-| Provider schema / fallback | `whatIf` and covenant input keys registered | source-verified |
-| Dispatcher validation | Previews cannot mutate; Night gated by phase | source-verified |
-| Handler | `engine/lender.ts#covenantResults`, `#covenantRemedy`; `finance/lending-night.ts#checkLenderCovenants` caller | source-verified |
-| Engine mutation | Breach applies waiver fee, rate step-up and default markers once per period | source-verified |
-| Scheduler / Night caller | `finance-system.ts` calls `covenantsNight` once per night | source-verified |
-| Persisted state / invariants | Period markers prevent duplicate-night charges | source-verified |
-| Observation / alert | Breach codes and curing enabling tools surfaced in lender status/observation | source-verified |
-| Ledger / NAV / scoring | Waiver/default fees post to ledger and affect debt/NAV | source-verified |
+| Exposed | covenant reads/Night caller present. | source-verified |
+| Reachable | day/package prerequisites. | source-verified |
+| Executed | `checkLenderCovenants` + `covenantsNight` run. | source-verified |
+| Effective | fees/rate/default mutate from state-derived results. | source-verified |
+| Observable/recoverable | breach results surfaced with remedies. | source-verified |
+| Settled/durable | one charge per breach; Night dedupe. | source-verified |
+| Repeatable/economical | repeated-night idempotency. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** lender status reads.
+- **Handler:** `finance.ts#get_lender` preview.
+- **Engine mutation:** `lender.ts#checkLenderCovenants` / `#covenantResults` / `#covenantRemedy`.
+- **Scheduler/Night caller:** `finance/lending-night.ts#covenantsNight`.
+- **Persisted state/invariants:** application markers bound.
+- **Observation/alert:** breach notices.
+- **Ledger/NAV:** waiver/default fee posted once.
+- Exact symbols: src/farmbench/engine/lender.ts#covenantInputsFromState / #covenantResults / #covenantRemedy / #checkLenderCovenants; src/farmbench/engine/finance/lending-night.ts#covenantsNight.
 
 ## Positive path
-
-A compliant package passes the Night check with no fee; a preview shows the same state-derived ratios without mutation.
+Meet all covenants; assert no breach and no fee.
 
 ## Negative / guard path
+Breach a ratio twice; assert one fee and one default event on repeated nights.
 
-A breach is applied in defined order with a fee and rate step-up, and re-running the same night is a no-op.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/lender.ts#covenantResults`, `#covenantRemedy`, `#checkLenderCovenants`
-- `src/farmbench/engine/finance/lending-night.ts#covenantsNight`
-- `src/farmbench/engine/finance-system.ts`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No source-verified defect at this stage.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

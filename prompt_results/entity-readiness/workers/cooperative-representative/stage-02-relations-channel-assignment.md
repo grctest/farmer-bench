@@ -1,27 +1,28 @@
-# Stage 2 — Best/worst relations and channel assignment
+# Stage 2 — Best and worst relations and channel assignment
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `communityStandingBand` ally..hostile | `src/farmbench/engine/community.ts:119-126` | source-verified |
-| Standing multipliers 0.95..1.05 / terms offset | `src/farmbench/engine/community.ts:129-140` | source-verified |
-| Premium only at trusted buyer band | `src/farmbench/tools/registry/community.ts:534-542` | source-verified |
+| `communityStandingBand` maps 0..100 | `src/farmbench/engine/community.ts:119-126` | source-verified |
+| Terms multiplier from standing | `src/farmbench/engine/community.ts:137-140` | source-verified |
+| Premium only at buyer `trusted` band | `src/farmbench/tools/registry/community.ts:534-542` | source-verified |
+| Delivery standing mirrored to neighbour | `src/farmbench/tools/registry/community.ts:680-685` | source-verified |
+| `deliver_to_coop` binding gate | `src/farmbench/tools/registry/community.ts:429-450` | source-verified |
 
 ## Complete trace
 
-- `deliver_to_coop` checks counterparty kind, blacklist, sale block, moisture, capacity before quoting.
-- Premium applies to the graded quote; standing is mirrored to neighbour-coop and coop_contract after settlement.
-- `buildObservation` publishes co-op standing/band/capitalCallCents/enablingTool (`engine/observe.ts:2515-2537`).
+- On-time conforming delivery raises delivery standing and `neighbour-coop` standing (`community.ts:637-685`); missed delivery carries a late penalty (`deliveryWindowStandingDelta`).
+- Premium is resolved from the buyer standing band, not the neighbour band (CR-01), so a high-standing member below the 85 cut gets no premium.
+- Low-standing member is not excluded from access unless blacklisted (`buyerStandingBlock`, `:439-450`); terms degrade only in band.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Low standing is not excluded unless blacklisted, but loses the premium.
-- The band governing premium is the blended buyer band, not the neighbour band (CR-01).
-- Caller `premium`/`price` are reported in `ignoredArgs` (`community.ts:423-428`).
+- Band visible — yes. Standing changes terms — partially (CR-01). Low standing faces worse terms/exclusion — only blacklist path.
 
 ## Findings raised here
 
-- CR-01 (Medium)
+- CR-01 (Medium).

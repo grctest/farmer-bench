@@ -4,18 +4,15 @@
 Does `autoResumeDecision` resume only when conditions and bounds allow?
 
 ## Documented intent
-Docs: decision order is past-cap/closed-window cancel → operator hold → work-window hold → gate/operator hold → resume.
+`lat.md/scheduler.md:53`: decision order — past-cap/closed-window cancel → operator hold → work-window hold → gate/operator hold → resume.
 
 ## Source-verified trace
-`carry-over.ts#autoResumeDecision`:502-590; live callers: `scheduler/index.ts`:1445,1526,2004 (night plan), `tools/registry/scheduler.ts`:347 (activate), :1105 (check), :1245 (resume). `applyResumeDecisionPlan` (`scheduler/index.ts`:1776-1833) applies cancel/resume with machine+operator re-validation.
-
-## Runtime probe
-Not probed (requires a paused order); source-verified caller chain complete.
+`src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision:502-590` implements exactly that order. Live callers: `src/farmbench/engine/scheduler/index.ts:1445`, `:1526`, `:2004` (night plan); `src/farmbench/tools/registry/scheduler.ts:354` (activate), `:1112` (resume check), `:1252` (resume). `#autoResumePlan:645-653` builds the plan; `src/farmbench/engine/scheduler/index.ts#applyResumeDecisionPlan:1776-1833` applies cancel/resume with machine+operator re-validation.
 
 ## Verdict
-**PARTIAL:** the decision is live on four tool paths and the night plan. But the engine morning paths pass `operatorAvailable: true` (`scheduler/index.ts`:1453,1534) after their own pre-filter, so `NO_OPERATOR` inside the state machine is unreachable there — the operator gate is duplicated outside the decision.
+**PARTIAL (Low).** The state machine is live on five paths. Morning engine paths at `scheduler/index.ts:1453` and `:1534` pre-filter operators and pass `operatorAvailable:true`, so its internal `NO_OPERATOR` branch is unreachable there — a duplicated gate, not a broken resume.
 
-## Finding and fix
-Consolidate operator availability into `autoResumeDecision` instead of pre-filtering.
+## Fix
+Consolidate operator-availability into `autoResumeDecision` rather than pre-filtering outside it.
 
-**Fix:** Low
+**Evidence:** source-verified (`carry-over.ts#autoResumeDecision`, `#autoResumePlan`, live callers in `scheduler/index.ts` and `registry/scheduler.ts`).

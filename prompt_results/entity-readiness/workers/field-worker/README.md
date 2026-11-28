@@ -1,31 +1,32 @@
 # Field worker — agentic readiness audit (index)
 
-**Overall verdict: Partially functional.** Technical support: the field role, wage band, skill floor, onboarding ramp, fatigue/pay, soil-test latency and crew tools are all present in current source, but several documented couplings are inaccurate and no runtime probe was authorized. Economic result: **not established** — source-only; no fixed-seed 365-day run was performed.
+**Overall verdict: Partially functional.** Technical support: Partially functional — role/band/ramp/fatigue/soil-test read-gate present; 1.5× capacity, conditional recovery and two-phase settlement remain. Economic result: Not established — source-only; no fixed-seed 365-day dispatcher run.
 
-Evidence classes: every material claim is **source-verified** (traced to `file:line`) unless explicitly marked **committed-artifact** or **historical**. **runtime-probed: none.** Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Stage documents
 
 | Stage | Topic | Verdict |
 |---|---|---|
-| 1 | Identity, role string and hiring | Partially functional |
-| 2 | Best and worst assignments and working conditions | Partially functional |
-| 3 | Skills, certifications and training | Partially functional |
-| 4 | Scheduling, capacity and fatigue: the 14-day ramp | Partially functional |
-| 5 | Task assignment and review/delegation authority | Partially functional |
-| 6 | Payroll, morale and retention | Partially functional |
-| 7 | Safety, PPE and health | Partially functional |
-| 8 | Performance, coaching and autonomy | Partially functional |
-| 9 | Field-worker duties and interactions | Partially functional |
-| 10 | Failure modes | Partially functional |
-| 11 | Observation, status and the next enabling tool | Partially functional |
-| 12 | Economics, profit, invariants and repeatability | Not verifiable beyond source |
+| 1 | Identity Role String And Hiring | Partially functional |
+| 2 | Best And Worst Assignments And Working Conditions | Partially functional |
+| 3 | Skills Certifications And Training | Partially functional |
+| 4 | Scheduling Capacity And Fatigue: The 14 Day Ramp | Partially functional |
+| 5 | Task Assignment And Review Delegation Authority | Partially functional |
+| 6 | Payroll Morale And Retention | Partially functional |
+| 7 | Safety Ppe And Health | Partially functional |
+| 8 | Performance Coaching And Autonomy | Partially functional |
+| 9 | Field Worker Duties And Interactions With Crops Herds Machines And Stakeholders | Partially functional |
+| 10 | Failure Modes | Partially functional |
+| 11 | Observation Status And The Next Enabling Tool | Partially functional |
+| 12 | Economics Profit Invariants And Repeatability | Not verifiable beyond source |
 
 ## Supporting documents
-- `findings-and-fixes.md` — FW-01 … FW-07 with severity, exact fix and positive/negative regression scenarios.
-- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
+- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regression scenarios.
+- `verification.md` — method, evidence classes, probe configuration and resolved/stale citations.
 
 ## Top findings
-1. FW-04 (High) — conditional nightly fatigue recovery.
-2. FW-07 (High) — no runtime probe; profitability unestablished.
-3. FW-02 (Medium) — 1.5× vague multiplier is not part of ramp capacity.
+
+1. FW-07 (High) — No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts
+2. FW-02 (Medium) — The 1.5× vague-instruction multiplier is a chore/ticket-pricing constant (`VAGUE_HOURS_MULTIPLIER`), separate from the 1.25× onboarding factor; `capacityResourcesForState` consumes
+3. FW-04 (Medium) — Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is

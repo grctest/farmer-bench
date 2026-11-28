@@ -1,11 +1,11 @@
 # Stage 1 — Orientation
 
-**Status: partial.**
+Design intent: `marketing-channels#Forward contracts and collections` requires contract state, fee bands and evidence requirements to be visible before an action.
 
-Contract state is readable through the tool results of `sign_marketing_contract` (`tools/registry/markets.ts:361,454`), `price_hta` (`:495,503`), `get_market_standing` (`tools/registry/market-channels.ts:311-330`) and the persisted `market.contracts` records (`src/farmbench/engine/marketing-contracts.ts:639-674,1336-1363`). `buildObservation` (`engine/observe.ts:2280`) does not publish a forward-contract slice with fee bands or claim-evidence requirements; it shows futures/options positions (`engine/observe-views.ts:684-699`).
+**Status: partial; partially resolved via read tools. (source-verified)**
 
-The published fee bands are in `CONTRACT_FEE_BANDS` (`engine/calibrated-finance.ts:37-45`: htaLock 2–4c, htaRoll 3–5c, shortfall cancellation 10–15c, basisLock 0–2c, min-price premium 15–30c, service 4c, deferred storage 5c/month). The evidence requirement is only in the `claim_force_majeure` tool description (`advanced-systems.ts:1296-1297`).
+Contract state is readable through `sign_marketing_contract` (`tools/registry/markets.ts:454`), `price_hta` (`:503`), `get_market_standing` (`market-channels.ts:311`) and persisted `market.contracts` (`engine/marketing-contracts.ts:639-674,1336-1363`). Fee bands and enabling tools are exposed by `get_contract_terms` (`tools/registry/quotes.ts:642-686`), which returns `feeBands: contractFeeBandMenu()` per open contract plus `enablingTool:'roll_forward_contract'` / `'cancel_forward_contract'` and a `claim` status. `buildObservation` itself has no contract-action slice (only futures/options positions).
 
-**Finding (low, source-verified):** an agent needs to read source/docs to learn the fee bands and evidence gates; they are not in the observation surface. Fix: add a `contractActions` slice with per-contract `status`, `rollFeeCentsPerBu`, `cancelFeeBandCents`, `claimEvidenceRequired:['filed','inspectorSignoff'|'weatherRecord']` and `enablingTool` for each action.
+**Finding (low, source-verified; partially resolved):** no explicit `claimEvidenceRequired` names or per-contract action slice in observation; the agent must call `get_contract_terms`. Fix: add a small `contractActions` observation slice with `status`, `rollFeeCentsPerBu`, `cancelFeeBandCents`, `claimEvidenceRequired` and enabling tools, citing `get_contract_terms`.
 
-Live-caller chain: `get_market_standing` (`market-channels.ts:311`) → `market.contracts` (written at `marketing-contracts.ts:639,1336`). Source-verified, not runtime-probed.
+Live chain: `get_contract_terms` (`quotes.ts:642`) → `contractFeeBandMenu()` (`marketing-contracts.ts:51`) → `CONTRACT_FEE_BANDS` (`calibrated-finance.ts:37`).

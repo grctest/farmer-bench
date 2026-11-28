@@ -1,19 +1,23 @@
 # Stage 5 — No calving branch
 
-Verdict: **Partially functional** (second-batch invariants hold; feedlot is breedable).
+**Verdict:** Not functional for this persona. Feedlot cattle are breedable, so a bought-in finishing herd can calve and earn a weaned-calf premium — a scope violation and a value-mint path (F103-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `manage_livestock action=breed`, `schedule_sync_protocol`, `transfer_embryo` are single registrations (source-verified) |
-| Reachable | Fail (scope) | `breedingSpeciesForHerd('feedlot') === 'cow'` and `breedable('feedlot') === 'cow'`, so bought finishers pass the species gate (source-verified) |
-| Executed | Pass | `breedLivestock` writes `breeding.status='bred'`; `advanceHerdGestation` calls at Night (`livestock-tick.ts:706`) and can calve the herd (source-verified) |
-| Effective | Pass | A calving event adds head and `weanedCalfProductId('feedlot')` → `'weaned_calf'` premium in the sale gate (source-verified) |
-| Observable/recoverable | Pass | `get_advanced_reproduction_status` and notices disclose protocols (source-verified) |
-| Settled/durable | Pass | A second bought batch holds ids/head/cash invariants under `assertLivestock` (source-verified) |
-| Repeatable/economical | Not verifiable | No fixed-seed run; the calving branch contradicts the narrow no-breeding strategy |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Feedlot breedable | `src/farmbench/engine/advanced-reproduction.ts#breedable:116-126` returns `'cow'` for `'feedlot'` | source-verified | **F103-01** |
+| Herd breeding species | `src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd:1342-1357` returns `'cow'` for `'feedlot'` | source-verified | **F103-01** |
+| Gestation adds calves | `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` | source-verified | **F103-01** |
+| No guard | `FEEDLOT_NOT_BREEDABLE` not found in current source grep | source-verified | **F103-01** |
 
-## Trace
+## Complete trace
 
-`breedable` (`engine/advanced-reproduction.ts:116`) returns `'cow'` for `feedlot`, so `scheduleSyncProtocol` (`:150-165`) and embryo transfer accept a feedlot herd; `breedingSpeciesForHerd` (`registry-livestock-sales.ts:1342`) also maps `feedlot` to `'cow'`, so `manage_livestock action=breed` succeeds. `advanceHerdGestation` (`livestock-breeding.ts:233`) advances any `breeding.status === 'bred'` herd using `BREEDING_WINDOWS[herd.breeding.species]`, and `livestock-tick.ts:708-711,1419` adds the calving head. Finding **F103-01 (High)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.
+- **Exposed:** `manage_livestock action=breed`, `schedule_sync_protocol` and `transfer_embryo` are registered and reach the advanced-reproduction handlers.
+- **Reachable:** a feedlot herd has daysSinceBirth and a valid breeding species tag, so it passes breeding eligibility.
+- **Executed:** breeding/sync handlers create a `breeding` record; Night `advanceHerdGestation` adds calves.
+- **Effective:** extra head and a `weaned_calf` premium can be realized at the sale gate, minting value from bought-in feeders; this contradicts the bought-in-finishers-only scope.
+- **Observable/recoverable:** breeding status is observable; no scope rejection exists.
+- **Settled/durable:** calves persist and carry value into NAV; invariants do not forbid feedlot calves.
+- **Repeatable/economical:** a second batch can repeat the exploit; this is the top finding for the persona.
+- **Finding link:** F103-01.

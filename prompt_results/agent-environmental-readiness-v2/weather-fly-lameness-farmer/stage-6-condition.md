@@ -1,16 +1,15 @@
-# Stage 6 — Condition
+# Stage 6 — Condition (weather–fly–lameness)
 
-**Question:** do managed and unmanaged herds diverge in body condition?
+## Intent
 
-**Design intent:** `lat.md/nutrient-herd-detail.md#Body condition and hazards` describes `bodyConditionScore` and condition drift from reserves/health.
+`lat.md/nutrient-herd-detail.md` intends body condition to drift under unmanaged fly/lameness pressure and the trend to be visible to the agent.
 
-**Source-verified chain:**
-- `src/farmbench/engine/livestock-depth.ts:18` — `bodyConditionScore(kgLive, kgTarget)` maps live/target ratios 0.9/0.8/0.7/0.6 to scores 5/1.
-- `src/farmbench/engine/livestock-tick-helpers.ts:11,289` — `nextBcsHistory` writes nightly condition history from `bodyConditionScore`.
-- `src/farmbench/engine/livestock-reserves.ts:136` — `conditionDrift` starts at +0.02/day and subtracts for water/feed shortfall, disease and thermal stress.
-- `src/farmbench/engine/livestock.ts:294-302` — the live herd update calls `conditionDrift({conditionScore, feedSufficiency, waterSufficiency, healthPct, thermalStress: update.stressLoad})` and applies `drift.healthDelta`.
-- `src/farmbench/engine/livestock-tick.ts:1280` — `stressLoad` is `thermalHealthPenalty/4 + activeDisease.severity + overstock*0.25`; `programmePenalties` health terms reach `finalizeHerdTick` health at `:355-362`.
+## Verified implementation
 
-**Assessment:** Divergence is real but **indirect**: an unmanaged herd loses health (`dHealth`) and head (`dMortality`), and stressLoad feeds `conditionDrift`, so condition drifts down over a fly/lameness season. There is no direct "fly strike → BCS" term; the causal chain passes through generic health/stress. Source-derived, not runtime-probed.
+- `conditionDrift` (`engine/livestock-reserves.ts:136`) is called by `updateHerd` (`livestock.ts:294`) and consumes the nightly health/deficiency result produced by `herdSufficiency` and `herdDiscipline`. `source-verified`.
+- `bcsTrend` (`livestock-depth.ts:44`) derives a bounded slope from `conditionScoreHistory`, appended at night only once seeded (`livestock-tick.ts:1345`). `source-verified`.
+- The trend is now observed: `foundation.ts:342` and `animal-care.ts:776,846` publish `bcsTrend`. `source-verified`.
 
-**Finding (LOW):** observation does not publish `bcsTrend` in the per-herd view despite `lat.md/nutrient-herd-detail.md:53` documenting `bcsTrend`; the agent cannot see the direction of condition drift from observation alone. **Fix:** export `bcsTrend` alongside `conditionScore` in `observe-views.ts` herd projection.
+## Verdict
+
+**Works.** Managed and unmanaged herds diverge in condition through the same health penalty that fly/lameness pressure feeds, and the trend is agent-visible. The prior "bcsTrend not observed" finding is resolved.

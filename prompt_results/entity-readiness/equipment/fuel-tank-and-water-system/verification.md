@@ -1,57 +1,34 @@
-# Verification record — fuel_tank / water_system
+# Verification — `fuel_tank` / `water_system` (current-source re-run, 2026-11-28)
 
-## Method (source-first)
+## Method
+Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
 
-1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
+| Check | Source symbol | Class | Result |
+|---|---|---|---|
+| Tank 2000 L/80/300000¢; water 1 farmstead/70/500000¢ distinct | `scenario.ts#STRUCTURES:109-123`; `storage-state.ts#StructureState` | source-verified | PASS |
+| Diesel quote tiers + premium | `fuel-pricing.ts:4-24` (2%@500, 5%@1000, 120¢/L, 15¢/L), `machinery.ts#dieselQuoteCentsPerL:1152`, `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:1118` | source-verified | PASS |
+| Dated delivery + reserve | `machinery-logistics.ts#scheduleFuelDelivery:888,762,1019`, `nextMorning:833`; `machinery.ts#FUEL_TANK_RESERVE_L:1121,1232` | source-verified | PASS (**fixed**) |
+| Tank burn from persisted tank | `machinery.ts#machineFuelBurnL:1280`; `machinery-system.ts:352,745` | source-verified | PASS |
+| Water status + freeze | `water-operations.ts#waterSystemStatus:201`; `livestock-reserves.ts#waterFreezeFraction:100`; `grazing.ts:382,408,471` | source-verified | PASS (FW-02/03) |
+| Storm / flood | `infrastructure-assets.ts:751,1070`; `registry/infrastructure.ts:802` | source-verified | PASS |
+| Repair / storage tools exposed | `machinery-repair.ts:41,561`; `registry.ts:168` | source-verified | PASS (FW-04 alias) |
+| Resale / auction | `machinery.ts:400,477,1560` | source-verified | PASS (FW-05 basis) |
+| Invariants / ledger / scoring / observation | `tick.ts:80,103`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377` | source-verified | PASS |
 
-2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+## Evidence classes
+- **source-verified** — current `src/` during this audit.
+- **committed-artifact** — catalog/reference JSON values, dated only.
+- **historical** — prior finding IDs only.
+- **runtime-probed** — none (probe not authorized).
 
-3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
+## Explicit non-probes
+No fixed-seed season run; no utility profitability claim; no runtime second-year price/freeze/condition memory measurement; no reference/seed inference.
 
-4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
+## Now-fixed items (verified against current source)
+1. **`scheduleFuelDelivery` symbol present** — `machinery-logistics.ts:888` with callers at `:762,1019`; stale "symbol not exists" finding removed.
+2. **`dieselQuoteCentsPerL` live** — `machinery.ts:1152` with callers.
+3. **5 L reserve enforced** — `machinery.ts:1121,1232` with scheduler gating.
+4. **Flood protection reachable** — `infrastructure-assets.ts:1070` via `registry/infrastructure.ts:802`.
 
-
-## Executed / not executed
-
-| Check | Status |
-|---|---|
-| Direct reads of `src/` symbols and catalog JSON | Executed |
-| Static caller/duplicate/schema/units/invariant searches | Executed |
-| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
-| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
-| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
-| Live model provider | **Not run** |
-| `lat.md/`, source, tests, catalogs, config | **Not modified** |
-| Sibling `entity-readiness/**` folders | **Not touched** |
-
-
-## Evidence-class ledger
-
-| Class | Used for |
-|---|---|
-| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
-| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
-| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
-| `historical` | Prior audit IDs/probes only; not used to establish current status. |
-
-
-## Gate application (7 gates)
-Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
-
-
-## Verdict summary
-
-- Overall **Partially functional**.
-- Technical support: Partial — identity, quote tiers, reserve gating, next-morning delivery, freeze refusal, storm/flood, repair and sale are live; tool-name/symbol-location drift remains.
-- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
-- Findings: Critical 0, High 0, Medium 3, Low 2.
-
-
-## Persona parameters recorded (no runtime evidence)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+## Stale claims removed from active findings
+FW-01 (`scheduleFuelDelivery` absent) resolved and removed; "absent `dieselQuoteCentsPerL`" and "absent 5 L reserve" resolved.

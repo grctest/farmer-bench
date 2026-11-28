@@ -1,24 +1,17 @@
-# Stage 4: Night posting
+# Stage 4 — Night posting
 
-Does `patronageNight` post a real distribution on the finance night path?
+**Works (source-verified).** `patronageNight` (`src/farmbench/engine/finance/transfers-night.ts:48-152`) is called by the finance composer at `src/farmbench/engine/finance-system.ts:50,129`. It posts only on `clock.day === 365`, only once per year (`lastPatronageYearIndex`), and only on unpaid delivered bushels:
 
-## Design intent
+- Eligible volume = `max(0, deliveredBushels - patronizedBushels)` (`:61-64`).
+- `totalPatronage = coopPatronageCents(eligibleBushels)` (`:65`).
+- Split via `patronageSplitCents(..., PATRONAGE_CASH_PCT)` (`:67`).
+- Cash leg: debit `cash` / credit `coop_patronage` (`:98-112`). Equity leg: debit `coop_equity` / credit `coop_patronage` (`:113-132`).
+- State update increments `equityCents`, `cashPatronageCents`, `patronizedBushels`, `lastPatronageYearIndex` (`:68-80`).
 
-lat.md/finance-night#Transfers and compliance: patronage tenth in the Night order, one distribution per crop year.
+Taxability is real: `taxableIncomeIncludingPatronageCents` (`transfers-night.ts:29-45`) includes `coop_patronage` in the income-account fold, and the day-365 Night order runs `patronageNight` before `taxAuditNight` (`finance-system.ts:129-132`), so cash is measured in the same year it is received (`lat.md/finance.md`).
 
-## Source-verified evidence
+**Broken / missing.** Nothing cosmetic in the posting itself: both legs are balanced ledger posts and mutate state. A zero-eligibility year still marks `patronizedBushels = deliveredBushels` and sets the year index (`:136-148`), so a later delivery cannot be retro-paid.
 
-- `patronageNight` (`transfers-night.ts:48-152`) is called by `src/farmbench/engine/finance-system.ts:50,129` between tax passes (`:126`, `:131`).
-- On day 365, when `lastPatronageYearIndex !== yearIndex`, it increments state equity/cashPatronage and posts balanced ledger legs: `cash` debit / `coop_patronage` credit and `coop_equity` debit / `coop_patronage` credit (`:94-135`).
-- `deliver_to_coop` (`community.ts:593-669`) pays the same split at delivery and marks `patronizedBushels`, so the Night pass cannot pay twice.
-- Cash is taxable when received: `taxableIncomeIncludingPatronageCents` (`transfers-night.ts:29-45`, includes `coop_patronage` at `:36`) is called by `src/farmbench/engine/tax.ts:101,524`, `tax-audit-night.ts:53` and `observe-views.ts:1087`.
+**Fix.** None required for the posting seam; the earlier "never posts" suspicion is **resolved**.
 
-## Verdict
-
-WORKS — cash and equity land in ledger and state; equity is haircut-valued in NAV; taxability is shared.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/finance-night.md#Transfers and compliance`, `lat.md/finance.md`, `lat.md/community-welfare.md#Cooperatives`.

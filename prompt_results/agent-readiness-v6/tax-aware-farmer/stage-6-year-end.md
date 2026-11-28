@@ -1,21 +1,18 @@
-# Stage 6 — Year-end (tax-aware farmer)
+# Stage 6 — Year-end — tax-aware farmer
 
-**Stage verdict: Fully functional (technical).** The advertised year-end statements are on the public surface and call the canonical engine helpers; period close is once-only. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_financial_report` | read | `observeToolEntries` | `buildFinancialReport` `financial-report.ts:76` | — | P&L view | source-verified |
-| `close_period` | once per crop-year | `financeTaxToolEntries` `finance-tax.ts:308` | `closePeriod` `ledger.ts:348`, `trialBalanceCents` :270, `buildBalanceSheetReport` | day-365 finance order | duplicate close refused | source-verified |
-| `get_balance_sheet`, `get_cash_flow_statement` | read | `finance-tax.ts:365,384` | `buildBalanceSheetReport` `financial-report.ts:253`, `buildCashFlowReport` :268; `balanceSheetCents` :290, `cashFlowCents` :319 | — | — | source-verified |
+| `get_financial_report` | phase `*`, read-only | observe registry | builds P&L view from ledger | none | P&L projection observable | source-verified |
+| `close_period`, `get_balance_sheet`, `get_cash_flow_statement` | M/A/E and reads | finance-tax.ts:308,365,384 | `closePeriod`, `trialBalanceCents`, `profitAndLossCents`, `balanceSheetCents`, `cashFlowCents` called | day-365 finance order via `createFinanceSystem` | statements retrievable | source-verified |
 
 ## Complete trace
 
-The dated TAX-03 finding is closed: all three statement tools are registered, provider-visible and call the canonical helpers. `close_period` publishes a trial balance and balance sheet in the same result, so an agent can verify the close without a separate undocumented path. `profitAndLossCents` and `cashFlowCents` remain exported engine helpers used by the report builders; no statement helper in this chain is dead.
-
-## Findings raised in this stage
-
-- None. TAX-03 closed.
+The public P&L view is backed by real statement helpers and the three statement/close tools are registered with engine callers, so the stale 'report only' claim is resolved (TAX-03). No statement helper with no live caller was found in the year-end path.

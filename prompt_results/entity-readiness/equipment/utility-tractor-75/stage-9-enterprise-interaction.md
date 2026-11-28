@@ -1,4 +1,4 @@
-# Stage 9 — Interaction with the enterprise it serves — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 9 — Enterprise interaction — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,26 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: capacity excludes laid-up/service-overdue machines | `engine/scheduler/capacity.ts:218, #machineLaidUpForYear; machine-capability.ts:140, :213` |
-| source-verified: contractor fallback | `tools/registry/machinery.ts#hire_contractor:2006` |
-| source-verified: storage/moisture gates where relevant | `engine/storage-logistics.ts#storageCapacityAvailable:371; engine/drying.ts#safeStorageMoisture:91` |
+| source-verified: storage capacity gate | `engine/storage-logistics.ts#storageCapacityAvailable:481` |
+| source-verified: contractor fallback for unqualified/grounded work | `engine/scheduler/index.ts:1198-1201`; `profit-opportunities.ts:311` |
+| source-verified: work-order binding requires qualified machine | `engine/scheduler/machine-capability.ts` |
+| source-verified: grounded machine cannot progress | `engine/machinery.ts#machineWorkRateFactor:286` |
 
 ## Full implementation trace
 
-**Public tool/action.** Work-order activation, `hire_contractor`, enterprise-specific settlement tools.
+**Public tool/action.** Operation work-order tools, `hire_contractor`, storage/grain tools.
 
-**Registration/availability.** `hire_contractor` is a separate registered capacity tool, gated by external-labor policy and contractor market capacity.
+**Registration/availability.** Work orders bind only machines that are delivered, qualified, powered and not grounded; otherwise they queue with `hire_contractor` as the named fallback.
 
-**Engine mutation.** The 75 hp unit is real capacity only when delivered, serviced, not laid up and above grounding; otherwise a tractor-dependent job is refused with `DUE_SERVICE`, `MACHINE_LAID_UP`, `MACHINE_GROUNDED` or `MACHINE_NOT_DELIVERED`, never completed for free.
+**Handler → engine mutation.** `transport_machine` capability is read as real capacity by the storage/handling chain; `storageCapacityAvailable` gates receiving bins. A tractor-dependent job fails closed when the machine is grounded or empty, rather than completing for free.
 
-**Scheduler/Night.** The same verdict is shared by activation and auto-dispatch; the Night system pauses orders when a machine breaks or grounds mid-job.
+**Scheduler/Night.** Scheduler emits actionable alerts for breakdown/weather pauses and contractor fallback.
 
-**Observation.** Refusal notices name the next enabling tool; contractor market status is published by `get_contractor_market`.
+**Persisted state/invariants.** No work hours or inventory consumed on a rejected order.
 
-**Ledger/NAV.** Contractor hire posts its own published rate; no owned-machine wear is charged to a substitute contractor.
+**Observation/alert.** Alerts name `hire_contractor`, `refuel` or `repair_machine`.
+
+**Ledger/NAV/settlement.** No phantom production from a job that never ran.
 
 ## Conclusion
 
-Fallback and fail-safe binding are wired to state capacity. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Enterprise interaction is real and fails safe. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

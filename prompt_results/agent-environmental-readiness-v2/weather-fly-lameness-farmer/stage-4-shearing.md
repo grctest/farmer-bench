@@ -1,16 +1,20 @@
-# Stage 4 — Shearing
+# Stage 4 — Shearing (weather–fly–lameness)
 
-**Question:** does shearing actually deliver heat and fly relief via `shearReliefActive` and `SHEAR_HEAT_RECOVERY_SHARE`?
+## Intent
 
-**Design intent:** `lat.md/livestock-systems.md:41-45` says `shearingYield` and `shearReliefActive` credit wool and heat relief.
+`lat.md/livestock-systems.md` intends shearing to deliver genuine heat and fly relief, with `shearReliefActive`, `SHEAR_HEAT_RECOVERY_SHARE` and a seasonal month band all live.
 
-**Source-verified constants and wiring:**
-- `src/farmbench/engine/livestock-husbandry.ts:1594` `SHEAR_HEAT_RELIEF_MONTHS = [6,7,8]`; `:1597` `SHEAR_RELIEF_DAYS = 120`; `:1600` `SHEAR_HEAT_RECOVERY_SHARE = 0.5`.
-- `src/farmbench/engine/livestock-husbandry.ts:1616-1626` — `shearReliefActive(herd, clockOrdinal)` returns true only for `speciesId === 'sheep'` with `care.lastShearYearIndex/lastShearDay` within 120 days.
-- `src/farmbench/engine/livestock-husbandry.ts:223-239` — heat intake at ≥32 °C: a shorn ewe recovers half of the intake loss (`effective = 1 - (1-intake)*(1-0.5)`), applied through `heatFactor` and `yieldMultiplier`.
-- `src/farmbench/engine/livestock-husbandry.ts:811-820` — shorn sheep fly-strike penalty drops `0.4 → 0.15` and mortality `0.001 → 0`.
-- `src/farmbench/tools/registry/animal-care.ts:308,543-550` — `husbandry_task` with `task=shear` records the care ledger and credits `shearingYield` wool; `crop-animal-expansion.ts:391-399` exposes `shear_wool` for the saleable clip.
+## Verified implementation
 
-**Assessment:** Fully live and correctly sheep-gated; both heat and fly legs use the same persisted stamp, so a tool call cannot fake relief. **Note:** the `SHEAR_HEAT_RELIEF_MONTHS` constant (`:1594`) has no consumer in the heat path — relief is keyed purely to the 120-day stamp, so an off-season shear also grants relief. LOW calibration finding: either consume the month band or remove the dead constant.
+- `SHEAR_HEAT_RECOVERY_SHARE = 0.5` (`livestock-husbandry.ts:1600`) is applied in the heat-intake recovery curve at `:224-233`, so a shorn sheep recovers half the heat-intake loss. `source-verified`.
+- `shearReliefActive` (`:1616-1626`) checks the persisted `care.lastShearYearIndex/lastShearDay` against a 120-day relief window (`SHEAR_RELIEF_DAYS = 1597`), sheep-gated. `source-verified`.
+- It reaches `programmePenalties` as `shornSheep` (`:411,436`) and eases the fly penalty (`:813-820`). `source-verified`.
+- `SHEAR_HEAT_RELIEF_MONTHS = [6,7,8]` (`:1594`) is **no longer dead**: `animal-care.ts:735` labels shear results with `heatRelief: SHEAR_HEAT_RELIEF_MONTHS.includes(seasonalMonth(...))`. `source-verified`.
 
-**Fix (LOW):** gate `shearReliefActive` on `SHEAR_HEAT_RELIEF_MONTHS` when the intent is summer-only relief, or document that relief is stamp-only.
+## Verdict
+
+**Works.** The prior "dead month band" finding is resolved. Relief mutates next-tick health/mortality through real persisted seams, not a notice.
+
+## Note
+
+Relief remains sheep-gated by design (`shearReliefActive:1620` and `programmePenalties:813`); the audit scope does not ask to widen it to cattle.

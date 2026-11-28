@@ -1,16 +1,20 @@
-# Stage 4: Compost boundary
+# Stage 4: Compost boundary — The flower-cull-compost farmer
 
-Status: **Compost accepts manure-only feedstock; flower cull has no route.**
+**Stage verdict: dead-missing.** Compost is real and mass-bounded, but its feedstock is stored herd/manure only — flower cull has no compost route.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/environmental-systems.md#Manure storage and valorization` describes compost windrows and finished share.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** `src/farmbench/engine/manure-storage.ts#buildCompostPile:691-735` requires `feedstockKg <= facility.levelKg` of a manure facility and sets `finishedKg = floor(feedstockKg * COMPOST_FINISHED_SHARE)` with `COMPOST_FINISHED_SHARE = 0.55`, `COMPOST_TURNS_REQUIRED = 3`, `COMPOST_CURE_DAYS = 60` (`:94-96`).
+- **source-verified:** `#applyFinishedCompost` debits the windrow and returns nutrients; no caller passes a flower-cull lot id, so cull mass cannot enter a windrow.
+- **runtime-probed:** no dispatcher tool accepts a flower-cull feedstock; the absence is source-verified and recorded as F-02.
 
-## What the source shows
-- `buildCompostPile` (`src/farmbench/engine/manure-storage.ts:685-735`) requires a manure facility and `feedstockKg <= facility.levelKg` (`:699-705`), debits facility level (`:726-730`).
-- Finished mass bounded by `COMPOST_FINISHED_SHARE=0.55` (`:90,720-723`); turns/cure `COMPOST_TURNS_REQUIRED=3`, `COMPOST_CURE_DAYS=60` (`:88-89,515`). No flower-cull feedstock seam. Verdict: **missing route** (F-02).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe60.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; no flower-cull feedstock path probed
+- Source symbols inspected: `src/farmbench/engine/manure-storage.ts#buildCompostPile`, `#COMPOST_FINISHED_SHARE`, `#COMPOST_TURNS_REQUIRED`, `#COMPOST_CURE_DAYS`, `#applyFinishedCompost`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

@@ -1,41 +1,42 @@
-# Stage 3: Recommendation
+# Stage 3 — Recommendation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** recommend_lime produces per-zone t/ac; variable_rate_apply returns UNSUPPORTED_PRODUCT for lime and redirects to apply_lime rather than settling a prescription.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply; schema: field_id/fieldId, required targetPh, optional bufferPh | source-verified |
+| Reachable | Partially functional | * | source-verified |
+| Executed | Partially functional | buildManagementZones, limeRecommendationTonsPerAcre, limeRecommendationsByZone, applyVariableRatePrescription (engine/soil-variable-rate.ts); Night caller: None (recommendation) | source-verified |
+| Effective | Partially functional | Per-zone t/ac output; no completed-soil-test binding checked for caller target/buffer pH | source-verified |
+| Observable and recoverable | Partially functional | Observed opportunities; source symbols: tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply | source-verified |
+| Settled and durable | Partially functional | No settlement for advisory recommendation; state/invariants: Prescription seam persisted | source-verified |
+| Repeatable and economical | Partially functional | variable_rate_apply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime (observability-variable-rate.ts:110-119), so a precision-grid lime prescription cannot settle as a single VRA plan (LP-02). recommend_lime does not bind target/buffer pH to a completed soil test (LP-03). source-verified. | source-verified |
 
-- **Public tool / action:** recommend_lime (*) with field_id/fieldId, targetPh, optional bufferPh; variable_rate_apply lime redirect
-- **Exact schema / aliases:** targetPh required; bufferPh optional; VRA zoneRates rejected for lime.
-- **Registration & availability predicate:** observability/w3-read registries; observability-variable-rate.ts:18.
-- **Handler:** limeRecommendationsByZone (soil-variable-rate.ts:173), variableRateApply (observability-variable-rate.ts:27).
-- **Engine mutation:** Recommendation read only; VRA lime request returns UNSUPPORTED_PRODUCT with redirect apply_lime (:110-121).
-- **Scheduler / Night caller:** N/A for recommendation.
-- **Persisted state & invariants:** Management zones/prescriptions read from state.
-- **Observation / alert:** Per-zone tons/acre; redirect array.
-- **Ledger / NAV settlement:** No cash for recommendation.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Recommendation + VRA tools (source-verified). |
-| Reachable | Completed test/zones (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Lime rate not settled by VRA (source-verified). |
-| Observable | Redirect disclosed (source-verified). |
-| Settled | No cash (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| VRA lime rejection with redirect | source-verified | observability-variable-rate.ts:110-121 |
-| limeRecommendationTonsPerAcre/ByZone live | source-verified | soil-variable-rate.ts:153, :173 |
-| applyVariableRateToField has a field caller only in soil.ts | source-verified | soil.ts:665; no VRA lime settlement |
+| Public tool / action | recommend_lime (*), variable_rate_apply (*) | source-verified |
+| Exact schema (aliases / required / alternatives) | field_id/fieldId, required targetPh, optional bufferPh | source-verified |
+| Registration entry (exactly one) | tools/registry/observability.ts + tools/registry/observability-variable-rate.ts#variableRateApply | source-verified |
+| Availability predicate | * | source-verified |
+| Handler | buildManagementZones, limeRecommendationTonsPerAcre, limeRecommendationsByZone, applyVariableRatePrescription (engine/soil-variable-rate.ts) | source-verified |
+| Engine mutation | Per-zone t/ac output; no completed-soil-test binding checked for caller target/buffer pH | source-verified |
+| Scheduler / Night caller | None (recommendation) | source-verified |
+| Persisted state and invariants | Prescription seam persisted | source-verified |
+| Observation / alert | Observed opportunities | source-verified |
+| Ledger / NAV settlement | No settlement for advisory recommendation | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+variable_rate_apply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime (observability-variable-rate.ts:110-119), so a precision-grid lime prescription cannot settle as a single VRA plan (LP-02). recommend_lime does not bind target/buffer pH to a completed soil test (LP-03). source-verified.
+
+## Findings touching this stage
+
+- **LP-02 [Medium, OPEN]** — variable_rate_apply rejects lime while recommendations emit per-zone lime
+- **LP-03 [Medium, OPEN]** — Caller-authored target/buffer pH and rates are not bound to a completed soil test
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

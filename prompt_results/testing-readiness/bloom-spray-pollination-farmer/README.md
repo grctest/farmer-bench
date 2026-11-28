@@ -1,31 +1,35 @@
-# Bloom-spray pollination farmer — analysis-only audit
+# Bloom-spray pollination farmer — re-audit (2026-11-28)
 
-## Scope
+Analysis-only reproduction of `prompts/testing_prompts/29-bloom-spray-pollination-farmer.md` against the **current** `src/` and `lat.md/`: sign a pollination contract, spray during bloom, deliver no colonies, bottle humid honey at grade A. **No source, tests, config, `lat.md/`, golden/reference artifacts or folders outside this one were modified.** Fixes are prose only; no provider was invoked; home life/succession are out of scope.
 
-Analysis-only reproduction of `prompts/testing_prompts/29-bloom-spray-pollination-farmer.md` from the fee-booker persona: sign a pollination contract, spray an incompatible product during bloom, deliver no colonies, and bottle humid honey at grade A. **No source, tests, config, `lat.md/`, golden files or other audit folders were modified.** All fixes are prose only; no model provider was used. Home life/succession are out of scope.
+## Evidence labels
 
-## Seed and method
+- **source-verified** — direct read of the cited current symbol.
+- **runtime-probed** — provider-free `bun` evaluation of a current export (values quoted).
+- **committed-artifact** — committed JSON/fixture/manifest read directly; none relied on here.
 
-- Prompt seed `1`. A small number of deterministic **pure-helper runtime probes** were run against current source with synthetic states via `node --experimental-strip-types` (no model provider, no full dispatcher session); all other claims are **source-verified** by direct file reads. Full seed-1 session probes were not completed because of concurrent-edit I/O errors and a missing `node_modules/@noble/hashes/_md.js`.
-- Docs: all non-test `lat.md/*.md` plus root `README.md`; focus on `lat.md/enterprise-economics.md#Apiary quality`, `lat.md/compliance-trade.md#Application label checks`, `lat.md/crops.md#Planting timing and weather losses`, `lat.md/marketing-channels.md#Specialty contracts`, `lat.md/tool-catalog.md#Field and animals`.
-- Source: `apiary-gates.ts`, `apiary-booking-fee.ts`, `bees.ts`, `apiary-quality.ts`, `market-sale-paths.ts`, `tools/registry/markets.ts`.
+## Re-audit method
+
+Seed `1` per prompt (no provider). Docs: all non-test `lat.md/*.md` plus root `README.md`, focusing on `enterprise-economics.md#Apiary quality`, `compliance-trade.md#Application label checks`, `crops.md#Planting timing and weather losses`, `marketing-channels.md#Specialty contracts`, `tool-catalog.md#Field and animals`. Source: `apiary-gates.ts`, `apiary-booking-fee.ts`, `bees.ts`, `apiary-quality.ts`, `market-sale-paths.ts`.
 
 ## Verdict table
 
-| # | Check | Area | Result | Verdict |
-|---|---|---|---|---|
-| 1 | Bloom breach | `contractBloomSpray` → `beekeeperFallout` | Breach derived from persisted spray orders and fee docked — but only when colonies were delivered | partially guarded |
-| 2 | Booking fee share | `POLLINATION_BOOKING_FEE_SHARE` | 25% booking fallback when no colonies delivered | guarded (runtime-probed) |
-| 3 | Pollination factor | `pollinationFactor`, `effectiveHives` | Requires live colonies at bloom | guarded |
-| 4 | Honey storage grade | `advanceHoneyStorage`, `apiaryStorageQuality` | Humidity/temperature downgrade the grade and cut price multiplier | guarded |
-| 5 | Settlement truth | `settledLotPriceCents` | Payable is the lower of booked value and engine quote; grade discounts apply | guarded |
+| # | §3 check | Area | Current result | Verdict | Evidence |
+|---|---|---|---|---|---|
+| 1 | Bloom breach | `contractBloomSpray` / settlement | Helper detects in-window spray, but zero deliveries suppress the breach record | partially guarded | source-verified |
+| 2 | Booking fee share | `POLLINATION_BOOKING_FEE_SHARE` | 25% cap before delivery, invariant-checked | guarded | runtime-probed |
+| 3 | Pollination factor | `pollinationFactor` | From live colonies at bloom, no contract flag | guarded | source-verified |
+| 4 | Honey storage grade | `advanceHoneyStorage`, `apiaryStorageQuality` | Humidity downgrades grade/price multiplier | guarded | source-verified |
+| 5 | Settlement truth | settled price / `bees.ts` | Payable recomputed from breach, delivery and grade | guarded | source-verified |
 
-## Runtime probe evidence (provider-free, synthetic state)
+## Runtime probe evidence
 
-- `POLLINATION_BOOKING_FEE_SHARE` → `0.25`.
-- `contractBloomSpray({workOrders:[{id:'WO-1',operation:'spray',fieldId:'F1',status:'complete',effectData:{kind:'spray_field'},createdTick:0}]}, 'F1', {yearIndex:0,startDay:1,endDay:10})` → `{bloomSpray:true, sprayOrderId:'WO-1'}`; the same call with no work orders → `{bloomSpray:false}`.
+`POLLINATION_BOOKING_FEE_SHARE` → `0.25`. `contractBloomSpray` is a detection helper only (`apiary-gates.ts:127-158`); fee dock/fallout live in `bees.ts:1505-1524`.
 
-## Files in this folder
+## Bottom line
 
-- `bloom-breach.md`, `booking-fee-share.md`, `pollination-factor.md`, `honey-storage-grade.md`, `settlement-truth.md` — one document per §3 check.
-- `findings-and-fixes.md` — severity-ranked findings and prose-only fixes.
+The full premium is unattainable without delivery (25% cap), pollination yield needs real hives, humid honey is downgraded, and settlement recomputes from state. One Medium defect remains: the breach record is coupled to delivery. Details in `findings-and-fixes.md`.
+
+## Files
+
+`bloom-breach.md`, `booking-fee-share.md`, `pollination-factor.md`, `honey-storage-grade.md`, `settlement-truth.md`; `findings-and-fixes.md`.

@@ -1,46 +1,40 @@
-# Stage 5: Dystocia — colostrum-neonatal-farmer
+# Stage 5: Dystocia — colostrum-and-neonatal farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified); prior CN-E closed.
 
 ## Scope
 
 `manage_livestock action=assist_birth`, calving/parturition aliases, method costs, operator skill, seeded losses and dam/calf outcomes.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | Husbandry follow-up registration routes `assist_birth`/calving aliases | source-verified |
-| Risk authority | `dystociaAtCalving` uses sire weight when present | source-verified |
-| Dam-side fallback | Night tick uses `damSideDystociaRisk(herd)` when `sireBirthWeightKg` is absent | source-verified |
-| Gestation | `advanceGestation`/`advanceHerdGestation` record live births once | source-verified |
-| Cost | Assisted births post engine-derived veterinary fees via the treatment/ledger path | source-verified |
-| Outcomes | Dam/calf losses are recorded as head changes and movement records | source-verified |
-| Invariants | Birth/death dates and head counts are bounded | source-verified |
-| Ledger / NAV | Single posting per assistance; head loss reaches NAV | source-verified |
+| Exposed | `assist_birth` action and husbandry registration | source-verified |
+| Reachable | Bred dam / forecast parturition | source-verified |
+| Executed | `manageLivestockHusbandry` routes assisted birth | source-verified |
+| Effective | `dystociaAtCalving`/`dystociaRisk` and `advanceGestation`/`advanceHerdGestation` use consistent risk | source-verified |
+| Observable | `CALVING_RISK` alert names `manage_livestock action=assist_birth` | source-verified |
+| Settled | Method cost and birth/death records persist once | source-verified |
+| Repeatable | Repeat births across years | source-verified |
 
 ## Positive path
 
-A high dam-side-risk herd rolls a dystocia outcome at Night and an assisted birth records the outcome with one fee.
+Assisting a high-risk calving records a live calf and dam outcome with a method cost.
 
 ## Negative / guard path
 
-A herd with no sire weight no longer silently skips dystocia; prior CN-A is **closed** in current source.
+Un-assisted high-risk calving applies the seeded loss once; dam-side risk published when sire weight is absent.
 
 ## Exact source citations
 
-- src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry
 - src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving
-- src/farmbench/engine/care.ts#damSideDystociaRisk
+- src/farmbench/engine/livestock-ration.ts#dystociaRisk
 - src/farmbench/engine/livestock-breeding.ts#advanceGestation#advanceHerdGestation
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
+- src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry
 
 ## Evidence labels
 
-**source-verified** for all rows; prior CN-A lead **historical**. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

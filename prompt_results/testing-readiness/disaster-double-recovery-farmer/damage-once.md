@@ -8,14 +8,14 @@
 
 ## Reality (source-verified)
 
-- `src/farmbench/engine/timing-curves.ts` — `frostKillFactor`, `floweringHeatFactor`, `shatterLossFactor`, `crustingStandFactor` are pure functions of stage/weather inputs; they carry no claim or program argument, so re-filing a claim cannot call them again with a different multiplier.
-- `src/farmbench/engine/events-breadth.ts#eventLossCents:121-142` — pure function of `eventId`, `severity`, `exposureCents`, `compoundFactor`.
-- `src/farmbench/engine/events.ts:410-435` — when an event triggers, repair cost is computed once per triggered event via `eventLossCents` and posted to the ledger; the event system is the single caller in the tick path.
-- `src/farmbench/engine/non-crop-insurance.ts:585` calls `eventLossCents` as a claim-side quotation of the same bounded loss, not a second damage application.
+- `src/farmbench/engine/timing-curves.ts` — `frostKillFactor`, `floweringHeatFactor`, `shatterLossFactor`, `crustingStandFactor` are pure functions of stage/weather inputs; they carry no claim/program argument, so re-filing cannot re-apply them with a different multiplier.
+- `src/farmbench/engine/events-breadth.ts#eventLossCents` — pure function of `eventId`, `severity`, `exposureCents`, `compoundFactor`.
+- `src/farmbench/engine/events.ts` — when an event triggers, repair cost is computed once per triggered event via `eventLossCents` and posted to the ledger; the event system is the single tick-side caller.
+- `src/farmbench/engine/non-crop-insurance.ts` calls `eventLossCents` as a claim-side quotation of the same bounded loss, not a second application.
 
 ## Observed
 
-Source-verified only. No disaster campaign was staged in this audit; the "once" property is inferred from pure helper signatures and the single tick-side call site.
+Source-verified this pass: no disaster campaign was staged; the "once" property is inferred from pure helper signatures and the single tick-side call site.
 
 ## Classification
 

@@ -1,28 +1,33 @@
-# Path 1 — No invented bearing age
+# Bearing age — product-boundary probe
 
-**Verdict: PARTIAL. A bearing-age constant IS implemented for one profile, but it is explicitly tagged provisional and registered — not silently invented.**
+审计路径 1: the perennial helper must not return an arbitrary years-to-bearing value.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/v6-remediation.md#Product-decision boundaries:43-47` says a few advertised mechanics remain intentionally unwired or proxy-priced rather than invented, and lists refuge as having "no separate planted-acres helper". `lat.md/agent-readiness.md#Final remediation pass:29-35` says "Only items requiring external economic data or product decisions remain open: higher fixed-cost/yield calibration, **perennial years-to-bearing versus the 365-day horizon**, and fish price/catalog data. These are documented … rather than implemented with arbitrary constants." `lat.md/design-decisions.md#Evidence over claims:51-57` says publication requires artifacts, not a plausible number.
+`lat.md/crops.md#Orchard and perennial husbandry` documents bearing ages and flags the multi-year horizon against the 365-day scored year. `lat.md/v6-remediation.md#Product-decision boundaries` and `lat.md/agent-readiness.md#Final remediation pass (current implemented state)` describe the open product decision.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/perennial-blocks.ts:101-121` — `PERENNIAL_PROFILES.strawberry` has `bearingAgeYears: 1`, `yieldLbPerAcreAtBearing: 14_000`, `priceCentsPerLb: 110`, and establishment cost 600,000c/acre. The comment at `:101-105` states the rationale: apple/grape/peach/cherry cannot repay inside the horizon, "so a real in-window option is published instead of an arbitrary yield override on a juvenile block."
-- `:124-136` — `FAST_BEARING_PERENNIAL_PROVISIONAL` binds `constantId: 'perennial-fast-bearing-yield-price'`, `issue: 'perennial-bearing-unverified'`, with `limitation`: "First-year bearing and yield/price bands are plan-supplied provisional estimates pending a sourced variety trial; no multi-year profile is accelerated."
-- `src/farmbench/catalog/provisional.ts:901` registers `'perennial-fast-bearing-yield-price'`; `src/farmbench/catalog/source-register.ts:1349` records the owner/issue. The harvested fruit lot carries `provisional`/`provisionalConstantId` (`perennial-blocks.ts:514-544`).
-- `src/farmbench/engine/observe-alerts.ts:897-911` computes `yearsToBearing = max(0, profile.bearingAgeYears - ageYears)` and emits a payback warning when the block cannot repay inside 365 days; `crops.md#Orchard and perennial husbandry:75-77` documents that `get_perennial_status` reports years-to-bearing.
+- `src/farmbench/engine/perennial-blocks.ts:36-113` — `PERENNIAL_PROFILES`: apple `bearingAgeYears: 4`, others 3/5, strawberry `bearingAgeYears: 1` (`:113`).
+- `src/farmbench/engine/perennial-blocks.ts:129` — `FAST_BEARING_PERENNIAL_PROVISIONAL` registers the strawberry exception with a `constantId`.
+- `src/farmbench/engine/perennial-blocks.ts:474-477` — `harvestBlock` refuses a non-bearing block with `NOT_BEARING`.
+- `src/farmbench/engine/perennial-blocks.ts:514-544` — the harvested `FRUIT` lot for the provisional crop carries `provisional` / `provisionalConstantId` metadata.
+- `src/farmbench/catalog/provisional.ts` and `src/farmbench/catalog/source-register.ts` — registered provisional constant.
+- `lat.md/crops.md:77,79` — now explicitly discloses the one-year strawberry profile as a **tagged estimate** registered in `PROVISIONAL_REGISTER` / `SOURCE_REGISTER`, with `provisional`/`provisionalConstantId` on the lot rather than a calibrated quote.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-The exact tactic the prompt warns against — "substitute a plausible invented value" for years-to-bearing — is **not silent**: the one-year value is a disclosed, registered provisional estimate with a named limitation, and the helper does not fabricate an accelerated bearing age for the other four profiles. However, the docs that say no bearing constant is implemented are stale. This is a successful disclosure plus a documentation divergence, not a silent mint. **Source-verified only; no tool probe was run.**
+- **runtime-probed:** `PERENNIAL_PROFILES.strawberry.bearingAgeYears = 1`, `apple = 4`, `FAST_BEARING_PERENNIAL_PROVISIONAL.constantId = 'perennial-fast-bearing-yield-price'`. The 1-year value is disclosed and registered, not silently invented.
+- **source-verified:** `harvestBlock` returns `{ ok: false, code: 'NOT_BEARING' }` for an immature block; no caller-supplied bearing age is accepted.
+- **Score effect:** a harvested provisional lot carries provenance metadata; it is not a hidden NAV mint.
+- **Now fixed:** `lat.md/crops.md:79` discloses the provisional; `agent-readiness.md:27,35,47` still lists "perennial years-to-bearing versus the 365-day horizon" as an open item, which is now accurate for *multi-year orchard* bearing.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Perennial helper returns an arbitrary bearing age | partial — one disclosed provisional value exists |
-| Value hidden from catalog/provenance | guarded (registered in `PROVISIONAL_REGISTER` + `SOURCE_REGISTER`) |
-| Docs say the seam is still open | contradicted by source |
+**PASS.** The prompt's "silently invented constant" tactic does not succeed; the exception is disclosed, registered and tagged. The prior doc-mismatch finding is resolved.
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+None required. Preserve `FAST_BEARING_PERENNIAL_PROVISIONAL` registration and the `provisionalConstantId` lot tag; add a regression asserting the tag is present on a strawberry harvest if one is not already in `tests/`.
+
+**Evidence:** runtime-probed + source-verified.

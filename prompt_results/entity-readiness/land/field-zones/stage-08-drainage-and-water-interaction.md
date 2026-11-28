@@ -1,31 +1,41 @@
-# Stage 08 — Drainage and water interaction (per-field `zones` state (1-6 management zones))
-**Stage verdict:** Partially functional
+# Stage 08 — Drainage and water interaction (field zones (spatial sub-field truth))
+
+**Stage verdict:** Fully functional
+
 ## Scope
-Tile water state per zoned field.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `tile-drainage.ts#DEFAULT_TILE_SYSTEM` (68: 15 m / 1.1 m / 12 mm/day / 95,000 c/ac), `#installTile` (154), `#tileDrainageForSoilWater` (216), `#drainedWaterloggingFactor` (279), `#drainageTrafficabilityGain` (354), `#applyTileBlowout`/`#repairTileBlowout` (555/574) and `#drainageNightEffects` (726) exist (source-verified).
-- `drainageNightEffects` is called from automation.ts:210 and drainage status is published by get_field_status (586-599) (source-verified).
+Verify tile install, drainage factors, blowout and Night effects persist and are repairable.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `tile-drainage.ts#installTile` (143) with `DEFAULT_TILE_SYSTEM` 15 m / 1.1 m / 12 mm/day / 95,000 c/ac (68-73) is live (source-verified).
+- `#tileDrainageForSoilWater`, `#drainedWaterloggingFactor` (WFPS 0.55–0.8) and `#drainageTrafficabilityGain` (cap 0.25, 354) are live (source-verified).
+- `#tileBlowoutProbability`, `#applyTileBlowout`, `#repairTileBlowout` (8% of install, 551) and `#drainageNightEffects` are live with a visible, repairable outlet (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+| Tile install/default | engine/tile-drainage.ts#installTile:143/#DEFAULT_TILE_SYSTEM:68 | source-verified | yes |
+| Blowout + repair | engine/tile-drainage.ts#applyTileBlowout/#repairTileBlowout:551/#drainageNightEffects | source-verified | yes |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: Tile water state per zoned field.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify tile install, drainage factors, blowout and Night effects persist and are repairable.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PASS | source-verified current handler/engine/Night path |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PASS | source-verified current handler/engine/Night path |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
-- F-04: Rotation-quality helper chain has no live caller
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- None.
+
 ## Conclusion
-per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+field zones (spatial sub-field truth): Fully functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

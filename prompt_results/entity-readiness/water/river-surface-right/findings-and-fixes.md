@@ -1,43 +1,37 @@
-# Findings and fixes — `river_surface_right`
+# Findings and fixes — river surface right (current source)
 
-Severity-ranked, **source-verified** against current `src/farmbench`. Source-only audit: no `bun test`, full check chain, dispatcher probe or live provider. Frame: seed 7, `standard`, default irrigated farm with no right, 365-day horizon; no runtime success claimed.
+**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
 
-## RW-01 — Setback efficacy gate has no distance producer on the irrigation path [Medium]
+## RS-01 — Burst pipe is not an upfront feasibility rejection [Medium]
 
-- **Evidence**: `engine/water-rights.ts#fieldWaterSetbackCheck:1035–1071` applies a 0.7 efficacy factor for `distanceToWellM < 30 && mm > 15`, `distanceToWaterM < 10 && mm > 20`, and `distanceToHouseM < 15 && mm > 25`. It is consumed at settlement (`applyIrrigateCompletion:1186–1199`) and at order time (`tools/registry/field-work-irrigation-gates.ts:85`), but all three inputs are optional `field.distanceTo*M` values with no writer in the water tool path.
-- **Impact**: for a surface right — where ditch/runoff routing is the defining environmental risk — the published setback penalty is inert by default and not observable through `get_water_status`.
-- **Exact fix**: derive the distances from parcel/catalog geometry when a field is created and expose them in `get_water_status`, or accept them as state-validated arguments on `irrigate_field` with the thresholds published.
-- **Positive regression**: irrigating 25 mm within 10 m of water posts effective water at 0.7 with a `runoff_routing` warning.
-- **Negative regression**: a field beyond all thresholds gets full efficacy and no setback warning.
+- **Evidence**: `engine/water-rights.ts#checkIrrigationFeasibility:360-490` returns six codes excluding `PIPE_BURST_ACTIVE`; the burst gate `#pipeBurstIrrigationGate:795-806` is applied only in `applyIrrigateCompletion:1094-1109`, posting a durable notice with `enablingTool: 'repair_burst_pipe'`.
+- **Impact**: a work order can be scheduled while the supply line is burst; failure appears at Night rather than at feasibility, with a wasted order and delayed recovery.
+- **Exact fix**: add `pipeBurstIrrigationGate(field, clock)` to `checkIrrigationFeasibility`, returning `PIPE_BURST_ACTIVE` with `burstUntilDay` and the enabling tool.
+- **Positive regression**: scheduling on a burst line is rejected synchronously with no work order or state change.
+- **Negative regression**: after repair, the order passes and settles once at the surface tariff.
 
-## RW-02 — Surface-right NAV residual ignores purchase price [Medium]
+## RS-02 — `get_water_status` omits winterisation and burst state [Medium]
 
-- **Evidence**: `engine/scoring.ts#waterRightCapitalCents:242–245` values every right at `acres × 1,000¢`. A surface right purchase debits `land` by `80×2,500 + 420×100 + acres×1,000 = 242,000¢` for 40 acres (`tools/registry/water.ts:251–255, 344–352`), while NAV adds only 40,000¢.
-- **Impact**: buying the high-capacity surface right destroys roughly 202,000¢ of NAV immediately, which is material to an agent choosing between river and well.
-- **Exact fix**: store the purchase price on `WaterAllocationState` and amortise it over `years`/`expiresYearIndex` in `computeNav`, or align the flat residual with the catalog rate basis.
-- **Positive regression**: NAV before/after purchase changes only by the documented transaction/amortisation amount.
-- **Negative regression**: an expired right contributes zero NAV and is not double-counted.
+- **Evidence**: `tools/registry/water.ts#get_water_status:109-201` exposes rights/remaining litres, drought severity, per-source availability/capacity/cost and window advice, but no `winterisationStatus` (day 280) or burst fields. Those are in `fieldWaterBudgetView` (`water-rights.ts:1417-1477`, `observability.ts:566`) and `observe-alerts.ts:947-948`.
+- **Impact**: the surface right's own deadline/hazard state requires a second tool, a real agent-friction gap for a drought-sensitive source.
+- **Exact fix**: append `winterisationStatus(...)` and `pipeBurstIrrigationGate`-derived fields to each `fields[]` row of `get_water_status`.
+- **Positive regression**: a field past day 280 with no winterisation shows `overdue: true`, `dueDay: 280` and the repair/winterise tool.
+- **Negative regression**: a compliant field shows clean status with no false alert.
 
-## RW-03 — Status cost readout omits the right purchase cost [Low]
+## RS-03 — Tariff locked at right purchase [Low]
 
-- **Evidence**: `tools/registry/water.ts#get_water_status:161` publishes `costCentsPerMl = waterSourceCostCents(source, 1)`, which is only `energy_kwh_per_ml × energy_cost_cents_per_kwh` (`catalog/water.ts:82–92`) = 9.9¢ for the river. The one-time `buy_water_right` price (`water.ts:251–255`) is not amortised into this figure.
-- **Impact**: an agent comparing river vs well may under-estimate the surface right's total cost.
-- **Exact fix**: add `purchaseCentsPerMlAmortised` to the source row in `get_water_status`, derived from the published price formula and `years`.
-- **Positive regression**: the readout shows both energy and amortised purchase cost, and `selectWaterSource` still picks the deliverable cheapest source.
-- **Negative regression**: a drought-unavailable surface source shows zero availability and is not recommended.
+- **Evidence**: `buy_water_right` stamps `energyCostCentsPerKwh: source.energy_cost_cents_per_kwh` (`tools/registry/water.ts:334-337`); settlement reads the right's tariff with source-type fallbacks (`water-rights.ts:1230-1236`).
+- **Impact**: a catalog tariff change after purchase does not affect the existing right. Deterministic and non-exploitable, but the live price authority is the purchase-time value.
+- **Exact fix**: document the tariff as a locked contract term or re-read the catalog at settlement with provenance.
+- **Positive regression**: a surface right pays `appliedMl × 0.9 kWh/ML × 11¢` at completion.
+- **Negative regression**: a denied irrigation posts no energy cash.
 
-## RW-04 — `fieldWaterBudgetView` is not advisory-only [Low]
+## Now-fixed / resolved
 
-- **Evidence**: live caller at `tools/registry/observability.ts:560`; prompt note says no production caller.
-- **Impact**: doc drift only; the reader is real and discloses rights/remaining/window advice.
-- **Exact fix**: documentation-only correction in the prompt/`lat.md`.
-- **Positive regression**: field observability reports rights and winterisation from state.
-- **Negative regression**: a field with no right reports zeros.
+- `fieldWaterBudgetView` has a live caller (`tools/registry/observability.ts:566`) — prompt premise false.
+- `frostGuardActiveOn` has live callers (`engine/water-operations.ts:339`, `tools/registry/water-operations.ts:215`) — prompt premise false.
+- `applyWinteriseCompletion` has live callers; frost protection (18,000¢), burst repair (65,000¢, 21 days) and drainage are wired and dated.
 
-## Verified-correct boundaries (not findings)
+## Non-findings / verified-correct boundaries
 
-- `river_surface_right` catalog values, duplicate-id guard and reliability clamp (water.json, catalog/water.ts).
-- Surface cutoff 0.475 and `buy_water_right`'s `SOURCE_UNAVAILABLE_DROUGHT` rejection; deterministic `selectWaterSource` ordering; 11¢/kWh tariff carried to settlement.
-- All seven feasibility codes and their non-destructive early returns.
-- Frost/winterisation/burst/setback/drainage helpers have live callers; burst repair posts 65,000¢ once.
-- No fixed-seed 365-day run, drought probe or second-season replay was executed; economic outcomes are **not verifiable**.
+`WR-<fieldId>` id, 80 ML annual cap, 0.475 surface drought cutoff, cost/reliability/id selection ordering, setback efficacy and stage weights are source-verified. `yield.ts#waterStressFactor` remains advisory with no production caller; `soil.ts#waterStress` is live.

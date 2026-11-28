@@ -1,19 +1,33 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: Real effect versus recorded-only
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Maturity gate | `machinery.ts:2624-2638` returns `CROP_NOT_MATURE` with `advance_one_day` when `stage !== 'mature'` | source-verified |
+| Real effect | `WO-CONTRACTOR-HARVEST` `machinery.ts:2742-2763` → `applyCropWorkOrderCompletion:2764-2771` with state-derived header and combine settings (`:2654-2741`) | source-verified |
+| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
+| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+
+## Gate assessment
+
+Gate failure(s): CH-01 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Synthetic `WO-CONTRACTOR-HARVEST` reaches `applyCropWorkOrderCompletion` | `machinery.ts:2697-2726` | source-verified | Present |
-| Only when `cropStand.stage === 'mature'` | `machinery.ts:2579-2593` (`CROP_NOT_MATURE`); `coop-system.ts:1059-1077` (Night defer) | source-verified | Present |
-| Crew-days bound to a real harvest operation | `machinery.ts:2273,2474` (`max(1,ceil(acres/10))`), `2686-2696` (`kind:'harvest_crop'`, `contractorCombine:true`) | source-verified | Present |
-| Non-mature stand refused rather than silently settled | `machinery.ts:2580-2592` | source-verified | Present |
 
-## Trace
-Immediate path: after the capacity check (`2475-2497`) and cash check (`2511-2520`), the handler guards maturity (`2579-2593`), resolves a header (`2605-2656`), builds `effectData` with `contractorCombine:true` and calls `applyCropWorkOrderCompletion` (`2719-2726`), which dispatches `harvest_crop` to `applyHarvestCompletion` (`crop-completion.ts:2728-2739`). `effectNote='harvested'` (`2728`). Booked path: `settleDueContractorBookings` defers while immature (`coop-system.ts:1060-1106`) and settles through `contractorBookingFieldEffect` → the same completion (`750-769`). Both paths charge `ratePerAcre × acres` once (`2510`, `1164-1168`).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Maturity gate | `machinery.ts:2624-2638` | source-verified |
+| Real effect | `WO-CONTRACTOR-HARVEST` | source-verified |
+| Cost | `machinery.ts:2418,2555` | source-verified |
+| Ledger | `machinery.ts:2987-2999` | source-verified |
 
-Gap: if `context.catalog?.crops` is undefined the harvest branch is skipped entirely (`machinery.ts:2605-2606`) while a ledger charge still posts (`2942-2954`) and `effectNote` remains `'recorded'` — a paid no-harvest in a catalogless invocation (CH-02).
+## Findings raised by this stage
 
-## Verdict
-**Partially functional** — the real harvest loop is source-verified; a catalogless path can charge without applying the crop.
+CH-01

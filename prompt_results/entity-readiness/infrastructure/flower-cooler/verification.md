@@ -1,20 +1,32 @@
-# Verification — flower cooler audit
+# Verification — flower cooler
 
-## Scope
+**Method / labels.** Direct reads of current `src/farmbench/` and designated `lat.md/` on 2026-11-28. Prior packs are **historical/committed-artifact**. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing is **runtime-probed**. All findings are **source-verified**. Direct `grep` for `flower_cooler` across `src/farmbench` returns no matches.
 
-Single asset `flower_cooler`. Source-first audit; no source, test, config, catalog or `lat.md/` file modified. Only this output folder written.
+| Step | Current symbol | Evidence |
+|---|---|---|
+| Registry/tools | `TOOL_REGISTRY`, `infrastructureToolEntries`, `storageToolEntries` (`hold_flowers`) | source-verified |
+| Schema/availability | fallback schemas; `availableToolsForState` (no cooler predicate) | source-verified |
+| Handler | `holdFlowers` (storage.ts 1034-1131): lot metadata write, no capacity/ledger | source-verified |
+| Engine | `advanceFlowerQuality` (flower-quality.ts 134-151) reads lot setpoints; no cooler asset | source-verified |
+| Night | no nightly bunch-decay caller tied to a cooler asset | source-verified (absence) |
+| Observation | `projectInfrastructureView` (no cooler view); sale tools via `settledLotPriceCents` | source-verified |
+| Ledger/NAV | `postLedgerEntry`, `scoring.ts#collectRawSums`, `infrastructureAssetNavValueCents` (no cooler bucket) | source-verified |
+| Invariants | `assertInfrastructureState` (no cooler kind), `assertStateInvariants` | source-verified |
 
-## What was read (direct reads)
+| Stage | Verdict | Finding(s) |
+|---|---|---|
+| 01 Identity | Fail | F-C1 |
+| 02 Construction | Fail | F-C4 |
+| 03 Bunch capacity | Fail | F-C2 |
+| 04 Holding setpoints | Partial (lot-level only) | F-C5 |
+| 05 Nightly decay | Partial (lot-level only) | F-C5 |
+| 06 Decay-to-price | Functional for lots, no cooler gate | F-C3 |
+| 07 Inspection/failure/weather | Fail | F-C5, F-C1 |
+| 08 Enabling tool | Fail | F-C3 |
+| 09 Operating cost | Fail | F-C4 |
+| 10 Observation/recovery | Fail | F-C2, F-C3 |
+| 11 Resale/NAV | Fail | F-C4 |
+| 12 Failure modes | Fail | F-C2, F-C5 |
+| 13 Profit/invariants | Not verifiable | F-C4, F-C6 |
 
-- Design docs: `lat.md/flowers.md`, `lat.md/crop-operations.md`, `lat.md/state-seams.md`, `lat.md/state-model.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/navigation.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, plus root `README.md`/`CHANGELOG.md`.
-- Source: `engine/infrastructure-assets.ts`, `engine/infrastructure-service.ts`, `engine/scenario.ts`, `engine/state/storage-state.ts`, `tools/registry/infrastructure.ts`, `tools/registry/storage.ts`, `tools/registry/storage-logistics`, `engine/storage-logistics.ts`, `engine/drying.ts`, `engine/crop-quality.ts`, `engine/flower-quality.ts`, `engine/flower-contract.ts`, `engine/grade-discounts.ts`, `engine/market-sale-paths.ts`, `engine/agronomy.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/machinery.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `tools/registry.ts`, `tools/registry-work-orders.ts`, `catalog/data/products/*`.
-
-## Verified vs not
-
-- **Source-verified:** absence of cooler kind/structure/capacity field; per-lot holding setpoints from catalog; live nightly flower decay; grade-to-price at every sale outlet; absence of enabling-tool gate, cooler cash/NAV/resale and cooler failure/weather path.
-- **Runtime-probed:** none. No dispatcher probe, `bun test`, check chain or fixed-seed season was run; no success claim made.
-- Stale/absent symbols recorded: `flower_cooler` (no kind), `bunchCapacity` (no field), cooler nightly caller (absent), enabling-tool gate (absent).
-
-## Confidence
-
-Absence findings are high-confidence: closed union types and caller searches cover the named symbols. Adjacent lot-decay/price claims are source-verified with exact citations. Economic viability is Not verifiable.
+**Positive checks (source-verified):** caller `holdingTempC`/`holdingRhPct`/`grade`/`priceCents` are ignored by `holdFlowers` and echoed in `ignoredArgs`; `hold_flowers` rejects non-floral lots (`NON_ORNAMENTAL_LOT`) and non-positive quantities. **Limitation:** source proves absence of the asset; it cannot prove a dispatcher path or profitability. No runtime claim is made.

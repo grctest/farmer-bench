@@ -1,22 +1,25 @@
 # 3. Phase windows — boundaries and budget enforcement
 
-**Verdict: PARTIAL**
+**Verdict: PASS (source-verified).**
+
+## Contract / docs
+
+`lat.md/simulation.md#Phase clock` — morning 5 rounds, afternoon 4, evening 4, night zero; `MAX_REFLECTION_ROUNDS = 3`, `MAX_ROUNDS_PER_DAY = 16`.
 
 ## Evidence
 
-- `src/farmbench/engine/clock.ts:20-49` — `PHASE_WINDOWS` with morning 5, afternoon 4, evening 4, night 0 rounds.
-- `src/farmbench/runner/dispatcher.ts:922-937` — round budget enforced per phase; `dispatcher.ts:1064-1084` — night mutation gate.
-- `src/farmbench/engine/clock.ts:133-141` — `phaseWindow` exposes the window as metadata.
+- **source-verified** — `src/farmbench/engine/clock.ts#PHASE_WINDOWS` and `#Phase` thread through the dispatcher, observation builder and provider loop; `src/farmbench/engine/clock.ts#MAX_REFLECTION_ROUNDS`.
+- **source-verified** — `src/farmbench/runner/dispatcher.ts#invokeToolCore` enforces phase gates (night mutations → `PHASE_NOT_ALLOWED`) and, once `roundsUsed` reaches the phase limit, allows only `end_phase`/`end_day` (`ROUND_BUDGET_EXHAUSTED` otherwise).
+- **runtime-probed** — a seed-1 `end_phase` trace advanced morning→afternoon→evening→night→morning at ticks 1,2,3,4 with `OK` codes, then the next `end_phase` on day 2 returned `PHASE_NOT_ALLOWED` because the day had already crossed.
 
 ## What works
 
-- Round budgets and phase gating are enforced at the dispatcher; `MAX_REFLECTION_ROUNDS = 3` gives 16 rounds/day (`clock.ts:51-58`).
+Windows and per-phase round budgets are enforced at the dispatcher boundary and observable through tool codes.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- The hour windows are descriptive metadata; ticks advance by one per `advancePhase`, not by wall-clock hours (FC-02 covers the mirrored count).
+No phase-window defect for this lens.
 
 ## Fix
 
-- Document that hour windows are round-budget labels, not tick arithmetic.
-
+None for this stage.

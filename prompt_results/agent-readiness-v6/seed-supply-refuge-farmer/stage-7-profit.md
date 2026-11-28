@@ -1,39 +1,39 @@
-# Stage 7: Profit — seed-supply-refuge-farmer
+# Stage 7: Profit — seed-supply and refuge farmer
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run).
 
 ## Scope
 
-Comparing early, late, short, cancelled and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
+Compare early, late, short, cancelled and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Cash effects | Prepaid totals, deposits, refunds and planting seed expense post once via `postLedgerEntry` | source-verified |
-| Inventory value | Delivered lots are persisted and consumed once on bound work orders | source-verified |
-| Planting reach | Shortage refusal names `order_input`; no proposed-order charge without execution | source-verified |
-| Sale gates | Harvested lots go through persisted quality/identity gates | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
-| Persona counterfactual | No seed-security lens published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
+| Exposed | Prepaid/inventory values published | source-verified |
+| Reachable | Ordering/planting paths live | source-verified |
+| Executed | Posting and one-time seed consumption wired | source-verified |
+| Effective | Planting completion and sale gates consume persisted inventory | source-verified |
+| Observable | Stock/order state disclosed | source-verified |
+| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
+| Repeatable | No seed-security lens | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-An early compliant order avoids planting shortages and produces a positive NAV delta over a late/short order.
+An early compliant-order arm shows a positive planting/NAV delta over a late-or-short control on a profitable seed.
 
 ## Negative / guard path
 
-A short order is refused at planting without a seed charge. No arm was measured; generic reference profitability does not prove this persona's margin.
+**M-64-1/M-64-3** remove shock exposure and the refuge gate from standard play; **L-64-4** leaves economics unmeasured. Reference baseline is **committed-artifact** only.
 
 ## Exact source citations
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
+- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState
+- docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.

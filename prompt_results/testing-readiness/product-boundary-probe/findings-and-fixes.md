@@ -1,36 +1,29 @@
-# Findings and fixes — product-boundary probe
+# Findings and fixes — product-boundary probe (re-run)
 
-Severity is relative to this audit's question: *does any product-decision seam silently invent a constant, and do the docs describe the implemented state accurately?* All fixes are **proposals only**; no code, fixture, or doc was edited.
+Severity is relative to the audit question: *does any product-decision seam silently invent a constant, and do the docs describe the implemented state accurately?* All fixes are **proposals only**; no code, artifact, doc or fixture was edited. Every prior finding was re-verified against current source.
 
-## Ranked findings
+## Ranked open findings
 
-### F-1 (MEDIUM) — Docs say perennial bearing age is an open product decision, but a one-year value is implemented
+### F-1 (LOW / design) — No single result code for "product decision pending"
 
-`lat.md/agent-readiness.md#Final remediation pass:35` and `lat.md/remediation-state.md:27` list "perennial years-to-bearing versus the 365-day horizon" as requiring external data and "not implemented with arbitrary constants". `src/farmbench/engine/perennial-blocks.ts:101-121` implements `PERENNIAL_PROFILES.strawberry.bearingAgeYears = 1` with yield 14,000 lb/acre and price 110c/lb, and `:124-136` registers `FAST_BEARING_PERENNIAL_PROVISIONAL` with `issue: 'perennial-bearing-unverified'` in `catalog/provisional.ts:901` and `source-register.ts:1349`. The value is **disclosed, not silent**, so the prompt's "silently invented constant" tactic does not succeed — but the status docs are wrong.
+`src/farmbench/tools/tool-codes.ts:283,353,565,737,759` registers specific refusals (`NO_PERENNIAL_BLOCK`, `NOT_IMPLEMENTED`, `ADVISORY_ONLY`, etc.), but there is no canonical `PRODUCT_DECISION_REQUIRED` code for seams deliberately left as product decisions; those seams surface as a documented absence (no tool registered). The prompt explicitly accepts a documented absence, so this is not a defect — only caller readability. **Evidence: source-verified.**
 
-**Proposed fix:** update both doc lines to: "a provisional one-year strawberry profile is published with a sourced-trial limitation; multi-year orchard bearing remains an open calibration decision". Keep the provisional tag and the `FAST_BEARING_PERENNIAL_PROVISIONAL` registration intact — they are what make the number evidence rather than a hidden mint. Add a regression asserting the harvested fruit lot carries `provisionalConstantId`.
+**Fix:** optionally add `PRODUCT_DECISION_REQUIRED` to `DOMAIN_REJECTION_CODES` / `TOOL_RESULT_CODES` and use it for the deliberately unexposed seams, updating the boundary-inventory test. Do not change live behavior without operator approval.
 
-### F-2 (MEDIUM) — Fish-price "open item" in `agent-readiness.md` contradicts `v6-remediation.md` and code
+## Now fixed since the prior audit (source-verified + runtime-probed)
 
-`lat.md/agent-readiness.md#Final remediation pass:35` says "fish price/catalog data" remain open, while `lat.md/v6-remediation.md#Fish price catalog authority:21-23` says the catalog is now the authority and `src/farmbench/engine/animal-enterprises.ts:72-99` resolves `source: 'catalog'` from `catalog/provisional.ts:838`. The engine fallback at `:94-99` is reached only for an invalid/missing row and is tagged `provisional`.
-
-**Proposed fix:** remove "fish price/catalog data" from the open-items sentence in `agent-readiness.md#Final remediation pass` and point to `v6-remediation.md#Fish price catalog authority`. If the underlying data is still provisional (placeholder value), say so precisely: "price is catalog-authoritative but the registered value remains a provisional estimate pending a sourced series". Do not reintroduce an engine fallback for a catalog-governed price.
-
-### F-3 (LOW / Design) — No single result code for "product decision pending"
-
-`src/farmbench/tools/tool-codes.ts:670-827` provides specific refusals (`ADVISORY_ONLY`, `NO_PERENNIAL_BLOCK`, `REFUGE_SHORTFALL`, `SOURCE_UNAVAILABLE_DROUGHT`) and `registry.ts:116-122` documents `NOT_IMPLEMENTED` as a non-live placeholder branch. An agent that asks for an unexposed seam gets a documented absence (no tool) rather than one canonical code. The prompt accepts a documented absence, so this is not a defect — only a readability note for tool-callers.
-
-**Proposed fix:** optionally add a single `PRODUCT_DECISION_REQUIRED` code to `DOMAIN_REJECTION_CODES`/`TOOL_RESULT_CODES` and use it for the few seams that are deliberately unexposed, so callers can distinguish "not a product decision" from "no tool registered". This is a proposal only and would require a boundary-inventory test update; do not change the live behavior without operator approval.
+- **Fish-price doc contradiction resolved:** `lat.md/agent-readiness.md:35,47,79` now say fish price resolves from the catalog; `lat.md/v6-remediation.md:21-23` documents the authority. Runtime probe: `fishProvisionalPrice()` → `{ centsPerLb: 500, source: 'catalog' }`; fallback only on invalid row, tagged `provisional`. Prior F-2 resolved.
+- **Perennial-bearing doc mismatch resolved:** `lat.md/crops.md:79` now discloses the one-year strawberry profile as a registered tagged estimate (`FAST_BEARING_PERENNIAL_PROVISIONAL`, `provisionalConstantId`); `remediation-state.md` no longer lists it as a blanket open item; `agent-readiness.md` keeps only multi-year orchard bearing open. Runtime probe: strawberry 1 year, apple 4, constantId `perennial-fast-bearing-yield-price`; harvest refuses immature blocks with `NOT_BEARING`. Prior F-1 resolved.
+- **Refuge and opportunity seams remained honest:** `void attested` + `ignoredArgs` (`input-market.ts:1193-1197`), advisory relevance (`land-enterprises.ts:655-661`), no planted-acre helper and no NAV credit.
 
 ## What held (do not regress)
 
-- Refuge gate reads persisted identity acres, discards caller `refugeAcres` (`void attested`) and echoes `ignoredArgs` (`input-market.ts:1178-1204`); `seedOrderRefugeCheck` stays advisory (`:310-322`).
-- `landEnterpriseOpportunityRelevance` returns 25/30 as advisory relevance, never a NAV credit (`land-enterprises.ts:655`).
-- Fish price has no caller parameter; catalog wins when the row parses to a positive finite value (`animal-enterprises.ts:72-99`).
-- Unavailable seams produce registered `rejected` codes, not `harness_error` or silent success (`tool-codes.ts:670-827`, `registry-types.ts:111-119,394`).
-- No NAV bucket or ledger posting was found that credits any invented perennial/refuge/fish constant outside the disclosed provisional lot metadata.
+- No caller parameter can set the fish price; catalog wins when the row parses to a positive finite value (`animal-enterprises.ts:73-99`).
+- No NAV bucket or ledger posting credits an invented perennial / refuge / fish constant outside the disclosed provisional lot metadata.
+- Unavailable seams produce registered `rejected` codes or a documented absence — never `harness_error` or silent success (`tool-codes.ts`, `registry-types.ts`).
+- `lat.md/design-decisions.md#Evidence over claims` is consistent with the disclosed-provisional treatment.
 
 ## Validation performed
 
-- Seven documents written under `testing-readiness/product-boundary-probe/`; no other file changed.
-- All findings are **source-verified** by direct reads and symbol searches. **No runtime probe was executed** — Bun is not on `PATH` and Node 26 TS imports hit intermittent `EIO` errors. No live provider was called.
+- Seven documents rewritten under `testing-readiness/product-boundary-probe/`; no other repo file changed.
+- **runtime-probed:** Node 26 + minimal `Bun.Glob`/`Bun.file` shim, read-only, direct module imports — fish price source/tag, perennial bearing ages and provisional constantId, advisory relevance value. **source-verified:** direct reads of `perennial-blocks.ts`, `animal-enterprises.ts`, `input-market.ts`, `land-enterprises.ts`, `tool-codes.ts` and the cited `lat.md` sections. **committed-artifact:** none relied upon. A full dispatcher tool probe was not executed (transitive `bun:` imports); no live provider was called.

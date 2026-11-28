@@ -1,23 +1,9 @@
 # Stage 7 — Consistency probe
 
-**Design claim.** Snapshot, dispatcher and scoring outcomes must agree; the freeze must be identical across all three.
+Do snapshot, dispatcher and scoring outcomes agree?
 
-**Source-verified consistency matrix.**
-| Surface | Authority | Bankrupt behavior |
-|---|---|---|
-| Scoring | `scoring.ts#bankruptcyReason:1422`, `#scoreFarmRun:968` | outcome forced to `bankrupt`, forced basis (`:974-977,995-996`) |
-| Dispatcher | `dispatcher.ts:1143-1153` + `invoke-guards.ts#isTerminatedCallBlocked:27` | `BANKRUPT` envelope with `{reason}` for all non-`reflect`/`get_` calls |
-| Snapshot/NAV | `facade.ts#navSnapshot:372-383`, `#snapshot:385-393` | `navBasis: 'forced'`, `forcedLiquidationNav` |
-| Observation | `observe.ts:2467` | `terminalNavCents(state, 'bankrupt')` |
-| Persisted score | `run-store.ts#scoreRunAtStop:429` | calls `scoreFarmRun`, inherits override |
-| Phase clock | `facade.ts#endPhase:311`, `phase-advance.ts:300` | no tick mutation after bankruptcy |
+**What works (`source-verified`).** All three consult the same authority: `bankruptcyReason` (`scoring.ts:1422`) → `scoreFarmRun` outcome/basis (`:974-996`), `facade.ts#snapshot` navBasis (`:375-379`), `buildObservation` nav basis (`observe.ts:2567-2569`), and the dispatcher `BANKRUPT` guard via `isBankrupt`. No path keeps settling after termination on the normal flow. `lat.md/scoring.md#NAV and outcomes` and `lat.md/finance.md#Obligations, tax, and bankruptcy` describe the single-basis rule.
 
-All consult the same `bankruptcyReason`/`isBankrupt` predicate; no separate basis table or outcome flag was found that could disagree.
+**What is broken/missing.** The consistency is not surfaced to the agent (F1) and persisted snapshots lack an explicit marker (F3). No `runtime-probed` three-way comparison was run (`bun` unavailable; Node 26 only).
 
-**What works.** Source-level consistency is strong; the suspected "one path keeps settling" seam is not present. `tests/unit/scoring/nav-basis.test.ts:45-111` source-specifies override, snapshot, observation, cross-state assessment and manifest ranking consistency.
-
-**What is broken/missing.** The three surfaces expose the freeze in different shapes (forced basis number, rejection envelope code, no field at all in observation), so *agent-observable* consistency is weaker than internal consistency: the agent sees a NAV drop and, only if it tries a mutation, a `BANKRUPT` code. No runtime probe was run, so this is a static comparison, not an observed cross-surface diff.
-
-**Fix.** Add a single `terminal` view (`{bankrupt, reason, basis:'forced', blockedCalls:true}`) shared by `Observation`, `get_credit_status` and `get_lender_status`, sourced from `bankruptcyReason` and `isTerminatedCallBlocked`.
-
-**Evidence class:** source-verified. No runtime probe run.
+**Fix.** F1/F3 in `findings-and-fixes.md`; re-run the fixed-seed three-way probe with `bun` available.

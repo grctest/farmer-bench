@@ -1,37 +1,30 @@
-# Stage 2: Window planning
+# Stage 2 — Window planning (planting-window farmer)
 
-Compare planting slopes, calibrated soil-temperature gates, frost-tender overrides, final dates and remaining GDD; verify March run-day to Jan insurance-date conversion.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-Engine-only composition: `timing-curves.ts` curves, `water-rights.ts#frostPlantingGate`, `phenology.ts`; no separate public planning tool is advertised.
+Per-crop planting slopes, calibrated soil-temperature gates, frost-tender overrides, final-planting dates and remaining GDD are all source-present with production callers. The partial result is driven by the caller-supplied override that erases the final-date consequence (V28-01).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | timing-curves.ts#calibratedPlantingYieldFactor et al. | source-verified | Pass — helpers exist |
-| Reachable | engine helpers via plant_field / stands | source-verified | Pass |
-| Executed | crop-completion.ts:760; crop-zones.ts:349 | source-verified | Pass — live callers |
-| Effective | timing-curves.ts:404/424/969/982 | source-verified | Pass — yield and coverage factors |
-| Observable | registry-work-order-planting.ts:255-267 warnings | source-verified | Pass |
-| Settled/durable | crop-completion.ts:756 Jan conversion | source-verified | Pass |
-| Repeatable | pure curves timing-curves.ts:224-238 | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| Calibrated planting yield slope | `timing-curves.ts#calibratedPlantingYieldFactor` | source-verified |
+| Soil-temperature gate | `timing-curves.ts#calibratedPlantingSoilTempGate` | source-verified |
+| Final-planting coverage | `timing-curves.ts#finalPlantingCoverage:969-979` / `#FINAL_PLANTING_VOID_FACTOR:982` | source-verified |
+| Frost gate / tender crops | `water-rights.ts#frostPlantingGate` / `#FROST_TENDER_CROPS` | source-verified |
+| Warning suppression | `registry-work-order-planting.ts#collectPlantingWarnings:255-267` | source-verified |
+| Jan-vs-March day conversion | `janDayOfYearFromRunDay` used at `registry-work-order-planting.ts:258`, `crop-completion.ts:756` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** No standalone tool; planning is a composition of the stage-1 reads and engine curves.
-- **Registration and availability predicate:** Reachable through `plant_field` and crop stands; no active-domain prerequisite beyond field ownership.
-- **Handler / dispatcher validation & normalization:** No handler; `collectPlantingWarnings` builds `past_final_planting:...:uninsured`, stone-load and no-contract notices (registry-work-order-planting.ts:255-275).
-- **Engine mutation:** No state mutation at planning time; curves are pure functions of crop, day and temperature.
-- **Scheduler / Night caller:** No Night caller; factors consumed at crop completion.
-- **Persisted state and invariants:** Final dates come from `finalPlantingDayForCrop`/`FINAL_PLANTING_DAYS`; `janDayOfYearFromRunDay` converts the March-based run day (crop-completion.ts:756).
-- **Observation / alert / recovery:** Warnings are non-destructive response data with enabling tools.
-- **Ledger / NAV settlement:** Yield/coverage factors are priced only at completion.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** window planning is advisory through `get_crop_guide`/`get_weather_forecast`/`get_field_microclimate`; the priced commitment is `plant_field` (stage 3).
+- **Registration & availability:** planning reads are `phase:'*'`; `plant_field` is field-work/M/A/E via `field-work.ts#fieldWorkToolEntries`.
+- **Handler:** `collectPlantingWarnings` computes `plantingJanDay = janDayOfYearFromRunDay(state.clock.day)` (`:258`) and pushes `past_final_planting:...:uninsured` only when `finalPlantingOverride !== true` (`:259-267`).
+- **Engine mutation:** none at planning time; curves are pure functions consumed at planting completion.
+- **Scheduler/Night caller:** curves consumed by `applyCropWorkOrderCompletion` (`crop-completion.ts:758-775`).
+- **Persisted state/invariants:** `effectData.finalPlantingOverride` persisted at `registry-work-order-planting.ts:1068`; validated boolean in `invariants-foundation.ts:828-829`.
+- **Observation/alert:** past-final warning is suppressed by the override (V28-01).
+- **Ledger/NAV settlement:** late fitness factor 0.7 applied at settlement only when coverage is `void_uninsured` (`crop-completion.ts:768-775`).
+- **Exact source symbols:** `timing-curves.ts#calibratedPlantingYieldFactor/#calibratedPlantingSoilTempGate/#finalPlantingCoverage`, `water-rights.ts#frostPlantingGate`, `registry-work-order-planting.ts#collectPlantingWarnings`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V28-01 (High) — a caller override converts a hard final-planting consequence into `covered`. Warnings, hard gates and override consequences are otherwise distinct and dates are converted correctly.

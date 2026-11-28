@@ -1,20 +1,26 @@
-# Verification — fertilizer-p2o5 / fertilizer-k2o input audit
+# Verification — phosphate & potash fertilizer
 
-## Scope
+**Method / labels.** Direct reads of current `src/farmbench/` and designated `lat.md/` on 2026-11-28. Prior packs **historical/committed-artifact**. No dispatcher probe, `bun test`, check chain or live provider (no authorization): nothing **runtime-probed**. All findings **source-verified**.
 
-Single input `fertilizer-p2o5 / fertilizer-k2o`. Audit performed source-first; no source, test, config, catalog or `lat.md/` file was modified. Only this output folder was written.
+| Step | Current symbol | Evidence |
+|---|---|---|
+| Catalog | `fertilizer.json#fertilizer-p2o5`/`#fertilizer-k2o`, `products.ts`, `schemas.ts#CROP_IDS` | source-verified |
+| Tool/handler | `order_input` (`inputs.ts`), `createFertilizerWorkOrder` (`registry-work-orders.ts` 900-1100) | source-verified |
+| Purchase | `input-market.ts#placeInputOrder`/delivery, `postLedgerEntry` | source-verified |
+| Application | `fertilizer.ts#isFertilizerProductId`/`#fertilizerNutrientApplication`, `soil.ts#applyNutrients`/`#applyNutrientFlux` | source-verified |
+| Runoff | `soil.ts#PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`/`#POTASSIUM_RUNOFF_THRESHOLD_KGHA`/`#phosphorusPotassiumRunoffKgHa`; caller `agronomy-field-weather.ts` 302 | source-verified |
+| Enterprise/observation | `yield.ts`, `scouting.ts`, `buildObservation`, runoff observability tools | source-verified |
+| Ledger/NAV/invariants | `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` | source-verified |
 
-## What was read (direct reads)
+| Stage | Verdict | Findings |
+|---|---|---|
+| 01 Identity/catalog | Functional | — |
+| 02 Purchase/inventory | Functional | F-I4 |
+| 03 Application mechanics | Functional | F-I1, F-I2 |
+| 04 Best/worst use | Functional with caller-label gap | F-I1, F-I2 |
+| 05 Enterprise effect | Functional (runoff live) | — |
+| 06 Observation/alerts | Functional | F-I4 |
+| 07 Failure/recovery | Partial | F-I1, F-I2 |
+| 08 Profit/repeatability | Not verifiable | F-I5 |
 
-- Design docs: `lat.md/crops.md` (Nutrients and fertilizer; Soil amendments), `lat.md/catalog-domains.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, plus root `README.md`/`CHANGELOG.md`.
-- Catalog/source: `catalog/data/products/fertilizer.json`, `catalog/data/products/soil_amendment.json`, `catalog/products.ts`, `catalog/schemas.ts`, `engine/fertilizer.ts`, `engine/soil.ts`, `engine/nutrient-timing.ts`, `engine/soil-amendments.ts`, `engine/input-market.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `tools/registry/inputs.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-lime.ts`, `tools/registry/markets.ts`, `tools/registry/observability.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.json`, `engine/agronomy.ts`, `engine/nutrient-demand.ts`, `engine/observe-views.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`.
-
-## Verified vs not
-
-- **Source-verified:** catalog identity/pricing, integer-quantity purchase, one-time cash/inventory settlement, nutrient/pH mutation, enterprise-effect consumers, tool rejection codes.
-- **Runtime-probed:** none. No dispatcher probe, `bun test`, check chain or fixed-seed season was executed; no runtime success is claimed.
-- Stale/absent symbols recorded: caller-declared expiry (no persisted lot expiry), no upper rate bound, unresolved `lime` ton unit, five (not one) soil amendments, over-advertised fallback schemas.
-
-## Confidence
-
-Structural/arithmetic claims are high-confidence source reads with exact citations. Guard-rail reachability (F-I1/F-I2) is source-derived from caller arguments. Economic viability is Not verifiable.
+**Guard checks:** catalog product required; rate finite/positive or prescribed; wrong crop/unit rejected; caller price ignored; runoff thresholds live with a nightly caller. **Limitation:** source proves defects, not dispatcher success or profitability; no runtime claim.

@@ -1,30 +1,28 @@
 # Stage 01 — Identity and state
 
-**Gate bottom line:** PASS.
+**Gate bottom line:** PASS
 
-Read the whole loop as: carryover decays at Night, is observable, and penalizes follow-on yield — but is not a hard plant-back refusal.
+carryover decays nightly from state, changes settled yield, and is advertised but not yet a hard planting refusal.
 
 ## Trace
 
-- **Exposed** — `get_field_status` (`tools/registry/observability.ts:435`) publishes `weedRisk` from `weedRiskView:365-430`; `scout_field` (`field-work.ts:356`) publishes observations.
-- **Reachable** — Reads are phase `*`; no hidden enabling tool is needed to see persisted seedbank/carryover/resistance.
-- **Executed** — `field-state.ts:110,114` declares optional `weedSeedbank`/`herbicideCarryover`; defaults are `DEFAULT_WEED_SEEDBANK`/`DEFAULT_HERBICIDE_CARRYOVER` at `agronomy.ts:979-994`.
-- **Effective** — State values are clamped 0..1 by their engine helpers (`soil.ts:1146-1150,1224`); `invariants.ts:489-490` validates both.
-- **Observable** — `weedRiskView` returns seedbank, stage, carryover, resistance, projection and alerts with `advisory:true` (`observability.ts:416-429`).
-- **Settled** — Readers mutate nothing; the live tick writer is `agronomy.ts:979`.
-- **Repeatable** — State persists on `field`; no dispatcher season was run.
+- **Exposed** — `scout_field` (`tools/registry/field-work.ts:395`) and `get_field_status` (`tools/registry/observability.ts:438`) are single registrations publishing weed state.
+- **Reachable** — State is field-derived; `weedRiskView` reads `field.weedSeedbank`, `field.herbicideCarryover` and the work-order-derived resistance factor (`observability.ts:379-435`).
+- **Executed** — All numbers are state-derived; no caller-supplied seedbank/carryover/resistance is accepted as authoritative.
+- **Effective** — Values are bounded to 0..1 by the engine helpers (`soil.ts:1146,1224`, `application-constraints.ts:1547`).
+- **Observable** — `weedRiskView` publishes stage, resistance, a three-season projection and alerts with `enablingTool` (`observability.ts:402-435`).
+- **Settled** — Readers post no cash; the priced control path runs through work orders.
+- **Repeatable** — State persists on `FieldState` and is validated by `invariants.ts:500-502`; no dispatcher season was run.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Bounded state and defaults | `soil.ts:1146-1150,1224; field-state.ts:110,114` | source-verified | PASS |
-| State-derived readouts | `observability.ts#weedRiskView:365-430` | source-verified | PASS |
-| Invariant coverage | `invariants.ts:489-490` | source-verified | PASS |
+| State shape is engine-derived and bounded | `field-state.ts:114; soil.ts:1146,1224; application-constraints.ts:1547` | source-verified | PASS |
+| Scouting publishes state-derived numbers | `observability.ts#weedRiskView:379-435` | source-verified | PASS |
 
 ## Findings raised in this stage
 
-- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
-- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-D-05 (Verdict-level)** — economic viability not verifiable. See [findings-and-fixes.md](findings-and-fixes.md).
 
 No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

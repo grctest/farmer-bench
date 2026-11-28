@@ -1,16 +1,20 @@
-# Stage 5: Settlement
+# Stage 5: Settlement — The solar-wind-electricity farmer
 
-Status: **Cash/other_income posted once per site-year.**
+**Stage verdict: works.** Revenue is posted once per site-year to cash/other_income; repeat calls and caller price aliases cannot mint a second payment.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Chains and sale paths` and `#Final energy settlement guards` say a graded/contracted lot must settle through one authoritative quote.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** first `settle_energy_contracts` -> OK, `revenueCents:136112`, cash +136,112, other_income +136,112.
+- **runtime-probed:** immediate second call -> `ALREADY_SETTLED`, cash delta 0. A call carrying `priceCents:999999999` and `revenueCents:999999999` is likewise `ALREADY_SETTLED`; on a fresh run the tool has no caller-price argument at all, so the engine quote is authoritative.
+- **source-verified:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` posts `cash debit / other_income credit` once per year keyed by `lastSettledYearIndex` (`:762-773,824-836`).
 
-## What the source shows
-- `src/farmbench/engine/diversified-enterprises.ts:754-896` settles each site once per year (`:762-773`), derives kWh from solar/wind (`:788-801`), applies condition derate (`:796`), pays `max(floor, metered)` (`:809-818`).
-- Ledger posts cash debit / other_income credit (`:824-836`), updates cash (`:845-848`), meters export (`:881-883`). Live caller `src/farmbench/tools/registry/diversification.ts:224` (order 132). Verdict: **works**, real cash.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens53b.ts`
+- Seed: `1`
+- Observed ledger delta: cash +136,112 once; repeat/forged calls 0
+- Source symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`, `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

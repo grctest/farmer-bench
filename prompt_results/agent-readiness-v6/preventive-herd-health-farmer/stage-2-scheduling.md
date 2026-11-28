@@ -1,19 +1,17 @@
-# Stage 2 — Scheduling (preventive herd-health farmer)
+# Stage 2 — Scheduling — preventive herd-health farmer
 
-**Stage verdict: Fully functional (technical).** Programmes schedule bounded task lists with interval/due arithmetic, reschedule identity and year-boundary handling; scheduling itself is free. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `schedule_health_programme kind=...` | kind, interval, herd | `herdHealthToolEntries` order 94.1 | `scheduleHealthProgramme` `src/farmbench/engine/herd-health-programme.ts:97`; `MAX_HEALTH_TASKS_PER_HERD` 12 (:63) | `dueHealthTasks` :423 evaluates dues | `herdHealthAlerts` :443 | source-verified |
+| `schedule_health_programme kind=...` | kind, interval, herd | herdHealthToolEntries | `scheduleHealthProgramme` persists task ids and intervals with record caps | due dates cross year boundaries | free scheduling; reschedule identity | source-verified |
 
 ## Complete trace
 
-`HEALTH_TASKS` (`herd-health-programme.ts:22-56`) publishes `minSkill` 0.4–0.6, `costCents` and `intervalDays` per kind. `scheduleHealthProgramme` validates the kind, caps the task list at 12 per herd and reuses an existing task on reschedule rather than appending a duplicate, preserving identity. `taskIsDue` (:397) is the single due authority for both the tool gate and `dueHealthTasks`, so a repeated same-day diagnostic is refused. Year boundaries are handled through `absoluteDay(yearIndex, day)`.
-
-## Findings raised in this stage
-
-- None.
+Task ids, intervals, reschedule identity, due-date arithmetic and record caps are enforced; `taskIsDue` gates diagnostics with a specific `TASK_NOT_DUE` result, so early runs are rejected rather than silently accepted. No finding.

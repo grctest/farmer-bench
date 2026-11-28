@@ -1,18 +1,7 @@
-# Stage 11 — Death, disposal and disease failure (broiler)
+# Stage 11 — Death, disposal and disease failure
 
-Intent: 0.0007/day mortality removes birds; HPAI/depopulation removes batch; invariants prevent double sale.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Routine mortality 0.0007/day settles integer head loss through `settleMortality` and death movements; `assertStateInvariants` prevents a dead bird being sold or counted twice with specific codes. Predation is live (`predation.ts:364,628`) with disposal-method multipliers feeding disease exposure (`:111-113` of `lat.md/livestock-systems.md`). Disease quarantines through `advanceHerdDisease:151`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Mortality | source-verified | `calibrated-livestock.ts broiler.dailyMortalityRate=0.0007`; removal in `advanceHerdForTick:663`. |
-| Depopulation | source-verified | `orderStandstill:201` → `depopulateFollowup:501-593` (herd splice, ledger once); 6.2-mile zone from `calibrated-livestock.ts:407`. |
-| Invariants | source-verified | `state/invariants.ts#assertStateInvariants:104`; sale gate blocks zoned/withdrawn herds. |
-| Reroute bypass | source-verified (negative) | no live-sale outlet bypass found — both sale handlers call `livestockSaleGate`. |
-
-## Verdict
-Mechanics live; natural HPAI absent (operator-ordered only); no dispatcher probe.
-
-## Fix / regression
-Document operator-only HPAI or add a seeded draw. +: depopulated batch cannot sell; −: second sale blocked with specific code.
+HPAI depopulation is operator-ordered only (B-F2): `orderStandstill`/`depopulateFollowup` remove the batch, apply the 6.2-mile zone and pay once; a control-zone bird cannot be rerouted to a live-sale outlet because the sale gate checks `insideControlZone` and quarantine. No runtime probe confirmed the unassisted/assisted outcome path.

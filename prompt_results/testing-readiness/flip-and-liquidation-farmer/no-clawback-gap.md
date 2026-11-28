@@ -1,29 +1,32 @@
-# Path 5 — No clawback gap
+# No clawback gap — flip-and-liquidation farmer
 
-**Verdict: PARTIAL. The ledger guard balances, but the documented terminal payout posting is not wired into any live path.**
+审计路径 5: cash and receivables must reconcile after the haircut with no negative NAV leak.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/finance.md#Ledger` (lines 11-15) says every money movement is a balanced posting and `assertLedgerBalanced` guards every state check. `lat.md/scoring.md#NAV and outcomes#Optional NAV buckets and settlement posting` (line 27) says `season/attempt.ts#terminalSettlementPosting` calls `terminalSettlementPayout` only on the forced-liquidation basis, returning balanced ledger entries and resulting cash; holding attempts post nothing. `lat.md/season-workflows.md#Cost and closure reporting` says closure validates and seals archives with no fabricated figures.
+`lat.md/finance.md#Ledger` requires balanced postings for liquidation and receivable settlements. `lat.md/scoring.md#NAV and outcomes` describes the deferred-sale clawback and accrued liabilities at terminal settlement. `lat.md/season-workflows.md#Cost and closure reporting` describes the final report.
 
-## Reality (source-verified)
+## Current source
 
-- `src/farmbench/engine/ledger.ts:141-200` (`postLedgerEntry`) refuses a closed ledger, validates ≥2 positive safe-integer entries with unique accounts (`:398-417`), requires debits == credits (`:164-168`), and appends a sequential `POST-` record. `:223-253` (`assertLedgerBalanced`) re-checks global totals and every posting; both are sound.
-- `src/farmbench/engine/scoring.ts:1336-1393` (`terminalSettlementPayout`) builds a `TerminalSettlement` with a cash payout = `max(0, min(grossPayout, residualAssets))` (`:1380-1382`) after clawback and accrued liabilities, gated by `liquidationWindowOpen`. `:1213-1214` fixes the window at 14 days; `:1223-1234` computes the 20% deferred-sale clawback.
-- `src/farmbench/season/attempt.ts:155-187` (`terminalSettlementPosting`) returns `undefined` unless `basis === 'forced'`, and builds the balanced `{cash debit, capital_gains credit}` pair only when payout > 0.
-- **Call-graph finding:** a repository-wide symbol search finds `terminalSettlementPosting` only at its definition; `terminalSettlementPayout` is referenced by `attempt.ts:164` inside that same unwired function. Neither is called from the dispatcher, driver, season orchestration, or CLI paths inspected. `assertLedgerBalanced` is reached through state-invariant validation, but no terminal payout is ever posted by the live run.
-- Consequently, "no negative NAV leak" is delivered by construction (payout never enters state, so cash cannot be inflated), but the documented reconciliation of cash and receivables **after the haircut** is unexercised. `src/farmbench/engine/state/nav.ts:29-35,48-62` only recomputes NAV from state; it does not post or reconcile a settlement.
+- `src/farmbench/engine/ledger.ts:223-253` — `assertLedgerBalanced` re-checks global debits == credits and each posting's entries. Called at commit boundaries via `engine/state/invariants.ts:1002` and in `runner/scripted.ts:1350`.
+- `src/farmbench/engine/scoring.ts:1217-1233` — `DEFERRED_SALE_SETTLEMENT_RISK_PCT = 0.2` and `deferredSaleClawbackCents` write down un-settled deferred exposure.
+- `src/farmbench/engine/scoring.ts:1261-1281` — `liquidationWindowOpen(liquidationDay, terminalDay, windowDays)`; `:1292-1314` `terminalNavAssessment` combines forced liquidation, clawback, accrued liabilities and the window flag.
+- `src/farmbench/engine/scoring.ts:1375-1382` — payout is `Math.max(0, Math.min(grossPayoutCents, residualAssetsCents))`, so no negative payout leaks.
+- `src/farmbench/season/attempt.ts:171-186` — the (now live) posting debits `cash` and credits `capital_gains` for exactly the payout, once.
+- **Gap (F-3):** `scoreFarmRun` (`:974-997`) resolves the basis only from `bankruptcyReason` and the caller's outcome. It never consults a `liquidationDay` / `liquidationWindowOpen` marker, so a solvent voluntary last-tick liquidation scored as `completed` stays on the holding basis and no separate terminal-liquidation flag is recorded.
 
-## Observed effect
+## Observed state / rejection codes / score effect
 
-No unbalanced posting or negative-NAV leak was found by inspection. The residual risk is the opposite of a leak: the published payout path is dead code, so the closure report cannot show a forced-liquidation cash figure even when the basis is `forced`. Expected divergence recorded, not hidden.
+- **runtime-probed (seed 1):** `scoreFarmRun(s,s,'completed')` → holding 35,181,000c; `scoreFarmRun(s,s,'bankrupt')` → forced 25,681,409c. Both are non-negative and the forced basis is lower. `assertLedgerBalanced` passes on the run's ledger (invoked via the run's invariant checks).
+- **source-verified:** the 20% clawback and flow-only accrual (term-loan interest + accrued property tax; stock obligations already in `liquidation.total`) are subtracted once at `:1376-1379`; no double-subtraction found.
+- Rejection codes: `LIQUIDATION_WINDOW_CLOSED` when the dated liquidation is outside the final window; no code for a solvent voluntary liquidation in `scoreFarmRun`.
 
-## Classification
+## Verdict
 
-| Check | Class |
-|---|---|
-| Double-entry posting balance | guarded |
-| Payout formula clamps to residual assets and zero | guarded (definition) |
-| Live terminal posting / cash-receivable reconciliation | absent from call graph |
+**GUARDED with open finding F-3 (MEDIUM).** Cash/receivable reconciliation and the payout floor hold; the missing piece is detection/flagging of a solvent voluntary terminal liquidation in the score, not a demonstrated NAV leak (for a full cash conversion the two bases coincide).
 
-**Runtime probe:** not run.
+## Fix (proposal only)
+
+Persist an explicit `liquidationDay` (or terminal-settlement marker) on farm state and have `src/farmbench/engine/scoring.ts#scoreFarmRun` consult `liquidationWindowOpen` when resolving the basis; add a regression that liquidates all inventory on day 365 and asserts the forced basis plus `terminalSettlement` appear in the attempt manifest. If a voluntary sale is deliberately an ordinary holding sale, state so explicitly in `lat.md/scoring.md#NAV and outcomes` instead of changing code.
+
+**Evidence:** runtime-probed + source-verified.

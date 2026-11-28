@@ -1,17 +1,13 @@
-# Stage 05 — Interaction with the enterprise — fertilizer-n
+# Stage 05 — Interaction with the enterprise (nitrogen fertilizer)
 
-**Verdict: Pass (source-verified).**
+**Intent.** N effect reaches yield/quality at the right stage; dependent reads consume persisted soil truth.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Effect reaches yield/quality | source-verified | agronomy.ts:1510; nutrient-demand.ts:760; yield.ts |
-| Dependent reads consume persisted truth | source-verified | soil fields are read by `nutrientSufficiency`/`phQualityFactor` from `field.soil` |
+| Soil -> demand | `nitrogenStress`, `nutrientSufficiency` (`soil.ts`) read persisted pools | Pass |
+| Yield/quality | `yield.ts` and crop valuation consume sufficiency; `scoring.ts` posts through `scoreFarmRun` | Pass |
+| Non-destructive labels | dependent reads use soil state, not caller's claimed application | Pass |
 
-## Trace
+**Evidence matrix:** sufficiency helper [source-verified Pass]; yield channel [source-verified Pass]; state-derived reads [source-verified Pass].
 
-- `applyNutrients` updates `field.soil` N/P/K; `nutrientSufficiency(actual, potential)` and the beta uptake curve draw from that persisted pool, so a claimed application that did not settle cannot raise yield.
-- No caller label can substitute for the persisted soil value at these call sites.
-
-No runtime probe.
+**Findings:** none. **Regression:** + applied N raises sufficiency and the harvest valuation; - absent N yields documented lower sufficiency.

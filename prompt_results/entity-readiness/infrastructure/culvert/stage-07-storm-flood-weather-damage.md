@@ -1,23 +1,27 @@
 # Stage 07 — Storm, flood and weather damage
 
-**Verdict: Not functional for this asset kind (CUL-01/CUL-02).**
+Verify the published damage caps, the live event caller and the flood-protection tool's id surface. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Caps 40% storm, 15% flood | `infrastructure-assets.ts:101,104,751-866,1142-1290` | Present; assets damaged only if `input.assetIds` supplied (`811-818`) | S |
-| Live storm caller | `engine/events.ts:609-623` | Passes no `assetIds`/`fieldId` → every asset returned unchanged at `infrastructure-assets.ts:811-818` | S |
-| Flood damage | `events.ts:624-644` + flood incident opened at `552-570` | `applyFloodAssetExposure` damages exposed assets incl. culverts | S |
-| Flood protection | `tools/registry/infrastructure.ts:745-756` | `knownIds` only structures/machines → culvert id rejected `UNKNOWN_ASSET` before `protectAssetsFromFlood` (`802`) | S |
-| `STRUCTURE_DAMAGE_EVENT_IDS` | `infrastructure-assets.ts:92-98` | No live caller; live private set `events.ts:74-77` differs | S |
+| Caps | `MAX_STORM_STRUCTURE_DAMAGE_PCT=40` (:101), `MAX_FLOOD_EXPOSURE_DAMAGE_PCT=15` (:104) | source-verified | published |
+| Event ids | `STRUCTURE_DAMAGE_EVENT_IDS:92` exported but no caller; live private `STORM_DAMAGE_EVENT_IDS` at events.ts:75 | source-verified | divergent |
+| Weather handler | `applyStructureWeatherDamage:751-866` touches assets only with `assetIds` or `fieldId` (:811-818) | source-verified | conditional |
+| Live caller | events.ts:623 passes `eventId, severity, clock, seed` only — no ids | source-verified | gap |
+| Flood tool | tools/registry/infrastructure.ts:745-748 `knownIds` = structures + machines only | source-verified | gap |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / handler**: `protect_flood_assets` (`infrastructure.ts:727-813`); storm has no tool caller.
-- **Engine mutation**: storm path skips assets; flood path live; service derates reapplied on both.
-- **Night caller**: `events.ts#createEventSystem`.
-- **Observation / alert**: `STRUCTURE_STORM_DAMAGE` (`infrastructure-assets.ts:847-860`) never names the culvert on the live path; `FLOOD_ASSET_DAMAGE` does.
-- **Fix CUL-01**: pass `assetIds` from `events.ts:611-616` for exposed infrastructure assets and use the published event-id set.
-- **Fix CUL-02**: add infrastructure asset ids to `knownIds` at `infrastructure.ts:745-748`.
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: `protect_flood_assets` and event system
+- **Reachable**: storm path reachable for structures; asset path requires absent ids
+- **Executed**: structures and machines damaged; infrastructure assets returned unchanged
+- **Effective**: asset condition, storm stamp and NAV do not change on a live event
+- **Observable**: no storm stamp for this asset
+- **Settled / durable**: no asset write-down
+- **Repeatable**: not applicable until caller fixed
+
+## Verdict
+
+Partially functional — damage mechanic exists but has no live asset caller; flood tool rejects asset ids. Finding: CUL-01 (High, open), CUL-02 (Medium, open).

@@ -1,9 +1,27 @@
-# Stage 4 — Provisional register check
+# Stage 04: Provisional register check — full enumeration and reachability
 
-Trace asserting provisional coverage; are provisional constants fully enumerated?
+Audit lens: unsourced or untagged constants cannot reach a published run. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** `src/farmbench/catalog/provisional.ts#assertProvisionalCoverage:974-985` throws `provisional register is missing low-confidence constants: …` when a low-confidence source id has no inventory row. `#assertProvisionalRegister:948-959` rejects duplicate ids and invalid estimates; `#untaggedProvisional:964-971` reports gaps against a required set. `scripts/calibration-report.ts:1069-1071` calls `assertProvisionalCoverage(PROVISIONAL_REGISTER, SOURCE_REGISTER.filter(r => r.confidence === 'low').map(r => r.constantId))` inside `buildCalibrationRelease`, so this check has a live production caller. Runtime probe: the call completed with no throw; coverage is 100% against 89 required ids. `lat.md/catalog-domains.md:19` documents this fail-closed behavior.
+## What works
 
-**What is broken [S].** `scripts/calibration-report.ts` is reachable only through `package.json:37 "calibration:report": "bun run scripts/calibration-report.ts"`; it is absent from `package.json:13 check` and from `scripts/release.ts#RELEASE_COMMANDS:30-55`. Its "release" result is therefore a report an operator must run manually, not a gate in the season publication path. `collectAutomatedValidityEvidence` (`src/farmbench/validity/evidence.ts:114-142`) expects V8 calibration evidence to be supplied externally, so V8 is missing in both `--self-check` and `--collect` probes.
+`assertProvisionalCoverage` (`provisional.ts:974-985`) throws on any low-confidence constant id with no inventory row; `scripts/calibration-report.ts#buildCalibrationRelease:1069-1074` supplies `SOURCE_REGISTER.filter(confidence==='low').map(constantId)` ([S]). Probe: correct id list → no throw; wrong id field → throws with missing ids ([R], `probe.json`).
 
-**Fix.** Run `calibration:report --evidence-out` as part of `check` and as a `RELEASE_COMMANDS` step, feeding the V8 metrics into `validity:gates --collect`.
+## What is broken or missing for an AI agent
+
+The coverage call lives only in `scripts/calibration-report.ts`, which is **not** in the aggregate `check` script or `scripts/release.ts#RELEASE_COMMANDS` ([S]: `package.json` scripts, `release.ts:94-119`). Neither `--self-check` nor `--collect` supplies V8 calibration evidence by default ([R]: `collect.json` missing V8).
+
+## How to fix it
+
+Run `calibration:report --evidence-out` inside `check` and `RELEASE_COMMANDS`, and feed its V8 metrics into `validity:gates --collect --calibration-evidence` ([S]).
+
+## Evidence
+
+Probe: coverage assertion succeeds with correct ids ([R]); gate artifacts lack V8 ([R], `collect.json`/`selfcheck.json`).
+
+## Design references
+
+- `lat.md/catalog-domains.md#Registers and realism data` (15-19) — source + provisional registers and coverage.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scripts-and-tooling.md#Catalog and methodology` (23-29), `#Calibration and release` (31-37).
+- `lat.md/catalog-domains.md` (7) — bundle hash binds catalog tables.
+- `README.md`.

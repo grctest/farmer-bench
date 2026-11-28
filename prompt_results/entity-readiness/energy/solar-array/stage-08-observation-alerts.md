@@ -1,29 +1,48 @@
-# Stage 8 — Observation and alerts (solar)
+# Stage 8 — Observation and alerts
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify get_enterprise_status/get_power_status/buildObservation publish the seam.
 
-Observation discloses condition, floor, export and enabling tools.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status`, `get_power_status`, `get_field_status` |
+| Registration + availability predicate | diversification.ts:488; operations.ts:996; observability.ts:441 |
+| Handler | tools/registry/diversification.ts:488-563; observe.ts#buildObservation; observe-views.ts:1889 |
+| Engine mutation | Read-only observation |
+| Scheduler / Night caller | Status includes energySiteStatus with conditionFactor/contractedFloorShare/gridExportShare/settlementDueDay/enablingTool |
+| Persisted state + invariants | No mutation |
+| Observation / alert | alerts name settle_energy_contracts / sell_power_export |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | diversification.ts:527-562; observe-views.ts:1889; observe-alerts.ts:739 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Status tools | source-verified | tools/registry/diversification.ts#get_enterprise_status:488-614 (energyWeather solarMjToday/windMs, decommission total, enabling tool) and operations.ts#get_power_status:996 | read-only tools | state-derived |
-| Observation clock | source-verified | observe-views.ts:1845 solarMjToday | buildObservation | published |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Condition/capacity/floor/export disclosed | diversification.ts:540-563 | source-verified | PASS |
+| 2 | solarMjToday published from weather | diversification.ts:527-539 | source-verified | PASS |
+| 3 | Enabling tools named | diversification.ts:538,562 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-SO-03 symbol path drift.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 8 verdict: observation is complete enough for the agent.

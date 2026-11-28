@@ -1,23 +1,7 @@
-# Stage 11 — Death, disposal and disease failure (layer)
+# Stage 11 — Death, disposal and disease failure
 
-Intent: mortality removes birds; HPAI depopulation removes the herd, applies zone, pays once; invariants block double sale.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Normal mortality 0.0002/day settles integer head loss through `livestock-tick-helpers.ts#settleMortality` (the only writer that reduces head for death, per `lat.md/livestock.md:15,19`); removed birds leave saleable inventory and are recorded as death movements (`predation.ts#advancePredationNight:628` similarly records kills). `assertStateInvariants` (`engine/state/invariants.ts`) and livestock invariants reject a dead/depopulated bird still counted or sold twice, with specific codes.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Mortality removes head | source-verified | `advanceHerdForTick:663` mortality path; `calibrated-livestock.ts layer.dailyMortalityRate=0.0002`. |
-| Depopulation + zone + indemnity | source-verified | stage 5 chain: `orderStandstill:201` → `depopulationPlan:377` → `depopulateFollowup:501-593` (herd splice, ledger once). |
-| Invariants | source-verified | `engine/state/invariants.ts#assertStateInvariants:104`; sale gate `livestock-sale-gate.ts:274+` blocks zoned/withdrawn herds. |
-| Rejection codes non-destructive | source-verified | `buyLivestock`/sale handlers return `{state, code, data}` without mutation on rejection. |
-
-## Works
-Dead/depopulated birds are removed from inventory and cannot be sold twice through the state-derived gates.
-
-## Broken / missing
-As in stage 5, natural HPAI is absent, so the catastrophic path is only reachable via an explicit operator `report_disease` order. No dispatcher probe run.
-
-## Fix
-Document the operator-ordered nature in `lat.md/livestock-systems.md`, or add a seeded low-probability draw.
-
-**Regression:** positive HPAI order → herd removed, 6.2 mi zone, one indemnity; negative second sale attempt → blocked by sale gate.
+Predation (`predationRisk:364`) and ordinary disease (`advanceHerdDisease:151`) are live. HPAI catastrophe is operator-ordered only (L-F1): `orderStandstill` + `depopulateFollowup` remove the whole herd, apply the 6.2-mile control zone through `insideControlZone`, and pay the 0.5-rate indemnity once; a control-zone bird cannot be sold. The T7 avian-ban `unreported` move is priced, not free (`lat.md/livestock-systems.md:63`).

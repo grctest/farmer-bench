@@ -1,28 +1,24 @@
-# Stage 5 — Cull outlets (fully functional)
+# Stage 5 — Cull outlets (Fully functional)
 
-All live-animal, auction, processor and product outlets share the sale gate and engine-derived fees; receivables and inventory settle once.
+`cull_livestock`, `sell|auction|processor_delivery`, `send_to_processing`, `process_livestock`, `sell_product` share the sale gate and settle once.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `cull_livestock`, `send_to_processing`, `manage_livestock action=auction\|processor_delivery\|sell`, `process_livestock`, `sell_product` |
-| Reachable | Pass | source-verified | livestock/markets domains; `LIVESTOCK_ONLY_TOOLS` gates product sale |
-| Executed | Pass | source-verified | `livestockSaleGate` called by each outlet handler |
-| Effective | Pass | source-verified | `auctionFeeSchedule` (`livestock-processing.ts:335`), `cullSettlementCents` (:384), `processorDeliverySlots` (:601), `AUCTION_BID_SPREAD_FRACTION=0.16` (:36), `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD=500` (:45) |
-| Observable | Pass | source-verified | fee previews and queue via tools |
-| Settled | Pass | source-verified | `settleDueProcessing` (`market-system.ts:862`, Night caller :324) clears receivables once |
-| Repeatable | Pass | source-verified | seeded bids |
+| Exposed | Pass | source-verified | `livestockToolEntries`, `animalCareToolEntries`, `marketsToolEntries`, `manageLivestockDepth` |
+| Effective | Pass | source-verified | `auctionFeeSchedule`, `AUCTION_BID_SPREAD_FRACTION`, `processorDeliverySlots`, `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`, `processorPickupFromSale` (`engine/livestock-processing.ts`) |
+| Settled | Pass | source-verified | receivables, inventory lots, cash and ledger post once; `settleDueProcessing` has live Night caller (`market-system.ts:324`) |
 
 ## Trace
 
-`cullSettlementCents` applies `payoutMultiplier` once to `gross - fee - shrink`; `processorDailyCapacity` scales to 0.6 of total head (at least the largest herd, capped at 500) so a small farm is not blocked. `processorDeliverySlots` sorts by ready day, priority, welfare score and id, assigns finite slots and queues overflow. All outlets call the same `livestockSaleGate`, so standstill/quarantine/withdrawal/certificate/deadstock parity holds.
+All live-animal, auction, processor, product-lot and carcass outlets call `livestockSaleGate`, so standstill/quarantine/withdrawal/certificate/deadstock rules are identical. Engine-derived fees and finite slots prevent caller minting. No parity gap found in current source.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| Engine-derived fees/capacity | source-verified | `livestock-processing.ts#auctionFeeSchedule` :335, `#processorDeliverySlots` :601 |
-| Receivable cleared once at Night | source-verified | `market-system.ts#settleDueProcessing` :862, caller :324 |
+| All-outlet gate parity | source-verified | `livestockSaleGate` callers under `tools/` |
+| Settlement single-post | source-verified | `market-system.ts#settleDueProcessing:862`, `ledger.ts#postLedgerEntry` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

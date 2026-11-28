@@ -1,19 +1,7 @@
 # Stage 1 — Orientation
 
-Check: Does `buildObservation` expose test weight, protein band and the quality-price schedule before sale?
+Design intent: `lat.md/crops.md#Crop quality and rotation memory` and `lat.md/enterprise-economics.md` require test weight, protein band and the quality-price schedule before sale.
 
-## What works
+Current source: `buildSalesObservationSlices` (`observe-views.ts:602-682`) publishes `grade` (`:656`), `gradeDiscountRate` (`:658`), `proteinPct` (`:661`), `testWeightLbPerBu` (`:662`), `buyerStandingMultiplier` (`:659`), `netQuoteCentsPerUnit` (`:625-630`) and authoritative `spotQuoteCentsPerUnit` (`:672-673`). `get_quality_schedule` (`quotes.ts:354-381`) publishes the grade table, test-weight bands and malting premium; `get_spot_quote` (`quotes.ts:109`) is authoritative.
 
-Grain sale rows publish `grade`, `proteinPct`, `testWeightLbPerBu`, `gradeDiscountRate`, `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit` and `enablingTool: 'sell_spot'` from `readGrainLotQuality` and `canonicalGradeDiscountRate` (`src/farmbench/engine/observe-views.ts:620-680`; `src/farmbench/engine/harvest.ts:657-683`). [[lat.md/crops#Crop quality and rotation memory]]
-
-## What is broken or missing for an AI agent
-
-There is no published quality-price schedule tool: the agent must read `GRADE_DISCOUNTS` from code, and `get_market_offers` (`tools/registry/observe.ts:1550-1581`) still shows an unhaircut market price. Sales slices are capped at 4 rows / 900 chars (`observe-views.ts:320-328,361-371`) and may prune the quality fields.
-
-## How to fix
-
-Add `get_grade_schedule` over `GRADE_DISCOUNTS`, stop pruning quality fields, and derive `get_market_offers` quotes from `spotQuoteForLot`.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** Both bands and the schedule are observable. Residual: `get_market_offers` (`observe.ts:1549-1568`) still reports a raw `spotPriceCents`, and the 900-char slice budget (`observe-views.ts:329`) can drop the `saleableLots` slice; use the dedicated quote tools instead. [source-verified]

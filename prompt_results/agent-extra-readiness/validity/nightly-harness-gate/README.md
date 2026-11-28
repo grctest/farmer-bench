@@ -1,39 +1,39 @@
-# Nightly-harness-gate farmer — readiness audit index
+# Nightly harness gate farmer — readiness audit (re-run against current source)
 
-Scope: **the seeded nightly validity artifact is reviewed and can block a release on regression.** Persona: an agent running `scripts/validity-gates.ts --nightly --master-seed 1`, a fixed `--seed 1` season, then checking whether the artifact is consulted by `runReleaseWorkflow`. Verdict: **BROKEN / ADVISORY — the harness executes and blocks on regression, but its report never reaches a release decision and its content-hashed artifact builder is dead code.**
+**Verdict:** **PARTIAL / FAIL at release seam — harness and hashed artifact are live, but release never consumes them.** 4 open findings (2 High, 2 Medium); 3 stale claims resolved, 2 still open.
 
-Evidence legend: **[S]** source-verified; **[R]** runtime-probed (`/tmp/opencode/fb023/{nightly.json,selfcheck.json,collect.json,probe.out}`). No source edited.
+**Lens:** the seeded nightly validity artifact is actually reviewed and can block a release on regression
 
-## Probe results (runtime-probed)
+This folder fully replaces an earlier stale audit. Every claimed gap was re-verified against the current `src/`, `scripts/` and `lat.md/` trees on the audit date; findings that were fixed since the earlier run are recorded as resolved, not repeated as open defects. Evidence labels: **[S] source-verified** (direct read plus caller chain), **[R] runtime-probed** (fixed-seed dispatcher/script/helper probe), **[A] committed/generated artifact**. Probe outputs live in `/tmp/opencode/fb023/` (`selfcheck.json`, `selfcheck-nobase.json`, `collect.json`, `nightly.json`, `probe.json`).
 
-| Probe | Command | Observed |
-|---|---|---|
-| Nightly gate | `bun run validity:gates -- --nightly --master-seed 1 --pretty` | exit **0**; `kind:'nightly_gate'`, `blocked:false`, `examples:20000`, `driverSampleCount:2`, `exampleFailures:0`, `driverSamples:20`, `metamorphicFailures:0`, `exploitViolations:0` |
-| Seed-set hash in output | same JSON | **absent** (`seedSetHash` key not printed) though `BlockingReport.seedSetHash` exists in the harness result |
-| Self-check release | `--self-check --baseline committed` | exit 1; `release.publishable:false`, missing V1–V5/V8 |
-| Collect release | `--collect --baseline committed` | exit 1; no nightly section |
-| Artifact builder | caller grep | `buildNightlyArtifact` — **zero callers** |
-| Release wiring | `RELEASE_COMMANDS` | no `--nightly` step; `dist/release.json` has no `nightly_gate` entry |
+No source file, test, config, `lat.md` doc, prompt, or golden/reference artifact was changed by this audit; only the ten documents in this folder were rewritten.
+
+## Design references consulted
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — nightly sampling contract and blocking report.
-2. [Harness invocation](02-harness-invocation.md) — 20,000 examples and driver samples.
-3. [Blocking report](03-blocking-report.md) — `blocked`, failures, samples, seed-set hash.
-4. [Regression probe](04-regression-probe.md) — lowering counts / tampering a driver.
-5. [Artifact wrapping](05-artifact-wrapping.md) — `buildNightlyArtifact` reachability.
-6. [Baseline gate](06-baseline-gate.md) — regression evidence into V1–V9.
-7. [Release wiring](07-release-wiring.md) — `runReleaseWorkflow` invocation.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — observable release block.
+- `01-orientation.md` — Orientation — what does nightly sample and what blocks?
+- `02-harness-invocation.md` — Harness invocation — are the counts actually executed?
+- `03-blocking-report.md` — Blocking report — is the emitted JSON reviewable?
+- `04-regression-probe.md` — Regression probe — does `blocked` flip on regression?
+- `05-artifact-wrapping.md` — Artifact wrapping — is there a content-hashed reviewable artifact?
+- `06-baseline-gate.md` — Baseline gate — does nightly regression feed V1-V9?
+- `07-release-wiring.md` — Release wiring — does release run the nightly gate?
+- `08-evidence-and-settlement.md` — Evidence and settlement — is the nightly artifact advisory?
 
-## Ranked findings
+- `findings-and-fixes.md` — severity-ranked current findings, exact symbol-level fixes, and a resolved-items register.
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+## Top findings
 
-1. **Critical [S]** — `buildNightlyArtifact` is dead code (zero callers); no content-hashed nightly artifact is ever produced.
-2. **High [S]** — `runReleaseWorkflow`/`RELEASE_COMMANDS` never invokes `--nightly`, and `dist/release.json` has no `nightly_gate` check entry.
-3. **High [S/R]** — nightly `blocked` is never fed into `evaluateValidityGates`; `--self-check`/`--collect` reports contain no nightly section.
-
-## Documentation grounding
-
-Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/validity.md#Nightly harness:13-17`, `#Publication gates:7-11`, `lat.md/validity-evidence.md#Baselines:7-11`, `lat.md/design-decisions#Evidence over claims:51-57`, `lat.md/scripts-and-tooling.md#Catalog and methodology:23-29`.
+| ID | Severity | One-line |
+|---|---|---|
+| F1 | High | Release workflow never runs `--nightly` [S]/[R] |
+| F2 | High | Nightly `blocked` never reaches V1-V9 [S] |
+| F3 | Medium | Artifact stdout-only; seedSetHash nested; `--check` hash-only [R] |
+| F4 | Medium | No committed nightly profile pins counts/minimums [S]/[R] |

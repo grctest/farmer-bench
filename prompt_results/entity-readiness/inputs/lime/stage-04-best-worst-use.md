@@ -1,20 +1,13 @@
-# Stage 04 — Best and worst use — lime
+# Stage 04 — Best and worst use (lime)
 
-**Verdict: Partial (source-verified).**
+**Intent.** Correct rate/timing raises pH/quality; stale or over-applied lime gives no immediate sufficiency credit.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Correct rate/timing improves the intended variable | source-verified | agronomy.ts:1510, nutrient-demand.ts:760 (`phQualityFactor` / sufficiency in live quality) |
-| Worst use has a penalty | source-verified | Worst use is surface application without incorporation: only ~30% pH credit now, remainder partially credited by a tillage pass (crop-operations.ts:432-479,1433-1469); no P/K-style runoff threshold applies |
-| Penalty is observable | source-verified | observe-views.ts:1799 (runoff readout), observe-alerts.ts advisories |
-| Guard rail partly caller-declared | source-verified | registry-work-order-lime.ts:158-168 (incorporationPlanned) |
+| Good use | sufficient incorporated rate -> pH toward 6.8 -> `phQualityFactor` approaches 1 | Pass |
+| Worst use | surface pass only 30% now; over-rate blocked at 10 t/ac; pH capped at 8.5 (no infinite credit) | Pass |
+| Stale credit | pending incorporation stays pending until a tillage pass (`crop-operations.ts` 1468+) | Pass |
 
-## Trace
+**Evidence matrix:** pH curve [source-verified Pass]; 30% surface + pending [source-verified Pass]; rate ceiling [source-verified Pass]; pH cap [source-verified Pass].
 
-- Good use: a sufficient incorporated rate lifts pH toward 6.8 and `phQualityFactor` reaches 1 for pH in [6,7] (soil.ts:672-697; agronomy.ts:1510).
-- Worst use: Worst use is surface application without incorporation: only ~30% pH credit now, remainder partially credited by a tillage pass (crop-operations.ts:432-479,1433-1469); no P/K-style runoff threshold applies.
-- The penalties are persisted/observable through field status and alerts, but the triggers are partly self-declared: surface-vs-incorporated is an order-time flag rather than a verified field operation (F-I4).
-
-No runtime probe.
+**Findings:** none (stale F-I2 removed as inapplicable). **Regression:** + incorporated lime lifts quality factor; - surface/no-tillage gives only partial credit; >10 t/ac rejected.

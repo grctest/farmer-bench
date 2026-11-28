@@ -1,29 +1,38 @@
-# Stage 1 — Identity, catalog and discovery (`flower_cutter`)
+# Stage 1: Identity, catalog and discovery — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional; the prompt's "entry absent" premise is stale (FC-02).**
+The intended `flower_cutter` catalog entry exists in current source with an exact two-crop scope; the prompt's "no entry" premise is stale.
+## Gate classification
 
-## Full trace
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
 
-| Gate | Evidence |
+**Stage findings:** FC-02.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tool/action | `get_machinery_status` (order 43, phase `*`) publishes catalog rows (`registry/machinery.ts:728-742`); `start_work_order` is the scheduling entry. |
-| Registration | `EQUIPMENT_OPERATIONS` includes `cut_flowers` (`catalog/equipment.ts:29`); `parseEquipmentCatalog` validates the row and the implement/tractor chain (`:177-209,247-266`). |
-| Availability | T1 row; `machineTierAllowedFor` passes (`equipment-acquisition.ts:38-50`). |
-| Handler/engine | `get_machinery_status` maps catalog rows with `capabilities`, `cropScope`, `powerRequirementHp` and prices. |
-| Scheduler/Night | Not applicable to identity. |
-| State/invariants | One row per machine id (`equipment.ts:185-187`); tractor orphan check (`:247-266`). |
-| Observation/NAV | Catalog row disclosed by status. |
-| Symbols | `catalog/data/equipment.json:740-766`; `catalog/equipment.ts:8-30,177-209`; `tools/registry/machinery.ts:694-860`. |
-
+| Catalog entry | `catalog/data/equipment.json:741-766` — id `flower_cutter`, name "Flower cutting bar and bunching wagon", kind `mower`, `mount: tractor`, 2.4 m, 2.5 ac/h, 850000/450000/19000, `lead_time_days: 7`, `capabilities: ["harvest","cut_flowers"]`, `crop_scope: ["cut_flowers","sunflower_flowers"]`, fuel fields null. |
+| Operation catalog | `catalog/equipment.ts#EQUIPMENT_OPERATIONS:29` publishes `cut_flowers`; there is no `cut_stems` and no `stemCutRate` symbol in `src/`. |
+| Provider surface | `tools/registry/machinery.ts#machineryToolEntries` publishes one machinery entry set; no shadow registration for the cutter. |
+| Handler / mutation | Read-only identity stage. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Prompt claim | Evidence class | Result |
-|---|---|---|
-| `flower_cutter` entry absent → Critical | **source-verified refutation** | Entry exists at `equipment.json:740-766`. Do not assert the absence finding. |
-| Display name "Flower cutting implement / crew cutter" | source-verified | Actual `name: "Flower cutting bar and bunching wagon"` (`:742`) — FC-02. |
-| Operations `cut_flowers`, `cut_stems` | source-verified | Actual `capabilities: ["harvest", "cut_flowers"]` (`:758`); no `cut_stems` symbol — FC-02. |
-| `crop_scope` exactly `[cut_flowers, sunflower_flowers]`, not generic | source-verified | `equipment.json:759`; `isFlowerCropId` rejects oilseed `sunflower` (`flower-contract.ts`). |
-| Class/hp/width/rate/price triplet are real literals | source-verified | `kind: mower`, `required_power_hp: 55`, `working_width_m: 2.4`, `acres_per_hour: 2.5`, 850000/450000/19000, `lead_time_days: 7` (`:743-764`). |
-| `machineryToolEntries` publishes it provider-visible with matching schema, no shadow registration | source-verified | Catalog rows published by the single status entry; no flower-specific duplicate tool registration found. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Exactly one `flower_cutter` catalog entry with exact `[cut_flowers, sunflower_flowers]` scope | source-verified | catalog/data/equipment.json:741-766 | present |
+| Prompt's "no entry" premise | historical | prompt equipment-42-flower-cutter.md:3,46 | stale — do not assert Critical absence |
+| `cut_flowers` advertised in `EQUIPMENT_OPERATIONS` | source-verified | catalog/equipment.ts:29 | present |
+| `cut_stems` / `stemCutRate` literals | source-verified | catalog + engine grep | absent (FC-02) |
+## Stage verdict
 
-**Findings:** FC-01 (op not schedulable under its own name), FC-02 (premise drift). **Regressions:** positive — catalog row appears once with exact scope; negative — oilseed `sunflower` is not in `crop_scope` and is refused by `isFlowerCropId`.
+**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

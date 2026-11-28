@@ -1,19 +1,20 @@
 # Stage 1 — Stream isolation
 
-## Question
+## Contract
 
-Does `RNG_STREAMS` isolate the `wildlife` draw by seed, day and field?
+Every stochastic path is seed-addressed through isolated streams (`lat.md/design-decisions.md#Determinism first`).
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/design-decisions.md#Determinism first`: every stochastic path is seed-addressed through isolated streams.
+`core/rng.ts:7-88` lists `wildlife` at `:72`; `uniform(seed, stream, day, phase, index)` (`:98-106`) hashes seed+stream+day+phase+index. `wildlifePressure` builds its phase with `rngPhaseCoordinate(yearIndex, 'wildlife', 'field', field.id)` (`engine/wildlife.ts:203-216`); `wildlifeObservation` uses `'scout'` (`:240-251`).
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/core/rng.ts#RNG_STREAMS:7-92` includes `'wildlife'` at `:72`; `uniform`/`rngPhaseCoordinate` take `(seed, stream, day, phase, index)` so a draw is addressed by seed, run day and phase coordinate.
-- **Source-verified:** `src/farmbench/engine/wildlife.ts#wildlifePressure:197-225` draws through that stream; `src/farmbench/engine/soil-test.ts` and other systems use their own named streams.
-- **Runtime-probed:** `RNG_STREAMS.includes('wildlife') === true`; `uniform('1','wildlife',8,'field-phase',0)=0.785731…` vs `uniform('2','wildlife',8,'field-phase',0)=0.486215…` — seed separates the same-day draw.
+- **source-verified:** stream list, phase coordinates and both draw sites.
+- **committed-artifact:** `lat.md/design-decisions.md#Determinism first`.
 
 ## Verdict
 
-**Works.** No finding at this stage.
+**Works.** The wildlife draw is isolated from weather/markets/other streams and addressed by seed, day and field. No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

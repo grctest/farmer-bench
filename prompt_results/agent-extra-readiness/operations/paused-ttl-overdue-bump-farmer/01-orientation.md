@@ -4,18 +4,18 @@
 Does the agent see paused/overdue status, day counters and resume rules before acting?
 
 ## Documented intent
-Docs: `lat.md/scheduler.md#Carry-over and resume` and `#Scheduling loop` — pause age, overdue notices, bounded bump.
+`lat.md/scheduler.md#Carry-over and resume` and `#Scheduling loop`: pause age, overdue notices, bounded bump.
 
 ## Source-verified trace
-`get_action_capacity` emits `pausedOrders` with `pausedDay` and `predictedClearTick` (`registry/scheduler.ts`:224-238); `buildObservation` projects work orders/deadlines/notices. Night emits `STALE_PAUSED_ORDER`/`OVERDUE_ORDER` notices (`scheduler/index.ts`:1906-1913,1963-1990). `pausedDays`:260-277 and `overdueDays`:402-417 compute counters.
+`src/farmbench/tools/registry/scheduler.ts#get_action_capacity:225-239` emits `pausedOrders` with `pausedDay` and `predictedClearTick` (from `carry-over.ts#predictedClearTick:379-397`) and `autoCancelPausedDays` (`:1099,1128`). `buildObservation` projects work orders/deadlines/notices. Night emits `STALE_PAUSED_ORDER` (`:1906-1913`) and `OVERDUE_ORDER` (`:1963-1990`) notices. `pausedDays:260-277` and `overdueDays:402-417` compute counters; `overdueBumps` lives on the work order but is not in the capacity `pausedOrders` rows.
 
 ## Runtime probe
-Runtime-probed (`--seed 1`, day 1): observation had 6 deadlines; capacity tool exposed the pausedOrders field (empty on fresh farm).
+**runtime-probed:** `--seed 1` → `get_action_capacity` `pausedOrders: []` on a fresh farm; `get_work_order_resume` returned `autoCancelPausedDays:21`.
 
 ## Verdict
-**WORKS** — counters and notices are surfaced; `overdueBumps` itself is only on the work-order record, not in the capacity readout.
+**WORKS (Low caveat).** Counters/notices are visible; add `overdueBumps`/`daysOverdue` to the pausedOrders readout.
 
-## Finding and fix
-Add `overdueBumps`/`daysOverdue` to the pausedOrders readout.
+## Fix
+Expose `overdueBumps` and `daysOverdue` in the `pausedOrders` rows.
 
-**Fix:** Low
+**Evidence:** source-verified + runtime-probed.

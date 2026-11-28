@@ -1,23 +1,36 @@
 # Stage 12 — Profit, invariants and repeatability (irrigation pivot)
 
-A source-only audit can establish persistence and guard behaviour but cannot establish a fixed-seed 365-day profit for this entity; no dispatcher run was authorized.
+Technical seams were verified in source; the economic verdict cannot be established without a fixed-seed probe.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Persistence | source-verified | `engine/tick.ts:80-105` runs the sixteen systems and asserts invariants after every tick; `engine/scoring.ts:549-550,661` includes machine NAV; `engine/ledger.ts#postLedgerEntry` is single-shot. |
-| Repeatability seams | source-verified | `engine/machinery.ts:1788-1801` odometer and `lastServiceEngineHours` reset at `machinery-system.ts:1793-1799`; `auctionListing` ids and `equipmentOrderKey` provide year-boundary idempotency. |
-| Guard paths | source-verified | mud/frost (`machinery.ts:152-175`), empty tank (`:1221-1241`), breakdown (`:266-276`), cold start (`:1307-1348`) and sale liens are live rejections. |
+| Persistence | source-verified | `runTick`/`postLedgerEntry`/`scoreFarmRun`/`assertStateInvariants` persist pivot, field water and cash/NAV. |
+| Economic | source-verified | No used/lease path softens the 28-day lead; profitability **not verifiable** from source. |
+| Findings carried | source-verified | `winter-fee`, `auction-fee`; `odom-drift` now fixed. |
 
 ## Complete trace
 
-- **Settled and durable** — cash, receivables, inventory and NAV post once and survive the next tick.
-- **Technical support** — partially functional — persistence and guards are live; the entity-specific gaps above remain.
-- **Economic result** — not verifiable from source alone; one seed or a generic reference margin does not prove profitability.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Not verifiable (economic) / Partially functional (technical)**
+## Stage-specific symbols
 
-Applicable findings: winter-fee, odom-drift, auction-fee.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **winter-fee** (Medium) — Field winterisation charges 6,000¢ and can complete without a pivot binding. Full fix and regressions in `findings-and-fixes.md`.
+- **auction-fee** (Low) — The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence). Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Not verifiable (economic) / Partially functional (technical)**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

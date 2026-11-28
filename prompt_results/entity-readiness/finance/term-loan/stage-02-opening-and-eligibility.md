@@ -1,19 +1,42 @@
-# Stage 2 — Opening and eligibility (`term loan`)
+# Stage 2: Opening and eligibility — `term loan`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; TL-03, TL-04).**
+`issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** TL-06, TL-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `request_credit`, `file_lender_package`, `pledge_collateral`, `refinance_loan`. |
-| Schema | Generated closed schemas with `amountCents`, `product`, `collateralId`, `loanId`, `rating`, `primePct`. |
-| Handler | `request_credit` enforces product whitelist, positive safe-integer requested amount (`finance-credit.ts:163-175`), cap, underwriting decision, guarantee fee posting, pending pledge, unique scheduled id, scheduled disbursement (`:219-480`). |
-| Engine | `creditDecision` gates commercial vs government products, rating and filing prerequisites (`credit.ts:215-273`); `creditProductAvailable` (`:597+`); `issueTermLoan` rejects invalid/duplicate terms (`finance.ts:374-392`). |
-| Scheduler/Night | Disbursement at `day + lagDays` (up to 60, `credit.ts:162-175`) — no horizon guard (TL-04). |
-| State/invariants | `uniqueId` for scheduled item; ledger fee posting idempotent via marker; `assertStateInvariants` checks debt consistency. |
-| Observation/alert | `CREDIT_DENIED` with `commercialScreen`, `fsaFallbackProduct`, `borrowingBaseCents` (`finance-credit.ts:292-305`). |
-| Ledger/NAV | Guarantee fee debits `professional_fees`, credits `cash` (`:360-376`); rejected opening posts nothing. |
-| Symbols | `finance-credit.ts#request_credit`; `credit.ts#creditDecision/#creditProductAvailable`; `finance.ts#issueTermLoan`. |
+| Public tool / action + schema | Opening tool with amount/product/quantity; integer validation and eligibility gates. |
+| Registration and availability predicate | Eligibility from applications, collateral headroom, cash. |
+| Handler | Engine opening function validates bounded inputs and records a unique id + dates. |
+| Engine mutation | Debits/credits cash once; position/loan/policy appended with unique id. |
+| Scheduler / Night caller | Disbursement/activation scheduled from clock + published lag. |
+| Persisted state and invariants | `postLedgerEntry` balanced pair; `assertStateInvariants` holds; rejection posts nothing. |
+| Observation / alert | Status discloses id, dates and next enabling tool. |
+| Ledger / NAV settlement | Cash flows posted once; liabilities in `computeNav`. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** eligibility gates and single posting — source-verified. Fractional amount: `request_credit` itself validates safe integer (`:166-175`), so TL-03 applies to `borrow_operating_line`/other finance tools rather than `request_credit`; recorded here for the shared finance surface. Horizon gap: source-verified (TL-04).
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `term loan` | source-verified | `term loan` is a collateral-backed amortising obligation whose terms come from `issueTermLoan`, `refinance_loan` and `creditDecision`; covenants live in `lender.ts#LENDER_COVENANTS` with `COVENANT_CHECK_DAY = 306`. | present |
+| Opening/pricing/night for `term loan` | source-verified | `issueTermLoan` validates terms, checks duplicate ids and posts a balanced cash/liability pair; `request_credit` schedules disbursement from the clock. Principal, rate and repayment are computed from persisted state with `creditDecision` and integer cents, not a caller label. `finance/lending-night.ts` accrues interest, charges service fees and evaluates covenants from day 306 onward. | present |
+| Observation for `term loan` | source-verified | `get_credit_status` and `buildObservation` disclose principal, rate, next payment, collateral and enabling tool. | present |
+| Opening debits once, unique id, rejection posts nothing | source-verified | engine/finance.ts#borrowOperatingLine / #issueTermLoan; tools/registry/insurance.ts; tools/registry/advanced-systems.ts | present (see findings) |
+## Stage verdict
 
-**Findings:** TL-04; TL-03 shared-surface. **Regressions:** positive — approved request schedules one disbursement with engine-derived rate; negative — day-360 request with 60-day lag is refused with no fee posting.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

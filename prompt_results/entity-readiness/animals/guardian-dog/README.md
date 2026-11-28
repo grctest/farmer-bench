@@ -1,35 +1,39 @@
-# Guardian dog — agentic readiness (source-first audit)
+# Guardian dog — agentic readiness (source-first re-audit, 2026-11-28)
 
-**Overall verdict: Partially functional.** The predation seam is real, but the prompt's advertised wiring (`installPredatorControl`) is not how current source registers a guardian dog. Economic viability **not verifiable** without runtime.
+**Overall verdict: Partially functional.** The dog is economically consequential through the live `assignGuardian` seam, but the brief's `installPredatorControl` registration path is stale and several brief premises (no housing cap, care-task id) are wrong. Economic viability **not verifiable** (no dispatcher probe).
 
 ## Recorded context
 
-- **Seed:** `batch025-guardian` (fixed, recorded; no dispatcher probe authorized → runtime **not re-probed**).
-- **Ruleset:** shipped catalog (`animals.json`), no live model provider.
-- **Opening scenario:** custom farm; up to 4 dogs at 40000¢/head; protected herd opted into predation; 4 phases/day, 365-day horizon.
-- **Evidence:** source-verified throughout; no `runtime-probed` claims.
+- **Seed:** `batch025-rerun-2026-11-28` (fixed, nominal; no fixed-seed public-dispatcher probe authorized → runtime **not re-probed**).
+- **Ruleset:** shipped catalog (`animals.json`, `provisional.ts`, calibration registry); no live model provider.
+- **Opening scenario:** empty farm; up to 4 dogs bought via `buy_livestock`; 4 phases/day, 365-day horizon (yearIndex 0 → 1).
+- **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; no `runtime-probed` claims. No `bun test`/`lat check`/live provider.
 
 ## Stage index
 
 | Stage | File | Verdict |
 |---|---|---|
-| 1 Identity/catalog/acquisition | `stage-01-identity-catalog-acquisition.md` | Fully functional |
-| 2 Housing/siting | `stage-02-housing-siting.md` | Mostly functional |
-| 3 Ration/nutrition (no ration table) | `stage-03-ration-nutrition.md` | Mostly functional |
-| 4 Weather/thermal | `stage-04-weather-thermal.md` | Mostly functional |
+| 1 Identity/catalog/acquisition | `stage-01-identity-catalog-acquisition.md` | Mostly functional (GD-03) |
+| 2 Housing/siting | `stage-02-housing-siting.md` | Mostly functional (GD-03) |
+| 3 Ration/nutrition | `stage-03-ration-nutrition.md` | Mostly functional (GD-04) |
+| 4 Weather/thermal | `stage-04-weather-thermal.md` | Mostly functional (GD-04) |
 | 5 Health/biosecurity | `stage-05-health-biosecurity.md` | Mostly functional |
-| 6 Lifecycle: none by design | `stage-06-lifecycle-none.md` | Fully functional |
-| 7 Daily chores (`walk_guardian_dogs`) | `stage-07-daily-chores.md` | Mostly functional |
-| 8 Products/grading: none | `stage-08-products-none.md` | Fully functional |
-| 9 Sell/cull: not applicable | `stage-09-sell-cull.md` | Fully functional |
+| 6 Lifecycle (none by design) | `stage-06-lifecycle-none.md` | Fully functional |
+| 7 Daily chores | `stage-07-daily-chores.md` | Mostly functional (GD-02) |
+| 8 Products (none by design) | `stage-08-products-none.md` | Fully functional |
+| 9 Sell/cull (N/A) | `stage-09-sell-cull.md` | Mostly functional |
 | 10 Manure | `stage-10-manure.md` | Mostly functional |
 | 11 Death/disposal | `stage-11-death-disposal.md` | Mostly functional |
-| 12 Profit/predation seam repeatability | `stage-12-profit-repeatability.md` | Partially functional |
+| 12 Profit/predation seam | `stage-12-profit-repeatability.md` | Partially functional (GD-01, GD-05) |
 
-## Top source-verified findings
+## Current findings (5)
 
-- **GD-01 (High):** `installPredatorControl` does **not** accept `guardian_dog` (`PREDATOR_CONTROLS` has only electric_fence/night_penning/lighting/trap; `installPredatorControl` returns `UNKNOWN_PRODUCT`). The live seam is `assignGuardian` → `herd.predation.guardianHerdIds` → `assignedGuardianReduction`/`predationRisk` → `advancePredationNight`.
-- **GD-02 (Medium):** `walk_guardian_dogs` is **not** in `CARE_TASK_SPECS`; it lives in `SPECIES_CHORES` (`species-husbandry.ts:136`) and is exposed via `perform_species_chore`.
-- **GD-03 (Medium):** a housing cap **does** exist (`HERD_HOUSING_CAPS.guardian_dog = WORKING_DOG_CAP = 4`); the prompt's "deliberately no cap entry" is stale. The cap makes a fifth dog fail safely with `WORKING_DOG_LIMIT_EXCEEDED`.
+GD-01 (High) brief's `installPredatorControl` registration path is stale — live seam is `assignGuardian`/`assignedGuardianReduction`; GD-02 (Medium) `walk_guardian_dogs` is a species chore, not a `CARE_TASK_SPECS` id; GD-03 (Medium) housing cap of 4 exists despite brief's "no cap" premise; GD-04 (Low) no dedicated working-dog health/thermal model; GD-05 (Low) redundant legacy control refresh in walk handler.
 
-See `findings-and-fixes.md` and `verification.md`.
+## Verified as current (no finding)
+
+- No saleable product, grade or receivable can be minted from a dog at source — no money-mint path.
+- No growth curve, breeding window or ration entry for `guardian_dog`: fails safe rather than crashing.
+- Yard siting is a persisted, consequential welfare/efficacy input.
+
+See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

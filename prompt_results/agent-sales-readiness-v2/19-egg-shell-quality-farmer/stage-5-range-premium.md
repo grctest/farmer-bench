@@ -1,19 +1,9 @@
 # Stage 5 — Range premium
 
-Check: Check `RANGE_EGG_PREMIUM_PCT`; is it applied to eggs sold, or only scored on paper?
+Design intent: `RANGE_EGG_PREMIUM_PCT` must be applied to eggs sold, not only scored on paper.
 
-## What works
+Current source: `RANGE_EGG_PREMIUM_PCT` is defined at `engine/grazing.ts:100` as `eggPremiumMultiplierFor('freerange') - 1` (a fixture-only value used at `:921`). The live sale pays the same 1.12 through `eggPremiumMultiplierFor` (`housing.ts:288`) via `eggHousingPremiumMultiplier` (`registry-livestock-sales.ts:240-254`, applied at `:981`). The prior "two authorities" finding is therefore **fixed**: one housing matrix is the authority for both.
 
-`RANGE_EGG_PREMIUM_PCT` (`src/farmbench/engine/grazing.ts:100`) is `eggPremiumMultiplierFor('freerange') - 1` and is consumed at `grazing.ts:921` inside the range-vs-confined fixture, which computes an `eggRevenueCents` comparison. The **live sale** uses `eggPremiumMultiplierFor` directly (`registry-livestock-sales.ts:252-253`).
+Runtime probe: `RANGE_EGG_PREMIUM_PCT = 0.1200000000000001` and `eggPremiumMultiplierFor('freerange') = 1.12` agree. [runtime-probed]
 
-## What is broken or missing for an AI agent
-
-This is the suspected dead/advisory seam, confirmed for this constant: it is a fixture-only derivation, not a sale-path reader. It is not cosmetic overall because the identical value reaches cash via the other helper, but the two can drift if one is edited.
-
-## How to fix
-
-Derive the sale premium from `RANGE_EGG_PREMIUM_PCT` too (single constant), or delete the constant and have the fixture call `eggPremiumMultiplierFor`.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **works.** [source-verified + runtime-probed]

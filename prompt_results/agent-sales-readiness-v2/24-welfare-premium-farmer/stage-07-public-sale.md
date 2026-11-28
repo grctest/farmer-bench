@@ -1,24 +1,27 @@
-# Stage 7: Public sale
+# Stage — Public sale
 
-**Auditor question.** Call sellLivestockProduct; confirm the engine-derived quote is used and caller prices rejected.
+Audit lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-## Design claim
+## What this stage checks
 
-The public sale must not honour a caller-supplied price or welfare label.
+Is the engine quote used and are caller prices rejected?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`:356`) rejects any of `PRODUCT_PRICE_ARGS` (`:176,391-397`) with `INVALID_SALE`. It ignores caller `honeyGrade`, `buyerStanding`, `scc`, `grade`, etc. (`:363-385`), derives welfare from persisted herds (`:807-825`), and prices from `product.base_price.amount_cents` (`:975`). The dispatcher entry is `sell_product` (`tools/registry/markets.ts:654`) with schema fallback including `transport`/`weightKg` (ignored).
+`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `PRODUCT_PRICE_ARGS`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
 
-Source-verified; committed `certification_welfare_sale` mechanic scenario uses `sell_spot` (artifact-backed). No independent dispatcher replay of a welfare-priced livestock sale.
+## Verified result
 
-## Verdict
+WORKS — Caller-supplied prices are rejected at the sale handlers (`PRODUCT_PRICE_ARGS` / explicit `INVALID_SALE` branches), so the engine-derived quote is authoritative.
 
-**WORKS — engine quote used, caller prices rejected.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

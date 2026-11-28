@@ -1,25 +1,16 @@
 # Step 5 — Navigation reachability
 
-`lat.md/navigation.md` is the task-to-module entry point; a subsystem is "reachable" when a future agent can get from a task description to the exact source symbol via its links.
+`lat.md/navigation.md` now opens with an explicit hop-based navigation contract (`:9`) and contains 11 distinct narrow source-symbol links, including `facade.ts#endPhase`, `tick.ts#runTick` / `#CANONICAL_SYSTEM_ORDER`, `scoring.ts#scoreFarmRun`, `orchestration.ts#orchestrateSeason`, `registry.ts#TOOL_REGISTRY`, `dispatcher.ts#invokeTool`, `run-store.ts#openRunStore`, `providers/session.ts#runProviderDay`, and `catalog/loader.ts#loadCatalogBundle`. [source-verified]
 
-## Current coverage (source-verified)
+## Remaining one-hop gaps
 
-| Task family | Navigation section | First source symbols named |
-|---|---|---|
-| Simulation / state | `navigation.md#Simulation and state` (:11-19) | `facade.ts#endPhase`, `tick.ts#runTick`, `tick.ts#CANONICAL_SYSTEM_ORDER` |
-| Tools / agent behavior | `navigation.md#Tools and agent behavior` (:21-29) | `registry.ts#TOOL_REGISTRY`, `dispatcher.ts#invokeTool` |
-| Scoring / seasons / validity | `navigation.md#Scoring, seasons, and validity` (:31-39) | `scoring.ts#scoreFarmRun`, `orchestration.ts#orchestrateSeason` |
-| Domain systems | `navigation.md#Domain systems` (:41-49) | domain docs only (no direct symbol link) |
-| Persistence / providers | `navigation.md#Persistence and providers` (:51-59) | `run-store.ts#openRunStore`, `session.ts#runProviderDay` |
-| Data / configuration | `navigation.md#Data and configuration` (:61-69) | `loader.ts#loadCatalogBundle`, `run-config.ts#resolveRunConfig` |
+The following symbols are named in prose or in other sections but are not reachable as a narrow link from a task-family paragraph: [source-verified]
 
-## Gap
+- `facade.ts#snapshot` — run-lifecycle family; add beside `endPhase` / `runTick`.
+- `tick.ts#assertSameSystemSet` — mentioned in prose at `navigation.md:19` but not linked.
+- `validity/gates.ts#evaluateValidityGates` — benchmark/validity family.
+- `dispatcher.ts#invokeToolCore`, `tool-codes.ts#canonicalToolCode` — tool family.
 
-The anchors `facade.ts#snapshot`, `tick.ts#assertSameSystemSet`, `dispatcher.ts#invokeToolCore`, `dispatcher.ts#isSuccessfulEnvelope`/`#isFailedEnvelope`, `scoring.ts#terminalLiquidationBeatsHolding`, `validity/gates.ts#evaluateValidityGates` and `tool-codes.ts#canonicalToolCode` are described in domain/graph prose but are **not** first-hop links from `navigation.md`. An agent starting from "why is my snapshot hash stale?" or "which gate blocks publication?" must hop through `design-decisions`, `scoring` or `error-model` first.
+## Fix
 
-## Proposed navigation edits (text only, not applied)
-
-- In `navigation.md#Scoring, seasons, and validity`, add `evaluateValidityGates` as the first symbol for "publication rules" and keep `scoreFarmRun`/`orchestrateSeason` for scoring/season.
-- In `navigation.md#Simulation and state`, add `facade.ts#snapshot` beside `endPhase` and `tick.ts#assertSameSystemSet` beside `runTick`.
-- In `navigation.md#Tools and agent behavior`, add `dispatcher.ts#invokeToolCore` for guard-order/round-limit work and `tool-codes.ts#canonicalToolCode` for result-code work.
-- Do **not** add a new top-level navigation section; the existing six families already cover every subsystem named in `lat.md/lat.md`.
+Add the five narrow links to their existing task-family paragraphs; do not create new sections and do not renumber the file. [proposed, not applied]

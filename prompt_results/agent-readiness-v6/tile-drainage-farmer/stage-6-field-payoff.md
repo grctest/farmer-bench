@@ -2,45 +2,43 @@
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium M-63-2 for unmeasured payoff.
 
 ## Scope
 
-Earlier trafficability and work windows reaching real field operations, yield, erosion/sediment loss and harvest rather than only a status field.
+Verify earlier trafficability and work windows reach real field operations, yield, erosion/sediment loss and harvest rather than only a status field.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Soil water | `tileDrainageForSoilWater` and `drainedWaterloggingFactor` change settled soil water | source-verified |
-| Trafficability | `drainageTrafficabilityGain` feeds `isTrafficable` and `assessWorkWindow` | source-verified |
-| Work orders | `createOperationWorkOrder` and scheduler capacity honor trafficability/override | source-verified |
-| Yield | `createAgronomySystem` consumes settled soil water and quality for yield potential | source-verified |
-| Erosion | `waterwaySedimentLossForField` and `waterwayConveyanceShare` derive sediment loss from drainage/waterway state | source-verified |
-| Harvest | Field operations require trafficable windows; blocked outlets reduce the gain | source-verified |
-| NAV | Yield/quality changes reach growing-crop value and crop sale gates | source-verified |
-| Observation gap | Compact observation omits outlet/settings fields (**L-63-1**) | source-verified |
+| Exposed | Trafficability/work-window reads published | source-verified |
+| Reachable | Drainage seam changes soil water | source-verified |
+| Executed | `settleFieldWeatherAndSoil` -> `isTrafficable`/`assessWorkWindow` -> scheduler | source-verified |
+| Effective | Workable days, yield and erosion consume persisted soil-water truth | source-verified |
+| Observable | Drainage fields now filled in observation | source-verified |
+| Settled | Yield/sale gates settle | source-verified |
+| Repeatable | No paired workable-day counterfactual | source-verified / not re-probed |
 
 ## Positive path
 
-A tiled, open-outlet field becomes workable earlier, accepts field work, and loses less yield to waterlogging and sediment.
+A drained field becomes workable earlier, allowing planting/harvest work orders and improving yield.
 
 ## Negative / guard path
 
-A blocked or blown-out field loses the gain. Source proves the wiring, not the size of the payoff; no persona counterfactual measured it (**M-63-2**).
+Blocked outlets leave soil water high and work windows closed. **M-63-2:** no published workable-day/NAV delta isolates this payoff.
 
 ## Exact source citations
 
-- src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor#drainageTrafficabilityGain#waterwaySedimentLossForField#tileReopensField
 - src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil
-- src/farmbench/engine/soil.ts#isTrafficable
-- src/farmbench/engine/work-windows.ts#assessWorkWindow
-- src/farmbench/engine/agronomy.ts#createAgronomySystem
+- src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor#drainageTrafficabilityGain#tileReopensField
+- src/farmbench/engine/soil.ts#isTrafficable; src/farmbench/engine/work-windows.ts#assessWorkWindow
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual (no drainage lens)
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **M-63-2 (Medium):** no measured field-payoff counterfactual.
+- **M-63-2 (Medium):** no drainage workable-days counterfactual.

@@ -1,22 +1,24 @@
-# 3. State mutation — real settlement behind notice/cash movement
+# 3. State mutation — a real cash/debt movement behind the delta
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (runtime-probed).**
+
+## Contract / docs
+
+`lat.md/finance.md#Night settlement` — money movement is double-entry and settled through the ledger; `lat.md/tools.md#Dispatcher sessions` — a handler returns a replacement state the dispatcher commits after validation.
 
 ## Evidence
 
-- `lat.md/finance.md#Night settlement` → `src/farmbench/engine/finance-system.ts#createFinanceSystem` composes >20 ledger passes; cash/debt/NAV are ledger projections (`lat.md/finance.md#Ledger`).
-- Notices are appended to `state.notices` by engine/tool emit paths; `buildObservation` reads that array directly (`observe.ts:2449`).
-- Work orders are created/transitioned through `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` and the ALLOWED table (`work-orders.ts:457-476`).
+- **runtime-probed** — `seed=1`, `invokeTool(session,'borrow_operating_line',{amountCents:100000})` → code `OK`. Before/after `buildObservation` finance: cash `10000000 → 10100000`, debt `0 → 100000`, operating line unchanged, NAV unchanged. This is a genuine ledger-backed mutation, not a notice-only result.
+- **source-verified** — the cash/debt fields read by `observationDelta` (`observe.ts:2798-2823`) are the same fields projected at `observe.ts:2560-2570`.
 
 ## What works
 
-- Tool actions mutate real state that the observation projects; notice-only or advisory-only effects are not mistaken for cash by the delta.
+The action produces an observable cash-and-debt movement through the public dispatcher; the delta path has real state to report.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- No defect found at this stage; all claims below are source-verified.
+This probe did not find a single tool that simultaneously emits a notice, changes a work-order count, and moves cash. Notice/work-order deltas were therefore verified structurally and with unchanged counts, not with a combined tri-state mutation.
 
 ## Fix
 
-- No source-level change required.
-
+None for this stage; add a combined fixture in a regression test if the tri-state case matters.

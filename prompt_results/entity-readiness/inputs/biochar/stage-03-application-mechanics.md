@@ -1,35 +1,37 @@
-# Stage 3 — Application mechanics — `biochar (Biochar, 9,800¢/acre)`
+# Stage — Application mechanics (biochar (Biochar, 9,800¢/acre))
 
-Published factors (1.07 uptake, +0.12 water, 0 N over 730 days) reach persisted crop quality and real soil N through Night agronomy.
+`applySoilAmendment` persists a bounded dated record and publishes uptake 1.07, water +0.12, N and 730-day duration. Factors are consumed each tick by Night agronomy and soil-N flux, so the effect reaches real crop/soil state rather than a notice.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Dated record with authored duration, capped expiry stamp and untilYearIndex | source-verified | PASS | soil-amendments.ts:189-205 |
-| Uptake factor multiplies Night yield factor | source-verified | PASS | soil-amendments.ts:342-355; agronomy.ts:1271 |
-| Water factor multiplies waterQuality | source-verified | PASS | soil-amendments.ts:358-369; agronomy.ts:1506 |
-| N credit per tick via applyNutrientFlux | source-verified | PASS | crop-nutrients.ts:38-52; agronomy.ts:917-925 |
-| Record cap 6 / uptake cap 1.2 | source-verified | PASS | soil-amendments.ts:68-71,352-354 |
-| Authored 730-day duration preserved via durationDays; untilDay capped at 730 | source-verified | PASS | soil-amendments.ts:100-130,189-195 |
+| Handler | applySoilAmendment (soil-amendments.ts:142-240) | source-verified | present |
+| Uptake/water factors | amendmentUptakeFactor (:342), amendmentWaterFactor (:358) → agronomy.ts | source-verified | present |
+| N credit per tick | crop-nutrients.ts#amendmentNitrogenCreditPerTick (38-54) → applyNutrientFlux | source-verified | present |
+| Duration record | durationDays/untilYearIndex (:202-203), amendmentEndOrdinal (:112) | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
-- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
-- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
-- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
-- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
-- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
-- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
-- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
-- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
-- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
+- **Public tool/action:** `apply_soil_amendment` with `amendmentId`/`amendment_id` alias (registry/soil-amendments.ts:21-47).
+- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch. Schema is closed via the fallback map.
+- **Handler:** Validates field/id/record cap/cash/duplicate stamp, computes cost with stacking penalty (:148-188).
+- **Engine mutation:** Adds `AmendmentRecord` to `field.amendments`; posts one cash/fertilizer ledger entry (:206-231).
+- **Scheduler/Night:** `amendmentUptakeFactor`/`amendmentWaterFactor` consumed in agronomy; N via `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
+- **Persisted state/invariants:** `untilDay` capped at 730 while `durationDays` holds authored span; `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
+- **Observation:** `get_amendment_status` reports active factor values.
+- **Ledger/NAV:** At-most-once posting; cost = max(1, round(acres×price)) + optional penalty.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- F window (no timing gate).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Fully functional (mechanics)** — effects are source-live; soil N changes indirectly but genuinely.
+**Confirmed already fixed (source-verified pass):** full 730-day persistence is implemented via `durationDays`/`untilYearIndex`/`amendmentDurationDays`/`amendmentEndOrdinal` (soil-amendments.ts:94-130,192-204), so a late-year biochar is not silently truncated. No stale finding newly resolved in this re-run; open findings are indexed in `findings-and-fixes.md`.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

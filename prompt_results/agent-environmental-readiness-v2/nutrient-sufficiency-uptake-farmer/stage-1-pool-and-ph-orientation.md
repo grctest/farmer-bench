@@ -1,10 +1,11 @@
 # Stage 1 — Pool and pH orientation
 
-**Verdict: EXPOSED and REACHABLE, but sufficiency read is cosmetic.**
+The agent must see N/P/K pools and pH before deciding applications.
 
-- `get_nutrient_status` (`src/farmbench/tools/registry/observability.ts:2327-2380`) returns `soil.nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa`, `ph`, lime status, stone load, compaction and a catalog nitrogen reference. `get_field_status` adds `soilNitrateKgHa` (`src/farmbench/engine/observe-views.ts:1659-1661`) and P/K in the runoff block (`:1800-1808`).
-- **Finding (source-verified):** the tool's `sufficiency` values are hard-coded strings — nitrogen defers to a different MRTN tool, P is `>= 12 ? 'excessive' : 'adequate'`, K is `>= 90 ? 'excessive' : 'adequate'` (`observability.ts:2371-2377`). These are the P/K runoff thresholds (`soil.ts#PHOSPHORUS_RUNOFF_THRESHOLD_KGHA:1240`, `#POTASSIUM_RUNOFF_THRESHOLD_KGHA:1242`), not physiological sufficiency.
-- The real physiology read model exists but is unused by tools: `src/farmbench/engine/nutrient-demand.ts#nutrientUptakeProfile:712-762` returns per-nutrient `uptakeFraction`, potential/actual uptake, `betaPeakRelativeThermalTime`, `limitingNutrient`, `nutrientQuality` and `phQuality`. **No caller in `src/` invokes it.**
-- An agent therefore cannot see the Liebig-limiting nutrient or pH quality factor before deciding to fertilize.
+**Design intent:** `lat.md/crops.md#Nutrients and fertilizer` and `#Soil` document pool and pH quality; `lat.md/precision-agronomy.md#Variable rate` covers P and lime prescriptions; `lat.md/tool-domains.md#Schema fallbacks` requires enabling tools.
 
-Design intent: `lat.md/nutrient-herd-detail.md#Uptake shapes`; `lat.md/crops.md#Nutrients and fertilizer`.
+**What works (source-verified):** `get_nutrient_status` (`tools/registry/observability.ts:2333-2405`) now returns soil N/P/K, pH, lime status, stone load, compaction and a real `sufficiency.profile` from `nutrientUptakeProfile` (`nutrient-demand.ts:712-762`), including per-nutrient `uptakeFraction`, `betaPeakRelativeThermalTime`, `limitingNutrient`, `nutrientQuality` and `phQuality`. This resolves old H-1 and the pH-visibility part of old M-2.
+
+**What is broken (source-verified, Low):** the tool still emits crude sufficiency strings — N defers to the MRTN tool, P `>=12 ? 'excessive' : 'adequate'`, K `>=90 ? 'excessive' : 'adequate'` (`observability.ts:2392-2398`) — using P/K runoff thresholds (`soil.ts:1250`) as adequacy cutoffs. Two conflicting sufficiency definitions now coexist (F-4).
+
+**Verdict:** the real physiology profile is visible; legacy strings conflict.

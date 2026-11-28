@@ -1,27 +1,9 @@
 # Stage 7 — Release wiring
 
-Intent: is any performance/calibration failure part of `validityReleaseReport` or `scripts/release.ts#runReleaseWorkflow`?
+Verdict: partial; currently red. Evidence: source-verified + runtime-probed.
 
-## Source trace (source-verified)
+`scripts/release.ts#runReleaseWorkflow:122-198` executes `RELEASE_COMMANDS:94-119`; the validity step (`:101-112`) invokes `bun run validity:gates -- --self-check --baseline committed`. Because `runSelfCheck.pass` now includes `performance.pass` and `performanceParity.pass` (`validity-gates.ts:301-308,327`), a real budget/baseline breach does block this step and stops the workflow at `blockedBy: 'validity-gates'` (`release.ts:176-184`). This is the key change from the stale audit.
 
-- `scripts/release.ts#RELEASE_COMMANDS:30-55` now DOES include `{name:'validity-gates', command:['bun','run','validity:gates','--','--self-check','--baseline','committed']}` at `:37-48`. This corrects the older claim that release had no validity step.
-- `runReleaseWorkflow:58-99` iterates commands, fails fast on first nonzero (`:79-87`), writes `dist/release.json`.
-- `scripts/validity-gates.ts#runSelfCheck:215-243`: `harnessPass` includes `performance.pass`; top-level `pass` additionally requires `release.publishable`, `verifiersSatisfied` and `baselineGate.pass`. `main:83` exits 1 on false.
-- `gates.ts#ValidityGateId:17-27` and `GATE_NAMES:174-185` cover V1–V10; **V10 is ranked-sample sufficiency**, not performance. No performance/calibration gate id exists.
+Current probe (`--self-check --baseline committed --pretty`): exit 1, `baselineGate.pass=false`, failure `cash_out:1 heuristic 15075711c <= baseline 17243161c`; `release.publishable=false` (V1–V5/V8 absent). So release cannot go green today, and a performance regression is masked by that pre-existing blocker (P14-F2).
 
-## Probe actually run (runtime-probed)
-
-`bun run scripts/validity-gates.ts --self-check --baseline committed` → exit **1**:
-```
-harnessPass=true, performance.pass=true, release.publishable=false,
-baselineGate.pass=false
-baselineGate.failures: null:1 evidence mismatch (supplied nav=19358948 ... recomputed nav=12083605 ...),
-                      cash_out:1 evidence mismatch (...), 1 heuristic mismatch, null:1 missing heuristic, cash_out:1 missing heuristic
-```
-So the release's validity step blocks today because of missing V1–V5/V8 evidence and a drifting operator-NAV baseline — **not** because of performance.
-
-## Verdict
-Performance budgets gate the release *script exit code* via `harnessPass`, but they are absent from the *publish decision object* (`validityReleaseReport`). The committed **performance** baseline (`PERFORMANCE_BASELINE`) is never consulted; the `--baseline committed` flag refers to `baselines.ts#COMMITTED_BASELINE_GATE_INPUT` (operator NAV/hash sentinels, `:110-133`), a different baseline.
-
-## Fix
-Rename the CLI flag to avoid conflating baselines (`--nav-baseline`), add a `V11` performance gate fed by F1/F2, and keep `baselineGate` failures distinct from performance failures in the emitted JSON.
+Neither `performance` nor `calibrationAcceptanceGate` appears in `validityReleaseReport` or `evaluatePublicationGate` (P14-F1, P14-F4). A rule-change rerun gate now exists in `runReleaseWorkflow` via `evaluateRuleChangeRerun` (`release.ts:63-91,147-174`) but is orthogonal to performance.

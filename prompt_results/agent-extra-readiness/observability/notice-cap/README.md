@@ -1,17 +1,27 @@
 # Notice-cap farmer — audit index
 
-Persona: an AI agent running a fixed-seed (`--seed 1`) season, provoking a notice burst and reading `noticeCount` beside the visible notice list, checking whether the last-100 id-sorted slice dropped a notice carrying an enabling tool.
+**Verdict: WARN.** Notice capping, id-sorting and counting are live and honest: a seed-1
+burst of 150 actionable notices produced `noticeCount:150`, 100 visible, 50 dropped, a
+locale-independent id-sorted list, and `noticesDropped:50`. The residual risk is that the
+last-100 slice has no severity field, so a dropped notice may be the one carrying an
+enabling tool. Two LOW robustness items remain (unpadded duplicate suffixes and an
+ambiguous `actionableNotices` count).
 
-## Overall verdict: WORKS WITH RESIDUAL GAP — count is honest, slice is actionable-first and id-sorted, but >100 actionable notices drop tool-bearing notices
+Scope: notice truncation, id-sort semantics and count honesty on a seeded season. Home
+life, succession and unrelated tech trees out of scope.
 
-`MAX_OBSERVED_NOTICES = 100` (`src/farmbench/engine/observe.ts#MAX_OBSERVED_NOTICES`, defined in `observe-views.ts:17`). The slice is **not** the naive "last 100 sorted by id" described in the prompt: `buildObservationTail` keeps the last 100 *actionable* notices first, fills remaining room with passive notices, then id-sorts the result (`observe-views.ts:2964-2989`). `noticeCount` is `state.notices.length` (`observe.ts:2449`) — the total, not an undercount. Residual gaps: with more than 100 actionable notices, enabling-tool notices are dropped (no severity field to prioritise), and `MACHINE_GROUNDED` has no enabling-tool mapping.
-
-Evidence classes: **source-verified** and **runtime-probed** (seed-1 Node 26 type-stripping + Bun I/O shim; no Bun binary).
+Evidence labels: **source-verified** = file/symbol and live-caller chain traced in current `src/`; **runtime-probed** = fixed-seed `--seed 1` probe run for this audit; **committed-artifact** = committed design doc stating intent.
 
 ## Stage documents
+| Stage | File | Status |
+|---|---|---|
+| 1 Tool exposure | `01-tool-exposure.md` | Works |
+| 2 Notice production | `02-notice-production.md` | Works |
+| 3 Cap mechanics | `03-cap-mechanics.md` | Works (tool-loss risk) |
+| 4 Id-sort semantics | `04-id-sort-semantics.md` | Works (LOW suffix caveat) |
+| 5 Count integrity | `05-count-integrity.md` | Works |
+| 6 Enabling-tool loss | `06-enabling-tool-loss.md` | Partial |
+| 7 Dedup | `07-dedup.md` | Works (LOW ordering caveat) |
+| 8 Evidence and settlement | `08-evidence-and-settlement.md` | Works |
 
-`01-tool-exposure.md` … `08-evidence-and-settlement.md`, plus `findings-and-fixes.md`.
-
-## Design docs read
-
-`README.md`; `lat.md/core-primitives.md#Identifiers`; `lat.md/tools.md#Observations`; `lat.md/runner-internals.md#Observation and result caching`. No `plans/`, `deferred/` or test-doc folders were read.
+Ranked findings and exact fixes: `findings-and-fixes.md`.

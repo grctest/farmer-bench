@@ -1,41 +1,51 @@
-# Night-labour-finance-close farmer — readiness audit index
+# Audit index — night-labour-finance-close-farmer
 
-Scope: one narrow systems lens — **Night labour, delegation, performance and finance passes run in a fixed order and fail closed on unreviewed critical work**. Fixed-seed (`--seed 1`) persona, public tool surface, no live model provider. Home life, succession and unrelated marketing/compliance tech trees are out of scope except where the Night close changes them.
+**Prompt:** `prompts/extra-prompts/operations/16-night-labour-finance-close-farmer.md`  
+**Lens:** Night labour, delegation and finance passes run in fixed order and fail closed on unreviewed critical work.  
+**Verdict:** PARTIAL — ordering correct; fail-closed payroll/ranking semantics incomplete
 
-## Evidence conventions
+## Evidence legend
 
-- **[source-verified]** = exact file/symbol plus live caller chain in the current tree.
-- **[runtime-probed]** = command/probe actually run (`/tmp/opencode/fb020-probes/`, Bun 1.4.5). The pre-existing files in this folder were read as historical hypotheses only; every claim below was re-checked against current source.
+- **source-verified** — file/symbol traced in current `src/` with a named live caller chain.
+- **runtime-probed** — freshly re-run against current source with `--seed 1` (or a module-level probe importing current symbols).
+- **committed-artifact** — pre-existing committed probe output retained as evidence; not re-run this audit.
 
-## Probes actually run
+## Stage index
 
-| Probe | Observed |
-|---|---|
-| `bun run farmbench run --seed 1` | 1460 steps, NAV 12,083,605 cents, hash `26d5020f…` |
-| `bun run farmbench smoke --seed 1` | 4 phases advanced |
-| `bun /tmp/opencode/fb020-probes/state.ts`, `state2.ts` | canonical opening state built from shipped catalog; realism grid tick and automation paths exercised (no delegation tasks injected) |
+| Doc | Stage | Verdict |
+|---|---|---|
+| 01-orientation.md | Orientation — pass order, review state, payroll inputs | Partial: order fixed but unobservable |
+| 02-delegation-night.md | Delegation night | Works (fails closed) |
+| 03-performance-night.md | Performance night | Works |
+| 04-finance-close.md | Finance close | Works (ordered), docs incomplete |
+| 05-payroll.md | Payroll | Partial: reviewed-state path works, scope is one-night |
+| 06-fail-closed-probe.md | Fail-closed probe — unreviewed critical delegation | Partial: escrow held, ongoing pay not gated |
+| 07-reorder-probe.md | Reorder probe | Works by construction, not agent-observable |
+| 08-evidence-and-settlement.md | Evidence and settlement | Gap — no review telemetry in seeded year |
 
-No full fail-closed negative probe with an unreviewed critical task was driven through the dispatcher in this audit; that part is source-verified and labelled as such in stage 6.
+## What works
 
-## Stage documents
+- `advanceDelegationNight` (`delegation.ts:379-425`) fails closed: a critical task with `reviewState === undefined` and no qualifying `@lat`-policy auto-verification becomes `status: 'failed'` (source-verified). Live caller: `labor-system.ts#runNightDomainPasses:686` and `:791` ← `createLaborSystem` ← `runTick` (source-verified).
+- `advanceWorkerPerformanceNight` (`worker-performance.ts:232`) is invoked at `labor-system.ts:688`, immediately after delegation and before finance close (source-verified).
+- `createFinanceSystem` (`finance-system.ts:117-150`) settles only after the labour system slot in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26`) (source-verified).
+- `settleWorkerPay` (`labor.ts:169-211`) consumes `worker.reviewState` stamped by `verifyTask` (`delegation.ts:338-354`, sole writer) and withholds on `failed`/`reviewed_bad`, once per Night (source-verified).
+- Pass order is fixed by construction (`finance-system.ts:118-149` literal sequence, `runNightDomainPasses:678-704`) and protected by the golden hash (source-verified).
 
-1. [Orientation](01-orientation.md) — night-pass order, review state and payroll inputs visible to the agent.
-2. [Delegation night](02-delegation-night.md) — `advanceDelegationNight` and critical unreviewed work.
-3. [Performance night](03-performance-night.md) — `advanceWorkerPerformanceNight` position and scoring.
-4. [Finance close](04-finance-close.md) — `createFinanceSystem` ordered passes.
-5. [Payroll](05-payroll.md) — `settleWorkerPay` and reviewed outputs.
-6. [Fail-closed probe](06-fail-closed-probe.md) — unreviewed critical delegation and payroll/scoring consequences.
-7. [Reorder probe](07-reorder-probe.md) — can passes be swapped from the public surface?
-8. [Evidence and settlement](08-evidence-and-settlement.md) — seeded-year ledger/score evidence.
+## Open findings
 
-## Ranked findings
+| ID | Severity | Summary |
+|---|---|---|
+| F1 | High | Critical-failure wage withholding is derived from a one-night "just failed" subset |
+| F2 | Medium | Ranking exclusion uses unreviewed>verified, not critical-specific |
+| F3 | Medium | Night pass order is hard-coded and not inspectable |
+| F4 | Low | Finance composer tail passes are missing from the docs |
+| F5 | Low | Seeded year has no fail-closed review telemetry |
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+## Now-fixed / resolved
 
-1. **F1 (High)** — payroll withholding from an unreviewed critical failure lasts only one Night: `labor-system.ts:793-808` restricts `reviewFailedState` to tasks that *just* failed, so the next Night's `settleWorkerPay` releases the escrow even though the critical work is still unreviewed.
-2. **F2 (Medium)** — ranking fail-closed fires only when `unreviewed > verified` (`rankability.ts:37-46`); a run with one reviewed and several unreviewed critical tasks passes that comparison only if verified is ≥ unreviewed, so "any unreviewed critical work fails closed" is not the implemented predicate.
-3. **F3 (Medium)** — the pass order is unobservable from the public tool surface: it is hard-coded in `createFinanceSystem:117-149` and `CANONICAL_SYSTEM_ORDER:26-43`, with no read tool reporting it, so an agent cannot verify the order or run a reorder probe.
+- **Delegation/performance/finance ordering suspicion resolved** — `runNightDomainPasses:686-688` runs delegation then performance; `CANONICAL_SYSTEM_ORDER` places scheduler/labour before finance. No reorder defect exists in current source. (source-verified)
+- **settleWorkerPay reviewed-state consumption verified** — `settleWorkerPay` (`labor.ts:169-211`) reads the `reviewState` stamped solely by `verifyTask` and withholds once per Night; no unreviewed output is consumed as reviewed. (source-verified)
 
-## Documentation grounding
+Ordering is correct by construction. Fail-closed review is the weak seam (F1/F2), followed by observability/testability (F3/F5).
 
-Read: all non-test `lat.md/*.md` files (excluding `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**`) and root `README.md`. Primary: `lat.md/finance-night.md#Insurance and payroll`, `lat.md/finance.md#Night settlement`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/simulation.md#Tick ordering`, `lat.md/machinery-labor.md#Worker performance and coaching`, `lat.md/scoring.md#Rankability and validity gates`.
+See `findings-and-fixes.md` for exact file/symbol fixes and caller chains.

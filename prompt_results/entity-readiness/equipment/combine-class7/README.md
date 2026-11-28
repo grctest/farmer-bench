@@ -1,47 +1,39 @@
-# Entity readiness audit — Combine (used class 7) (`combine-class7`, equipment)
+# Entity readiness audit — Combine (used class 7) (`equipment/combine-class7`)
 
 ## Overall verdict
 
-**Fully functional** — Technical support: **Fully functional (all seven gates pass on source evidence; one Medium planning-default gap is documented)**. Economic viability: **Not established — no fixed-seed dispatcher/365-day run was executed; costs are source-derived only**.
+**Fully functional.** Technical support: **Fully functional** across all seven gates; two Low findings documented. Economic viability: **Not established** — no fixed-seed 365-day run; rotor/cracked-grain losses and rock damage are source-derived only.
 
 ## Persona and evidence basis
 
-Persona: AI agent running one 365-day season (`standard` ruleset, canonical opening farm, horizon 365 days / 4 phases) with this machine as the only subject. Fixed seed is not re-probed: no dispatcher run, no `bun test`, no provider call. Labels: source-verified / committed-artifact / historical (prior packs) / runtime-probed (none). The opening combine feeds the grain-handling chain; header scope, rotor loss and cracked grain govern graded bushels.
+Persona: run the starting-fleet `combine_class7` (T1 combine, condition 60 / 4,100 h / 5,500,000¢ resale) through a 365-day `standard` season; 9,500,000¢ new / 4,987,500¢ used / 213,750¢ lease on a 14-day lead, matched header, concave 4–20 mm / fan 600–1200 rpm / speed ≤8 kph, 500 L tank, 350 bu grain tank. Seed not probed. No `bun test`, full check chain, dispatcher probe or live provider.
+
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Stage index
 
-1. [Stage 1 — Identity, catalog and acquisition](stage-1-identity-catalog-acquisition.md)
-2. [Stage 2 — Work enabled and compatibility](stage-2-work-enabled-compatibility.md)
-3. [Stage 3 — Best and worst field conditions](stage-3-field-conditions.md)
-4. [Stage 4 — Settings and calibration](stage-4-settings-calibration.md)
-5. [Stage 5 — Operation, capacity and refuelling](stage-5-operation-capacity-refuelling.md)
-6. [Stage 6 — Wear, service and breakdown](stage-6-wear-service-breakdown.md)
-7. [Stage 7 — Repair and parts](stage-7-repair-parts.md)
-8. [Stage 8 — Winter lay-up and cold start](stage-8-winter-layup-cold-start.md)
-9. [Stage 9 — Interaction with the enterprise it serves](stage-9-enterprise-interaction.md)
-10. [Stage 10 — Resale, auction and NAV value](stage-10-resale-auction-nav.md)
-11. [Stage 11 — Failure modes and recovery](stage-11-failure-modes-recovery.md)
-12. [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md)
+[1 identity/acquisition](stage-1-identity-catalog-acquisition.md) · [2 headers/compatibility](stage-2-work-enabled-compatibility.md) · [3 field conditions](stage-3-field-conditions.md) · [4 settings/calibration](stage-4-settings-calibration.md) · [5 operation/refuelling](stage-5-operation-capacity-refuelling.md) · [6 wear/service/breakdown](stage-6-wear-service-breakdown.md) · [7 repair/parts](stage-7-repair-parts.md) · [8 winter/cold start](stage-8-winter-layup-cold-start.md) · [9 storage/handling](stage-9-enterprise-interaction.md) · [10 resale/auction/NAV](stage-10-resale-auction-nav.md) · [11 failure modes](stage-11-failure-modes-recovery.md) · [12 profit/invariants/repeatability](stage-12-profit-invariants-repeatability.md).
 
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Results by gate
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | Pass | one registry entry per tool; provider-visible schemas; no shadow |
-| Reachable | Pass | catalog/state gates; tier, delivery, service, cash, lay-up enforced |
-| Executed | Pass | dispatcher → handler → engine → scheduler/Night on live callers |
-| Effective | Pass | wear, fuel, loss, calibration and settlement consume persisted truth |
-| Observable and recoverable | Pass | notices with registered enabling tools and specific codes |
-| Settled and durable | Pass | ledger, NAV and invariants survive tick/year |
-| Repeatable and economical | Technical pass; economics unmeasured | no runtime 365-day probe; F-EQ-03 planning gap |
+| Exposed | Pass | machinery/configure/calibration/storage tools registered once |
+| Reachable | Pass | catalog row, T1 fleet instance, 14-day lead, header/crop gates |
+| Executed | Pass | dispatcher → tool → engine; harvest settlement live |
+| Effective | Pass | graded bushels, losses and grain inventory change from state |
+| Observable and recoverable | Pass | status, loss notices, specific enabling-tool codes |
+| Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season |
 
 ## Top findings
 
-- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts`
-- **F-EQ-02 [Low]** `lat.md/machinery-labor.md` stale claim that `applyMachineOdometer` is `realism_v1`-only
-- **F-EQ-03 [Medium]** Catalog travel-speed rating only reaches switch-trip math; work-plan default stays 6 kph
+- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` cited at `fuel-pricing.ts`; implemented at `machinery.ts:1152`.
+- **F-EQ-03 [Low, partially resolved]** Combine catalog rating reaches switch-trip math only; field plans use header/implement catalog speed with a fallback.
 
-The advertised identity (combine_class7, T1, T1 combine, 9,500,000¢/4,987,500¢/213,750¢, 14-day-day lead, 32 L/h, 500 L) is present in the current catalog and consumed by live handlers. Prior audit findings on the used-mint basis, cold-start inversion, travel-speed helper, service interval, planter consequence, lay-up binding, enabling tools, contractor substitute wear, alias schemas and cold-resale write are no longer reproducible on current source.
+## Now-fixed items
+
+- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md:61` now describes the unconditional Night odometer pass; prior claim fixed (`engine/machinery-system.ts:520-529`).
+- Rotor-loss, cracked-grain and header-mismatch mechanics are wired at settlement — source-verified.

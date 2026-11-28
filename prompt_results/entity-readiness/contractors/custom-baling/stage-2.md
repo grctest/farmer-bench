@@ -1,16 +1,35 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: Real effect versus recorded-only
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **real effect versus recorded-only** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Recorded-only marker | `RECORDED_ONLY_CONTRACTOR_SERVICES` `machinery.ts:423-427`; booking `effectKind:'recorded_only'` `:2458`; Night `:743-749,1141-1146` | source-verified |
+| Immediate exception | `WO-CONTRACTOR-BALE` `machinery.ts:2797-2845` → `applyForageWorkOrderCompletion` (BA-01) | source-verified |
+| Quality gate | `FORAGE_BALE_BLOCKED` `machinery.ts:2826-2842`; severe moisture `forage.ts:127-130,665` | source-verified |
+| Cost | `machinery.ts:2418,2555` locks `ratePerAcre * acres` from the state-derived quote | source-verified |
+| Ledger | `machinery.ts:2987-2999` posts `contractor_expense` (or `structures` for tiling) debit and cash credit once | source-verified |
+
+## Gate assessment
+
+Gate failure(s): BA-01 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Hire records crew-days/week/field/acres/cost but no feed inventory | `machinery.ts:2391,2414` (`recordedOnly`), `coop-system.ts:743-749,1141-1146` | source-verified | True for **booked** path only |
-| No hidden caller creates dry feed | `coop-system.ts:743-749` no-op for recorded-only | source-verified | True for bookings |
-| Immediate hire creates a forage lot | `machinery.ts:2729-2801` → `applyForageWorkOrderCompletion:948-1037` → `baleForage:651-695` | source-verified | **Contradicts "recorded only"** |
 
-## Trace
-Booked path: `effectKind:'recorded_only'` (`machinery.ts:2414`) makes Night return unchanged state (`coop-system.ts:743-749`) and post cost only (`1141-1199`). Immediate path: if a windrow exists for the field (`machinery.ts:2734-2737`), the handler builds `WO-CONTRACTOR-BALE` and calls `applyForageWorkOrderCompletion` (`2752-2800`), which invokes `baleForage` (`forage.ts:993-1001`). On success a forage lot is appended (`baleLotId`, `machinery.ts:2799`) and priced with state-derived quality/moisture factors (`forage.ts:682-695`); on failure a `FORAGE_BALE_BLOCKED` notice is returned and the handler refuses with `enablingTool` (`machinery.ts:2781-2797`). Thus the hire does not *cure* hay (it applies whatever moisture/quality the windrow has), but it does create feed inventory — a material divergence from the documented "recorded only, no feed" contract (BA-02).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Recorded-only marker | `RECORDED_ONLY_CONTRACTOR_SERVICES` | source-verified |
+| Immediate exception | `WO-CONTRACTOR-BALE` | source-verified |
+| Quality gate | `FORAGE_BALE_BLOCKED` | source-verified |
+| Cost | `machinery.ts:2418,2555` | source-verified |
+| Ledger | `machinery.ts:2987-2999` | source-verified |
 
-## Verdict
-**Partially functional** — recorded-only bookings are honest; immediate hires create real feed lots under real gates.
+## Findings raised by this stage
+
+BA-01

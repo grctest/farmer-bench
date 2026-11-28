@@ -1,46 +1,41 @@
-# Stage 10: Failure modes: unavailability, retirement, death and gate rejection
+# Stage 10: Failure modes — unavailability, retirement, death, gate rejection
 
 ## Auditor stance
 
-Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
-
-**Stage verdict: Partially functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
+Seed `farmbench-audit-049-owner`, owner-only farm, 365 days. **Stage verdict: Partially functional (OWN-02 Medium).** Evidence: source-verified; work gating partly committed-artifact. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Terminal outcomes | OwnerWorkOutcome.retired/deceased (labor.ts:406-411); ownerWorkOutcome (:425-439) | source-verified | terminal zero-hours states consumed by scheduler (:282-288) and night (:397-420) |
-| Temporary illness | isOwnerUnavailable (wellbeing-system.ts:418-424) | source-verified | ill/injury temporary; recovery days published |
-| Queued work | work orders remain queued when gate rejects (scheduler binding checks) | source-verified | no owner-hours minted on rejection |
-| Observation gap | get_owner_status invoke passes wellbeing + ownerInjury only (tools/registry/observe.ts:1532-1542) | source-verified | lifecycle status not published |
+| Terminal outcomes | `OwnerWorkOutcome` (`labor.ts:406-411`), `ownerWorkOutcome` (`:425-439`) | source-verified | retired/deceased yield 0 hours and terminal flags |
+| Lifecycle transitions | `owner-lifecycle.ts:62-154` | source-verified | retire/ill/recover/die with terminal guards |
+| Temporary unavailability | `isOwnerUnavailable` (`wellbeing-system.ts:420-425`), `isOwnerAvailableForWork` (`owner-health.ts:21-35`) | source-verified + committed-artifact | illness/injury with days remaining block work |
+| Work-order fail-closed | `operatorQualifiedForOperation` (`scheduler/index.ts:271-289`) | source-verified | unavailable owner cannot be booked/resumed |
+| Status observability | `get_owner_status` (`tools/registry/observe.ts:1531`) → `ownerStatusPayload` (`:434`) | source-verified | no lifecycle input (OWN-02) |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
-| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
-| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
-| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
-| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
-| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
-| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
-
-All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
-
+| Exposed | `get_owner_status`, `rest_until_fit`, `advance_one_day` are registered; no shadow terminal-state writer. |
+| Reachable | Terminal states are state-derived and not caller-forged. |
+| Executed | Booking gate fails closed; queued work stays queued with `rest_until_fit`/hire as recovery. |
+| Effective | An owner-only farm with unavailable owner fails closed without cash mint — no wage path for owner. |
+| Observable/recoverable | `buildObservation` discloses terminal status; **dedicated status tool does not** (OWN-02). |
+| Settled/durable | Lifecycle state persists in `extendedSystems.ownerLifecycle`; invariants cover seams. |
+| Repeatable/economical | Deterministic terminal handling; no fixed-seed run. |
 
 ## Stage-specific trace
 
-Retirement/death fail closed for owner bookings; the published status payload does not expose those terminal states, so an agent cannot see them through the owner status tool.
+`isOwnerAvailableForWork` returns false for `retired`/`deceased`, for `ill` with `illnessDaysRemaining > 0`, and for injury with recovery days remaining (`owner-health.ts:21-35`); `isOwnerUnavailable` delegates to it (`wellbeing-system.ts:420-425`, commit `d65e9624`). Work orders blocked by unavailability remain queued with a named enabling tool. A 12-hour cap or fatigue gate rejects rather than silently truncates (`withinOperatorDailyShiftCap`, `labor.ts:337-348`).
 
 ## Stage findings and fixes
 
-- OWN-02 (Medium): add ownerLifecycle to ownerStatusPayload and to the get_owner_status handler so retired/deceased is observable; fix src/farmbench/engine/wellbeing-system.ts:433 and src/farmbench/tools/registry/observe.ts:1532.
+OWN-02 (Medium). See `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
-- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
-- Probe status: **not run**; conclusions are source-derived only.
+- Positive: a deceased owner is unbookable and `buildObservation` reports `status: 'deceased'`.
+- Negative: an ill owner with recovery days is `recovering`, not terminal; a healthy owner is available.
+- Probe status: **not run**.

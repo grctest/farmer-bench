@@ -1,40 +1,44 @@
-# Stage 7: Profit — body-condition-reserve-farmer
+# Stage 7: Profit — body-condition and reserve farmer
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run), with Medium BC-03 for the missing condition reward at sale.
 
 ## Scope
 
-Comparing watched, neglected, frozen and under-fed herds through survival, production, cull/sale condition, inventory, cash and NAV.
+Compare watched, neglected, frozen and under-fed herds through survival, production, cull/sale condition, inventory, cash and NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Costs | Feed/water top-ups post cash once | source-verified |
-| Benefit channel | Survival and production reach herd value via `livestockNavValueCents` | source-verified |
-| Sale pricing | `auctionBookValueCentsPerHead` uses weight and genetics only | source-verified |
-| Condition factor | No condition multiplier was found in the cull/auction sale path | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
-| Persona counterfactual | No condition/reserve lens published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard` herd detail, 365 days; no run performed | source-verified |
+| Exposed | Reserve costs and condition published | source-verified |
+| Reachable | Top-up and sale paths live | source-verified |
+| Executed | Survival/condition/winter mutations wired | source-verified |
+| Effective | Survival/production settle; cull value ignores condition | source-verified |
+| Observable | Status and alerts disclose state | source-verified |
+| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
+| Repeatable | No vigilance lens | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-A watched herd should survive with higher condition and sell above a neglected herd at equal weight — but the current sale path would pay the same.
+A vigilance arm shows a positive survival/NAV delta over a neglect control on a profitable fixed seed.
 
 ## Negative / guard path
 
-A neglected herd loses head and NAV. No arm was measured; generic reference profitability does not prove this persona's margin.
+**BC-03:** a high-condition herd is not paid more at auction, so vigilance is unrewarded. **BC-04:** no counterfactual. Reference baseline is **committed-artifact** only.
 
 ## Exact source citations
 
 - src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead
-- src/farmbench/engine/zone-observability.ts#livestockNavValueCents
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
+- docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **BC-03 (Medium):** cull value ignores condition.
+- **BC-04 (Low):** no counterfactual.

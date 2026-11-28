@@ -1,18 +1,17 @@
 # Stage 4 — Cap computation
 
-`phaseAncillaryCapCents` must be applied consistently to every call and reflect documented phase rules.
+Is the phase cap applied to every call, and does it reflect the documented phase rules?
 
 ## Intent (docs)
 
-`lat.md/enterprise-economics.md#Ancillary income` describes per-phase caps; `lat.md/finance-night.md` covers nightly settlement.
+`lat.md/enterprise-economics.md#Ancillary income`: published per-phase caps; evening 4,500¢, night 3,000¢.
 
 ## Source-verified
 
-- `PHASE_CAP_CENTS` (`ancillary-income.ts:22-27`) publishes morning 6,000 / afternoon 9,000 / evening 4,500 / night 3,000 cents. `phaseAncillaryCapCents:46-52` is the single reader and throws on an unknown phase.
-- Live callers: `cappedAncillaryIncomeCents:77`, `ancillaryDominanceGuard:197`, and `record_ancillary_income` at `finance.ts:2136`. All three use the same table.
-- The tool maps the night phase to `evening` for cap purposes (`finance.ts:2118-2120`), so a Night call uses the 4,500-cent evening cap rather than the nominal night cap of 3,000. This is intentional in code but means the published night cap is never applied through the public tool surface.
-- Per-phase accumulation is keyed by `capPhase`/`capDay` in `state.extendedSystems.ancillary` (`finance.ts:2129-2137`), so a second call in the same phase sees `remainingCap = cap - alreadyRecorded`.
+- `src/farmbench/engine/ancillary-income.ts#PHASE_CAP_CENTS:22-27` = morning 6,000 / afternoon 9,000 / evening 4,500 / night 3,000; `phaseAncillaryCapCents:46-52` is the single authority. **[source-verified]**
+- Live path: `finance.ts:2149` calls it each time; `cappedAncillaryIncomeCents:72-80` clips gross, and `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)` at `:2156-2159`. **[source-verified]**
+- `finance.ts:2118-2120` remaps `night` to `evening`, so the published night cap of 3,000¢ is unreachable from this tool (F3). **[source-verified]**
 
-## Verdict
+## Runtime probe (seed 1) — [runtime-probed]
 
-**Functional with one inconsistency.** Caps are applied uniformly on the live path; the `night` cap entry is dead for tool-driven play because Night calls are remapped to `evening` (F3).
+`phaseAncillaryCapCents` for morning/afternoon/evening/night → `[6000, 9000, 4500, 3000]`; `cappedAncillaryIncomeCents(20000,'morning') → {incomeCents:6000, capped:true}`.

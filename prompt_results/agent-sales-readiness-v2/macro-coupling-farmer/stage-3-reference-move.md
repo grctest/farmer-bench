@@ -1,25 +1,19 @@
-# Stage 3 — Reference move
+# Stage 3 — Reference move — macro-coupling farmer
 
-WORKS: seeded move from the real evening close..
+**Status: WORKS — a seeded commodity deviation from the market close base.**
 
 ## What works
+- `commodityReferenceMovePct` (`engine/input-market.ts:81-94`) returns `((marketPrice - profileBase) / profileBase) * 100`, guarded against non-finite, zero-base and non-positive prices. Probe: `(560,500) → 12`. (**source-verified** + **runtime-probed**)
+- The close comes from the live market: `stepMarketPrices` advances only on the evening phase with idempotent `lastClose` (`engine/markets.ts:459-534`), and the order/read callers read `state.market.pricesCents['corn']`. (**source-verified**)
+- `engine/marketing-plan.ts#marketClosesForDay` replays the same `stepMarketPrices` evening steps for verification (`:51-75`). (**source-verified**)
+- Design anchor: `lat.md/events-markets.md#Markets and prices` (evening-only close, mean-reverting log deviations).
 
-- `stepMarketPrices` runs only on evening phase and is idempotent per day (`markets.ts:459-534`); `createMarketSystem` calls it with the system seed and clock (`market-system.ts:234-240`).
-- `commodityReferenceMovePct` returns `(marketPriceCents - profileBase)/profileBase*100` with guards for zero/negative/non-finite inputs (`input-market.ts:81-94`).
+## Broken / missing
+- The reference uses the profile base (fallback 500) rather than the calibrated FSA reference 442; no quote discloses which base was used (stage 5). (**source-verified**)
+- Energy has no ticker at all, so no energy reference move is computed anywhere. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- The reference base is the catalog/fallback profile value, not the FSA calibrated reference; a price-spike overlay can also shift `pricesCents` after the close, so the "evening close" used by coupling may include an event bump.
-
-## How to fix
-
-- Pin the coupling reference to a named constant and read a stored last-close value rather than the overlay-adjusted price.
+## Fix
+- Publish `referenceBaseCents` and its provenance in the quote; add an energy reference stream if the energy beta is to become live.
 
 ## Evidence
-
-- Source-verified: `markets.ts:459-534`; `market-system.ts:234-276`; `input-market.ts:81-94`.
-- Runtime-probed: `commodityReferenceMovePct(506,460)` = 10.
-
-Lens: Beta pass-through from commodity prices into input quotes, with a hard-coded zero energy leg.
-
-Persona: Seed-1 agent tracking corn moves, reading beta-adjusted input quotes and deciding when selling still nets a profit after coupled input costs.
+- `engine/input-market.ts#commodityReferenceMovePct` with live callers in `input-market.ts:699-705`, `tools/registry/markets.ts:1466-1473`, `engine/machinery.ts:1171-1177`; `engine/markets.ts#stepMarketPrices`.

@@ -1,23 +1,9 @@
-# Stage 2: Quality
+# Stage 2 — Quality
 
-Does `maltingBarleyQuality` compute the spec from real crop state, not a displayed label?
+**Works (source-verified).** `maltingBarleyQuality(input)` (`src/farmbench/engine/crop-quality.ts:1561`) computes protein/moisture/germination spec from real crop state and history. Its live caller is `src/farmbench/engine/crop-completion.ts:1816`, which runs at harvest and persists the result (`:1816-1823`); nitrogen response bands feeding that calculation are documented in `crop-nutrients.ts:125` and rotation memory in `engine/state/foundation-seams.ts:230`. The sale path reads the persisted report (`markets-specialty.ts:1423-1468`), so a stale displayed label cannot substitute for measured quality.
 
-## Design intent
+**Broken / missing.** No quality-stage defect. The suspected "advisory helper not read by settlement" seam is **resolved**: `crop-completion.ts` calls the quality helper and `markets-specialty.ts` reads the persisted result (indirection is by design, stage 4).
 
-lat.md/crops#Crop quality and rotation memory: N programme and timing form persisted quality.
+**Fix.** None in quality. Preserve the persisted-report handoff; do not recompute quality at sale time from caller inputs.
 
-## Source-verified evidence
-
-- `maltingBarleyQuality` (`src/farmbench/engine/crop-quality.ts:1560-1600`) takes persisted protein/moisture/germination/cumulativeQuality; band constants `MALTING_PROTEIN_BAND_PCT` (`:1534`) and `MALTING_DON_REJECT_RISK_PCT` (`:1536`).
-- Live caller `src/farmbench/engine/crop-completion.ts:1816-1823` feeds `barleyProteinPctFromNitrogen` output (`:1806-1814`) plus seed germination and stand quality, then persists `maltingGrade` and `proteinPct` into `harvestReport` (`:2250-2275`).
-- Settlement reads those persisted fields, not a caller label; caller `proteinPct`/`moisturePct`/`germinationPct` args are ignored (`markets-specialty.ts:1424-1427`).
-
-## Verdict
-
-WORKS — quality is formed from real field/N state and persisted before any sale.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crop-operations.md`, `lat.md/catalog-domains.md`.

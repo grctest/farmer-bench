@@ -1,20 +1,39 @@
 # Stage 5: Payroll — labour-compliance farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — partial payments, comp premium and once-only wage settlement are live; penalty is incremental but one component duplicates the filing charge (F1).
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Partial payments bounded | `amountCents` integer 0<amount<=wagesPayable `labor-payroll.ts:35-49`; aliases `amountCents/amount_cents` `:38` | source-verified | pass |
-| Workers-comp premium | `coveredShare` priced by `workersCompPremiumCents` `labour-payroll.ts:84-93` (owner `labour-management.ts:792`) | source-verified | pass |
-| 7-day deadline | `PAYROLL_DEADLINE_DAYS=7` `labour-management.ts:578`, used `labor-system.ts:1170` | source-verified | pass |
-| Once-only settlement | `settleWorkerPay` `labor.ts:169-209` zeroes accrued and records `lastSettledPayCents`; review withholding `:177-181` | source-verified | pass |
-| Penalty night | `payrollPenaltyNight` `finance/payroll-night.ts:19`, cumulative minus assessed `:101-110`, called `finance-system.ts:123` | source-verified | pass |
-| Unpaid wage liability in NAV | `scoring.ts:112,1178` treats wagesPayable as payable until `pay_payroll` | source-verified | pass |
+| pay_payroll / amountCents / seven-day deadline | `tools/registry/labor-payroll.ts:15` | source-verified | pass |
+| settleWorkerPay / failedReviewWithholdingCents | `engine/labor.ts` | source-verified | pass |
+| workersCompPremiumCents / payrollPenaltyNight | `engine/labour-management.ts / finance/payroll-night.ts` | source-verified | pass |
+| Once-only wage/penalty settlement | `engine/labour-compliance.ts vs finance/payroll-night.ts` | source-verified | partial: duplicated (F1) |
 
 ## Complete trace
-- **Tools**: `pay_payroll` (labor, M/A/E) posts labor debit/cash credit + separate insurance premium `:102-137`.
-- **Ledger/NAV**: wages prepaid via labour account; NAV obligations include unpaid wages; no double count verified.
+- **Public tool/schema**: `pay_payroll` with optional `amountCents`/`amount_cents`.
+- **Registration/availability**: Workers; wages payable; cash.
+- **Handler**: Handler → `settleWorkerPay`.
+- **Engine mutation**: Cash debit; wage credit; review withholding.
+- **Scheduler/Night caller**: `payrollPenaltyNight` at deadline.
+- **Persisted state/invariants**: Due-date clearing; premium posting.
+- **Observation/alert**: Obligations visible.
+- **Ledger/NAV settlement**: Wages/penalties post once per authority; duplicated with filings (F1).
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Executed pass; double-charge and scope seam (F1/F3).
+
+## Findings
+F1 (High), F3 (Low). Source-verified.

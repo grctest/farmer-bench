@@ -1,33 +1,36 @@
 # Stage 13: Profit, invariants and repeatability
 
-**Crop**: Canola/rapeseed (spring type) (`canola`). **Stage verdict**: Not verifiable. **Persona**: fixed seed `farmbench-crop-audit-canola`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
+**Crop**: Canola/rapeseed (spring type) (`canola`). **Stage verdict**: Not verifiable. **Persona**: Fixed seed `farmbench-crop-audit-canola`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Ledger, NAV and scoring survive tick/year | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | confirmed |
-| Crop-specific unit arithmetic in catalog | catalog/data/crops/canola.json; src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS; catalog/data/grain-handling.json | source-verified | confirmed |
-| Second-season rotation memory | src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor; #rotationPathogenPressure | source-verified | confirmed |
-| Fixed-seed 365-day run to terminal state | not re-probed (no dispatcher run authorised) | not-probed | not established |
-| Catalog reference 60 bu/ac bu/ac at 1,050 cents/bu - a stale illustration, not realised revenue | catalog/data/crops/canola.json; src/farmbench/engine/scoring.ts#scoreFarmRun | committed-artifact | dated evidence only |
+| Fixed-seed reconciliation with NO legume credit after soybean/alfalfa | `tools/registry.ts#invokeTool; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun` | runtime-probed (NOT RUN) | not re-probed |
+| Paid hive ROI and 1,050¢/bu realisation | `bees.ts#canonicalPollinationFactor; market-sale-paths.ts#settledLotPriceCents` | runtime-probed (NOT RUN) | not re-probed |
+| Second-season rotation interval and absent legume credit durable | `crop-quality.ts#rotationQualityCreditEligibleSuccessor,#rotationPathogenPressure` | source-verified | confirmed |
+| Guard paths fail safely | `timing-curves.ts; application-constraints.ts; harvest.ts; bin-entry.ts` | source-verified | confirmed |
+| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
+| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
+| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
 
 ## Complete trace
 
-- **Exposed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Reachable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Executed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Effective**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Observable and recoverable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Settled and durable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
-- **Repeatable and economical**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+| Gate | Status | Notes |
+|---|---|---|
+| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
+| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
+| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
+| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
+| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
+| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
+| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
 
 ### Tool / action and availability
 
 - Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
-- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
 
 ## Stage conclusion
 
-This stage is **Not verifiable** for `canola` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.
+Technical support is source-verified; crop profitability is **not verifiable** without a playthrough.

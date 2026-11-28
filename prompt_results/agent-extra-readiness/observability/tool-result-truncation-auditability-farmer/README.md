@@ -2,7 +2,7 @@
 
 Lens: an oversized tool read is bounded into an auditable digest and preview that preserves decision-critical fields.
 
-**Overall verdict: FAIL — the bound envelope and digest are sound, but the conservative estimator under-counts escaped JSON characters, so a large escaped-string payload is returned unbounded.**
+**Verdict: FAIL — the digest/preview envelope and cache boundary are sound, but the "conservative" estimator ignores JSON escaping, so a string-heavy read is returned unbounded; the critical slice also ignores delta-nested fields.** Re-verified against current `src/` this run with a bun runtime probe; stale scope note resolved.
 
 ## Stage documents
 
@@ -10,29 +10,22 @@ Lens: an oversized tool read is bounded into an auditable digest and preview tha
 |---|---|---|
 | 1. Orientation | [01-orientation.md](01-orientation.md) | PASS (source-verified) |
 | 2. Conservative sizing | [02-conservative-sizing.md](02-conservative-sizing.md) | FAIL (runtime-probed) |
-| 3. Digest and preview | [03-digest-and-preview.md](03-digest-and-preview.md) | PASS (runtime-probed) |
-| 4. Critical survival | [04-critical-survival.md](04-critical-survival.md) | PARTIAL |
+| 3. Digest and preview | [03-digest-and-preview.md](03-digest-and-preview.md) | PASS (source-verified) |
+| 4. Critical survival | [04-critical-survival.md](04-critical-survival.md) | PARTIAL (source-verified) |
 | 5. Cache honesty | [05-cache-honesty.md](05-cache-honesty.md) | PASS (source-verified) |
 
-[findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+[findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact symbol fixes.
+
+## Now-fixed / stale claims resolved this run
+
+- **Resolved (TR-05 scope note):** bun is available at `/workspace/.bun/bin/bun` (v1.4.5). The estimator defect (TR-01) was reproduced with a deterministic runtime probe, replacing the prior scope-only claim.
 
 ## Design docs read
 
-- `README.md` (project root)
-- `lat.md/tools.md#Observations`
-- `lat.md/runner-internals.md#Observation and result caching`
-- `lat.md/runner-internals.md#Turn transcripts`
-- `lat.md/finance.md#Night settlement`
-- `lat.md/providers.md#Session loop` / `#Fidelity and perturbation` / `#Prompt module`
-- `lat.md/simulation.md#Phase clock` / `#Tick ordering` / `#Sleep and multi-day advance`
-- `lat.md/core-primitives.md#Calendar`
-- `lat.md/architecture.md#Rulesets and comparability`
-- `lat.md/tool-domains.md#Dry run` / `#Work-order tools`
-- `lat.md/scheduler.md` (Work orders, Capacity, Scheduling loop, Coverage and zones)
-- `lat.md/spatial-internals.md#Cell addressing and hashing`
-- plus the remaining non-test `lat.md/*.md` docs (no `plans/`, `deferred/`, `lat.md/tests/**` or `.cache/**` reads)
+`README.md`; `lat.md/runner-internals.md#Turn transcripts` / `#Observation and result caching`; `lat.md/providers.md#Fidelity and perturbation` / `#Prompt module` / `#Session loop`; `lat.md/tools.md#Observations`; `lat.md/finance.md#Night settlement`; `lat.md/simulation.md#Phase clock` / `#Tick ordering` / `#Sleep and multi-day advance`; `lat.md/core-primitives.md#Calendar`; `lat.md/architecture.md#Rulesets and comparability`; `lat.md/tool-domains.md#Dry run` / `#Work-order tools`; `lat.md/scheduler.md`; `lat.md/spatial-internals.md#Cell addressing and hashing`; plus remaining non-test `lat.md/*.md` docs.
 
 ## Evidence convention
 
-- Every finding cites an exact `file:line` / symbol with its live-caller chain (**source-verified**) or a deterministic in-process probe result (**runtime-probed**).
-- Stale audit claims are recorded as findings rather than silently repeated.
+- **source-verified** — direct reads of cited symbols and live-caller chains in the current checkout.
+- **runtime-probed** — `/workspace/.bun/bin/bun` v1.4.5 deterministic pure-function probe; no live model provider invoked.
+- **committed-artifact** — probe inputs/outputs reproduced in stage 2 and findings.

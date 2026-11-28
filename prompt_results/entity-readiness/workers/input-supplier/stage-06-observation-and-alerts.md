@@ -1,36 +1,35 @@
-# Stage 6: Observation and alerts
+# Stage 6 — Observation and alerts
 
 ## Claim under audit
 
-Verify status tools and `buildObservation` disclose supplier standing band, availability and the next enabling tool.
+Do the status tool and `buildObservation` disclose the supplier standing band, distance/bearing where relevant, and the next enabling tool?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `get_reputation` tool | source-verified | `get_reputation` (`community.ts:289-352`) is a `domain:'community'`, `phase:'*'` tool accepting `counterpartyId`/`counterparty_id`/`id`; for a plain id it returns the persisted record plus `band` (`:332-341`); for `neighbour:<id>` it overrides `score` with `neighbour.standing` (`:304-330`). With no id it returns `reputationReport(state)` plus `communityReport(state)` (`:343-350`). |
-| `buildObservation` standing slices | source-verified | `buildObservation`'s sales view publishes a `buyerStanding` slice built from every persisted counterparty with `score`, `band`, `priceMultiplier` and `enablingTool:'get_market_standing'` (`observe-views.ts:1019-1028`); the full `reputation` slice is included in the observation payload (`:3112-3125,3458`). A `get_market_standing` tool is registered at `tools/registry/market-channels.ts:311`. |
-| `get_input_market` returns `supplierStandingScore`, `supplierStandingPriceMultiplier`, stock and rationing context (`registry/markets.ts:1057+`, `input-market.ts:921-924`). | source-verified | Supplier-facing read exposes the live standing and quote. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `observe-views.ts:1030-1042` | source-verified | generic counterparty slice includes `input_supplier` score/band |
+| `tools/registry/markets.ts#get_input_market:1453-1458` | source-verified | surfaces quotes, stock, ETAs, supplier bulk tiers and active shock rationing |
+| `input-market.ts:923` | source-verified | order `data` exposes `supplierStandingPriceMultiplier` |
+| `observe.ts#SalesObservation` / `marketReport` slice | source-verified | other sales/rhythm context, not supplier-specific |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Observation | `get_input_market`, `get_reputation` | phase `*`/registered | read persisted score | none | read-only | band/score/multiplier + enabling tool | none | `registry/markets.ts#get_input_market`, `observe-views.ts:1019` | source-verified |
+| Observable | `get_input_market`, `observe` | markets + observe domains | read-only | n/a | n/a | score/band + quote multipliers + ETA | n/a | `observe-views.ts:1030-1042`, `markets.ts:1453` | source-verified |
+
+Standing is not hidden: the counterparty slice and order `data` expose the score-derived multiplier. There is no supplier-specific band dashboard, but the generic slice suffices to avoid a hidden standing change. No new finding at this stage; the attribution problem (I-01) is the substantive gap.
 
 ## Verdict
 
-**Fully functional (observation).** Standing band, multiplier and enabling tools are disclosed source-verified. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Fully functional (source)** for observability. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: low supplier score surfaces in both reads. Negative: unknown key returns neutral fallback.
+Positive: an order result shows the same price multiplier the ledger uses. Negative: the displayed quote ignores standing; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

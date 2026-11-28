@@ -1,18 +1,31 @@
 # Verification — `seed-* / variety ids`
 
-All rows re-derived from current `src/`. No runtime probe, test suite or live provider was run.
+All rows re-derived from current `src/` during this re-run. No runtime command, dispatcher probe, test suite or live provider was run; no operator authorization for a probe was given.
 
-| Symbol | Location | Live caller / status | Class |
+## Symbol / live-caller verification
+
+| Symbol (exact) | Location | Live caller / status | Class |
 |---|---|---|---|
-| `ProductCatalogSchema` / `loadProductCatalog` | products.ts:177,211; loader.ts:33,216 | catalog load | source-verified |
-| `CROP_IDS` | schemas.ts:43-64 | crop validation | source-verified |
-| `seedRateSeedsPerAcre` / `seedPopulationForCrop` | seed-populations.ts:203,224 | crop-completion.ts:943 (canola only) | source-verified |
-| `varietiesForCrop` / `rankVarieties` | varieties.ts:189,197 | rankVarietiesCanonical (278) | source-verified |
-| `rankVarietiesCanonical` | varieties.ts:278 | registry-work-order-planting.ts:59,1297 | source-verified |
-| `placeInputOrder` / `mintOrderedSeedLot` | input-market.ts:532,475 | inputs.ts; delivery | source-verified |
-| `requireSeedInventoryForPlantOrder` | input-market.ts:1297 | registry-work-order-planting.ts:33 | source-verified |
-| `consumeSeedInventoryForPlantOrder` | input-market.ts:1355 | registry-work-order-planting.ts:1258 | source-verified |
-| `createCropStand` | phenology.ts:352 | crop-completion.ts:1012; crop-zones.ts:497 | source-verified |
-| `assertStateInvariants` | state/invariants.ts:104 | tick/effects | source-verified |
+| seed.json SKUs | catalog/data/products/seed.json | 17 products (counted this re-run) | source-verified |
+| seedPopulationForCrop / band | catalog/seed-populations.ts:224,219 | w3-read-tools; crop-completion | source-verified |
+| seedRateSeedsPerAcre | catalog/seed-populations.ts:203 | registry-work-order-planting.ts:796 | source-verified |
+| varietiesForCrop / rankVarieties | engine/varieties.ts:189,198 | plant completion | source-verified |
+| createCropStand | engine/phenology.ts:352 | crop-completion.ts:1012; crop-zones.ts:497 | source-verified |
+| placeInputOrder / deliverDueInputOrders | engine/input-market.ts:532,976 | order_input | source-verified |
+| requireSeedInventoryForPlantOrder | engine/input-market.ts:1297 | plant order gate | source-verified |
+| TOOL_REGISTRY / availableToolsForState | tools/registry.ts:578,714 | dispatcher | source-verified |
+| postLedgerEntry / assertStateInvariants | ledger.ts:141; state/invariants.ts:106 | settlement | source-verified |
+| scoreFarmRun / computeNav | scoring.ts:968,757 | NAV | source-verified |
 
-**Non-claims.** No fixed-seed 365-day dispatcher success claimed; no entity profit claimed; no claim that population reaches `createCropStand` (F-02). Intermittent unreadable files were retried; no absent-symbol claim rests on a failed read.
+## Claim classification summary
+
+- **source-verified:** all stage facts, findings and line citations in this folder.
+- **committed-artifact:** none relied on as proof of current behavior.
+- **runtime-probed:** none. No dispatch, `bun test`, check chain or model call.
+- **historical:** prior audit content treated as unverified and rewritten from source.
+
+## Explicit non-claims
+
+- No claim that a fixed-seed 365-day dispatcher run reaches terminal state.
+- No claim of seed-* / variety ids-attributable profitability for seed 1001 or any other seed.
+- No claim that two seed rates produce distinct persisted stands today (they do not, F-02).

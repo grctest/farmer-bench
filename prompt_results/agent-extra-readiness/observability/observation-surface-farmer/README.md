@@ -1,17 +1,25 @@
 # Observation-surface farmer — audit index
 
-Persona: an AI agent running a fixed-seed (`--seed 1`) season, reading each phase's observation and cross-checking it against underlying state — herd/crew readiness, pending inputs, cash flow and active domains must be visible and name an enabling tool.
+**Verdict: PARTIAL.** `get_observation` is live and `buildObservation` is fresh, and several
+previously missing slices (`capabilities`, `farmPlan`, `lineage`) are **now fixed**. Three
+gaps remain: `pendingInputs` and readiness items carry no enabling tool, and some active
+domains (machinery, bees-distinct, manure) have no first-class observation slice.
 
-## Overall verdict: MOSTLY WORKS — the observation is broad and fresh, but some actionable slices lack enabling tools and some domain slices are implicit
+Scope: completeness/liveness of every actionable `Observation` slice on a seeded season.
+Home life, succession and unrelated tech trees out of scope.
 
-`buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`) projects fields, herds, apiary, ponds, coop, storage, capacity, notices, cash flow, pending inputs, readiness, opportunities and alerts. `get_observation` calls it directly (no stale cache). Gaps: `pendingInputs` entries carry no `enablingTool`, the opportunity cap is 8 while docs say 4, and some active domains (bees distinct from apiary, machinery, manure) have no first-class observation slice — they appear only via alerts/capacity.
-
-Evidence classes: **source-verified** and **runtime-probed** (seed-1 Node 26 type-stripping + Bun I/O shim; no Bun binary).
+Evidence labels: **source-verified** = file/symbol and live-caller chain traced in current `src/`; **runtime-probed** = fixed-seed `--seed 1` dispatcher probe run for this audit; **committed-artifact** = committed design doc stating intent.
 
 ## Stage documents
+| Stage | File | Status |
+|---|---|---|
+| 1 Tool exposure | `01-tool-exposure.md` | Works |
+| 2 Slice inventory | `02-slice-inventory.md` | Partial |
+| 3 Readiness visibility | `03-readiness-visibility.md` | Partial |
+| 4 Pending inputs and cash flow | `04-pending-inputs-and-cash-flow.md` | Partial |
+| 5 Domain slices | `05-domain-slices.md` | Partial |
+| 6 Enabling tools | `06-enabling-tools.md` | Partial |
+| 7 Caching | `07-caching.md` | Works |
+| 8 Evidence and settlement | `08-evidence-and-settlement.md` | Works |
 
-`01-tool-exposure.md` … `08-evidence-and-settlement.md`, plus `findings-and-fixes.md`.
-
-## Design docs read
-
-`README.md`; `lat.md/tools.md#Observations`; `lat.md/runner-internals.md#Observation and result caching`; `lat.md/state-model.md#Active domains`. No `plans/`, `deferred/` or test-doc folders were read.
+Ranked findings and exact fixes: `findings-and-fixes.md`.

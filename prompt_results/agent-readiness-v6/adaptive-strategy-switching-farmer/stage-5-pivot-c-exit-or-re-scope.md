@@ -1,48 +1,48 @@
 # Stage 5 — Pivot C: exit or re-scope
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional** (F15-02, Medium). Evidence: **source-verified**.
 
 ## Scope
 
-`cancel_work_order`, `terminate_crop`, `fire_worker`, `sell_machine`, `retire_enterprise`; sunk costs and domain deactivation.
+`cancel_work_order`, `terminate_crop`, `terminate_intercrop`, `terminate_land_enterprise`, `fire_worker`, `sell_machine`, `retire_enterprise`; sunk costs, wages, lease obligations, asset disposal, crop/lot effects and domain deactivation.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `cancel_work_order`, `terminate_crop`, `fire_worker`, `sell_machine`, `retire_enterprise`; sunk costs and domain deactivation. | source-verified |
-| Reachable | `retire_enterprise` (diversification.ts:621, valid targets livestock/apiary/energy/digester); scheduler cancel and field/labor/machine exit tools. | source-verified |
-| Executed | Registered once each; `retire_enterprise` returns `NOT_FOUND` for absent targets and `VALIDATION_ERROR` with the valid target list. | source-verified |
-| Effective | `retire_enterprise` clears herd/apiary arrays; energy/digester branches settle part of the decommission payable and disposal proceeds. | source-verified |
-| Observable/recoverable | No specific enabling tool is returned for orphaned inventory or contracts after livestock retirement. | source-verified |
-| Settled/durable | Energy branch pays the payable up to available cash and reports `unpaidDecommissionCents`; livestock/apiary branches post no settlement (F15-02). | source-verified |
-| Repeatable/economical | Retire a digester; assert structure removal, disposal cash and no residual NAV. / Retire a livestock herd holding a wool lot; assert the linked lot/work order is either settled or the rejection names the enabling tool (currently not: F15-02). | source-verified |
+| Exposed | exit tools registered once with real actions. | source-verified |
+| Reachable | Enterprise/asset prerequisites; phase gates. | source-verified |
+| Executed | `retire_enterprise` handler clears records (diversification.ts:641-747). | source-verified |
+| Effective | Livestock/apiary exit clears records but does NOT settle linked inventory, work orders, contracts or cash (F15-02). | source-verified |
+| Observable/recoverable | `NOT_FOUND` on repeat; apiary contracts marked `settled` with `fulfilledColonies: 0`. | source-verified |
+| Settled/durable | Energy/digester branches pay payable up to cash; livestock/apiary do not post settlement. | source-verified |
+| Repeatable/economical | Sunk costs per branch; livestock/apiary exit leaves orphaned lots (F15-02). | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `cancel_work_order`, `terminate_crop`, `fire_worker`, `sell_machine`, `retire_enterprise`; sunk costs and domain deactivation.
-- **Registration and availability predicate:** `retire_enterprise` (diversification.ts:621, valid targets livestock/apiary/energy/digester); scheduler cancel and field/labor/machine exit tools.
-- **Handler:** Registered once each; `retire_enterprise` returns `NOT_FOUND` for absent targets and `VALIDATION_ERROR` with the valid target list.
-- **Engine mutation:** `retire_enterprise` clears herd/apiary arrays; energy/digester branches settle part of the decommission payable and disposal proceeds.
-- **Scheduler / Night caller:** Work-order cancel and machine sale have live handlers; retire has no Night settlement pass.
-- **Persisted state and invariants:** Livestock/apiary removal leaves no domain deactivation seam; linked records are not settled (F15-02).
-- **Observation / alert:** No specific enabling tool is returned for orphaned inventory or contracts after livestock retirement.
-- **Ledger / NAV / settlement:** Energy branch pays the payable up to available cash and reports `unpaidDecommissionCents`; livestock/apiary branches post no settlement (F15-02).
+- **Public tool / action and schema:** `retire_enterprise target=livestock/apiary/energy/digester`, plus cancel/terminate/fire/sell tools.
+- **Registration and availability predicate:** `diversificationToolEntries:621-747`; enterprise presence.
+- **Handler:** Livestock branch sets `state.livestock = []` (649); apiary branch sets `apiary: []`, `apiarySeams: []`, contracts `settled`/`fulfilledColonies: 0` (654-674); energy branch pays payable and removes sites (675-747).
+- **Engine mutation:** Records removed; no inventory/work-order/contract settlement for livestock/apiary.
+- **Scheduler / Night caller:** None at exit.
+- **Persisted state and invariants:** Records cleared; NAV may retain orphaned lots.
+- **Observation / alert:** `unpaidDecommissionCents` reported in energy branch data only.
+- **Ledger / NAV / settlement:** Energy/digester post ledger; livestock/apiary do not (F15-02).
 
-Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries; src/farmbench/engine/bees.ts; src/farmbench/engine/equipment-acquisition.ts#sellMachine; src/farmbench/engine/active-domains.ts#domainCapabilityMap.
+Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:621-747; src/farmbench/engine/bees.ts (booking-fee `settlementKind`).
 
 ## Positive path
 
-Retire a digester; assert structure removal, disposal cash and no residual NAV.
+Retire an energy site with sufficient cash; assert decommission payable cleared and structure removed.
 
 ## Negative / guard path
 
-Retire a livestock herd holding a wool lot; assert the linked lot/work order is either settled or the rejection names the enabling tool (currently not: F15-02).
+Retire a flock holding a wool lot; assert inventory/work orders/contracts/cash are settled (currently they are not — F15-02).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+F15-02. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`; `diversification.ts` unchanged). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

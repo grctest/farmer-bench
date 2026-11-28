@@ -1,21 +1,17 @@
-# Stage 4 — Husbandry (welfare-premium farmer)
+# Stage 4 — Husbandry — welfare-premium farmer
 
-**Stage verdict: Fully functional (technical).** Breeding/assistance/parturition, routine procedures and shearing are live with state-derived operator skill, Night dystocia, paid complications and an annual wool-clip guard. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_livestock breed\|assist_birth\|parturition` | action aliases | husbandry layer | `dystociaRisk` `livestock-ration.ts`; immediate assistance | `dystociaAtCalving` `livestock-husbandry.ts` at Night | notices | source-verified |
-| `husbandry_task task=shear` | task | `animalCareToolEntries` | `shearingYield`, `shearReliefActive` | annual clip guard | care status | source-verified |
-| `applyRoutineProcedure` | engine helper | `routine-husbandry.ts` | state-derived operator skill (`routineOperatorSkill`), fee postings | Night | no double-credit | source-verified |
+| `manage_livestock` breed/assist_birth/parturition, `husbandry_task task=shear` | M/A/E, herd/animal | manageLivestock + animal-care registries | state-derived operator skill; `dystociaAtCalving` at Night; `dystociaRisk` immediate; `applyRoutineProcedure` once | Night birth and wool-clip pass | paid complications and shear relief observable | source-verified |
 
 ## Complete trace
 
-`routineOperatorSkill` derives skill from state, so a caller cannot lower-cost their way past a skill gate (v4 remediation). `dystociaAtCalving` applies the Night consequence while `dystociaRisk` is the immediate assistance input; the two paths share one authority so a complication is not double-charged. `woolLastShearYearIndex` is shared between the two shearing paths, so one annual clip cannot be credited twice.
-
-## Findings raised in this stage
-
-- None.
+Immediate and Night paths use the same state-derived skill and do not double-credit or double-charge; `shearingYield`/`shearReliefActive` and the annual wool-clip guard are live. No finding.

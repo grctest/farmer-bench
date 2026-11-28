@@ -1,16 +1,16 @@
 # Forage and hay enterprise farmer — agent readiness v6
 
-One overall verdict: **Partially functional**.
+Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
 
-The single `manage_forage` tool exposes schedule/test/budget/status with published crop and storage bands; mow/rake/bale work orders, Night curing/spoilage, delayed lab results, home-feed budgets and `sell_forage` are wired. One current economics defect remains: `sell_forage` takes the crop id used for certification premium from the caller instead of the persisted lot provenance. No runtime success is claimed.
+The single `manage_forage` tool exposes schedule/test/budget/status with published crop and storage bands; mow/rake/bale work orders, Night curing/spoilage, delayed lab results, home-feed budgets and `sell_forage` are wired. One source-verified economics defect remains: `sell_forage` takes the crop id used for the certification premium from the caller instead of persisted lot provenance. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** `forageToolEntries` is registered once, `advanceForageNight` has a live caller in `labor-system.ts`, bale completion creates a provenance lot plus an ordinary `hay` inventory lot, and `sell_forage` is a distinct outlet with catalog pricing, RFV and lien/wet-bale gates. Prior status-observability finding is remediated.
+**Partially functional.** `forageToolEntries` is registered once, `advanceForageNight` has a live caller in `labor-system.ts`, bale completion creates a provenance lot plus an ordinary `hay` inventory lot, and `sell_forage` is a distinct outlet with catalog pricing, RFV and lien/wet-bale gates. The prior status-observability finding is remediated.
 
 ## Economic result
 
-**Not verifiable, with caller-declared premium identity.** RFV adjustment and catalog price are engine-derived, but the certification crop id is caller-controlled (F23-01), so premium can be selected without lot provenance. No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
+**Not verifiable, with caller-declared premium identity.** RFV adjustment and catalog price are engine-derived, but the certification crop id is caller-controlled (F23-01), so a premium can be selected without lot provenance. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
 
 ## Scope
 
@@ -18,11 +18,11 @@ Hay/forage production, storage, testing, feeding and sale only; dairy/beef-for-s
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact**, **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-Critical 0, High 1, Medium 0, Low 0.
+Critical 0, High 1, Medium 0, Low 0. Findings fixed since the prior audit: 0.
 
 ## Stage documents
 
@@ -38,6 +38,6 @@ Critical 0, High 1, Medium 0, Low 0.
 
 ## Top open issues
 
-- **F23-01 (High):** `sell_forage` derives `cropId` from caller `cropId`/`crop` (default `alfalfa`) and passes it to `resolveCertificationSale`, which filters active certifications by `certificationCoversCrop`. The inventory lot already carries persisted provenance at `storageQuality.cropId`, but the handler ignores it, so a seller can claim a crop with a richer active certification premium on a lot of another crop.
+- **F23-01 (High):** `sell_forage` derives the certification `cropId` from caller `cropId`/`crop` (default `alfalfa`) rather than the lot's persisted provenance, allowing a richer active certification premium to be claimed on another crop's lot.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

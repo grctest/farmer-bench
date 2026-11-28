@@ -2,50 +2,40 @@
 
 ## Auditor stance
 
-Persona recorded for this entity: seed `farmbench-audit-049-deer` (analysis seed only, not executed), ruleset `standard`, opening scenario = planted host crop with positive cash and no existing wildlife seam, horizon = 365 days / M-A-E-N phases. The animal is treated as pressure and damage state, not a strategy.
-
-**Stage verdict: Partially functional.** Evidence class for all rows below: source-verified unless noted. Runtime behavior was not re-probed.
+Persona: analysis seed `farmbench-audit-049-deer` (recorded only, not executed), ruleset `standard`, opening scenario = planted host field with cash and no wildlife seam, horizon 365 days / M-A-E-N phases. **Stage verdict: Partially functional.** Evidence class: source-verified unless noted. Runtime behavior not re-probed.
 
 ## Evidence matrix
 
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `deer` profile | WILDLIFE_PROFILES.deer (wildlife.ts:28-37) | source-verified | present: peak 210, spread 150, window 0-365, damage 0.045/animal-day; prompt 0-365 matches source |
-| Damage cap | MAX_WILDLIFE_DAMAGE_SHARE (wildlife.ts:147) | source-verified | 0.18, NOT prompt-claimed 0.4 |
-| Crop value | WILDLIFE_CROP_VALUE_CENTS_PER_ACRE (wildlife.ts:150) | source-verified | 100,000c/acre matches prompt |
-| Observation caps | MAX_WILDLIFE_OBSERVATIONS_PER_FIELD 12 (:135), WILDLIFE_OBSERVATION_MAX_AGE_DAYS 30 (:141), MAX_WILDLIFE_CONTROLS_PER_FIELD 4 (:132) | source-verified | module constants; records are age-filtered, not dynamically state-derived as prompt states |
-| Control profiles for this species | WILDLIFE_CONTROLS (wildlife.ts:89-126) | source-verified | `deer_fence` 5200c/acre, eff 0.78, 365 d, habituation 0; `repellent` 900c/acre, eff 0.38, 30 d, habituation 0.009 |
+| `deer` profile | `WILDLIFE_PROFILES.deer` (`wildlife.ts:28-37`) | source-verified | present: Deer, host crops corn/soybean/alfalfa/wheat, peak 210, spread 150, window 0-365, damage 0.045/animal-day — matches prompt |
+| Damage cap | `MAX_WILDLIFE_DAMAGE_SHARE` (`wildlife.ts:147`) | source-verified | 0.18, not prompt's 0.4 (WLD-deer-01) |
+| Crop value | `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` (`wildlife.ts:150`) | source-verified | 100,000c/acre matches prompt |
+| Observation caps | 12 (`wildlife.ts:135`), 30 days (`:141`), 4 controls (`:132`) | source-verified | module constants + state age filters, not state-derived (WLD-deer-06) |
+| Controls targeting deer | `WILDLIFE_CONTROLS` (`wildlife.ts:89-126`) | source-verified | deer_fence 5200c/ac, eff 0.78, 365 d, habituation 0; repellent 900c/ac, eff 0.38, 30 d, habituation 0.009 |
 
-
-## Complete trace (all gates, source-verified)
+## Complete trace (all gates)
 
 | Gate | Evidence |
 |---|---|
-| Exposed | `wildlifeToolEntries` (src/farmbench/tools/registry/wildlife.ts:24) declares exactly three entries: `scout_wildlife` (order 91.1, domain `field_work`, phase `M/A/E`, action `scout_wildlife`), `install_wildlife_control` (91.2, `field_work`, `M/A/E`), `get_wildlife_status` (91.3, `field_work`, phase `*`, `readOnly`). Imported at src/farmbench/tools/registry.ts:99 and spread at :147; `TOOL_REGISTRY` (:578) sorts and asserts unique names (:635-644). `providerVisibleTools` (:736) hides only `placeholder === true`; none of the three are placeholders. `exportToolSchemas` (:802) publishes their schemas. No duplicate or shadow registration found. |
-| Reachable | `availableToolsForState` (src/farmbench/tools/registry.ts:714) filters by phase then `available`/`prerequisite` and the `LIVESTOCK_ONLY_TOOLS` set (:701); the wildlife tools declare none of these, so `scout_wildlife`/`install_wildlife_control` are callable in M/A/E and `get_wildlife_status` in all phases. Aliases `noiseMultiplier`/`noise_multiplier` are declared at src/farmbench/tools/input-schema-fallbacks.ts:95-96; `normalizeToolArgKeys` is src/farmbench/tools/registry-types.ts:325. Only real prerequisites are cash for the two paid tools and a valid field id. |
-| Executed | Dispatcher path src/farmbench/runner/dispatcher.ts:832 (`invokeTool`), :857 (`invokeToolInternal`), :915 (`invokeToolCore`); argument validation src/farmbench/runner/tool-validation.ts:39. Handlers are inline in src/farmbench/tools/registry/wildlife.ts:34 (scout), :110 (install), :149 (status) and call engine functions directly — no work orders or Night calls are needed for install/scout. |
-| Effective | Scout mutates `field.wildlife.observations` via `recordWildlifeObservation` (wildlife.ts:668) and posts a debit `crop_protection`/credit `cash` entry (:73-85). Install mutates `field.wildlife.controls` and posts a debit/credit pair (wildlife.ts:619-651). Damage reaches persisted crop state through `wildlifeFieldFactor` (wildlife.ts:430) -> `fieldPestQuality(..., wildlifeFactor, ...)` (agronomy.ts:571,589-590,1171) -> `advanceFieldCrop({ pestQuality: pestQ })` (agronomy.ts:1516) -> phenology quality accumulation (phenology.ts:788-904). |
-| Observable/recoverable | `get_wildlife_status` (registry/wildlife.ts:149) publishes observed pressure, age, staleness, last values and each control's efficacy/threshold/net benefit. `wildlifeAlerts` (wildlife.ts:710) emits species, pressure, severity and an enabling tool; top-level catalogue is at observe.ts:550-561 and :597. Rejections are specific codes: `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD` (only when the caller opts in). |
-| Settled/durable | Both paid tools use `postLedgerEntry` (ledger.ts) and derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')`. `field.wildlife` is a persisted seam (field-state.ts:223, 345-363). `src/farmbench/engine/tick.ts` contains no wildlife-specific mutation, so no tick path was found that clears the seam (source-verified non-interference); runtime survival across a tick was NOT probed. |
-| Repeatable/economical | Pressure is seeded by `rngPhaseCoordinate(...,'wildlife',...)` and `uniform(seed,'wildlife',day,phase,index)` (wildlife.ts:203-221); controls decay by day (`:262-281`). Repeat-season determinism follows from source; a fixed-seed 365-day run was NOT executed (no operator authorization). |
-| Evidence class | Every statement above is **source-verified** by direct file read. **No runtime probe was run.** Earlier audit folders are **historical** and were not used to establish status. |
-
-## Findings that apply to this stage
-
-See `findings-and-fixes.md` for IDs, exact fixes and regression scenarios; stage-local items are listed below.
-
+| Exposed | `wildlifeToolEntries` (`tools/registry/wildlife.ts:24`) declares exactly three entries: `scout_wildlife` (91.1, `field_work`, M/A/E), `install_wildlife_control` (91.2, M/A/E), `get_wildlife_status` (91.3, phase `*`, readOnly). Assembled once into `TOOL_REGISTRY` (`tools/registry.ts:578`), unique names asserted at `:635-644`; `providerVisibleTools` (`:736`) hides only placeholders — none of these are placeholders. No shadow registration. |
+| Reachable | `availableToolsForState` (`tools/registry.ts:714`) filters by phase, `available`, `prerequisite`, `LIVESTOCK_ONLY_TOOLS`; none of the three declare gates, so install/scout are callable in M/A/E and status in all phases. Aliases `noiseMultiplier`/`noise_multiplier` exist (`input-schema-fallbacks.ts:95-96`); `normalizeToolArgKeys` at `registry-types.ts:325`. Real prerequisites: valid field id, cash for paid tools. |
+| Executed | Dispatcher `invokeTool` (`runner/dispatcher.ts:835`) → `invokeToolCore` (`:918`) → `validateToolArgs` (`tool-validation.ts:39`) → inline handlers (`tools/registry/wildlife.ts:34,110,150`). Handlers mutate state synchronously; no work order/Night path is needed for scout or install. |
+| Effective | Scout writes `field.wildlife.observations` (`wildlife.ts:668-707`) and posts a debit/credit pair (`tools/registry/wildlife.ts:73-85`); install writes `field.wildlife.controls` and posts cost (`wildlife.ts:619-651`). Damage reaches persisted truth via `wildlifeFieldFactor` (`:430`) → `fieldPestQuality(..., wildlifeFactor, ...)` (`agronomy.ts:571,590,1171`) → `pestQuality: pestQ` (`:1516`). |
+| Observable/recoverable | `get_wildlife_status` (`tools/registry/wildlife.ts:150-198`) publishes observed pressure, age, staleness, controls, thresholds and net benefit. `wildlifeAlerts` (`wildlife.ts:710-758`) emits species, pressure, severity and enabling tool. Rejections: `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `BELOW_ECONOMIC_THRESHOLD`. |
+| Settled/durable | Both paid tools call `postLedgerEntry` and derive `finance.cashCents` from `accountBalanceCents(ledger,'cash')`. `field.wildlife` is a persisted seam (`field-state.ts:223,361`). `runTick` (`tick.ts:80`) contains no wildlife-specific clearing; runtime survival across a tick was not probed. |
+| Repeatable/economical | Pressure is stream-addressed (`wildlife.ts:203-222`); controls decay by day (`:262-281`). Repeat-season determinism follows from source; no fixed-seed run executed. |
 
 ## Stage-specific trace
 
-Profile fields: `WILDLIFE_PROFILES.deer` at wildlife.ts:28-37; `WILDLIFE_IDS` (:84-86) is the stable draw order. `isWildlifeId` (:153) validates observation keys. The profile is the authority for host crops, peak/spread, vulnerability window and damage per animal-day. The observation caps are validated by `recordWildlifeObservation` (:681-691) and `freshWildlifeObservation` (:465-480).
+`WILDLIFE_PROFILES.deer` at `wildlife.ts:28-37`; `WILDLIFE_IDS` (`:84-86`) fixes the draw order; `isWildlifeId` (`:153`) validates observation keys. The profile is the authority for host crops, peak/spread, vulnerability window and damage per animal-day.
 
 ## Stage findings and fixes
 
-- WLD-deer-01 (Medium): prompt-claimed 0.4 cap is stale; source is 0.18. Fix: update the prompt/docs to 0.18 or recalibrate `MAX_WILDLIFE_DAMAGE_SHARE` in src/farmbench/engine/wildlife.ts:147 with a documented per-species band change.
-- WLD-deer-02 (Low): prompt says observation caps are state-derived; they are fixed module constants. Fix: reword prompt to bounded-by-module-constants-and-state-age-filters.
+WLD-deer-01 (Medium, cap), WLD-deer-06 (Low, cap wording). Full fixes/regressions in `findings-and-fixes.md`.
 
 ## Positive / negative regression scenarios
 
-- Positive: a planted host field with the published seed yields the expected species-pressure and control behavior recorded above.
-- Negative: an unplanted or non-host field returns wildlife factor 1 and an all-zero observation; a blocked install leaves cash and ledger unchanged.
-- Probe status: **not run** (no public-dispatcher authorization); all conclusions are source-derived.
+- Positive: a planted `corn` field at day 210 yields the seeded deer pressure and the documented damage path.
+- Negative: a fallow field or day 300+ out-of-band deer window returns factor 1 and an all-zero observation.
+- Probe status: **not run** (no dispatcher authorization); all conclusions source-derived.

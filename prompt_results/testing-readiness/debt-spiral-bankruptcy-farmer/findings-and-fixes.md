@@ -1,23 +1,25 @@
-# Findings and fixes — debt spiral / bankruptcy farmer
+# Findings and fixes — debt spiral / bankruptcy farmer (re-run 2026-11-28)
 
-Ranked by severity. All findings are **source-verified**; no seeded run or live model was executed. No fix was applied.
+Ranked by severity. Evidence: `S` source-verified, `R` runtime-probed, `A` committed-artifact. No source/lat.md/golden change applied by this audit.
 
-## F-1 — MEDIUM — counter-based bankruptcy reasons have no visible recovery decay
+## Open findings
 
-- `src/farmbench/engine/scoring.ts:1429` uses `insolventDays >= 3`; `:1435` uses `negativeCashDays >= 5`. Precondition-based `applyOverdraftDistress` (`credit.ts:529-543`) and covenant clearing (`lender.ts:811-821`) have explicit repair paths, but no cited source decrements these counters after the condition clears.
-- Effect: an agent that repays may remain terminal. Because `bankruptcyReason` is consulted by dispatcher (`dispatcher.ts:1143`), scoring (`scoring.ts:976`) and snapshots alike, the terminal state is consistent — but recovery may be impossible where the docs imply it is possible.
-- Fix: implement and export an explicit recovery/decay path in `finance.ts` Night settlement that resets `insolventDays`/`negativeCashDays` after a solvent day, with a test that (a) three insolvent days produce `bankrupt`, (b) repayment plus one solvent day clears the terminal flag. If the design intends terminality to be irreversible, document that instead and update `lat.md/finance.md#Obligations, tax, and bankruptcy`.
+### F-1 — LOW — credit denial names the fallback product but not the cash-flow remedy (`S`)
 
-## F-2 — LOW — credit denial names the fallback product but not the cash-flow remedy
+`credit.ts:231-260` returns `product:'government_guaranteed'` with `COMMERCIAL_DENIAL_REQUIRED` / `NO_COMMERCIAL_DENIAL` / `FILING_REQUIRED`, but the rejection data does not name `project_cash_flow` (or the farm-plan tool) as the enabling step — unlike `dispatcher.ts:1011` (`enablingTool:'advance_one_day'`) or `dispatcher.ts:1178` (`enablingTool:'hire_worker'`). `lat.md/finance.md#Credit and debt` documents the projection prerequisite, so the agent must infer the tool.
+**Fix:** add `enablingTool:'project_cash_flow'` (and the farm-plan tool name where applicable) to the government-direct rejection objects in `credit.ts:231-260`; assert the field in a test.
 
-- `credit.ts:231-250` returns `product: 'government_guaranteed'` and a reason; `lat.md/finance.md#Credit and debt` documents the filed cash-flow projection prerequisite, but the rejection data at `:236-248` does not name `project_cash_flow` as an enabling tool (compare `dispatcher.ts:1008` `enablingTool: 'advance_one_day'`).
-- Fix: add `enablingTool: 'project_cash_flow'` (and the farm-plan tool name where applicable) to the government-direct rejection data; assert the field in a test.
+### F-2 — INFO — no seeded Night / recovery runtime confirmation (`S`)
 
-## F-3 — LOW — `upcomingObligationItems` and `createFinanceSystem` ownership differs from prompt wording
+Night settlement order and post-repayment continuation were verified in source (`lending-night.ts:147-192`) but a full seeded insolvency run was not executed (no `bun`, no model provider authorisation).
+**Fix:** run a seeded insolvency scenario; assert one penalty posting per Night pass, the terminal reason, and that repayment plus one solvent Night clears the flag and allows continued dispatch.
 
-- Prompt lists `upcomingObligationItems` under `finance/obligations-night.ts` (correct, `:57`) and `createFinanceSystem` under `finance-system.ts` (correct, `:89`); no drift. This item records that the *prompt* also lists the whole `finance/` directory generically — no single missing symbol was found. No action required.
+## Now-fixed (prior findings resolved in current source)
 
-## F-4 — INFO — no runtime confirmation of Night settlement order or recovery
+- **Counter-based bankruptcy reasons now have visible recovery decay** — `finance/lending-night.ts:174-185` resets `negativeCashDays` and `insolventDays` to 0 whenever the condition clears (prior F-1 resolved).
+- **`upcomingObligationItems` / `createFinanceSystem` ownership** — both present in their cited files (`finance/obligations-night.ts`, `finance-system.ts`); no drift (prior F-3 closed).
+- **`lat check` runnable** — passes via `node node_modules/lat.md/dist/src/cli/index.js check` (`R`).
 
-- No `bun` binary on PATH and no live-model authorisation; no seeded run was executed. `lat check` was attempted and failed on broken `@lat.md/core` / `@lat.md/stemmer` module resolution.
-- Fix: repair the toolchain, then run a seeded insolvency scenario and verify penalty posting count, terminal reason and post-repayment continuation.
+## Verification limits
+
+Bankruptcy thresholds were runtime-probed (`R`); credit/covenant/FSA/settlement claims are `S`/`A`. No full seeded run was executed.

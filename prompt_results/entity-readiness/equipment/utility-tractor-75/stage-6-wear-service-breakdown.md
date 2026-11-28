@@ -1,4 +1,4 @@
-# Stage 6 — Wear, service and breakdown — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 6 — Wear, service and breakdown — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,27 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: 100 h / 500 km service clocks | `engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:208, #MACHINE_SERVICE_DISTANCE_KM:515, #machineServiceOverdue:603` |
-| source-verified: service binds gate | `engine/scheduler/machine-capability.ts:213` |
-| source-verified: service cost 2% + 12,000¢ | `engine/machinery.ts#machineMaintenanceCostCents:223` |
-| source-verified: combined hazard cap 0.6 | `engine/machinery-system.ts:217` |
+| source-verified: service at 100 engine-hours or 500 km | `engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:208`, `#MACHINE_SERVICE_DISTANCE_KM:515`, `#machineHoursUntilService:213` |
+| source-verified: maintenance = 2% of value + 12,000¢ | `engine/machinery.ts#machineMaintenanceCostCents:223` |
+| source-verified: hazard `min(.25, .01+.15×((100−c)/100)×min(1,h/10))`, combined cap .6 | `engine/machinery.ts#breakdownHazard:266`; `engine/machinery-system.ts` |
+| source-verified: breakdown sets out-of-service 2 days (5 if <20), pauses bound orders | `engine/machinery-system.ts:508-514`; `schedule_maintenance` alerts |
 
 ## Full implementation trace
 
-**Public tool/action.** `schedule_maintenance` (`tools/registry/machinery.ts:1632`), work-order activation.
+**Public tool/action.** `schedule_maintenance`, `get_machinery_status`, work-order tools.
 
-**Registration/availability.** `DUE_SERVICE` is a specific, non-destructive binding rejection with `schedule_maintenance` as the enabling tool.
+**Registration/availability.** Service due is derived from persisted hours/km; alerts name `schedule_maintenance`.
 
-**Engine mutation.** `machineServiceOverdue` checks 100 engine-hours or 500 km; `runScheduledMaintenance` (`machinery-system.ts:1724`) charges `machineMaintenanceCostCents` at Night and resets the clock. `applyMachineOdometer` (`:1460`) accumulates 10 km/h in every ruleset.
+**Handler → engine mutation.** `machineHoursUntilService` compares hours/km against the 100 h / 500 km thresholds; `machineMaintenanceCostCents` charges 2% of the stable value basis plus 12,000¢. `breakdownHazard` computes the condition/hours probability capped at 0.25; the Night roll adds neglect/cold uplift under a 0.6 combined cap. A breakdown sets readiness in 2 days (5 if condition <20) and pauses bound work orders.
 
-**Night/breakdown.** `breakdownHazard` × PPE + neglect + cold is capped at 0.6; a roll sets `outOfService`, `readyTick` and pauses bound orders.
+**Scheduler/Night.** `runScheduledMaintenance` and the Night failure roll are invoked inside `createMachinerySystem` (`machinery-system.ts:520-522`).
 
-**Observation.** `SERVICE_DUE`/`MAINTENANCE_DEFERRED` notices are published; insufficient cash defers without partial posting.
+**Persisted state/invariants.** Hours, km, condition, out-of-service stamp and readiness day persist.
 
-**Ledger/NAV.** Service charges the published quote once through the ledger; deferral posts nothing.
+**Observation/alert.** Grounded/breakdown notices name `repair_machine` or `schedule_maintenance`.
+
+**Ledger/NAV/settlement.** Maintenance cash posts from state-derived cost; no free service.
 
 ## Conclusion
 
-Both service clocks are live and breakdown pauses capacity with an actionable recovery. Fully functional; see doc-drift finding F-EQ-02.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Wear, service and breakdown clock are live and actionable. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

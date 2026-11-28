@@ -1,11 +1,19 @@
 # Stage 7 — Feedback
 
-**Claim under test:** once an obligation is discharged, does the deadline slice update?
+**Lens audit stage** of the deadline-horizon-farmer operational loop. Verdict: PASS — slice reflects discharged obligations..
 
-**Source-verified.** `buildObservation` rebuilds from current state each round (`src/farmbench/engine/observe.ts#buildObservation` line 2280), and `namedDeadlines` derives contract/loan/insurance entries from live arrays (`state.market.contracts`, `state.finance.termLoans`, `state.insurance.policies`) with status guards (e.g. skip contracts whose status is neither `open` nor `pending_payment`, lines 436–439; skip empty delivered quantity, line 440; skip expired certifications, line 552; skip terminated leases, line 575). `upcomingObligationItems` reads `state.obligations`, payroll and scheduled items, so a discharged item that is removed or fully delivered drops out on the next build.
+## What works
+- Deadlines are recomputed from state each round; discharged obligations leave the payable window and filings drop out once `complianceFiledDay`/`nonCropReEnrolledDay` detect them (observe-alerts.ts 626–663).
 
-Caveat: the hardcoded dec10 entry in `observe-views.ts#buildObservationTail` lines 2947–2960 is **state-independent** and never disappears, including after the cutoff has passed (day 350 probe shows `daysUntil: -6`). So one deadline in the slice cannot clear.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Runtime-probed.** Day sweep confirmed the same unfiltered entry persists at days 344 and 350; no obligation-discharge action was executed.
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** PARTIAL — most deadlines clear with state; the hardcoded RMA entry does not. Finding F1/F2.
+## Evidence
+- source-verified: `engine/observe-alerts.ts#namedDeadlines` (filed/re-enrolled filters) and `engine/observe-views.ts#buildObservationTail`.
+- runtime-probed: deadline kinds vary across the six season snapshots, confirming updates.
+
+## Stage verdict
+PASS — slice reflects discharged obligations.

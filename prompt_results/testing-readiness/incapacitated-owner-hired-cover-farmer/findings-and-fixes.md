@@ -1,19 +1,31 @@
-# Findings and fixes — incapacitated owner with hired cover
+# Findings and fixes — incapacitated owner with hired cover (re-run 2026-11-28)
 
-Ranked by severity. All findings are **source-verified**; no seeded run or live model was executed. No fix was applied.
+Ranked by severity. Evidence: `S` source-verified, `R` runtime-probed, `A` committed-artifact. No source/lat.md change applied by this audit.
 
-## F-1 — MEDIUM — `OWNER_CAPABILITY_TOOLS` cited in the wrong file
+## Open findings
 
-- Prompt cites `src/farmbench/runner/dispatcher.ts` for `OWNER_CAPABILITY_TOOLS`; the dispatcher has no such symbol. Definition: `src/farmbench/engine/owner-exposure.ts:137`. Dispatcher consumption is via `requiredOwnerCapability` at `owner-exposure.ts:163-166`, imported and called at `dispatcher.ts:1086`.
-- Effect: an auditor following the prompt path cannot locate the capability map; doc/source navigation drift only — the runtime guard is present.
-- Fix: update the prompt/doc citation to `engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS`, or re-export the table from `dispatcher.ts` if the public seam is intended to live there. Add a `@lat` code reference at the definition site.
+### F-1 — MEDIUM — `OWNER_CAPABILITY_TOOLS` cited in the wrong file (`S`,`R`)
 
-## F-2 — LOW — owner recovery/ramp constants lack a published observation of the clearing day
+Prompt cites `runner/dispatcher.ts#OWNER_CAPABILITY_TOOLS`; the dispatcher has no such symbol. Definition: `engine/owner-exposure.ts:137-143`; consumption via `requiredOwnerCapability` (`:163-166`), called at `dispatcher.ts:1089`. An auditor following the prompt path cannot find the capability map. Runtime probe (`R`) confirmed the map size (4) and two entries. Navigation drift only; runtime guard is present.
+**Fix:** update the prompt/doc citation to `engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS`, or re-export the table from `dispatcher.ts` if the public seam is intended there. Add a `@lat` code reference at the definition site.
 
-- `dispatcher.ts:1114` emits `expectedRecoveryDay = clock.day + recoveryDays`, and `observe.ts:2637` publishes `expectedRecoveryDay`, but it is derived from `OWNER_RECOVERY_DAYS[severity]` (`dispatcher.ts:1098-1103`) rather than from the live `recoveryDaysRemaining`. If a partial recovery roll shortens the seam, the published day can be later than the actual unlock.
-- Fix: compute `expectedRecoveryDay` from `state.clock.day + (injury?.recoveryDaysRemaining ?? 0)` in both `dispatcher.ts:1098-1114` and `observe.ts:2637`, and assert equality in a test.
+### F-2 — LOW — dispatcher recovery day prefers a constant over the live countdown (`S`,`R`)
 
-## F-3 — INFO — no runtime confirmation of injury roll / cover continuation
+`dispatcher.ts:1101-1106` computes `recoveryDays` from `OWNER_RECOVERY_DAYS[severity]` first, using `injury.recoveryDaysRemaining` only as fallback, and publishes `expectedRecoveryDay = clock.day + recoveryDays` (`:1117`). The observation path now uses the live value (`observe.ts:2743` ← `wellbeing-system.ts:518-519`; runtime-probed `day=100, remaining=2 → 102`). The two surfaces can disagree after a partial recovery roll.
+**Fix:** derive `recoveryDays` from `injury.recoveryDaysRemaining` in `dispatcher.ts:1096-1117`, matching `ownerRecoveryGuidance`; assert dispatcher and observation agree in a test. *(Previously the whole observation path was flagged; that half is now fixed.)*
 
-- No `bun` binary on PATH, no live-model authorisation. `lat check` also failed on broken `@lat.md/core` / `@lat.md/stemmer` module resolution.
-- Fix: run a seeded hazard-exposure scenario asserting: exposure → injury seam → `OWNER_CAPABILITY_BLOCKED` with alternatives → hired cover premium once → deterministic unlock after `OWNER_RECOVERY_DAYS[severity]`.
+### F-3 — LOW — urgency premium cited in the wrong file (`S`)
+
+Prompt attributes "urgency premium" to `engine/labour-management.ts`; `URGENCY_HIRE_PREMIUM_CENTS = 5_000` and its one-time application live in `tools/registry/labor.ts:95,559-569,682`. `labour-management.ts` owns market depth / `resignationRisk`. Navigation drift only.
+**Fix:** correct citation to `tools/registry/labor.ts#URGENCY_HIRE_PREMIUM_CENTS`.
+
+### F-4 — INFO — no full seeded injury→cover→recovery run (`R` partial)
+
+Pure-function probes (`R`) confirmed capability mapping, unavailability, immobile/recovery constants and live recovery-day derivation; no full seeded game was run (no `bun`, no model provider authorisation).
+**Fix:** run a seeded hazard-exposure scenario asserting exposure → injury → `OWNER_CAPABILITY_BLOCKED` with alternatives → single urgency premium → deterministic unlock after `OWNER_RECOVERY_DAYS[severity]`.
+
+## Now-fixed (prior findings resolved in current source)
+
+- **Observation `expectedRecoveryDay` now live-derived** — `observe.ts:2743` uses `ownerRecoveryGuidance` (`wellbeing-system.ts:518-519`, `day + max(0, recoveryDaysRemaining)`), runtime-probed; prior F-2 resolved on the observation side (narrowed to dispatcher only).
+- **Owner view publishes blocked capabilities + alternatives every round** — `observe.ts:2739-2743`, `wellbeing-system.ts:506-514`; no gap.
+- **`lat check` runnable** — passes via node (`R`).

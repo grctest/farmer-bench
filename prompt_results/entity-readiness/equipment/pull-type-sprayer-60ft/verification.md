@@ -1,44 +1,41 @@
-# Verification — Pull-type sprayer (60 ft) audit
+# Verification record — Pull-type sprayer (60 ft)
 
-## Posture
+This re-run re-derived every material claim by direct reads of current `src/` and `lat.md/`. It did **not** execute a fixed-seed dispatcher probe, `bun test`, the full check chain or a live model provider. Runtime success is therefore **not claimed** for any stage.
 
-- Read-only, source-first. All non-test `lat.md/*.md` files (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md` were read for intent; the implementation map used was `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md`. No `plans/` or `deferred/` status was used.
-- Persona inputs recorded: seed **3**, ruleset **`standard`**, opening **`CANONICAL_OPENING_ID`**, horizon **365 days / 1460 ticks**. No seed-1 or generic reference profitability is inferred for this entity.
-- **Runtime: not re-probed.** No dispatcher invocation, `bun test`, full check chain or live provider was run. No runtime success is claimed.
-- Writes were confined to `prompt_results/entity-readiness/equipment/pull-type-sprayer-60ft/`.
+## Evidence classes used
 
-## Claim classification
-
-| Class | Used for |
+| Class | Use in this audit |
 |---|---|
-| **source-verified** | All findings, catalog literals, helper call graphs, registrations, gates, ledger/NAV/invariant wiring in this folder. |
-| **committed-artifact** | Published reference seeds/profitability/horizon statements in `README.md`, `CHANGELOG.md` and `lat.md/`. Dated evidence only. |
-| **historical** | Prior audit IDs or probe hints, never used to establish current status. |
-| **runtime-probed** | **None.** |
+| source-verified | Every engine/tool/catalog-loader claim, traced to a named symbol and read directly. |
+| committed-artifact | Catalog data values and the dated reference-year baseline; not proof of today's behaviour. |
+| runtime-probed | **None** — no dispatcher probe was authorised or run. |
+| historical | Earlier audit reports and prompt resource-scope notes; used only to locate prior claims, never to establish status. |
 
-## Gate coverage
+## Symbols opened or searched in this re-run
 
-| Gate | Coverage |
-|---|---|
-| Exposed | PASS — `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
-| Reachable | PASS/PARTIAL — `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
-| Executed | PASS — `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
-| Effective | PASS/PARTIAL — engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
-| Observable + recoverable | PARTIAL — `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
-| Settled + durable | PASS — `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
-| Repeatable + economical | NOT VERIFIABLE / PARTIAL — year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
+- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`, `#assertNoOrphanImplements`, `#assertOperationCoverage`
+- `src/farmbench/catalog/data/equipment.json` (the eight entity rows and starting fleet)
+- `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor`, `#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#machineWorkRateFactor`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#checkMachineConfigure`, `#machineHoursUntilService`, `#breakdownHazard`, `#repairQuoteCents`, `#repairDowntimeDays`, `#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#machineFuelBurnL`, `#dieselQuoteCentsPerL`, `#MACHINE_FACTORY_OPTIONS`
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#workOrderFuelBurnL`, `#regimeFuelUplift`, `#deepTillFuelUpliftPct`, `#repossessExpiredLeases`
+- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#planterSeedErrorPct`, `#sprayerOverapplyPct`, `#overlapWastePct`, `#balerCalibrationLossPct`, `#mulcherCalibrationLossPct`, `#calibrationOverdue`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#tillPassQuality`, `#applySprayWorkOrderCore`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion` (stand/seed-error block)
+- `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`, `src/farmbench/engine/timing-curves.ts#crustingStandFactor`, `#crustingEmergenceLossFraction`
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, buy/status handlers, `kitCalibrationDays`, `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`, `#calibrateToolEntry`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
+- `src/farmbench/tools/registry-work-orders.ts` (capacity derivation, till/deep-till settings, no-till gate, activation/rejection), `src/farmbench/engine/scheduler/machine-capability.ts`, `src/farmbench/engine/tillage-policy.ts`
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, `src/farmbench/runner/dispatcher.ts#invokeTool`
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `lat.md/machinery-labor.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, plus `lat.md` document map entries for tool plumbing, catalogs, crops, finance and invariants.
 
-## Symbol checks named in the prompt
+## Verification results
 
-Every cited symbol was searched in current `src/`: `parseEquipmentCatalog`/`EQUIPMENT_OPERATIONS` (`src/farmbench/catalog/equipment.ts`), `buyMachine`/`leaseMachineCostCents` (`src/farmbench/engine/equipment-acquisition.ts`), `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts`), `applyMachineWear`/`weatherWearMultiplier`/`machineWorkRateFactor`/`machineGrounded`/`GROUNDED_CONDITION`/`checkMachineConfigure`/`machineHoursUntilService`/`breakdownHazard`/`repairDowntimeDays`/`repairQuoteCents`/`resaleValueAtCondition`/`auctionRealisedGrossCents`/`machineFuelBurnL`/`dieselQuoteCentsPerL`/`coldStartFailureRisk`/`machineColdExposureLossPct` (`src/farmbench/engine/machinery.ts`), `createMachinerySystem`/`runScheduledMaintenance`/`applyMachineLayUp`/`applyCalibrationConsequences` (`src/farmbench/engine/machinery-system.ts`, where the latter three are module-local functions with live call sites), `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` and the named consequence helpers (`src/farmbench/engine/calibration.ts`), `repairToolEntries`/`configureToolEntries`, `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. Stale or absent symbols are recorded as findings; a definition with no caller is not counted as an implemented loop.
+- Catalog identity: `sprayer_pull_60ft` resolves once with 2,200,000¢ new / 1,155,000¢ used / 49,500¢ lease, lead 7 days, 75 hp, 18.3 m boom, 7 ac/h (published acres_per_hour). **source-verified + committed-artifact.**
+- Overall verdict `Partially functional` follows from 5 re-verified open finding(s) and the resolved list in `findings-and-fixes.md`. **source-verified.**
+- No dispatcher path was executed; every 'Executed' row describes the code path that would run, not an observed run. **not re-probed.**
+- Published reference-year profitability flags were not re-measured; the committed artifact marks all three seeds unprofitable. **committed-artifact.**
 
-## Verdicts
+## Explicit non-claims
 
-- **Overall: Partially functional**.
-- **Technical support: Partially functional.**
-- **Economic: Not verifiable.**
-
-## Not claimed
-
-- No runtime success, dispatcher result, test result, full-check result, NAV delta, profit figure or acreage/yield figure is attributed to this machine.
-- No claim that a committed artifact proves today's source behaves identically.
+- No claim that a fixed-seed 365-day run reached terminal state with this entity.
+- No claim of entity-level profitability from a single seed or the reference margin.
+- No source, test, config, `lat.md`, prompt or golden/reference artifact was modified by this audit.

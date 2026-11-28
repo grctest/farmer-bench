@@ -1,23 +1,39 @@
 # Stage 12 — Profit, invariants and repeatability (second grain truck)
 
-A source-only audit can establish persistence and guard behaviour but cannot establish a fixed-seed 365-day profit for this entity; no dispatcher run was authorized.
+Technical seams were verified in source; the economic verdict cannot be established without a fixed-seed probe.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Persistence | source-verified | `engine/tick.ts:80-105` runs the sixteen systems and asserts invariants after every tick; `engine/scoring.ts:549-550,661` includes machine NAV; `engine/ledger.ts#postLedgerEntry` is single-shot. |
-| Repeatability seams | source-verified | `engine/machinery.ts:1788-1801` odometer and `lastServiceEngineHours` reset at `machinery-system.ts:1793-1799`; `auctionListing` ids and `equipmentOrderKey` provide year-boundary idempotency. |
-| Guard paths | source-verified | mud/frost (`machinery.ts:152-175`), empty tank (`:1221-1241`), breakdown (`:266-276`), cold start (`:1307-1348`) and sale liens are live rejections. |
+| Persistence | source-verified | `runTick` (`tick.ts:80`), `postLedgerEntry` (`ledger.ts:141`), `scoreFarmRun` (`scoring.ts:968`) and `assertStateInvariants` (`state/invariants.ts:106`) consume persisted machine/fuel/cash/NAV state. |
+| Economic | source-verified | Profit requires purchase/lease + distance fuel + maintenance/repair/lay-up + freight/receivables + sale; no fixed-seed 365-day probe was authorized, so economic viability is **not verifiable** from source. |
+| Findings carried | source-verified | `dist-fuel`, `truck-tank`, `config-obs`, `payload-weight`, `auction-fee`; `odom-drift` is now fixed. |
 
 ## Complete trace
 
-- **Settled and durable** — cash, receivables, inventory and NAV post once and survive the next tick.
-- **Technical support** — partially functional — persistence and guards are live; the entity-specific gaps above remain.
-- **Economic result** — not verifiable from source alone; one seed or a generic reference margin does not prove profitability.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Not verifiable (economic) / Partially functional (technical)**
+## Stage-specific symbols
 
-Applicable findings: dist-fuel, truck-tank, config-obs, payload-weight, odom-drift, auction-fee.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **dist-fuel** (Medium) — Road-haul distance burn is charged once per progress tick, not once per delivered load. Full fix and regressions in `findings-and-fixes.md`.
+- **truck-tank** (Medium) — A newly bought truck is not stamped with its published 300 L tank. Full fix and regressions in `findings-and-fixes.md`.
+- **config-obs** (Medium) — Configured state is written but not published by `get_machinery_status`. Full fix and regressions in `findings-and-fixes.md`.
+- **payload-weight** (Low) — Haul payload arithmetic hardcodes 56 lb/bu for every grain. Full fix and regressions in `findings-and-fixes.md`.
+- **auction-fee** (Low) — The 7,500¢ fee is charged on failed settlement, not on relisting (prompt wording divergence). Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Not verifiable (economic) / Partially functional (technical)**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

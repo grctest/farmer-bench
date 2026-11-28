@@ -1,41 +1,45 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Field, soil and nutrient reads expose pH, class, lime status and sufficiency from persisted state.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/observability.ts + w3-read-tools.ts; schema: read-only field id | source-verified |
+| Reachable | Partially functional | observe domain; * | source-verified |
+| Executed | Partially functional | createSoil (engine/soil.ts), soilGradingQualityFactor/soilClassYieldMultiplier (soil-grading.ts); Night caller: None (reads) | source-verified |
+| Effective | Partially functional | Read-only; stale-lime and pH reads come from persisted field state | source-verified |
+| Observable and recoverable | Partially functional | buildObservation + fieldDecisionProjection; source symbols: tools/registry/observability.ts + w3-read-tools.ts | source-verified |
+| Settled and durable | Partially functional | None; state/invariants: Field soil pH/lime history persisted | source-verified |
+| Repeatable and economical | Partially functional | Stale-lime reads are persisted truth; limeStaleStatus now defaults to LIME_STALE_DAYS_WITHIN_HORIZON=274 days (soil-grading.ts:312-314,358), so the correction cycle is reachable within 365 days (LP-01 resolved). source-verified. | source-verified |
 
-- **Public tool / action:** get_field_status (*), get_soil_report/get_soil_status (*), get_nutrient_status (*)
-- **Exact schema / aliases:** fieldId aliases; read-only.
-- **Registration & availability predicate:** fieldWorkToolEntries, observabilityToolEntries, w3ReadToolEntries.
-- **Handler:** observe.ts:1030 soilClassYieldMultiplier, :1051 limeStaleStatus.
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** N/A.
-- **Persisted state & invariants:** field.soil ph/lime history.
-- **Observation / alert:** fieldDecisionProjection.
-- **Ledger / NAV settlement:** No cash.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Multiple read tools (source-verified). |
-| Reachable | Field state (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Reads from persisted soil (source-verified). |
-| Observable | Lime status named (source-verified). |
-| Settled | Read-only (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| limeStaleStatus exposed in field reads | source-verified | tools/registry/observe.ts:1051; soil-grading.ts:347 |
-| pH quality factor authority in soil.ts | source-verified | soil.ts:690 |
-| Nutrient sufficiency authority in soil.ts | source-verified | soil.ts:751 |
+| Public tool / action | get_field_status (*), get_soil_report/get_soil_status (*), get_nutrient_status (*) | source-verified |
+| Exact schema (aliases / required / alternatives) | read-only field id | source-verified |
+| Registration entry (exactly one) | tools/registry/observability.ts + w3-read-tools.ts | source-verified |
+| Availability predicate | observe domain; * | source-verified |
+| Handler | createSoil (engine/soil.ts), soilGradingQualityFactor/soilClassYieldMultiplier (soil-grading.ts) | source-verified |
+| Engine mutation | Read-only; stale-lime and pH reads come from persisted field state | source-verified |
+| Scheduler / Night caller | None (reads) | source-verified |
+| Persisted state and invariants | Field soil pH/lime history persisted | source-verified |
+| Observation / alert | buildObservation + fieldDecisionProjection | source-verified |
+| Ledger / NAV settlement | None | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Stale-lime reads are persisted truth; limeStaleStatus now defaults to LIME_STALE_DAYS_WITHIN_HORIZON=274 days (soil-grading.ts:312-314,358), so the correction cycle is reachable within 365 days (LP-01 resolved). source-verified.
+
+## Findings touching this stage
+
+- **LP-01 [High, RESOLVED]** — Lime staleness cycle is now reachable inside the 365-day horizon
+
+## Now-fixed items recorded here
+
+- **LP-01 [RESOLVED]** — Lime staleness cycle is now reachable inside the 365-day horizon
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

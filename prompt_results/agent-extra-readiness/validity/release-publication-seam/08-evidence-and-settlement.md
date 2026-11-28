@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — is the seam cosmetic?
 
-Does a fixed-seed 365-day year produce observable evidence that publication is gated by V1–V9 and sufficient dominance?
+Audit lens: a season report cannot be published without V1-V9 and with thin dominance evidence. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** The gate machinery is real: `validityReleaseReport` returns per-gate evidence strings naming failing gates and observed numbers (`gates.ts:250-259`, `:322-327`, `:398-406`), and `scripts/validity-gates.ts#runCollection:376-394` prints `missing` ids and a `publishable` boolean. Runtime probes show these artifacts exist and are readable.
+## What works
 
-**What is broken [S/R].** No published season report records them. `writeSeasonReport:292-299` writes a report with no validity field (stage 5), `collectSeasonEvidence` is unreachable (stage 4), and `RELEASE_COMMANDS` writes only step names/exit codes to `dist/release.json`. So an operator holding the season report sees leaderboards, costs and totals but cannot re-derive whether V1–V9 passed or how many dominance seeds were used. The seam is cosmetic: gate evidence exists in CLI stdout, not in the settlement artifact.
+Observable effects today come from the script path: validity-gates exits 1 on failing gates/baseline, release stops at that step, and coverage assertions throw before the workflow starts ([S]/[R]). Those are real blocks, just not at the report writer ([S]).
 
-**Fix.** Persist `ValidityReleaseReport` (gate ids, pass, evidence strings), the dominance seed count and the baseline gate result into the season report and `dist/release.json`; make `writeSeasonReport` refuse a non-publishable decision.
+## What is broken or missing for an AI agent
+
+The report writer itself is ungated ([S]), `dist/release.json` carries no gate detail ([A]), and the only gate-aware release step currently fails for an unrelated baseline reason, so no clean end-to-end publication demonstration exists ([R]).
+
+## How to fix it
+
+Make the report writer gate-aware, persist gate evidence, reconcile the sentinel and add a fully evidenced collect step; then add an integration probe that publishes and verifies a seeded report ([S]).
+
+## Evidence
+
+Runtime exit codes + artifact read ([R]/[A]).
+
+## Design references
+
+- `lat.md/season-workflows.md#Reports` (41-47) — report writer and evidence collector.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — RELEASE_COMMANDS and dist/release.json.
+- `lat.md/validity.md#Publication gates` (7-11) — V1-V9/V10 fail-closed report.
+- `lat.md/validity-evidence.md#Automated evidence assembly` (51-55) — opt-in external sections.
+- `README.md`.

@@ -1,27 +1,28 @@
 # Stage 11 — Failure modes
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `ELEVATOR_REJECTED` wet lot | `src/farmbench/tools/registry/logistics.ts:1359-1368` | source-verified |
-| `SLOT_FULL`/`OUT_OF_HOURS` | `src/farmbench/tools/registry/logistics.ts:1195-1206` | source-verified |
-| `ALREADY_SETTLED` | `src/farmbench/tools/registry/logistics.ts:1335-1351` | source-verified |
+| Wet-lot rejection | `src/farmbench/engine/elevator.ts:362-487` | source-verified |
+| `SLOT_FULL` / `OUT_OF_HOURS` | `src/farmbench/tools/registry/logistics.ts:625-636,1195-1206` | source-verified |
+| Ticket replay guard | `src/farmbench/tools/registry/logistics.ts:1325-1351` | source-verified |
+| Grade/dock haircut real | `src/farmbench/engine/elevator.ts:301-362,871-935` | source-verified |
+| Missing named person ID | `elevator.ts`'s absent catalog row: EL-01 | source-verified |
 
 ## Complete trace
 
-- Wet lot: rejected before inventory/cash change; recovery `manage_storage/dry_batch`.
-- Lost/double-booked slot: `SLOT_FULL` with next day; persistent slot survives refresh (`competitor-arena.ts:123-133`).
-- Excessive dock: deterministic lines plus reconciliation; replayed ticket structurally refused.
+- All named failures are representable and rejected before mutation; codes are specific (`ELEVATOR_REJECTED`, `SLOT_FULL`, `OUT_OF_HOURS`, `ALREADY_SETTLED`).
+- Guard paths fail safely: no cash mint, no duplicate receipt in `settle_elevator`, no silent standing reset.
+- Recovery through public tools (`dry_batch`, `regrade`, `schedule_delivery`, next day) — yes.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- All listed failures have source-level guards and specific codes.
-- Missing named staff id is unrecoverable through tools until catalogued (EL-01).
+- Named failures consequential — yes. Guard paths safe — yes. Recovery actionable — yes.
 
 ## Findings raised here
 
-- EL-01 (Medium)
-- EL-02 (Medium)
+- EL-01 (Medium), EL-03 (Low), EL-04 (Low).

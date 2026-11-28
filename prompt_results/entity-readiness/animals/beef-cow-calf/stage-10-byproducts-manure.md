@@ -1,15 +1,7 @@
-# Stage 10 — Byproducts and manure (beef cow-calf)
+# Stage 10 — Byproducts and manure
 
-Intent: 25 kg/head/day manure via tick, pasture vs confined flow distinct, setback/capacity respected.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Catalog `daily_manure_kg_per_head = 25`; `SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay = 25` (`calibrated-livestock.ts:58-63`) and `manureForDays:117-127` agree. `advanceHerdForTick` accumulates manure; `grazing.ts#manureHandlingEconomics` prices handling and `nutrient-herd-detail.ts` enforces setback/capacity on land application.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| 25 kg/head/day | source-verified | `animals.json` 25; `calibrated-livestock.ts:62` 25. |
-| Tick accumulation | source-verified | `advanceHerdForTick:663`; nutrient accounting via `nutrient-herd-detail`. |
-| Flow distinction | source-verified | pasture deposition vs barn manure handled in nutrient modules; separate from bedding care ledger. |
-| Cross-phase persistence | not re-probed | no dispatcher run. |
-
-## Fix / regression
-Add seeded tick probe for `head × 25` kg/day and `endPhase` persistence; ensure setback rules apply at land application.
+The distinction between pasture deposition and confined hay-barn manure is present in the nutrient/grazing seams but was not pinned by a seeded tick assertion (C-F5). Persistence across the phase boundary is source-derived, not runtime-proven.

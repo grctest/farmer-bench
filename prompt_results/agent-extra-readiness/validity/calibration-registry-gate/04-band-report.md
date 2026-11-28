@@ -1,13 +1,19 @@
 # Stage 4 — Band report
 
-**Verdict: PASS.** The band-acceptance path produces an independent verdict from a different input source.
+The band-acceptance path must produce an independent verdict.
 
-**Doc intent.** Prompt: "trace the band-acceptance path; does it produce an independent release verdict?"
+## What works
 
-**Source-verified.** `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))` (`scripts/calibration-report.ts:1097-1100`) → `calibrationAcceptanceGate(acceptanceResults)` (`:1101`) → `{ ok, status: 'pass'|'documented'|'blocked', reason, blockers }` (`src/farmbench/validity/calibration.ts:301-306,1333-1380`). `calibrationEvidence` (`:1529-1579`) converts band results into V8 metrics. This path is independent of `collectCalibrationClaims` and `buildCalibrationReport`. Note its own waiver-scope defect is audited in `../calibration-waiver-scope` (wrong `sourceVersion` still accepted).
+`evaluateCalibrationBands` (`calibration.ts:1281-1287`) → `calibrationAcceptanceGate` (`:1333-1380`) → `calibrationEvidence` (`:1538-1588`) are called independently by `buildCalibrationRelease` (`:1097-1105`). The band verdict uses engine observations, not registry claims.
 
-**Runtime-probed.** `probe.bandEval` on `corn-gdd-to-maturity` with observed 1425 → `'documented'`; gate accepted it with the real review (sibling probe log). No full report run (bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** Independence is real; reconciliation with the registry path is missing (F-05-02).
+[runtime-probed] 91 bands: 82 pass, 7 documented, 2 missing; gate `blocked`; accepted 5, rejected 2. This verdict is independent of the catalog claim gate (which was also blocked).
 
-**Fix.** Cross-validate claim verdicts against band verdicts by `sourceId`/`testId`.
+## How to fix it
+
+No defect in independence. Add a test that the two verdicts are computed from different inputs (claims vs observations) so future refactors cannot accidentally merge them.
+
+## Evidence
+
+[runtime-probed] calibration report probe. [source-verified] `calibration-report.ts:1097-1105`.

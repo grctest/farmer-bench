@@ -1,29 +1,27 @@
 # Stage 2 — Discovery and interaction
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `get_community`/`get_reputation` registry entries | `src/farmbench/tools/registry/community.ts:289,357` | source-verified |
-| `trade_with_neighbour` generic interaction | `src/farmbench/tools/registry/community.ts:720-756` | source-verified |
-| `findNeighbour` id resolution | `src/farmbench/engine/community.ts:222-227` | source-verified |
-| `get_drift_risk` tool | `src/farmbench/tools/registry/community.ts:1629-1660` | source-verified |
+| `get_community` / `get_reputation` discovery | `src/farmbench/tools/registry/community.ts:289-368` | source-verified |
+| `get_drift_risk` accepts `cropId` | `src/farmbench/tools/registry/community.ts:1629-1665` | source-verified |
+| `trade_with_neighbour` interaction | `src/farmbench/tools/registry/community.ts:720-756` | source-verified |
+| Interaction tools registered/provider-visible | `src/farmbench/tools/registry.ts:194,736-738` | source-verified |
+| No crop-specific neighbour resolution in live tool | `neighboursForCrop` has no caller | source-verified |
 
 ## Complete trace
 
-- `get_community` returns every neighbour with band/distance/bearing/flags; `get_reputation("neighbour:<id>")` returns score/band/complaints/kind/counterpartyKind.
-- The only general neighbour exchange tool is `trade_with_neighbour` (buy/sell at standing-adjusted price), with no kind allow-list (NB-01).
-- Sensitive-crop resolution by `cropId` is an uncalled helper (OR-01).
-- Lease/processor/regulator/input-supplier interactions use their own tool families, not specialised to this id.
+- Agent discovers neighbour records, distance/bearing/sensitive flags via `get_community`; spray planning uses generic `nearestSensitiveNeighbour` (`work-order-planning.ts:454`), not the orchard id by crop.
+- Trade interaction is possible but unguarded by kind (NB-01); `neighboursForCrop` is unwired (OR-01).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The entity can be discovered through a public read tool.
-- A documented interaction can be initiated, but not one specific to this neighbour (NB-01 / helper gaps).
-- No hidden prerequisite requires a forged id.
+- Discovery — yes. Documented interaction via public tool — yes (generic). Crop-specific interaction — OR-01.
 
 ## Findings raised here
 
-- NB-01 (Medium)
+- NB-01 (Medium), OR-01 (Low).

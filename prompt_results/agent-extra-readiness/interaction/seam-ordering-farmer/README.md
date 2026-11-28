@@ -1,27 +1,25 @@
 # Seam-ordering farmer — audit index
 
-Persona: an AI agent running a fixed-seed (`--seed 1`) 365-day season through the public tool surface, focused on one question — do same-tick producers run before consumers in the canonical system order? Scope is limited to that ordering seam; farming profitability, home life and succession are out of scope.
+**Verdict: FAIL (narrow lens).** Canonical producer-before-consumer ordering is live and
+deterministic, but the scheduler consumes the *prior* tick's trafficability because it is
+registered before agronomy and reads the field flag directly. The agent cannot detect the
+lag from state, and `end_phase` replays are deterministic but semantically stale.
 
-## Overall verdict: BROKEN (guarantee violated; deterministic but stale-by-one-tick)
+Scope: only same-tick ordering of agronomy (producer) and scheduler (consumer) across a
+365-day fixed-seed season. Home life, succession and unrelated tech trees are out of scope.
 
-The published producer-before-consumer guarantee is contradicted by the live order. `scheduler` occupies slot 3 and `agronomy` slot 4 in `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`), and `runTick` iterates systems in that array order. The scheduler therefore reads `field.trafficable` written by the *previous* tick's agronomy pass, not the value agronomy writes later in the same tick.
-
-Evidence classes:
-- **Source-verified**: symbol bodies, live-caller chains, and exact read/write sites cited below.
-- **Runtime-probed**: fixed-seed Node 26 type-stripping probes with a Bun I/O shim (no Bun binary in this tree). Probe transcripts are summarized in `08-evidence-and-settlement.md` and `verification.md` is not requested by this prompt; probe details live in the stage docs.
+Evidence labels: **source-verified** = file/symbol and live-caller chain traced in current `src/`; **runtime-probed** = fixed-seed `--seed 1` dispatcher/engine probe run for this audit; **committed-artifact** = committed design doc or reference artifact that states intent.
 
 ## Stage documents
+| Stage | File | Status |
+|---|---|---|
+| 1 Orientation | `01-orientation.md` | Works (stamp now present) |
+| 2 Canonical order | `02-canonical-order.md` | Works, but wrong for producer/consumer |
+| 3 Tick driver | `03-tick-driver.md` | Works |
+| 4 Producer system | `04-producer-system.md` | Works |
+| 5 Consumer system | `05-consumer-system.md` | BROKEN — stale read |
+| 6 Same-tick dependency | `06-same-tick-dependency.md` | BROKEN |
+| 7 Determinism replay | `07-determinism-replay.md` | Works (bit-identical) |
+| 8 Evidence and settlement | `08-evidence-and-settlement.md` | Partial |
 
-1. `01-orientation.md` — cross-system state visible to the agent before/after a tick.
-2. `02-canonical-order.md` — `CANONICAL_SYSTEM_ORDER` and the producer-before-consumer claim.
-3. `03-tick-driver.md` — `runTick` live callers and order enforcement.
-4. `04-producer-system.md` — `createAgronomySystem` trafficability write.
-5. `05-consumer-system.md` — `runScheduler` trafficability reads.
-6. `06-same-tick-dependency.md` — constructed dependency and observed staleness.
-7. `07-determinism-replay.md` — seed-addressed determinism vs semantic staleness.
-8. `08-evidence-and-settlement.md` — fixed-seed probe evidence.
-9. `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes.
-
-## Key design docs read
-
-`README.md`; `lat.md/simulation.md#Tick ordering`, `#Determinism`, `#Phase clock`; `lat.md/architecture.md#Rulesets and comparability`, `#Run lifecycle`; `lat.md/scheduler.md#Scheduling loop`; `lat.md/tools.md#Observations`. No `plans/`, `deferred/`, or `lat.md/tests/**` docs were read.
+Ranked findings and exact fixes: `findings-and-fixes.md`.

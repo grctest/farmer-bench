@@ -1,56 +1,38 @@
-# Findings and fixes — the live animal auction farmer
+# Findings and fixes — the live animal auction farmer (re-run)
 
-Severity is relative to the narrow lens of this audit (not whole-farm profitability). Every row is either a source-verified file/symbol caller chain or an artifact-verified reference-year gap; no runtime result is claimed.
+Severity is relative to the auction-deductions/unsold-loss lens. Evidence labels: **source-verified**, **runtime-probed** (seed-1 `farmbench play`), **committed-artifact** (`scripted-year-baseline.json` / `scripted.ts`). The EIO block is resolved; the sold-auction "no deductions" suspicion is disproved by a runtime probe.
 
-## Ranked findings
+## Ranked findings (5 open)
 
 | ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| F-01 | HIGH | Reserve-failed auction records no loss — state and ledger unchanged | registry-livestock-depth.ts:384-390; livestock-processing.ts:523-541 |
-| F-02 | MEDIUM | No seed-1 artifact drives the sealed-bid auction tool | scripted.ts:1216-1226 |
-| F-03 | MEDIUM | Requested reserve-met vs reserve-failed probe blocked (EIO) | README Probe note |
-| F-04 | LOW | `auctionBidsFromPrice` not used by the live tool | quotes.ts:533 vs registry-livestock-depth.ts:366 |
-| F-05 | LOW | `auctionSale` default commission is a literal 200 bps | livestock-processing.ts:482 vs :39 |
-| F-06 | LOW | Reserve/fee terms not exposed pre-sale | observe-views.ts:797-822; registry-livestock-depth.ts:69-70 |
+| F-01 | HIGH | Reserve-failed auction records no loss — state and ledger unchanged | source-verified: `registry-livestock-depth.ts:384-390`; `livestock-processing.ts:523-541` |
+| F-02 | MEDIUM | No committed seed-1 scenario drives the sealed-bid auction tool | committed-artifact: `scripted.ts:1216-1226` uses `cull_livestock` |
+| F-03 | LOW | `auctionBidsFromPrice` not used by the live tool | source-verified: `quotes.ts:533` vs `registry-livestock-depth.ts:366` |
+| F-04 | LOW | `auctionSale` default commission is a literal 200 bps | source-verified: `livestock-processing.ts:482` vs `:39` |
+| F-05 | LOW | Reserve/fee terms absent from pre-sale observation | source-verified: `observe-views.ts:797-822`; `registry-livestock-depth.ts:70` |
 
 ## Detailed fixes
 
 ### F-01 (HIGH) — Unsold auction has no loss
-
-**Evidence:** `auctionSale` returns zeros and `RESERVE_NOT_MET` (`livestock-processing.ts:523-541`); the tool returns the original `state` unchanged with `code: 'AUCTION_UNSOLD'` (`registry-livestock-depth.ts:384-390`). No ledger entry, reputation change or persisted marker exists.
-
-**Fix:** In the `!result.sold` branch, post a balanced loss entry for the published yardage/handling cost, call `adjustReputation(...)` for the failed outing, and persist an `auction_unsold:<herdId>:<day>` marker; return the mutated state.
+`auctionSale` returns zeros + `RESERVE_NOT_MET` (`livestock-processing.ts:523-541`) and the tool returns the original `state` with `AUCTION_UNSOLD` (`registry-livestock-depth.ts:384-390`). **Fix:** in `!result.sold`, post a balanced `losses`/`cash` entry for yardage/handling, call `adjustReputation`, persist `auction_unsold:<herdId>:<day>` and a movement, and return the mutated state with `lossCents`.
 
 ### F-02 (MEDIUM) — No reference-year auction evidence
+**Fix:** add `livestock_sealed_auction` with reserve-met and reserve-failed runs; assert cash/fee/herd (and loss) deltas.
 
-**Evidence:** `scripted.ts:1216-1226` uses `cull_livestock`, not `manage_livestock action:auction`.
+### F-03 (LOW) — Bid helper split
+**Fix:** make `auctionBidsForState` delegate to `auctionBidsFromPrice`, or rename the advisory quote helper.
 
-**Fix:** Add `livestock_sealed_auction` with reserve-met and reserve-failed runs and assert cash/herd/loss deltas.
+### F-04 (LOW) — Commission default drift
+**Fix:** default `auctionSale` commission to `AUCTION_BASE_COMMISSION_BPS` instead of the literal `200`.
 
-### F-03 (MEDIUM) — Runtime probe unavailable
+### F-05 (LOW) — No pre-sale reserve/fee read
+**Fix:** add a `livestockAuctionTerms` observation slice with `enablingTool`.
 
-**Evidence:** CLI EIO attempts aborted before any tool call.
+## Resolved / disproved
 
-**Fix:** Re-run on a clean mount and record both branches.
-
-### F-04 (LOW) — Bid helper split
-
-**Evidence:** `auctionBidsFromPrice` is called only by `quotes.ts:533`; the tool uses `auctionBidsForState`.
-
-**Fix:** Make `auctionBidsForState` delegate to `auctionBidsFromPrice` or rename the quote helper to reflect its advisory role.
-
-### F-05 (LOW) — Commission default drift hazard
-
-**Evidence:** `auctionSale` uses `?? 200` at `livestock-processing.ts:482` while `AUCTION_BASE_COMMISSION_BPS` is `:39`.
-
-**Fix:** Use the constant as the default.
-
-### F-06 (LOW) — No pre-sale reserve/fee read
-
-**Evidence:** Observation slice at `observe-views.ts:797-822` lacks the reserve fraction and fee schedule.
-
-**Fix:** Add a `livestockAuctionTerms` read with enablingTool.
-
----
+- **Prior F-03 ("probe blocked by EIO") — RESOLVED, runtime-probed:** seed-1 play works; reserve-met auction produced `netCents:337` with `commissionCents:10`, `yardageCents:150`, `shrinkCents:13`, and `ignoredArgs` for forged reserve/commission/shrink.
+- **"Auction settles a flat price with no deductions" suspicion — DISPROVED, runtime-probed** as above.
+- **"AUCTION_RESERVE_FRACTION unwired" — RESOLVED, source-verified:** `registry-livestock-depth.ts:70,372-374`.
 
 Back to [README](README.md)

@@ -1,16 +1,14 @@
-# Stage 11 — Resale and NAV
+# Stage 11 — Resale and NAV (flower cooler)
 
+**Intent.** NAV counts cooler structure value once; resale/auction pay condition-driven truth; cash/inventory post once; invariants hold across build/load/failure/repair/disposal.
 
-**Verdict: Not functional (source-verified).**
-
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| NAV has no cooler bucket | source-verified | scoring.ts:557-565,626,725; scoring-nav-helpers.ts:35-48 (only infrastructure assets/manure) |
-| `resaleValueAtCondition` / auction paths are machinery/structure based | source-verified | machinery.ts, market-sale-paths.ts |
-| No disposal/recovery of a cooler asset | source-verified | no cooler record |
+| NAV | `collectRawSums` (`scoring.ts` 557-565) and `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts` 35-48) have no cooler bucket | Fail (F-C4) |
+| Resale | `resaleValueAtCondition`/auction paths machinery/structure based; no cooler structure to price | Fail (F-C4) |
+| Double count | no asset/proceeds path to double count (nothing exists) | N/A |
+| Invariants | no cooler kind/state to validate | Fail (F-C1) |
 
-## Trace
+**Evidence matrix:** NAV absence [source-verified F-C4]; resale absence [source-verified F-C4]; invariant absence [source-verified F-C1].
 
-`collectRawSums` prices structures, infrastructure assets and manure facilities (scoring.ts:557-565); none is a cooler. `infrastructureAssetNavValueCents` iterates registered infrastructure assets, which exclude a cooler. `resaleValueAtCondition`/`auctionRealisedGrossCents` price machines/structures, not a cooler. A build cost therefore cannot enter NAV or be recovered on sale (**F-C4**).
+**Findings:** F-C4 (High), F-C1 (Critical). **Regression:** + (post-fix) build -> NAV basis once, sale -> condition-driven resale once; - disposal leaves no stale structure.

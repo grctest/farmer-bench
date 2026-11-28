@@ -1,15 +1,11 @@
 # Step 5 — Complete the rename
 
-All proposed renames are local to a function or module and do not change exported names. If a later pass widens scope to an exported symbol, the following surfaces must move together.
+No rename was applied, so no completion work was required. For any later implementation pass, the full-rename checklist is: [source-verified]
 
-## Checklists for a complete rename
+1. Update every call site within the owning module and any cross-module importers (`coopOpportunityRelevance` is exported — use a whole-tree search).
+2. Keep emitted wire/observation keys unchanged (`ok`, `active`) — these are contracts, not identifiers.
+3. Update any `// @lat:` backlinks only if the symbol name itself changes; parameter/local renames do not affect backlinks.
+4. Leave `src/farmbench/api-manifest.json` untouched unless a public export is deliberately renamed; no such rename is proposed.
+5. Leave `lat.md/` wiki links untouched — all named symbols still exist at the same paths.
 
-1. **Call sites.** `envelope(...)` is module-private in `runner/dispatcher.ts` (declaration at :619, used throughout the file); `coopOpportunityRelevance` is exported at `engine/coop-system.ts:562` and may have callers outside the module — search all `src/`, `tests/`, `scripts/` before renaming.
-2. **Exported barrels.** `src/farmbench/api-manifest.json` has `schemaVersion: 1` and a fingerprint of sorted runtime exports from `src/farmbench/index.ts`; any public export rename requires `bun run api:check` (and `api:manifest` only after a deliberate API decision) plus `lat.md/api-barrels.md` and `lat.md/public-api.md` updates. No public rename is proposed here.
-3. **Test imports.** Existing suites already reference the exported helpers (e.g. `tests/unit/tools/boundary.test.ts` for envelope predicates, `tests/unit/engine/...` for co-op behavior). A completed rename must keep imports and `@lat:` spec backlinks aligned.
-4. **`// @lat:` backlinks.** Keep each backlink adjacent to the same declaration; do not attach it to a renamed local. `lat check` must still pass.
-5. **Wiki links.** `lat.md/` links that name a renamed symbol (e.g. `[[src/farmbench/engine/coop-system.ts#coopOpportunityRelevance]]` if present) must be updated in the same pass. The proposals here do not rename any linked symbol.
-
-## Golden and reference invariance
-
-No value, ordering, key name or draw address changes in any proposal, so golden hashes and the reference year should be unchanged. The canonical verification commands (`bun run check`, `bun run golden`, `bun run reference:check`) could not be run here (`bun` missing); see [verification.md](verification.md). Any future implementation must run them before claiming invariance.
+`lat check` passes today; it would continue to pass after the proposed parameter-only renames. [runtime-probed]

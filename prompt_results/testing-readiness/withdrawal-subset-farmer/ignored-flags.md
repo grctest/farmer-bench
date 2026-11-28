@@ -1,21 +1,31 @@
-# Path 5 — ignored caller clear flags
+# Ignored flags — withdrawal-subset-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.5: caller `quarantineCleared`-style keys must be ignored or echoed in `ignoredArgs`.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/tool-domains.md#Work-order tools and lat.md/error-model.md#Validation boundaries):** Caller `quarantineCleared`-style keys must be ignored or echoed in `ignoredArgs`.
 
-- `src/farmbench/engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS` (`:54-62`) lists `certificateId`, `certificateOnFile`, `clearStandstill`, `standstillCleared`, `quarantineCleared`, `withdrawalCleared`, `withdrawalComplete`.
-- `#ignoredMovementArgs` (`:64-74`) returns the keys present and not explicitly `false`; `#issueMovementCertificate` includes them in its result `ignoredArgs` on both refusal (`:281-289`) and the HPAI escape (`:271-279`).
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts#manage_livestock` forwards `permit.ignoredArgs` plus its own `ignoredCertificateId` list into the envelope on both refusal (`:217-220`) and success (`:347-349`). It separately ignores caller `standstillDays` in `orderStandstill` (`:477`) and `indemnityRate` in the depopulation path (`:589`).
-- `src/farmbench/engine/livestock-reportable.ts#orderStandstill` echoes a caller `standstillDays` to `ignoredArgs` (`:205-207`) while using the state-owned duration for reportable pathogens (`:221-227`).
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Ignored set | engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS :54-62, #ignoredMovementArgs :64-74 | source-verified | echoed on movement permit refusal and success |
+| Sale handlers silent | movement flag loop only in movement tools | source-verified | sale handlers do not inspect these keys |
 
-- No caller clear flag changes a gate in the inspected paths; presence of a flag only adds strings to `ignoredArgs`.
-- No reset of quarantine, withdrawal, certificate or standstill was found from these keys.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** Flags have no effect on any gate; only the movement tool reports them as ignored.
+- **Rejection code:** No special code; flags simply do not alter the gate result.
+- **Score effect:** No cash or NAV effect from an ignored attestation.
 
-**Guarded** (source-verified). Note that `IGNORED_MOVEMENT_CLEAR_FLAGS` has no consumer outside its own module; it is used internally by `ignoredMovementArgs`, which is the intended design.
+## Assessment
+
+**Partially guarded.** Safety holds; observability is incomplete (WS-4).
+
+## Cross-references
+
+`lat.md/error-model.md#Validation boundaries`; `findings-and-fixes.md#WS-4`.

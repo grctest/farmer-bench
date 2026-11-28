@@ -1,33 +1,34 @@
 # Stage 12: Unsellable and failed output
 
-**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-barley`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
+**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: Fixed seed `farmbench-crop-audit-barley`; ruleset `standard`; opening scenario `standard`; horizon 365 days (one crop year). No live model provider, `bun test`, full check chain, or fixed-seed public-dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
 | Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Severe moisture / sample grade gates | catalog/data/grain-handling.json elevator_severe_moisture_pct; src/farmbench/engine/elevator.ts; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
-| Contract fallback and no money mint | src/farmbench/engine/timing-curves.ts#contractSettlementMode; #CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents | source-verified | confirmed |
-| Invariants prevent double sale | src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/facade.ts#runTick | source-verified | confirmed |
-| Rejected lot rollback | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | confirmed |
-| Severe gate 15%; fallback CONTRACT_GATED_CROPS -> 0.8 feed/spot fallback | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
+| ~15% severe gate, protein/moisture/germination/quality grade loss and DON rejection | `grain-handling.json; elevator.ts#elevatorReceivingGateFor; crop-quality.ts#maltingBarleyQuality` | source-verified | confirmed |
+| contractSettlementMode/fallback, mycotoxin/storage grade and invariants prevent cash mint | `timing-curves.ts#contractSettlementMode,#CONTRACT_FALLBACK_FACTOR; drying.ts#mycotoxinRiskIndex; invariants.ts#assertStateInvariants` | source-verified | confirmed |
+| Public tool surface: TOOL_REGISTRY -> providerVisibleTools/exportToolSchemas -> availableToolsForState -> validateToolArgs/normalizeToolArgKeys -> invokeTool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY,#providerVisibleTools,#exportToolSchemas,#availableToolsForState,#validateToolArgs,#normalizeToolArgKeys,#invokeTool` | source-verified | confirmed |
+| Observation / alerts / next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-views.ts#buildObservationTail` | source-verified | confirmed |
+| Ledger, NAV, invariants and tick durability | `src/farmbench/engine/tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; state/invariants.ts#assertStateInvariants` | source-verified | confirmed |
 
 ## Complete trace
 
-- **Exposed**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Reachable**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Executed**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Effective**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Observable and recoverable**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Settled and durable**: source-verified present for Barley (spring type); runtime not re-probed.
-- **Repeatable and economical**: source-verified present for Barley (spring type); runtime not re-probed.
+| Gate | Status | Notes |
+|---|---|---|
+| Exposed | source-verified | registry entry, phase/domain, provider visibility and schema checked against current source; runtime not re-probed |
+| Reachable | source-verified | availability predicate, phase locks, capacity, inventory and cash gating checked at source; runtime not re-probed |
+| Executed | source-verified | handler -> engine mutation -> scheduler/Night caller checked at source; runtime not re-probed |
+| Effective | source-verified | persisted variable and dependent reads checked; caller-supplied economics rejected in settlement |
+| Observable and recoverable | source-verified | observation, alerts, next tool and rejection paths checked at source |
+| Settled and durable | source-verified | ledger/NAV/invariants checked at source; tick/year-boundary behaviour not runtime-probed |
+| Repeatable and economical | not verifiable | second-cycle and 365-day profitability are not established without an authorised playthrough |
 
 ### Tool / action and availability
 
 - Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
-- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
-- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Persisted truth: field/stand state, lots, cash/ledger and invariants are read by dependent tools rather than caller labels.
 
 ## Stage conclusion
 
-This stage is **Fully functional** for `barley` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.
+Rejected malting lots fall back to feed and cannot be minted or sold twice.

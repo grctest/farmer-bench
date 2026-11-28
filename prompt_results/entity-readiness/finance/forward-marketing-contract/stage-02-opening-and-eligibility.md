@@ -1,22 +1,25 @@
 # Stage 02 — Opening and eligibility
 
-**Verdict: Functional.**
+Verify engine-set price, unique ids and non-posting rejection at signing. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Published eligibility/capacity gates | `tools/registry/markets.ts#sign_marketing_contract` (`369-428`), catalog `delivery_slots` check at `417-427` | Unknown crop → rejection; unsupported buyer slot → `VALIDATION_ERROR` naming buyer | S |
-| Cash once / unique id / dates | `engine/marketing-contracts.ts#signForwardContract` at `635-733` (CA `marketing-channels.md#Forward contracts`); `ForwardMarketingContract.id`, `deliveryDay`, `deliveryYearIndex` (`markets.ts:156-171`) | One contract record with state-derived price and delivery; no second ledger post at signing for plain forward | S |
-| Rejected opening posts nothing | `markets.ts:373-445` early returns | Original `state` returned on every rejection | S |
+| Sign tool | markets.ts:435-445 engine sets price; caller price keys rejected | source-verified | caller-proof |
+| Record | unique contract id with delivery/payment dates | source-verified | unique |
+| Rejection | ineligible crop or cash returns specific code; no posting | source-verified | non-destructive |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / action / schema**: `sign_marketing_contract` reads `crop`, `buyer`, `qty`/`quantity`, `deliveryDay`/`delivery_day`, `deliverySlot`, `type`, `basis`/`basisCentsPerUnit`, `floor`/`floorPriceCentsPerUnit`, `capacityBu`, `maxMoisturePct`, `paymentDay`.
-- **Handler**: `markets.ts:369-488`; variant set is closed to `forward|deferred_pay|hta|basis|min_price` (`428-436`).
-- **Engine mutation**: `signForwardContract` clamps caller floors/spreads to `calibrated-finance.ts#FORWARD_TERM_BANDS` and reports ignored arguments (CA `marketing-channels.md`).
-- **Scheduler / Night caller**: delivery via `market-system.ts#applyDeliveryWindowMisses` and collections via `marketing-contracts.ts#settleDueCollections` (CA `marketing-channels.md`).
-- **Persisted state / invariants**: `state.market.contracts` with `status`/`deliveredQuantity`/`shortfallQuantity` checked by the invariant hub.
-- **Observation / recovery**: `get_contract_terms` enabling tool `roll_forward_contract` / `cancel_forward_contract` (`quotes.ts:665,678`); validation errors are specific.
-- **Ledger / NAV**: settlement posts once at delivery/settlement (stage 03); no cash at opening for plain forward.
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: `sign_forward_contract`
+- **Reachable**: eligibility + capacity
+- **Executed**: handler mutates `state.market.contracts`
+- **Effective**: contract persisted at engine price
+- **Observable**: read tool lists it
+- **Settled / durable**: fee ledger entry once
+- **Repeatable**: new id per contract
+
+## Verdict
+
+Fully functional. Finding: none.

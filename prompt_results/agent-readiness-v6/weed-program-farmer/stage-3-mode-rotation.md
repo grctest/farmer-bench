@@ -1,45 +1,40 @@
-# Stage 3: Mode rotation — weed-program farmer
+# Stage 3 — Mode rotation
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Partially functional**. Evidence: **source-verified**.
 
 ## Scope
-
-Mode-of-action recording across sequential passes, same-mode streaks, rotation resets, under-dose/tank-mix increments, resistance gate and completed-order truth.
+`spray_field` plus activation across sequential passes; mode-of-action recording, same-mode streaks, rotation resets, under-dose/tank-mix increments, resistance gate, completed-order truth.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `spray_field` / `activate_work_order` | source-verified |
-| Provider schema / fallback | `productId`, `rateLPerAcre`, `tankMixIds`, `machineId` keys registered | source-verified |
-| Dispatcher validation | `createSprayWorkOrder` enforces setup/rate/inventory gates | source-verified |
-| Handler | `tools/registry/field-work-resistance.ts#withRecordedSprayMode` (36-66) stamps `modeOfAction` from `productMode(id) ?? id` | source-verified |
-| Engine mutation | `agronomy.ts#fieldMoaResistance` persists per-field resistance; `application-constraints.ts#resistanceFactorAfterSpray` (1527) increments under-dose/same-mode/tank-mix; `RESISTANCE_SAME_MODE_TRIP=2` | source-verified |
-| Scheduler / Night caller | Resistance consumed by `sprayThresholdBlock` at booking | source-verified |
-| Persisted state / invariants | `assertStateInvariants` checks resistance bounds | source-verified |
-| Observation / alert | `observe-alerts.ts` publishes resistance warnings | source-verified |
-| Ledger / NAV / scoring | Resistance lowers efficacy/quality at completion | source-verified |
+| Exposed | spray/activation tools registered once. | source-verified |
+| Reachable | booking + activation gates. | source-verified |
+| Executed | `withRecordedSprayMode` stores mode on effect. | source-verified |
+| Effective | resistance gate from completed orders; product-id fallback. | source-verified — M-41-2 |
+| Observable/recoverable | resistance status visible. | source-verified |
+| Settled/durable | streak persists on work orders. | source-verified |
+| Repeatable/economical | rotation resets streak; unlabelled products mis-group. | source-verified — M-41-2 |
+
+## Complete trace
+- **Tool/action and schema:** `spray_field`, `activate_work_order`.
+- **Handler:** `registry-work-orders.ts#createSprayWorkOrder`.
+- **Engine mutation:** `field-work-resistance.ts#withRecordedSprayMode:36` writes `modeOfAction`; `agronomy.ts#fieldMoaResistance`.
+- **Scheduler/Night caller:** `crop-completion.ts:2662`.
+- **Persisted state/invariants:** `PRODUCT_MODE` published modes.
+- **Observation/alert:** resistance status.
+- **Ledger/NAV:** product cost posted once.
+- Exact symbols: src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder; src/farmbench/tools/registry/field-work-resistance.ts#withRecordedSprayMode:36 / #sprayResistanceDecision:30; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray.
 
 ## Positive path
-
-Rotating modes resets the streak and holds the factor low; a streak ≥2 adds 0.1 per extra pass and extreme resistance refuses booking.
+Rotate from grass to broadleaf mode; assert streak reset.
 
 ## Negative / guard path
+Spray two distinct unlabelled products; assert same-mode streak increments (currently fails: M-41-2).
 
-Under-dosing adds 0.15 and an antagonistic tank mix adds 0.05; these reach the persisted factor rather than a notice alone.
+## Findings raised in this stage
+M-41-2 (Medium).
 
-## Exact source citations
-
-- `src/farmbench/tools/registry/field-work-resistance.ts#withRecordedSprayMode`
-- `src/farmbench/engine/agronomy.ts#fieldMoaResistance`
-- `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `#RESISTANCE_SAME_MODE_TRIP`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **M-41-2 (Medium):** `withRecordedSprayMode` falls back to `effect.productId` as the mode when `PRODUCT_MODE` has no entry (`field-work-resistance.ts:42`). Two chemically distinct unlabelled products never share a streak, so rotation credit can be earned by switching product ids without switching mode.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

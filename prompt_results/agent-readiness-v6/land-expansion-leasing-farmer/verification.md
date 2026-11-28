@@ -1,32 +1,38 @@
 # Verification — land-and-capital expansion farmer
 
-## Evidence classes
+## Method
 
-- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
-- **committed-artifact** — non-test `lat.md/` docs and root README/CHANGELOG.
-- **historical** — prior audit folders, used only as leads.
-- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no test/check chain, CLI, dispatcher or live model.
+Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b22a8a34` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `land-water.md`, `finance.md`, `finance-night.md`, `machinery-labor.md`, `scheduler.md`, `enterprise-economics.md`, `events-markets.md`, `state-model.md`, `scoring.md`, `tool-domains.md`. No `plans/`, `deferred/`, tests or `.cache` as authority.
 
-## Symbol existence check (section 4)
+## Evidence classes applied
 
-All cited symbols exist: `parcelClosingCostsCents` (`engine/parcel-transfers.ts:65`), `parcelCapitalGainCents` (`:74`), `parcelSaleQuoteCents` (`:118`), `flexLeaseRentWithTriggerCents` (`:140`), `cropShareFiftyFiftyCents` (`:167`), `grazingLeaseCents` (`:208`), `createLeaseAgreement` (`engine/lease-engine.ts`, re-exported at `finance-system.ts:64`), `settleDueCropShare` (`lease-engine.ts:1022`), `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` (`engine/leases.ts:15/52`), `leaseRenews` (`engine/leases.ts:22`, re-exported at `public/engine-finance.ts:129`), `leasesToolEntries` (`tools/registry/leases.ts:222`), `landAuctionsToolEntries` (`tools/registry/land-auctions.ts:117`), `creditDecision` (`engine/credit.ts:215`), `creditRateBps` (`:677`), `issueTermLoan`/`borrowOperatingLine`/`serviceDueTermLoans` (`engine/finance.ts:370/232/543`), `checkLenderCovenants`/`borrowingBaseFromState`/`lienSaleGuard` (`engine/lender.ts:795/169/661`), `interestAccrualNight`/`settlementSweepsNight`/`covenantsNight` (`engine/finance/lending-night.ts:64/105/147`), `leaseRentNight`/`propertyTaxNight`/`machineryLeaseNight` (`engine/finance/obligations-night.ts:282/450/359`), `crpRentalNight` (`engine/finance-system.ts`), `createFinanceSystem` (`engine/finance-system.ts:89`), `acquireWaterRight`/`checkIrrigationFeasibility`/`winterisationStatus`/`burstPipeOutcome` (`engine/water-rights.ts:209/360/677/709`), `installTile`/`repairTileBlowout` (`engine/tile-drainage.ts:154/574`), `advanceInfrastructureNight`/`infrastructureBlocksField` (`engine/infrastructure-assets.ts:1394/735`), `buyMachine`/`sellMachine`/`leaseMachineCostCents` (`engine/equipment-acquisition.ts:53/83/107`), `bookContractor` (`engine/contractor-capacity.ts:352`), `buyAutomationAsset`/`serviceAutomationAsset` (`engine/automation-assets.ts`), `installGenerator`/`advancePowerNight` (`engine/power-system.ts:322/232`), `capacityResourcesForState` (`engine/scheduler/capacity.ts:194`), `computeDetailedNav`/`scoreFarmRun` (`engine/scoring.ts:1484/968`), `assertStateInvariants` (`engine/state/invariants.ts:104`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `LandParcelState` (`engine/state/land-state.ts:17`). No cited symbol was stale or absent.
+| Class | Used for |
+|---|---|
+| source-verified | All stage traces, F11-01 and the checked non-findings. |
+| committed-artifact | `lat.md/agent-readiness.md` closure claims; CHANGELOG NAV/baseline notes. |
+| runtime-probed | **None** — no authorized dispatcher probe. |
+| historical | Earlier v6 folder, leads only. |
 
-## Live caller checks
+## Recorded persona parameters
 
-- `checkIrrigationFeasibility` → `tools/registry/field-work-irrigation-gates.ts:70`.
-- `advanceInfrastructureNight` → `engine/automation.ts:383`; `advancePowerNight` → `automation.ts:638`.
-- `capacityResourcesForState` → `scheduler/index.ts:620,1854`, `registry-work-order-activation.ts:151`, `herd-work.ts:114`, `observe-views.ts:3080`.
-- Night order (`finance-system.ts`): `leaseRentNight` → `propertyTaxNight` → `interestAccrualNight` → `settlementSweepsNight` → `covenantsNight`.
-- `assertLand`/`assertLandEnterpriseState` → `invariants.ts:114,127`.
+Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
 
-## Source-derived facts
+## Source-level checks establishing F11-01
 
-- All catalog auction windows (rent days 250–265, sale days 120–135) lie inside 365 days.
-- `sell_land` ignores caller `salePriceCents`/`costBasisCents`; `bid_on_land_auction` ignores caller prices; `settle_crop_share` ignores caller revenue/price/share/bushels; `request_credit` ignores caller rating/primePct.
-- `renegotiateLeaseRent` clamps requests to ±10% of a state/catalog fair rent.
-- `landEnterpriseNavBucket` is excluded from the NAV asset total to avoid a double count.
-- Two public names expose rent renegotiation (`negotiate_lease`, `request_rent_renegotiation`) writing to the same store — Low finding F11-01.
+- `community.ts:1431` registers `negotiate_lease`; `land-auctions.ts:582` registers `request_rent_renegotiation`.
+- Both handlers read `state.landAuctions.renegotiations` and append a `status:'pending'` entry (`community.ts:1488`, `land-auctions.ts:657`) with different id prefixes.
+- Neither handler checks for an existing pending request on the same lease before appending. This is a source-level alias/duplicate drift, not a runtime inference.
+
+## Re-check of prior findings
+
+| Prior item | Current status | Basis |
+|---|---|---|
+| Rent-renegotiation alias drift | **Open as F11-01** | registry + handler comparison (source-verified). |
+| Caller-controlled land prices | **Resolved/non-finding** | `sell_land` ignores caller args; auction uses engine reserve (source-verified). |
+| Lease structure/notice seams | **Resolved** | `lat.md/agent-readiness.md` + current source. |
+| Finance Night order | **Fixed** | `finance-system.ts#createFinanceSystem` (source-verified). |
+| Land-enterprise NAV double count | **Resolved** | CHANGELOG + `landEnterpriseNavBucket` (committed-artifact/source). |
 
 ## Limits
 
-No dispatcher path was executed and no fixed-seed 365-day season was run. Source reasoning establishes the wiring and one alias-drift finding; it cannot prove a land/loan path succeeds, that a specific seed pays back, or that bankruptcy/covenant recovery behaves at runtime.
+Source reasoning establishes the wiring and the alias-drift defect; it cannot prove a credit/land/lease path succeeds at runtime, that a fixed seed pays back, or that bankruptcy/covenant recovery behaves correctly. Economic verdict: **Not verifiable**.

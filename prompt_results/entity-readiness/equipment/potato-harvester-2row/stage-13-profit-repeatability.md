@@ -1,38 +1,44 @@
-# Stage 13 — Profit, invariants and repeatability (Potato harvester (2-row trailed))
+# Stage 13: Profit, invariants and repeatability
 
-**Verdict:** Not verifiable (no runtime probe, no per-entity profit evidence)  
-**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+Entity: `potato_harvester_2row` (Potato harvester (2-row trailed)). This stage is classified from current source only; no dispatcher probe was run in this re-audit.
 
-## Scope
+## Gate verdicts
 
-Technical support and economic viability are reported separately; neither the scripted reference nor one seed is used.
-
-For Potato harvester (2-row trailed) the source chain supports a repeatable technical cycle (lift potatoes at a grade-preserving pace with stone/frost risk priced) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
+| Gate | Verdict | Basis |
+|---|---|---|
+| Exposed | n/a | source-verified |
+| Reachable | n/a | source-verified |
+| Executed | Not re-probed | runtime-probed (none) |
+| Effective | Not re-probed | runtime-probed (none) |
+| Observable/recoverable | n/a | source-verified |
+| Settled/durable | Pass | source-verified |
+| Repeatable/economical | Not re-probed | runtime-probed (none) |
 
 ## Evidence matrix
 
-| Gate | Evidence class | Exact source symbol | Observation | Verdict |
-|---|---|---|---|---|
-| Technical support | source-verified | full stage chain above | Every named live caller in stages 1-12 resolves to current source; no runtime probe run. | Supported |
-| Economic viability | source-derived only | README.md; docs/reference/scripted-year-baseline.json (committed-artifact) | Published scripted reference is unprofitable on seeds 1-3; no per-entity 365-day profit evidence exists. | Not verifiable |
-| Repeatability | source-verified | tick.ts; scheduler work orders; invariants | State seams persist across phases; a second-cycle source path exists but was not probed. | Not re-probed |
-| Guard safety | source-verified | S12 matrix | Guard codes are specific and non-destructive in source; no runtime retry probe run. | Supported (source-only) |
+| Claim | Source symbol | Evidence class | Verdict |
+|---|---|---|---|
+| Exposed: exactly one catalog row and operation set | `src/farmbench/catalog/data/equipment.json; catalog/equipment.ts#EQUIPMENT_OPERATIONS; tools/registry/machinery.ts#machineryToolEntries` | source-verified | Pass |
+| All cited source symbols exist and are live or explicitly annotated | `grep of current src/farmbench/**/*.ts` | source-verified | Pass |
+| No fixed-seed dispatcher run executed this audit | `auditor record; runtime probe not authorized` | runtime-probed (none) | Not verified |
 
-## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
-- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
-- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
-- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
-- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
-- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
-- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
-- **Entity identity:** `potato_harvester_2row` ('Potato harvester (2-row trailed)'), specialist / T2, 150 hp, 1.8 m, 2 ac/h, capabilities `harvest`, crop scope `[potato]`; prices 6,800,000¢ / 3,570,000¢ / 153,000¢ and 35 days lead (source-verified from `catalog/data/equipment.json`).
+- Cost seams for a season reconciliation: purchase/lease debit (`buyMachine`, `leaseMachineCostCents`), diesel (`fuel-pricing.ts`), attach/travel (`checkMachineConfigure`), service (2% + 12,000¢), parts (`repairQuoteCents`), lay-up (8,500¢) and resale/auction (`resaleValueAtCondition`, `auctionSettlement`).
+- Persistence seams: condition, engine hours, service clocks, lay-up stamps and field stone/weed/pH state are stored on state and survive `runTick` in code; a second-season run was not executed here.
+- No profitability figure is asserted: technical support and economic viability are reported separately, and neither the scripted reference nor one seed is used as evidence.
 
-## Entity-specific analysis
+## Guard / probe note
 
-For Potato harvester (2-row trailed) the source chain supports a repeatable technical cycle (lift potatoes at a grade-preserving pace with stone/frost risk priced) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
+No runtime probe was executed; every rejection path here is a source-verified code path, not a demonstrated dispatcher outcome.
 
-## Findings for this stage
+## Findings touching this stage
 
-No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.
+- COMMON-01 [Medium] — A second purchase of the same equipment id is not refused (see `findings-and-fixes.md`).
+- COMMON-06 [Medium] — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema (see `findings-and-fixes.md`).
+- COMMON-07 [Medium] — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only (see `findings-and-fixes.md`).
+- COMMON-08 [Medium] — Night lay-up needs a covered shed and an explicit request in `standard`, and skips silently without one (see `findings-and-fixes.md`).
+- COMMON-02 [Low] — Three prompt-cited machinery-system symbols are module-private, not exported (see `findings-and-fixes.md`).
+- COMMON-03 [Low] — `configureToolEntries` is a barrel alias, not a second registration (see `findings-and-fixes.md`).
+- COMMON-04 [Low] — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` (see `findings-and-fixes.md`).
+- COMMON-05 [Low] — Repair downtime is not simply '2 or 4 days' (see `findings-and-fixes.md`).

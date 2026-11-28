@@ -1,33 +1,53 @@
-# Findings and fixes — Ornamental sunflower (sunflower_flowers)
+# Findings and fixes — Ornamental/sunflower cut flowers (`sunflower_flowers`)
 
-Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift).
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
 
-## OS-01 — Prompt premise 'sunflower_flowers does not exist' is stale (High)
+Every finding below was re-derived from the **current working-tree source** by direct reads. Prior audit text in this folder was treated as a dated committed artifact only, never as proof of current status. No runtime probe was run (no operator authorization for a dispatcher/model probe); no source, test, catalog, config, prompt or `lat.md/` file was modified.
 
-**Evidence:** `catalog/schemas.ts:43-61` includes `sunflower_flowers` at :60; `FLOWER_CROP_IDS` at :68; `catalog/data/crops/sunflower_flowers.json` is complete; `catalog/crops.ts#assertFlowerCropContract:140-177` validates it; `engine/crop-completion.ts#applyFlowerHarvestCompletion:1250-1430` settles its cuts. The prompt's Critical-absence instruction is historical, not source-verified.
+## Open findings
 
-**Exact fix:** Update `prompts/plan-prompt/crops-17-ornamental-sunflower.md` to audit the implemented crop and to keep the alias-non-regression checks as verification targets instead of absence claims.
+### OS-01 — No cooler asset kind or bunch-capacity gate; warm-held stems price only after decay (Medium)
 
-**Positive regression scenario:** An auditor resolves `sunflower_flowers` via `findCropDefinition` and sees a distinct row with bunch units.
+**Status:** open
 
-**Negative regression scenario:** Removing the JSON row must fail `loadCropCatalog` (17-item schema minimum and flower contract).
+**Evidence (source-verified):** `INFRASTRUCTURE_ASSET_KINDS` has no cooler/cold-store kind (infrastructure-assets.ts:134-147); flower decay is lot-local (crop-quality.ts:1019-1079) and capacity helper is unit-agnostic (storage-logistics.ts:371-376). A bloom cut can be booked without a persisted cooler booking, so the first warm night is a price loss, not a rejection. Source-verified.
 
-## OS-02 — Shared Sclerotinia rotation group omits the ornamental id (High)
+**Exact fix:** Add a `flower_cooler` kind to `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` and a bunch-keyed `storageCapacityAvailable` gate in `src/farmbench/engine/storage-logistics.ts`, called from `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`.
 
-**Evidence:** `engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1298-1312` maps `sunflower` and `dry_bean` to 'sclerotinia' but has no `sunflower_flowers` entry, so `rotationPathogenPressure` treats the ornamental crop as same-crop-only. The prompt explicitly requires the shared disease seam with oilseed sunflower/dry bean. Source-verified absence of a map entry; no alias into grain logic was found (which is correct).
+**Positive regression scenario:** An over-capacity warm-cooler cut is refused with an enabling tool and the stand remains available.
 
-**Exact fix:** Add `sunflower_flowers: 'sclerotinia'` to `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` and keep `SEED_BUSHEL_CROP`, elevator test-weight and oilseed programme tables unchanged so the bunch identity remains separate.
+**Negative regression scenario:** A warm-held stem lot downgrades a/b/c/cull and settles strictly less; no oilseed self-heating path engages.
 
-**Positive regression scenario:** Planting sunflower_flowers after oilseed sunflower or dry bean raises `rotationPathogenPressure` and lowers successor quality.
+### OS-02 — Source name/cut count differ from the prompt identity (Low)
 
-**Negative regression scenario:** Planting after corn must not raise Sclerotinia pressure; a bushel/test-weight field must never appear on a sunflower_flowers lot.
+**Status:** open
 
-## OS-03 — No cooler asset or bunch-capacity gate; stem decay is lot-local (Medium)
+**Evidence (source-verified):** sunflower_flowers.json#name is "Ornamental sunflowers (cut stems)" (:3), not "Ornamental/sunflower cut flowers"; 3 cuts (7/5–7/25, 8/5–8/25, 9/5–9/25) (:6-14), 6.7/38 °C, 720 per-cut GDD (:15-21), 5,400 bunch/ac (:40), 900¢/bunch (:43-47), 18,000 seeds/ac, 0.86 stand (:32-33). Source-verified drift.
 
-**Evidence:** `engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:134-147` has no cooler kind; nightly flower decay is lot-local (`crop-quality.ts#advanceStoredCropQuality:1019-1079`) with persisted holding temperature/RH. Pollination IS live (`agronomy.ts:899-909` canonicalPollinationFactor at flowering; `bees.ts:529-530` fs25_boosted sensitivity), so the advertised pollination response is not merely a notice.
+**Exact fix:** Update `prompts/plan-prompt/crops-17-ornamental-sunflower.md` to the current catalog identity and keep the alias-non-regression checks.
 
-**Exact fix:** Add a `flower_cooler` kind to `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` and a `FLOWER_SALE_UNIT`-keyed capacity gate in `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, called from `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`.
+**Positive regression scenario:** get_crop_guide publishes the exact distinct id/name and 3 cut windows.
 
-**Positive regression scenario:** An over-capacity warm-cooler lot is refused with an enabling tool and remains uncut; a paid hive lifts bloom/stem quality and grade.
+**Negative regression scenario:** A caller cannot relabel the ornamental crop as oilseed sunflower or a bushel lot.
 
-**Negative regression scenario:** A warm-held stem lot still downgrades a/b/c/cull and settles less; no oilseed self-heating code path engages.
+### OS-03 — Per-bunch processing aliases exist for flowers but no processing line is in scope (Low)
+
+**Status:** open
+
+**Evidence (source-verified):** `value-added-processing.ts:155-182,218-219` accepts `cut_flowers`/`sunflower_flowers` as flower input aliases for dried-flower lines and converts bunch counts via `flowerBunchesToPounds`. This is a separate flower unit conversion, not an oilseed bushel alias; `SEED_BUSHEL_CROP` (seed-populations.ts:89-98) contains neither flower id and `market-sale-paths.ts:38-71` refuses bushel settlement for bunch lots. Source-verified; no defect found in the alias check, but the prompt's "no processing line" boundary does not match the catalog surface.
+
+**Exact fix:** Clarify the prompt scope to permit the flower-only dried-bunch line, or gate those aliases behind an explicit enterprise if the persona must remain processing-free.
+
+**Positive regression scenario:** A flower bunch entering a dried-flower line converts through catalog net weight, not bushels.
+
+**Negative regression scenario:** No `sunflower` oilseed test-weight, 25¢/lb price or self-heating bin path is reachable from a sunflower_flowers lot.
+
+## Resolved / now-fixed since the prior audit
+
+- **OS-R1 — sunflower_flowers exists and is distinct from oilseed sunflower** (source-verified): CROP_IDS schemas.ts:60; FLOWER_CROP_IDS :68; sunflower_flowers.json:1-61 (category flowers, bunch unit, fs25_boosted pollination); SEED_BUSHEL_CROP seed-populations.ts:89-98 excludes both flower ids.
+- **OS-R2 — Shared Sclerotinia rotation seam is now wired** (source-verified): ROTATION_PATHOGEN_HOST_GROUPS includes `sunflower_flowers: "sclerotinia"` alongside sunflower and dry_bean (crop-quality.ts:1310-1312); `rotationPathogenPressure` (:1358-1385) treats them as one host group. Prior omission resolved.
+- **OS-R3 — Pollination boost is a live quality mechanic, not a notice** (source-verified): bees.ts:525-530 maps sunflower_flowers to fs25_boosted sensitivity; agronomy.ts:899-909 canonicalPollinationFactor at flowering; bees.ts:892+ bloom-overlap accounting.
+
+## Finding count
+
+Open: **3**. Resolved/now-fixed: **3**.

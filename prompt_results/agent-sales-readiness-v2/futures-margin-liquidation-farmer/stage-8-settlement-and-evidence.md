@@ -1,26 +1,18 @@
-# Stage 8 — Settlement and evidence
+# Stage 8 — Settlement and evidence — futures-margin-liquidation farmer
 
-BALANCED CASH IS REAL; published lens is a spot-price proxy..
+**Status: REAL CASH in code; published proof is a spot-price proxy.**
 
 ## What works
+- Margin deposit, nightly marks, forced liquidation and expiry settlement all post real ledger entries and are wired into the nightly market system; NAV carries the margin bucket. (**source-verified**)
+- Committed artifact: lens row `futures-margin-liquidation-farmer` seed 3 `deltaCents:14949, pass:true`. (**committed-artifact**)
 
-- Nightly call and liquidation post ledger entries with resynced cash (`market-system.ts:1000-1012`); committed artifact seed 3 `futures-margin-liquidation-farmer` cash delta +14,949c, `pass: true` (no proxy flag).
-- Mechanic scenario `futures_options_settlement` seed 1 records ledgerBalanced true, 3,572c cash flow, profit −3c (`docs/reference/scripted-year-baseline.json`).
+## Broken / missing
+- The lens is `marketLens('futures-margin-liquidation-farmer','market.corn price',550,300,['margin-held','liquidated'])` + `sell_spot` (`lifecycle-drivers-environmental.ts:630-655,1080-1086`): it never opens a position, posts margin or liquidates, and publishes no `proxy` flag. A cosmetic futures book passes. (**source-verified** + **committed-artifact**)
+- No fresh dispatcher season probe this sweep (no bun). (**boundary**)
 
-## What is broken or missing for an AI agent
-
-- Lens is `marketLens(..., "market.corn price", 550, 300, ["margin-held","liquidated"])` with `sell_spot` steps — no futures position is opened or liquidated (`lifecycle-drivers-environmental.ts:630-655,1080-1086`).
-- Seed 1 scripted year is −20,105,289c and unprofitable.
-
-## How to fix
-
-- Add a margin-led counterfactual that opens a position in both arms, forces a call in one, and asserts balanced-cash invariants; flag proxy lanes.
+## Fix
+- Add a margin-led paired counterfactual on a profitable seed that calls `buy_futures`, lets the night path mark/liquidate, and contrasts with an unhedged control; flag proxy lanes and regenerate the artifact.
 
 ## Evidence
-
-- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1080-1086`; committed artifact lens and mechanic rows; `README.md:3-5`.
-- Source-verified: Runtime-probe limitation: see verification.md.
-
-Lens: Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
-
-Persona: Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
+- `engine/market-system.ts#createMarketSystem` night chain at `:326-331`; `src/farmbench/runner/lifecycle-drivers-environmental.ts#marketLens` at `:1080`; artifact row.
+- Design anchors: `lat.md/finance-night.md`, `lat.md/compliance-trade.md`, `lat.md/validity.md`.

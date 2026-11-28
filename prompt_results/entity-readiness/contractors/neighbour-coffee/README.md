@@ -1,45 +1,35 @@
-# neighbour coffee — individual-entity readiness audit
+# neighbour coffee
 
-Audit target: the single `neighbour_coffee` free advice source (accuracy 0.55, bias 0.08, 1-day lag, 0.25 owner-hours, 0¢). The question is whether this one zero-cash source is simulated end to end: published profile, real owner-hours and lag, seeded noisy advice, persistence and observation.
+Individual-entity agentic-readiness audit, re-run against current `src/` and `lat.md/`.
 
-## Verdicts
-
-| Scope | Verdict |
+| Field | Value |
 |---|---|
-| Overall | **Partially functional** |
+| Overall verdict | **Partially functional** |
 | Technical support | **Partially functional** |
 | Economic viability | **Not verifiable** |
+| Evidence | source-verified; runtime not re-probed |
+| Prompt | `prompts/plan-prompt/` (see persona record in each stage) |
 
-The published profile, zero-cash access, real owner-hour charge, integer-day lag, seeded bounded observation, no-conflict flag, persistence, staleness and idempotency are all source-verified. A `price` read can move a spot quote inside the 100 bps cap. The remaining gaps are disclosure/economics: the usable window is not published as a separate clock, the error band originates in a fixed table, and no fixed-seed run measures whether the owner-hours buy any value.
+## Stage documents
 
-## Evidence policy and persona record
+- [Stage 1 — Identity and published profile](stage-01-identity-profile.md)
+- [Stage 2 — Zero-fee access and real cost](stage-02-zero-fee-real-cost.md)
+- [Stage 3 — Advice generation and error band](stage-03-advice-error-band.md)
+- [Stage 4 — Lag and decision value](stage-04-lag-decision-value.md)
+- [Stage 5 — Conflict and disclosure](stage-05-conflict-disclosure.md)
+- [Stage 6 — Observation and persistence](stage-06-observation-persistence.md)
+- [Stage 7 — Failure modes and recovery](stage-07-failure-recovery.md)
+- [Stage 8 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
 
-Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
+## Consolidated results
 
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
+- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
 
-## Stage index
+## Top findings
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1. Identity and published profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | Fully functional |
-| 5. Zero-fee access and real cost | [stage-02-zero-fee-real-cost.md](stage-02-zero-fee-real-cost.md) | Fully functional |
-| 7. Advice generation and error band | [stage-03-advice-error-band.md](stage-03-advice-error-band.md) | Partially functional |
-| 4. Lag and decision value | [stage-04-lag-decision-value.md](stage-04-lag-decision-value.md) | Partially functional |
-| 11. Conflict and disclosure | [stage-05-conflict-disclosure.md](stage-05-conflict-disclosure.md) | Fully functional |
-| 3. Observation and persistence | [stage-06-observation-persistence.md](stage-06-observation-persistence.md) | Partially functional |
-| 8. Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | Fully functional |
-| 12. Profit, invariants and repeatability | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | Not verifiable |
+- NC-01/02 (Medium): capped price effect; owner-hours and lag make 'free' non-costless.
+- NC-03 (Medium): economic value of a noisy free read not verifiable.
+- NC-04 (Low): table-sourced accuracy/band needs a forgery regression.
 
-## Cross-cutting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact symbol fixes and positive/negative regressions.
-- [verification.md](verification.md) — gate coverage, symbols opened, and what was not verified.
-
-## Finding counts
-
-Critical 0 · High 0 · Medium 3 · Low 1 (4 total).
-
-## Scope guardrails observed
-
-Scope kept to this one advice source. Crops, markets and paid subscriptions are audited only where a read depends on them. No source, test, catalog, config, `lat.md/` or sibling folder was modified.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

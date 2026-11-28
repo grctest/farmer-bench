@@ -1,26 +1,17 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation — price-forecast farmer
 
-WORKS for submission/calibration tools; perception is a count, not the content..
+**Status: WORKS for submission tools; the agent's own forecast content is not in a plain observation.**
 
 ## What works
+- `submit_forecast` (`tools/registry/info-economy.ts:1020-1178`) and `get_forecast_calibration` (`:1180-1222`) are registered dispatcher tools; their descriptions advertise the five variables, price subject requirement and replayed-close scoring. (**source-verified**)
+- `get_value_of_information` (`tools/registry/info-value.ts#infoValueToolEntries`) and `get_advice` expose price signals that can move a spot sale (see the advice pack). (**source-verified**)
+- Design anchor: `lat.md/information-programs.md` (forecasts and intervals are priced information), `lat.md/precision-agronomy.md`.
 
-- `submit_forecast` and `get_forecast_calibration` are registered through `info-economy.ts`; `get_value_of_information` through `info-value.ts:34-68`; both registries are imported in `tools/registry.ts:135-137`.
-- `buildObservation` projects forecast subjects/count/spread with `enablingTool: get_forecast_calibration` (`observe.ts:140-148,572-577,2540-2551`), and pending advice signalRefs at `:2395-2415`.
-- Generated schema expresses `p10`/`p90` via `ENV_READINESS_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts:831-832,604-608`).
+## Broken / missing
+- `forecastSubjects` / subject counts are attached only inside `marketReport`, which is populated when market rhythm is enabled (`engine/observe.ts:153,583,1891-1895,2650-2653`). A plain observation does not recall the agent's own price target. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Observation exposes only subjects/count/spread — not the submitted price value or its bounds; the agent cannot recall its own forecast without an exact tool call.
-- `forecastSubjects`/`forecastCount` are only attached under `marketReport` when market rhythm is enabled (`observe.ts:2541-2551`), so a plain run may not see them.
-
-## How to fix
-
-- Project the latest price submission (value, p10, p90, target day) into `Observation.forecast` unconditionally.
+## Fix
+- Surface the latest price submission (variable, subject, value, p10/p90, target day) unconditionally in the sales observation slice with an enabling tool.
 
 ## Evidence
-
-- Source-verified: `observe.ts:140-148,572-577,2395-2415,2540-2551`; `input-schema-fallbacks.ts:831-832`; `registry.ts:135-137`.
-
-Lens: Documented price forecasts with intervals and forecast-driven selling versus weather-only forecast variables.
-
-Persona: Seed-1 agent submitting price forecasts with intervals, reading calibration and selling early or late on the forecast.
+- `tools/registry/info-economy.ts#submit_forecast`, `#get_forecast_calibration`; `tools/registry.ts` registers both via `infoEconomyToolEntries`; `engine/observe.ts#buildObservation` marketReport block.

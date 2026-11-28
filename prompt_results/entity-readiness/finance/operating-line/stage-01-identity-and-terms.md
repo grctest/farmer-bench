@@ -1,19 +1,42 @@
-# Stage 1 — Identity and terms (`operating line`)
+# Stage 1: Identity and terms — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified); prompt constants confirmed.**
+`operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OL-01.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `get_credit_status` (order ~23, phase `*`, action `get_credit`), `get_lender_status`, `borrow_operating_line`, `request_emergency_micro`. |
-| Registration | Single entry each; `TOOL_REGISTRY` duplicate guard; finance tools are provider-visible. |
-| Handler | `get_credit_status` derives rating from `creditRatingFromApplications`, decision from `creditDecision`, prime from `DEFAULT_PRIME_PCT`, rate from `creditRateBps` (`tools/registry/finance.ts:933-1021`). |
-| Engine | `DEFAULT_PRIME_PCT = 8.0` (`engine/credit.ts:686`); `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000` (`:78`); `creditRateBps` (`:677-686`); `creditRatePct` (`:187-205`). |
-| Scheduler/Night | `interestAccrualNight` derives the line rate from prime + rating spread + step-up + package spread (`finance/lending-night.ts:78-85`). |
-| State/invariants | Ratings/funds on `programsState`; money bounds in `invariants.ts`. |
-| Observation | Status publishes `primePct`, `rateBps`, `borrowingBaseCents`, `nextDue`, `enablingTool`, `ignoredArgs`. |
-| Ledger/NAV | No posting from reads; debt enters NAV liabilities through `computeNav`. |
-| Symbols | `engine/credit.ts#DEFAULT_PRIME_PCT/#creditRateBps/#EMERGENCY_MICRO_LOAN_CAP_CENTS`; `tools/registry/finance.ts#get_credit_status`. |
+| Public tool / action + schema | `get_credit_status` / `get_insurance_status` / `get_options` with bounded args; caller rate/price echoed in `ignoredArgs`. |
+| Registration and availability predicate | One registry entry per tool in `tools/registry/finance.ts`, `finance-credit.ts`, `insurance.ts`, `advanced-systems.ts`; provider-visible, finance/insurance/market domain. |
+| Handler | Reads persisted state and publishes catalog/state-derived terms. |
+| Engine mutation | None (identity is read-only). |
+| Scheduler / Night caller | n/a for identity. |
+| Persisted state and invariants | Terms live in catalog/engine constants, never in a caller label. |
+| Observation / alert | Terms, next deadline, collateral status and `enablingTool` disclosed. |
+| Ledger / NAV settlement | n/a for identity. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** terms catalog/state-derived — source-verified (`finance.ts:937-965,1013-1016`); caller `rating`, `product`, `amountCents`, `primePct` are ignored outside `whatIf` (`:965-988`) — source-verified.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `operating line` | source-verified | `operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`. | present |
+| Opening/pricing/night for `operating line` | source-verified | `borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag. `creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents. `finance/lending-night.ts#interestAccrualNight` accrues interest and rolls the line over with specific notice/payment days. | present |
+| Observation for `operating line` | source-verified | `get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`. | present |
+| Terms are catalog/state-derived, not caller-supplied | source-verified | engine/credit.ts#DEFAULT_PRIME_PCT:686 / engine/calibrated-finance.ts#RMA_DEADLINES:216 / engine/options.ts#optionPremiumCentsPerUnit:136 | present (see finding) |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — status rate equals the nightly line rate for the same persisted rating; negative — a caller `primePct` outside `whatIf` appears only in `ignoredArgs`.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

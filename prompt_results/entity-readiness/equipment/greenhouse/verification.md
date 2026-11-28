@@ -1,57 +1,35 @@
-# Verification record — greenhouse seam / protected structures
+# Verification — greenhouse seam / protected structures (current-source re-run, 2026-11-28)
 
-## Method (source-first)
+## Method
+Direct reads of current `src/` and `lat.md/`. No `bun test`, full check chain, live provider or dispatcher probe. Claims labelled by evidence class.
 
-1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
+| Check | Source symbol | Class | Result |
+|---|---|---|---|
+| Field seam, not structure asset | `state/field-state.ts:57`; `scenario.ts:83-132` | source-verified | PASS |
+| One tool, correct domain, no shadow | `greenhouse.ts#greenhouseToolEntries:38`; `registry.ts:129,578,736` | source-verified | PASS (G2-04 doc) |
+| Enable prerequisite / duplicate guard | `greenhouse-climate.ts#enableGreenhouseClimate:90-118` (`PREREQUISITE`, `ALREADY_CONTAINED`) | source-verified | PASS (G2-01) |
+| Disposal seam | `greenhouse-climate.ts#disableGreenhouseClimate:124` (`clearProtectedStructureSeams`) | source-verified | PASS (**fixed**) |
+| Night advance + settlement disease | `labor-system.ts:698`; `agronomy.ts:1174`; `greenhouse-climate.ts#greenhouseSettlementDiseaseFactor:246-269` | source-verified | PASS |
+| Status disease readout | `registry/greenhouse.ts:206+` uses `greenhouseDiseaseFactorForDay:213` | source-verified | PASS (**partly fixed**, G2-02) |
+| Scout / beneficials | `greenhouse-climate.ts:410,454`; `registry/greenhouse.ts:110-185` | source-verified | PASS |
+| Storage gates / graded channels | `storage-logistics.ts:371`; `drying.ts:1000`; `market-channels.ts` | source-verified | PASS |
+| Storm / flood structures | `infrastructure-assets.ts:751,1070`; `registry/infrastructure.ts:802` | source-verified | PASS |
+| Repair / irrigation | `machinery-repair.ts:41,561`; `water-operations.ts#waterSystemStatus:201` | source-verified | PASS (G2-03 alias) |
+| Invariants / ledger / scoring / observation | `tick.ts:80,103`; `ledger.ts:141`; `scoring.ts:968`; `observe.ts:2377`; `observe-views.ts:1931` | source-verified | PASS |
 
-2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+## Evidence classes
+- **source-verified** — current `src/` during this audit.
+- **committed-artifact** — catalog/reference JSON values, dated only.
+- **historical** — prior finding IDs only.
+- **runtime-probed** — none (probe not authorized).
 
-3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
+## Explicit non-probes
+No fixed-seed season run; no greenhouse profitability claim; no runtime second-cycle climate/disease/beneficial memory measurement; no reference/seed inference.
 
-4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
+## Now-fixed items (verified against current source)
+1. **Disease/IPM live** — `advanceGreenhouseNight` via `labor-system.ts:698`, settlement via `agronomy.ts:1174`, scout/beneficials via `registry/greenhouse.ts:110-185`.
+2. **Status disease factor upgraded to weather-blended** — `registry/greenhouse.ts:206+` uses `greenhouseDiseaseFactorForDay` (no longer the bare curve).
+3. **Disposal seam present** — `greenhouse-climate.ts:124` `disableGreenhouseClimate` clears the seam and structure together.
 
-
-## Executed / not executed
-
-| Check | Status |
-|---|---|
-| Direct reads of `src/` symbols and catalog JSON | Executed |
-| Static caller/duplicate/schema/units/invariant searches | Executed |
-| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
-| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
-| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
-| Live model provider | **Not run** |
-| `lat.md/`, source, tests, catalogs, config | **Not modified** |
-| Sibling `entity-readiness/**` folders | **Not touched** |
-
-
-## Evidence-class ledger
-
-| Class | Used for |
-|---|---|
-| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
-| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
-| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
-| `historical` | Prior audit IDs/probes only; not used to establish current status. |
-
-
-## Gate application (7 gates)
-Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
-
-
-## Verdict summary
-
-- Overall **Partially functional**.
-- Technical support: Partial — field seam, night advance, disease/IPM, fault/service, energy ledger, protected structures and sale are live; prerequisite observability and dual disease factors remain.
-- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
-- Findings: Critical 0, High 0, Medium 2, Low 2.
-
-
-## Persona parameters recorded (no runtime evidence)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+## Stale claims removed from active findings
+"Dormant disease/IPM" resolved; "status publishes optimistic bare curve" narrowed to G2-02 (degree-hour term still diverges); `repairStructureToolEntries` present as documented slice.

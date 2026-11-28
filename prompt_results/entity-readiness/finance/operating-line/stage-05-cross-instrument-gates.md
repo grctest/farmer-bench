@@ -1,17 +1,42 @@
-# Stage 5 — Cross-instrument gates (`operating line`)
+# Stage 5: Cross-instrument gates — `operating line`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Functional (source-verified).**
+Lien, covenant and insurance-maintained gates apply at every relevant sale/payment outlet.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | pass | source-verified | See trace/evidence matrix. |
+| Reachable | pass | source-verified | See trace/evidence matrix. |
+| Executed | pass | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** none.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tools | `release_lien`, `pay_off_lien`, `pledge_collateral` (`registry/finance-credit.ts`), sale tools across domains. |
-| Engine | `lienSaleGuard` → `pledgedSaleAllowed` returns `SALE_REQUIRES_LIEN_RELEASE` for pledged, unreleased collateral (`lender.ts:661-691`); `LENDER_COVENANTS` 7 names incl. `insurance_maintained` and `no_collateral_sale_without_consent` (`:66-74`); thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ (`:80-85`), day 306 (`:88`); `checkLenderCovenants` (`:795+`). |
-| Scheduler/Night | `covenantsNight` evaluates covenants against `computeNav(next).total`, rolls the line, applies overdraft distress, increments negative-cash/insolvent days (`finance/lending-night.ts:163-189`). |
-| State/invariants | Pledge/lien markers keyed by collateral id; covenant markers on `programsState.applications`. |
-| Observation/alert | Sale refusals name `release_lien`/`pay_off_lien`; `get_lender_status` publishes package/breach state. |
-| Ledger/NAV | Covenant breach remedies post fees/penalties, not free cash; scoring is lien-agnostic per `lat.md/scoring.md`. |
-| Symbols | `lender.ts#lienSaleGuard/#COVENANT_THRESHOLDS/#checkLenderCovenants`; `finance/lending-night.ts#covenantsNight`. |
+| Public tool / action + schema | `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, covenant checks at day 306. |
+| Registration and availability predicate | Every sale/payment outlet consults the guard. |
+| Handler | `lender.ts#lienSaleGuard:661-691`, covenant step-up `#covenantNight:788+`, insurance-maintained gate `:374-378`. |
+| Engine mutation | Blocked sales post nothing; covenant breach remembered. |
+| Scheduler / Night caller | Night covenant evaluation from `COVENANT_CHECK_DAY`. |
+| Persisted state and invariants | `assertStateInvariants` holds; no sale without release. |
+| Observation / alert | Breach and cure-by-day disclosed. |
+| Ledger / NAV settlement | Cash/asset legs gated consistently. |
+| Evidence class | source-verified |
+## Evidence matrix
 
-**Evidence matrix:** all published constants and live callers — source-verified; every sale outlet inspected calls `lienSaleGuard` (grep across `tools/registry/*`) — source-verified; insurance-maintained covenant present in the closed tuple — source-verified.
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `operating line` | source-verified | `operating line` is a revolving short-term credit line priced from `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`) with `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`credit.ts:78`); terms are state-derived in `get_credit_status`. | present |
+| Opening/pricing/night for `operating line` | source-verified | `borrow_operating_line` / `request_emergency_micro` debit once, record a unique position id and schedule disbursement from clock + lag. `creditDecision` (`credit.ts:215-273`) and `borrowOperatingLine` (`finance.ts:234-267`) price the draw from persisted prime and standing with integer cents. `finance/lending-night.ts#interestAccrualNight` accrues interest and rolls the line over with specific notice/payment days. | present |
+| Observation for `operating line` | source-verified | `get_credit_status` and `buildObservation` disclose the position, rate, next due, collateral status and `enablingTool`. | present |
+| Lien/covenant/insurance gates at every sale or payment outlet | source-verified | engine/lender.ts#lienSaleGuard:661-691, #COVENANT_CHECK_DAY:88, insurance-maintained :374-378 | present |
+## Stage verdict
 
-**No finding at this stage.** **Regressions:** positive — a pledged machine sale is refused until release; negative — an unpledged sale posts once with no covenant marker.
+**Functionally supported in source** — technical support and economics reported separately; no runtime-success claim.

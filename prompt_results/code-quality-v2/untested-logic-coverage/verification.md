@@ -1,29 +1,19 @@
-# Verification — untested-logic coverage
+# Verification ledger — untested logic coverage
 
-## Environment
+All commands read-only, run 2026-11-28.
 
-`bun`: MISSING. `node`: v26.13.1. `typescript`: 6.0.3. `lat` CLI: `node_modules/.bin/lat`. `git status --short`: clean before and after.
+| # | Command / method | Outcome | Evidence label |
+|---|---|---|---|
+| 1 | `node_modules/.bin/lat check` | All checks passed, exit 0 | runtime-probed |
+| 2 | `lat_check` tool | "Check failed"; CLI authoritative | runtime-probed |
+| 3 | `node_modules/.bin/tsc --noEmit` | exit 0 | runtime-probed |
+| 4 | `node_modules/.bin/biome check src tests scripts` | exit 0; 478 warnings, 3 infos | runtime-probed |
+| 5 | `command -v bun` | not found | runtime-probed |
+| 6 | `bun test`, `test:coverage`, `bun run types` | NOT RUN | blocker |
+| 7 | `grep -rl` symbol scan over `tests/` | 0 refs for `persistScoredRun`, `applyHarvestCompletion`, `invokeToolCore` | runtime-probed |
+| 8 | `tests/unit/engine/crop-completion.test.ts` read | 4 fixed-seed tests, 0 `@lat:` | source-verified |
+| 9 | `lat.md/tests/unit-engine.md` grep | no crop-completion spec leaf | source-verified |
+| 10 | Seed convention in new fixture | `createRun({ seed: '1', catalog })` | source-verified |
+| 11 | `lat.md/tests/tests.md` | `require-code-mention: true` | committed-artifact |
 
-## Runtime-probed
-
-```
-$ ./node_modules/.bin/lat check
-All checks passed in 29.7s
-(exit 0)
-
-$ ./node_modules/.bin/tsc --noEmit
-(exit 0, no output)
-
-$ ./node_modules/.bin/biome check src tests scripts
-(exit 0; 464 non-fatal warning lines)
-```
-
-## Static inspection
-
-741 `.test.ts` files enumerated under `tests/`; `grep -rl` symbol search results recorded in `step-1-locate-gaps.md`. Spec files `lat.md/tests/tests.md`, `unit-cli.md`, `unit-engine.md`, `unit-runner.md`, `unit-core.md`, `unit-tools.md`, `unit-scripts.md` read directly; 15 leaf-bearing spec files carry `require-code-mention: true`. Each "already covered" claim was opened in the cited test file with line numbers, not inferred from the symbol search alone.
-
-## Not run
-
-`bun test`, `bun run test:coverage`, `bun run types`, `bun run check`, `bun run golden`, `bun run reference:check`. No coverage percentage was measured and no test was executed twice; run-repeatability is a requirement for the future implementation pass, not a result of this audit. No live model provider was invoked.
-
-No test or spec file was created, so there is no new spec/backlink state to validate; `lat check` above is the baseline for the untouched tree.
+No file was edited outside `prompt_results/code-quality-v2/untested-logic-coverage/`. Fixed seed `--seed 1`; no live model provider invoked.

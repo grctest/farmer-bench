@@ -1,24 +1,27 @@
-# Stage 4: Fish grade
+# Stage — Fish grade
 
-**Auditor question.** Find live callers of fishGrade; does the grade change price or buyer acceptance?
+Audit lens: Lot grades and dressing yields set animal-product value; check which products and grading paths actually exist.
 
-## Design claim
+## What this stage checks
 
-A better-kept pond should grade higher and settle more cash.
+Does `fishGrade` change price or buyer acceptance through a public tool?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/animal-enterprises.ts#fishGrade` (`:286-291`) is called only by `harvestFishPond` (`:822`), which applies an immature-grade downgrade (`:823-830`) and writes lot `grade` plus `valueCents` using `FISH_GRADE_MULTIPLIER` (`:835-841`). `sellFish` (`:973-1050`) reads the lot grade, builds `gradedQuoteCents = fishProvisionalPrice() * FISH_GRADE_MULTIPLIER[grade]` and passes it through `market-sale-paths.ts#settledLotPriceCents` (`:205-290`) before posting cash to `livestock_sales`. `get_fish_pond_status` exposes the multiplier table (`crop-animal-expansion.ts:662`) but not the health thresholds.
+`src/farmbench/engine/animal-enterprises.ts#fishGrade:286`, `#FISH_GRADE_MULTIPLIER`; `crop-animal-expansion.ts#sellFish:619`, `#get_fish_pond_status:648`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`.
 
-Pure-helper probe: `fishGrade(100/85/70/60)=A/A/B/C`; `FISH_GRADE_MULTIPLIER={A:1.1,B:1,C:0.85}`. This is a **runtime-probed pure helper**, not a dispatcher-observed fish sale.
+## Verified result
 
-## Verdict
+PARTIAL — `fishGrade` is live (`harvestFishPond`→`sellFish`→`settledLotPriceCents`) and `get_fish_pond_status` now publishes `gradeMultipliers` and the catalog provisional price; the grade itself and the health thresholds are still absent from `PondObservation` and the status tool.
 
-**WORKS for price transmission; PARTIAL for observability — the agent cannot see projected grade or thresholds before harvest.**
+## Findings
 
-## Fix
+Linked findings: [F-02](findings-and-fixes.md#f-02)
 
-Publish projected grade and thresholds in `fishPondStatus`/`get_fish_pond_status` and add a grade-downgrade observation alert.
+## Fix pointer
 
+Publish `projectedGrade` plus `FISH_GRADE_HEALTH_THRESHOLDS` on the pond view.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

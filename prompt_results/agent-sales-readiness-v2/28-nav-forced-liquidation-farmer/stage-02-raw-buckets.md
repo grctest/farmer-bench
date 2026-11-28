@@ -1,24 +1,27 @@
-# Stage 2: Raw buckets
+# Stage — Raw buckets
 
-**Auditor question.** Trace collectRawSums; do the summed buckets correspond to assets the agent can actually own?
+Audit lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
 
-## Design claim
+## What this stage checks
 
-Bucket sums should cover owned, realizable assets without double-counting.
+Do the summed buckets correspond to assets the agent can own?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`engine/scoring.ts#collectRawSums` (`:535-620`) is module-private (not exported; a public-name probe finds no export). It sums inventory + feed reserves, machinery resale, structures plus `infrastructureAssetNavCents` and `manureFacilityNavCents` as named sub-buckets of structures (`:550-565`), and calls `pricers.ecosystemCredits`/`defaultEcosystemCreditsCents` (`:592-594`). `assembleNav` applies haircuts once (`:650-725`). `computeNav` and `forcedLiquidationBreakdown` both go through `navCore` (`:745-753`) — one fold, two haircut tables.
+`src/farmbench/engine/scoring.ts#collectRawSums:535`, `#navCore`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`.
 
-Seed-1 probe printed all buckets: opening cash 10,000,000c, machinery 17,800,000c, structures 9,992,382c, infrastructure sub-bucket 665,000c, terminal machinery 1,953,295c; totals reconcile to 35,181,000c and 15,075,711c.
+## Verified result
 
-## Verdict
+WORKS / CAVEAT — one shared fold feeds both bases; the helper is module-private, so agents cannot query raw sums directly.
 
-**WORKS — buckets map to owned assets and both bases share the fold. The symbol is source-only, not an agent-facing API.**
+## Findings
 
-## Fix
+Linked findings: [F-03](findings-and-fixes.md#f-03)
 
-Export `collectRawSums` if it is intended as a public read, otherwise cite it as internal in docs.
+## Fix pointer
 
+Export as a read API or mark it internal in `lat.md/scoring.md`.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

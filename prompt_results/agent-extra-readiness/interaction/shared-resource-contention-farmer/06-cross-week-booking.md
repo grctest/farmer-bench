@@ -1,21 +1,20 @@
 # Stage 6 — Cross-week booking
 
-Each week's pool must be tracked independently, with no stale availability freeing committed days.
+Is each week's pool tracked independently, with no stale availability freeing committed days?
 
 ## Intent (docs)
 
-`lat.md/machinery-labor.md#Contractor capacity` — per-week pool with seasonal peaks.
+`lat.md/machinery-labor.md#...`: seeded weekly pool varies by week and year.
 
 ## Source-verified
 
-- `contractorPoolCrewDays` and `contractorBookedShare` are keyed by `weekIndex` (and `yearIndex`), so each week has an independent seeded pool and NPC booked share (`contractor-capacity.ts:121-142, 150-175`).
-- `bookedCrewDaysForWeek` groups the farm's own scheduled bookings by `weekIndex` derived from `dueDay` (`machinery.ts:500-509`), so a booking in week 5 does not reduce week 12's availability.
-- `nextWeekWithCapacityFor` checks each candidate week's *physical* free crew-days against the requested size (`contractor-capacity.ts:250-258`), so the hint cannot point at a week that will refuse the same request.
+- `contractorWeekQuote(seed, service, weekIndex, yearIndex)` and `contractorPoolCrewDays` are keyed by `yearIndex*365 + weekIndex*7`, so different weeks draw independent pools. **[source-verified]**
+- `bookedCrewDaysForWeek:495-510` filters scheduled rows with `(item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex` (`:505-506`) before bucketing by week. **[source-verified]**
 
-## Gap
+## Runtime probe (seed 1) — [runtime-probed]
 
-`bookedCrewDaysForWeek` compares `(item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex` (`machinery.ts:505-506`). A booking made now for a **later year** is invisible when the same future week is quoted from the current year, because `contractorContext` always uses the current year for the equality check. Cross-week within a year is correct; cross-year is not (F1).
+Week-5 combine_harvest pool is 23 in both year 0 and year 1 (the seeded draw uses the day coordinate); the *drawdown* filter is still current-year-only. **[source-verified]**
 
 ## Verdict
 
-**Partially functional.** Per-week independence holds; future-year commitments can be double-booked against the same seeded pool.
+**Partial.** Weeks are independent, but a booking made now for week 5 of a later year is excluded from that year's quote because `contractorContext` always passes the current year — the same crew-days can be sold twice across years (F1).

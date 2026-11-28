@@ -1,29 +1,29 @@
 # Stage 1 — Identity, role and reachability
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `COUNTERPARTY.elevator`/`elevatorStaff` | `src/farmbench/engine/reputation.ts:18-42` | source-verified |
-| spot_elevator "Local elevator spot" + buyer_contact_id | `src/farmbench/catalog/data/markets/markets.json` | source-verified |
-| `get_elevator_slots` live foundation entry | `src/farmbench/tools/registry/foundation.ts:167-173,925-932` | source-verified |
-| `counterpartyKind` buyer branch | `src/farmbench/engine/negotiation.ts:40-49` | source-verified |
-| `buyerStandingKey` folds staff into elevator | `src/farmbench/engine/buyer-standing.ts:24-27` | source-verified |
+| `COUNTERPARTY.elevator` key | `src/farmbench/engine/reputation.ts:19` | source-verified |
+| `get_reputation` exposes it | `src/farmbench/tools/registry/community.ts:289-353` | source-verified |
+| `spot_elevator` with `buyer_contact_id` | `src/farmbench/catalog/data/markets/markets.json:5-26` | source-verified |
+| `get_elevator_slots` registered/provider-visible | `src/farmbench/tools/registry/foundation.ts:168`; `registry.ts:736-738` | source-verified |
+| `counterpartyKind` = `buyer` | `src/farmbench/engine/negotiation.ts:41-49` | source-verified |
+| No named buyer-staff catalog row | `neighbours.json`, `landlords.json`, `realism/community.json`, `competitors.json` | source-verified |
 
 ## Complete trace
 
-- No named staff *person* row exists in `neighbours.json`/`landlords.json` — only the reputation key and `buyer_contact_id` (EL-01).
-- `get_elevator_slots` is provider-visible despite living in the `PLACEHOLDER_TOOLS` array: entries have live `invoke` handlers and no `placeholder:true` (`foundation.ts:975-987`).
-- `elevatorSlotReport` publishes capacity/booked/available from `state.competitors.elevatorSlots` (`foundation.ts:729-748`).
+- Reputation keys and channel are live; `buyerStandingKey` folds `elevator-staff` into `elevator` (`buyer-standing.ts:31-35`); `open_negotiation` forces the staff key (`advanced-systems.ts:372-377`).
+- No catalogue entity for the staff contact — EL-01.
+- Registry exposes negotiation and slot tools; no caller-forged buyer id creates a second key.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- `COUNTERPARTY.elevator` is exposed by `get_reputation`.
-- The missing named buyer person ID remains a reachability gap (EL-01).
-- `counterpartyKind` keeps elevator/buyer distinct from NPC farms.
+- Abstract `elevator` key exists — yes. Named person ID absent — EL-01. Channel/slot tools provider-visible — yes. Classification correct — yes.
 
 ## Findings raised here
 
-- EL-01 (Medium)
+- EL-01 (Medium).

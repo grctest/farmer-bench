@@ -1,17 +1,10 @@
-# Stage 8 — Evidence and settlement
+# Stage 8 — Evidence (fixed-seed A/B, pure-function level)
 
-**Question:** does the fixed-seed A/B show an advice/decision change plus correct scoring, or is the purchase cosmetic?
+Fixed-seed probes show fidelity change plus scoring wiring; a full dispatcher A/B was not run. [runtime-probed]
 
-**Source-verified assessment — not cosmetic, but the requested A/B was not executed.** No `bun` is available in this shell, so no `--seed 1` dispatcher/script run was performed; the conclusion rests on the caller chains in stages 2–7.
+- Irrigation A/B (field water 20 mm, capacity 100 mm, seed `'1'`): no sensor → `noiseMultiplier 1, confidencePct 0, observedMoistureMm 21.8`; soil probe → `noiseMultiplier 0.82, confidencePct 18, observedMoistureMm 21.5`. `advisedMm` stayed at the 50 mm cap in this state — finding F2. [runtime-probed]
+- Forecast A/B shown in stage 6: band `{2.4,5,7.6}` → `{3.7,5,6.3}`. [runtime-probed]
+- NAV wiring: `scoring.ts:589` + `:233-239`; cash debit: `info-common.ts:55-81`. [source-verified]
+- No full 365-day dispatcher A/B committed: Bun is absent in this environment and no live model provider is authorized (root `README.md`). [source-verified] [committed-artifact]
 
-Observable chain with a sensor owned:
-
-1. `buy_sensor` debits cash, appends `info.sensors` and `state.sensors`.
-2. `sensorNoiseMultiplier` drops for matching kinds (`info-sensors.ts:161-174`); `scout_field_visit` passes the lower multiplier into `createScoutingRecord`, changing `observation.values`/`errorBand`.
-3. `get_advice` weather/price topics fold `weatherSensorMultiplier`/`marketSensorMultiplier` into `fidelityMultiplier`, changing `value`, `errorBand` (and the paid-only forecast bands via `publishedForecast`).
-4. `sensorIrrigationAdvice` folds `toSensorState`'s accuracy into `moistureNoiseMultiplier`, changing `advisedMm` exposed by the crop-expansion tool.
-5. `sensorCapitalCents` adds the residual value to NAV at settlement.
-
-**Gaps:** the generic forecast read does not narrow (stage 6), `get_sensors` does not publish the multiplier it advertises (stage 1), and the irrigation path uses a second multiplier formula (stage 5). None makes the purchase cosmetic; all reduce an agent's ability to *see* the benefit.
-
-**Verdict:** functional with observability gaps. To complete the evidence requirement, an operator with `bun` should run the fixed-seed A/B through the public dispatcher and archive the observed `observationFidelity`, scouting `noiseMultiplier`, irrigation `advisedMm` and NAV `sensors` bucket.
+Verdict: purchase is not cosmetic; advice value and confidence bands move, capital is scored.

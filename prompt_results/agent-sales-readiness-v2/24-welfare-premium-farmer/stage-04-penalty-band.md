@@ -1,24 +1,27 @@
-# Stage 4: Penalty band
+# Stage — Penalty band
 
-**Auditor question.** Check that a score below 50 applies a real penalty at settlement, not just a label.
+Audit lens: Welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
 
-## Design claim
+## What this stage checks
 
-A poor-welfare herd should realize less cash than a compliant one.
+Does a score below 50 apply a real penalty at settlement?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-`welfarePremiumMultiplier` returns <1 for scores below 50 (`livestock-welfare.ts:70-75`); that value reaches `baseRevenueCents` in `registry-livestock-sales.ts:975` and the processor payout through `processorTransportSettlement` (`livestock-processing.ts:818-840`). The sale payload reports `welfareScore` and `welfareMultiplier` (`registry-livestock-sales.ts:1277`), so the dockage is auditable at settlement.
+`livestock-welfare.ts:71-74`; `registry-livestock-sales.ts:827`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
 
-Pure-helper probe: score 40 → 0.98 (a 2% cash cut); score 0 → 0.9. Not a dispatcher-observed sale.
+## Verified result
 
-## Verdict
+WORKS — the helper returns a sub-1 multiplier below the floor and the payout uses it.
 
-**WORKS — real cash penalty with a published audit trail.**
+## Findings
 
-## Fix
+No open finding at this stage.
 
-None.
+## Fix pointer
 
+No change.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

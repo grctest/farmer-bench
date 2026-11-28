@@ -1,48 +1,48 @@
 # Stage 3 — Pivot A: add an enterprise
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified** (F15-01 fixed and re-verified).
 
 ## Scope
 
-`manage_bees action=establish`, `manage_poultry`, `buy_livestock`; new state activates the correct domain and next tick simulates it.
+`manage_bees action=establish`, `manage_poultry` with a registered action, `buy_livestock`; new state activates the correct domain and the next tick simulates it.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `manage_bees action=establish`, `manage_poultry`, `buy_livestock`; new state activates the correct domain and next tick simulates it. | source-verified |
-| Reachable | `manage_bees` (apiary.ts:45 / livestock.ts), `buy_livestock` (livestock.ts:99), poultry tools (poultry.ts). | source-verified |
-| Executed | Registered once; `manage_bees establish` is catalog-gated by `max_colonies`/`hive_value_cents`. | source-verified |
-| Effective | Handlers create real apiary/livestock state and post capital via ledger. | source-verified |
-| Observable/recoverable | New herd/apiary appears in `get_observation` and status tools. | source-verified |
-| Settled/durable | Apiary debits cash and credits `apiary`; herd purchase posts once; both enter NAV. | source-verified |
-| Repeatable/economical | Establish bees mid-season; assert `activeDomains` gains `apiary`, the hive ids persist, and the next tick consumes a canonical apiary slot. / Establish beyond `max_colonies` or on an unregistered `manage_poultry` action; assert a validation rejection with unchanged domains. | source-verified |
+| Exposed | enterprise tools registered once with real actions. | source-verified |
+| Reachable | Domain and cash/field prerequisites; no enterprise tool is un-gated. | source-verified |
+| Executed | Handlers mutate live state (`apiary`, `livestock`, `poultry`). | source-verified |
+| Effective | `activeDomains` gains new domains; canonical system set static. | source-verified |
+| Observable/recoverable | `get_observation` shows new domain; enabling tools named. | source-verified |
+| Settled/durable | Purchase/posting debits cash once; invariants hold. | source-verified |
+| Repeatable/economical | `advanceSpeciesChoresNight` at `labor-system.ts:701` covers new livestock/poultry chores (F15-01). | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_bees action=establish`, `manage_poultry`, `buy_livestock`; new state activates the correct domain and next tick simulates it.
-- **Registration and availability predicate:** `manage_bees` (apiary.ts:45 / livestock.ts), `buy_livestock` (livestock.ts:99), poultry tools (poultry.ts).
-- **Handler:** Registered once; `manage_bees establish` is catalog-gated by `max_colonies`/`hive_value_cents`.
-- **Engine mutation:** Handlers create real apiary/livestock state and post capital via ledger.
-- **Scheduler / Night caller:** `createSession` always supplies `animals`/`apiary` catalogs (dispatcher.ts:401-402), so the fixed system set simulates the new domain on the next tick.
-- **Persisted state and invariants:** `activeDomains` gains the new domain; `assertDomainCapabilities` runs in the facade; `assertApiaryContracts`/`assertLivestock` bound records.
-- **Observation / alert:** New herd/apiary appears in `get_observation` and status tools.
-- **Ledger / NAV / settlement:** Apiary debits cash and credits `apiary`; herd purchase posts once; both enter NAV.
+- **Public tool / action and schema:** `manage_bees action=establish`, `manage_poultry` action, `buy_livestock`.
+- **Registration and availability predicate:** Enterprise-specific domain/cash gates.
+- **Handler:** Handlers write live enterprise state.
+- **Engine mutation:** New domain present; `createStandardSystems` + `createSession` keep system set static.
+- **Scheduler / Night caller:** Canonical `runTick` advances new domain in its slot; species-chore Night pass wired (F15-01).
+- **Persisted state and invariants:** `assertStateInvariants`, `assertLivestock` hold after pivot.
+- **Observation / alert:** New domain observable; opportunities rotate into slice.
+- **Ledger / NAV / settlement:** Purchase cash posts once; assets enter NAV.
 
-Exact source symbols: src/farmbench/engine/active-domains.ts#activeDomains; src/farmbench/engine/active-domains.ts#assertDomainCapabilities; src/farmbench/engine/facade.ts; src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/runner/dispatcher.ts#createSession; src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees.
+Exact source symbols: src/farmbench/engine/active-domains.ts#activeDomains; src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/runner/dispatcher.ts#createSession; src/farmbench/engine/labor-system.ts#runNightDomainPasses:701.
 
 ## Positive path
 
-Establish bees mid-season; assert `activeDomains` gains `apiary`, the hive ids persist, and the next tick consumes a canonical apiary slot.
+Establish bees mid-season; assert `activeDomains` gains `apiary`, canonical tick set unchanged and next tick simulates pollination.
 
 ## Negative / guard path
 
-Establish beyond `max_colonies` or on an unregistered `manage_poultry` action; assert a validation rejection with unchanged domains.
+Attempt a gated enterprise without cash/prerequisites; assert specific rejection with unchanged domains.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None (F15-01 fixed and re-verified). See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

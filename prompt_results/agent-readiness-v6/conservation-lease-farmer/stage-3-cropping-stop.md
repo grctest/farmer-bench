@@ -1,23 +1,39 @@
 # Stage 3: Cropping stop — conservation-lease farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Not functional for partial-acre easements**; full-acre easements correctly stop cropping.
+Technical support: **Not functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Full-acre easement sets `enterpriseUse` | `land-enterprises.ts:212-214` (`acres >= candidate.acres`) | source-verified | pass |
-| Planting gate reads only `enterpriseUse` | `tools/registry-work-order-planting.ts:506-512`; `tools/registry/machinery.ts:2098-2105`; `perennial-blocks.ts:235` | source-verified | pass for full acres |
-| Partial acre only sets `enrolledAcres` | `land-enterprises.ts:210-214` (no `enterpriseUse` when acres<field.acres) | source-verified | **fail** |
-| Growth is fractionally scaled, not stopped | `croppingFractionForField` `agronomy.ts:754-761` uses `(acres-enrolledAcres)/acres`; applied at `:850` and `:1576` | source-verified | partial |
-| Hunting lease does not restrict | `LAND_ENTERPRISES.hunting_lease.restrictsCropping=false` `:42-49`; `fields` unchanged when false `:218` | source-verified | pass |
+| Full-acre easement sets enterpriseUse | `engine/land-enterprises.ts:212-214` | source-verified | pass |
+| Partial-acre sets enterpriseUse | `engine/land-enterprises.ts:211-214` | source-verified | fail (F2) |
+| Planting gates read enterpriseUse only | `tools/registry-work-order-planting.ts / registry/machinery.ts` | source-verified | fail (F2) |
+| Hunting lease no restriction | `engine/land-enterprises.ts:218 (restrictsCropping false)` | source-verified | pass |
 
 ## Complete trace
-- **Tool/action**: `enroll_land_enterprise` with `acres < field.acres`.
-- **Engine**: sets `enrolledAcres`, leaves `enterpriseUse` undefined.
-- **Plant path**: `registry-work-order-planting.ts:506` only rejects when `enterpriseUse !== undefined` → planting allowed on enrolled acres.
-- **Night**: crop development scaled by fraction; no breach posted for planting on enrolled acres.
-- **Observation**: `enrolledAcresByField` discloses `croppableAcres` (`land-enterprises.ts:613-625`), so the agent can see the gap but the engine does not enforce it at planting.
-- **Finding**: F2 (High).
+- **Public tool/schema**: No new tool; gate consumed by planting/work-order tools.
+- **Registration/availability**: Cropping on enrolled field.
+- **Handler**: Planting work-order handler reads `enterpriseUse`.
+- **Engine mutation**: `enterpriseUse`/`enrolledAcres` on field state.
+- **Scheduler/Night caller**: Agronomy growth scales by cropping acres.
+- **Persisted state/invariants**: `croppingAcresForLandEnterprise` (:28) computes remaining acres.
+- **Observation/alert**: No alert for partial restriction (F2).
+- **Ledger/NAV settlement**: Foregone crop contribution not modeled at gate.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective fails for partial acres (F2).
+
+## Findings
+F2 (High). Source-verified.

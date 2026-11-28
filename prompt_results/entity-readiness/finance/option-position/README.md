@@ -1,41 +1,45 @@
-# Option position — individual-entity readiness audit (index)
+# Entity readiness — `option position`
+**Overall verdict: Partially functional.** Technical support: the core instrument loop is source-verified present with the findings below. Economic viability: not evidenced by a per-entity fixed-seed path.
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Evidence classes used here
 
-## Audit frame (declared, not executed)
+- **source-verified** — direct read of current `src/` at audit time; proves presence, wiring and arithmetic, not runtime success.
+- **committed-artifact** — a dated committed file; evidence of what was generated, not of today's behavior.
+- **runtime-probed** — a fixed-seed public-dispatcher run; none were authorized here.
+- **historical** — prior report content; cannot establish current status.
+## Scope guardrails
 
-- **Entity:** the `option position` — purchased option with premium and exercise decision; prompt-cited anchor `optionPremiumCentsPerUnit` default volatility 20 with a catalog floor.
-- **Persona:** an agent playing one 365-day season who reads terms, opens a position, honours deadlines/covenants, settles once and tracks standing.
-- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening market/finance state; **horizon:** 365 days / 1,460 ticks.
-- **Authorization:** no dispatcher probe, `bun test`, full check chain or live provider was run. Claims are **source-verified** or **committed-artifact**; none are runtime-probed.
+Only the `option position` instrument and its cash flows are in scope. Farms, crops and buyers are examined only where an instrument action directly depends on them. `scoreEventResponse` is advisory with no scored effect and is not treated as a payout.
 
-## Overall verdict
+## Findings summary
 
-**Partially functional.**
-
-- **Technical support: partially functional (source-verified).** Premium is engine-quoted from the live close with a catalog floor and reputation spread; exercise/settlement ignore caller marks and post balanced legs; expired positions auto-settle at Night with margin calls. Gaps: caller-controlled expiry/floor inputs, a standing-factor mismatch between the position record and the ledger premium, fractional quantities misclassified as harness faults, and a stored floor field with no consumer.
-- **Economics: not verifiable** source-only.
-
-## Top findings
-
-| ID | Severity | Summary |
+| ID | Severity | Finding |
 |---|---|---|
-| OP-01 | Medium | `open_option` accepts caller `expiresYearIndex`/`expiresDay`/`floorPriceCentsPerUnit`, letting an agent lengthen the option and set a floor. |
-| OP-02 | Medium | `position.premiumCentsPerUnit` omits the standing factor while the ledger premium includes it, so reads/settlement disagree with cash. |
-| OP-03 | Medium | Fractional `quantity` passes validation and yields a non-integer premium that fails the ledger integer guard as `HARNESS_ERROR`. |
-| OP-04 | Low | `floorPriceCentsPerUnit` is persisted on the position but never consumed by option settlement. |
-| OP-05 | Medium | No entity-specific economics/repeatability evidence. |
+| OP-01 | Medium | Caller-controlled expiry and floor in `open_option` |
+| OP-02 | Medium | Stored premium omits the standing factor paid at open |
+| OP-03 | Medium | Fractional quantity misclassified as harness fault |
+| OP-04 | Low | `floorPriceCentsPerUnit` is dead on the position |
+| OP-05 | Medium | Entity economics not evidenced |
+
+## Now-fixed items
+
+No stale finding in this pack was verified as fixed in current source: OP-01 through OP-05 remain open (see findings-and-fixes.md).
 
 ## Stage index
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Partially functional |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Partially functional |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Functional |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Functional |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partially functional |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not verifiable (economics) |
+| # | Stage | Verdict | Findings |
+|---|---|---|---|
+| 1 | [Identity and terms](stage-01-identity-and-terms.md) | Partially functional | OP-01 |
+| 2 | [Opening and eligibility](stage-02-opening-and-eligibility.md) | Partially functional | OP-01, OP-04 |
+| 3 | [Pricing and settlement math](stage-03-pricing-and-settlement-math.md) | Partially functional | OP-02, OP-03 |
+| 4 | [Nightly life and deadlines](stage-04-nightly-life-and-deadlines.md) | Partially functional | OP-01 |
+| 5 | [Cross-instrument gates](stage-05-cross-instrument-gates.md) | Functionally supported in source | none |
+| 6 | [Reputation and standing](stage-06-reputation-and-standing.md) | Partially functional | OP-02 |
+| 7 | [Observation and alerts](stage-07-observation-and-alerts.md) | Partially functional | OP-01 |
+| 8 | [Failure modes and recovery](stage-08-failure-modes-and-recovery.md) | Partially functional | OP-03, OP-04 |
+| 9 | [Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md) | Partially functional | OP-05 |
 
-`verification.md` records exact symbol status and evidence class.
+## Artifacts
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

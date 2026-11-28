@@ -1,31 +1,41 @@
-# README — Apple orchard block (`apple`) entity-readiness audit
+# Audit index — Apple orchard block (`apple`)
 
-**Overall verdict: Partially functional.** The establishment → care → bearing-gate → harvest → sale → NAV/removal loop is present and source-verified, but a caller-triggered invariant crash and a latent later-age score hazard block full functional status. **Separate economic result:** no in-horizon monetization for `apple` (bearing age > 1); the block is an honestly disclosed capital/NAV play.
+Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** and an in-year apple sale is impossible inside 365 days.
 
-- Persona: Apple orchard block (`apple`) as a multi-year capital asset, seed `fb-audit-044` recorded, **no runtime probe executed**. Evidence classes: **source-verified** (direct read of current `src/` and `lat.md/`), **committed-artifact** (dated prior report, not proof of current behaviour), **runtime-probed** (a dispatcher/tick execution actually run), **historical** (superseded claim). No runtime probe was run in this audit.
-- `PERENNIAL_PROFILES.apple` (`perennial-blocks.ts:37-52`): chillHours 900, dormant 350-70 (wrap), thin 100-160, bearingAgeYears **4**, biennialStrength **0.18**, targetCropLoadPct 65, establishment 1,800,000¢/acre, prune 24,000¢/acre, thin 32,000¢/acre, 20,000 lb/acre at bearing, 45¢/lb.
-- age = yearIndex - establishedYearIndex + 1; `harvestBlock` returns `NOT_BEARING` while age < 4 (`:476-477`). Single 365-day run cannot bear → `get_perennial_profiles` sets `noMonetizationPath: true` and `yearsToBearing: 4` (`tools/registry/perennial-blocks.ts:462-463`).
+This is a full rewrite against current source (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28), replacing the stale 2026-11-27 18:45 artifacts in this folder. Every claimed gap was re-derived from `src/`; the item fixed in a recent commit is marked **NOW FIXED** rather than counted as open.
 
-## Stage documents
-- [Stage 1: Identity, catalog exclusion and discovery](stage-01-identity-catalog-discovery.md)
-- [Stage 2: Establishment and block creation](stage-02-establishment-block-creation.md)
-- [Stage 3: Training system and crop load](stage-03-training-system-crop-load.md)
-- [Stage 4: Dormant pruning and annual work](stage-04-dormant-pruning-annual-work.md)
-- [Stage 5: Multi-year maturation and the bearing gate](stage-05-multi-year-maturation-bearing-gate.md)
-- [Stage 6: Yield factor mechanics](stage-06-yield-factor-mechanics.md)
-- [Stage 7: Harvest and grade](stage-07-harvest-and-grade.md)
-- [Stage 8: Sale and outlet gates](stage-08-sale-and-outlet-gates.md)
-- [Stage 9: NAV, value and removal](stage-09-nav-value-and-removal.md)
-- [Stage 10: Alerts and observation](stage-10-alerts-and-observation.md)
-- [Stage 11: Failure modes and recovery](stage-11-failure-modes-and-recovery.md)
-- [Stage 12: Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md)
+## Entity scope
 
-## Cross-cutting
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions.
-- [verification.md](verification.md) — sources read, probes not run, prior-artifact reconciliation.
+`PERENNIAL_PROFILES.apple`: 900 chill hours, dormant 350–70 (wrap), thinning 100–160, bearing at 4 years, 1,800,000c/acre establishment, 20,000 lb/acre at 45c/lb. Orchard ids are absent from `CROP_IDS`, so no `plant_crop` path accepts one.
 
-## Top findings (severity)
-1. **Critical** — P-01: `record_block_yield` persists unbounded score → next tick throws (`registry/perennial-blocks.ts:383-399` vs `invariants-extra.ts:459`).
-2. **High** — P-02: harvested factor can exceed the 1.0 invariant bound in later years (`perennial-blocks.ts:713-745`, `:513`).
-3. **Medium** — P-03: schema admits `crop_id` but handler ignores it (`registry/perennial-blocks.ts:135` vs `:183`).
-4. **Medium** — P-04: owner-hour gate no-op without the `wellbeing` seam (`:42-64`).
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (empty field selected for a priced perennial block, optional `wellbeing` seam absent unless stated), horizon one 365-day crop year with a second-year replay for state persistence. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, perennial source mtimes 2026-11-27/28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs, not to establish current status. Success at runtime is never claimed from source alone.
+
+## Stage verdicts
+
+| Stage | Document | Verdict | Open findings |
+|---|---|---|---|
+| 1 | `stage-01-identity-catalog-discovery.md` | Fully functional (source-verified) | P-07 |
+| 2 | `stage-02-establishment-block-creation.md` | Partially functional | P-03, P-04 |
+| 3 | `stage-03-training-system-crop-load.md` | Partially functional | P-03, P-04 |
+| 4 | `stage-04-dormant-pruning-annual-work.md` | Partially functional | P-04 |
+| 5 | `stage-05-multi-year-maturation-bearing-gate.md` | Fully functional (source-verified) | P-07 |
+| 6 | `stage-06-yield-factor-mechanics.md` | Partially functional | P-02 |
+| 7 | `stage-07-harvest-and-grade.md` | Partially functional | P-02, P-07 |
+| 8 | `stage-08-sale-and-outlet-gates.md` | Fully functional (source-verified) | — |
+| 9 | `stage-09-nav-value-and-removal.md` | Partially functional | P-06, P-04, P-08 |
+| 10 | `stage-10-alerts-and-observation.md` | Fully functional (source-verified) | — |
+| 11 | `stage-11-failure-modes-and-recovery.md` | Partially functional | P-02 |
+| 12 | `stage-12-profit-invariants-repeatability.md` | Partially functional | P-02, P-07 |
+
+| Supporting document | Purpose |
+|---|---|
+| `findings-and-fixes.md` | Ranked open findings, now-fixed item, fixes and regression scenarios |
+| `verification.md` | Evidence classes, verification method and what was *not* probed |
+
+## Finding count
+
+**7 open (1 High, 2 Medium, 3 Low, 1 economic/disclosure), 1 now fixed.**
+
+## Now-fixed item
+
+- **P-01 — `record_block_yield` could persist a score >1 and crash the next tick (Critical):** No code fix needed: current `tools/registry/perennial-blocks.ts:387-398` rejects any `yieldScore` that is non-finite, < 0 or > 1 with `PRECONDITION_FAILED` before calling `recordBlockYield`, and returns `advisory: true` with the reason.

@@ -1,41 +1,30 @@
-# Stage 4: Timing
+# Stage 4 — Timing (nitrogen-MRTN steward farmer)
 
-Verify fall-anhydrous blocks, wet-spring retention, nitrate-credit decay, split-N efficacy and top-dress cutoffs reach persisted records and are revalidated on activation.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`nutrient-timing.ts` helpers and `crop-operations.ts:248` split-N factor; no separate public timing tool.
+Fall-anhydrous blocks, wet-spring retention, split-N efficacy, incorporation and top-dress cutoffs are source-present; nitrate-credit decay is not wired (V29-01).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | n/a engine-only | source-verified | Pass |
-| Executed | nutrient-recommendations.ts:349/356 | source-verified | Pass — fall/wet live |
-| Executed | crop-operations.ts#splitNitrogenEfficacy:248 | source-verified | Pass |
-| Executed | nutrient-timing.ts#nitrateCreditDecay:126 | source-verified | Fail — no caller (V29-01) |
-| Effective | fallAdjusted rate :639-646 | source-verified | Pass |
-| Observable | get_nitrogen_guidance | source-verified | Pass |
-| Repeatable | pure timing helpers | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| Fall anhydrous | `nutrient-timing.ts#fallAnhydrousAllowed:19` | source-verified |
+| Wet-spring retention | `nutrient-timing.ts#wetSpringRetention:32/#wetSpringRetentionFromHistory:88` | source-verified |
+| Nitrate-credit decay | `nutrient-timing.ts#nitrateCreditDecay:126` (no caller) | source-verified |
+| Split-N efficacy | `nutrient-timing.ts#splitNitrogenEfficacy:206` | source-verified |
+| Uptake demand | `nutrient-demand.ts#cropUptakeShapes/#cumulativeBetaUptake/#betaUptakePeak` | source-verified |
+| Revalidation on activation | `registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Reached through `fertilise_field` and the agronomy tick; no standalone timing tool.
-- **Registration and availability predicate:** Order prerequisites: owned field, product inventory, machine/operator activation.
-- **Handler / dispatcher validation & normalization:** No separate handler; timing factors are embedded in the recommendation and application records.
-- **Engine mutation:** `fallAnhydrousAllowed`/`wetSpringRetention` gate the rate (nutrient-recommendations.ts:349/356); `nitrateCreditDecay` is never called.
-- **Scheduler / Night caller:** Agronomy completion consumes persisted application records.
-- **Persisted state and invariants:** Application timestamps and factors persisted; invariants validated.
-- **Observation / alert / recovery:** `get_nitrogen_guidance` reports fall plan and retention.
-- **Ledger / NAV settlement:** Retention factor inflates recommended rate and therefore cost.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** timing is expressed as accepted arguments on `fertilise_field` (M/A/E); rejected orders do not mutate soil/inventory.
+- **Registration & availability:** `field-work.ts#fieldWorkToolEntries`, M/A/E.
+- **Handler:** timing helpers are consumed by the fertilizer work-order builder (`registry-work-orders.ts:1113`) and recommendation math; queued orders revalidate when activated.
+- **Engine mutation:** persisted application records carry timing at completion; no soil mutation on rejection.
+- **Scheduler/Night caller:** completion/night apply retained N; `wetSpringRetentionFromHistory` has a live recommendation caller.
+- **Persisted state/invariants:** application records persist; mass balance checked.
+- **Observation/alert:** timing blocks surfaced in status/observations.
+- **Ledger/NAV settlement:** cost posts on execution only.
+- **Exact source symbols:** `nutrient-timing.ts#fallAnhydrousAllowed/#wetSpringRetention/#nitrateCreditDecay/#splitNitrogenEfficacy`, `registry-work-orders.ts`.
 
-## Findings raised here
-
-- V29-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Finding:** V29-01 (Medium) — decay helper advertised but never invoked; nitrate credit does not decay with elapsed time in the live path.

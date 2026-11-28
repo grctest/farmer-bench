@@ -1,34 +1,36 @@
-# Stage 4 — Best and worst use — `compost`
+# Stage — Best and worst use (compost (Finished compost, 4,200¢/acre))
 
-Good use is source-supported; "bad use" is bounded by stacking and expiry only — there is no application-window or timing quality gate. 
+Good vs bad use diverge only through **stacking** (over-application penalty) and **expiry** (effect stops after the authored window, with alerts). There is no crop/timing/window efficacy gate (finding window).
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Over-application penalty 900¢/acre past 2 active same-id records | source-verified | PASS | soil-amendments.ts:136-139,170-185 |
-| Penalty disclosed in `data` and in alerts | source-verified | PASS | soil-amendments.ts:204,235-237,270-281 |
-| Expiring alert within 30 days uses authored duration | source-verified | PASS | soil-amendments.ts:243,282-290 |
-| Correct rate/timing improves yield/water/N | source-verified | PASS | agronomy.ts:917,1271,1506 |
-| Out-of-window / stale-use penalty or waste deduction | source-verified | FAIL (absent) | no window validation in applySoilAmendment |
+| Over-application | MAX_ACTIVE_AMENDMENTS_PER_ID=2, AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE=900 (:136-139) | source-verified | present |
+| Expiry | isActiveAmendment (:121), AMENDMENT_EXPIRY_ALERT_DAYS=30 (:243) | source-verified | present |
+| Window/timing efficacy | no growth-stage check in applySoilAmendment (:148-188) | source-verified | absent |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `apply_soil_amendment` with no timing/rate argument, so the agent cannot express a "wrong rate".
-- **Registration/availability.** M/A/E; no phase-window predicate beyond those three phases.
-- **Handler.** Calls engine helper directly; no crop or growth-stage check.
-- **Engine mutation.** Over-applied stacks add a cash penalty and an `overApplicationPenaltyCents` flag; aged records simply stop contributing when `isActiveAmendment` turns false.
-- **Scheduler/Night.** Agonomy reads only active records; stale records are neutral (soil-amendments.ts:5).
-- **Persisted state/invariants.** Six-record cap and 1.2 uptake cap prevent unbounded stacking.
-- **Observation/alert.** `amendmentAlerts` wired into `observe-views.ts:269` with `enablingTool: 'apply_amendment'`; note that this enabling-tool string does not match the registered `apply_soil_amendment` name (finding F-06).
-- **Ledger/NAV.** Penalty posts as part of the single application cost.
-- **Exact symbols.** `MAX_ACTIVE_AMENDMENTS_PER_ID`, `AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE`, `amendmentAlerts`, `isActiveAmendment`.
-- **Evidence class.** source-verified; runtime not probed.
+- **Public tool/action:** `apply_soil_amendment`; `get_amendment_status` (registry/soil-amendments.ts:49).
+- **Registration/availability:** `TOOL_REGISTRY` (src/farmbench/tools/registry.ts:578) is the single ordered registry; `providerVisibleTools` (:736) and `exportToolSchemas` (:802) expose the provider surface; `availableToolsForState` (:714) applies the state/phase predicate and `findTool` (:674) resolves names. The dispatcher (`invokeTool`, src/farmbench/runner/dispatcher.ts:835; `availableToolsForState` call at :496) validates (`validateToolArgs`) and normalizes (`normalizeToolArgKeys`) arguments before dispatch.
+- **Handler:** Stacking penalty keyed on active same-id count (:170-185).
+- **Engine mutation:** Penalty charged to cash/fertilizer; record carries `overApplicationPenaltyCents`.
+- **Scheduler/Night:** Expired records stop contributing via `isActive` factors each tick.
+- **Persisted state/invariants:** Record cap 6 and uptake cap 1.2 bound stacking.
+- **Observation:** `amendmentAlerts` emits over-applied (medium) and expiring (low) events.
+- **Ledger/NAV:** Penalty posted once with application cost.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL (enabling-tool mismatch). Settled PASS. Repeatable PASS.
+- F window (no timing gate); F toolname (alert enabling string).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Partially functional** — over-application is priced and observable; the documented timing/window best-vs-worst contrast is not implemented (finding F-05).
+**Confirmed already fixed (source-verified pass):** the long-duration expiry work is present — `durationDays`, `untilYearIndex`, `amendmentDurationDays` and `amendmentEndOrdinal` (soil-amendments.ts:94-130) keep a 730-day record from shrinking to the 730-capped `untilDay` stamp. No stale finding was newly resolved in this re-run; the findings indexed in `findings-and-fixes.md` remain open in current source.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

@@ -1,21 +1,24 @@
 # 6. Terminal rebinding
 
-**Verdict: PARTIAL**
+**Verdict: PARTIAL (source-verified).**
+
+## Contract / docs
+
+`lat.md/scheduler.md#Work orders` — terminal orders cannot be rebound to a new field or operation.
 
 ## Evidence
 
-- `work-orders.ts:473-475` — `complete`, `cancelled`, `failed` have empty `ALLOWED` sets.
-- `registry-work-order-activation.ts:175-177` — active/queued/reserved short-circuit; terminal orders fall through to reserve/activate and are refused via catch (WO-02).
+- **source-verified** — `src/farmbench/tools/registry-work-order-activation.ts:1043-1149` wraps reserve/activate in try/catch and returns `VALIDATION_ERROR` with the error message, so activation rebinding is a clean domain error.
+- **source-verified** — `src/farmbench/tools/registry/scheduler.ts:418-483` (pause/cancel) have no such wrapper (stage 5), producing the same terminal order with a different error class.
 
 ## What works
 
-- Terminal orders cannot be rebound to a new field or operation in the live engine.
+Activation-time rebinding is already surfaced as a domain error rather than a harness fault.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Error shape is inconsistent across tools (WO-02).
+Terminal handling is inconsistent across tools (WO-02, Medium): the same terminal order yields `VALIDATION_ERROR` via activation but `HARNESS_ERROR` via pause/cancel.
 
 ## Fix
 
-- Apply WO-02.
-
+Centralise terminal-status rejection in one helper used by every work-order mutation tool, returning a single registered domain code.

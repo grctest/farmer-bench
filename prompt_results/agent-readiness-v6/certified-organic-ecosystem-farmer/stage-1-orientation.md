@@ -1,19 +1,25 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (certified + ecosystem services)
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Fully functional. The agent can see certifications, record gaps, credit status, deadlines/obligations and profit levers through public reads.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_certifications` (`certification.ts`), `get_records_status` (`records.ts`), `get_ecosystem_markets` (`advanced-systems.ts`), `get_upcoming_obligations` (`finance.ts`), `get_observation` (`observe.ts`), `get_profit_levers` (`profit-levers.ts`) — one entry each (source-verified) |
-| Reachable | Pass | Read-only tools; no enabling prerequisites (source-verified) |
-| Executed | Pass | Handlers read persisted certification/log/credit state (source-verified) |
-| Effective | Pass | `certificationDaysRemaining`/`certificationUnreachableThisRun` disclose transition days and unreachable-this-run flags (source-verified); `operationsLogCoverage` and clawback disclosure live (source-verified) |
-| Observable/recoverable | Pass | `get_upcoming_obligations` publishes deadlines; `buildObservation` publishes enabling tools (source-verified) |
-| Settled/durable | n/a | Read-only stage |
-| Repeatable/economical | Pass | Reads derive from current state (source-verified) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Certification status | `src/farmbench/tools/registry/certification.ts#certificationToolEntries` (`get_certifications`) | source-verified | pass |
+| Record gaps | `src/farmbench/tools/registry/records.ts#recordsToolEntries:55` (`get_records_status`) | source-verified | pass |
+| Credit status/markets | `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (`get_ecosystem_markets`) | source-verified | pass |
+| Obligations/deadlines | `src/farmbench/tools/registry/observability.ts` (`get_upcoming_obligations`) | source-verified | pass |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation:2377` | source-verified | pass |
+| Profit levers | `src/farmbench/tools/registry/profit-levers.ts#profitLeverToolEntries:20` | source-verified | pass |
 
-## Trace
+## Complete trace
 
-`get_certifications` reports applications with `status`, `daysRemaining` and `unreachableThisRun` from `certificationDaysRemaining` (`engine/certifications.ts:133`) and `certificationUnreachableThisRun` (`:176`). `get_records_status` (`tools/registry/records.ts:69`) publishes `coveragePct` and `recordsDue`. `get_ecosystem_markets` publishes `ecosystemPendingClawbackCents` (`advanced-systems.ts:254`). No runtime probe was run.
+- **Exposed:** one registry entry per read; provider-visible; no shadow found.
+- **Reachable:** no enabling capital; open in all phases relevant to planning.
+- **Executed:** read handlers project persisted seams (`certification`, `operationsLog`, `ecosystemMarkets`, obligations).
+- **Effective:** `unreachableThisRun` and record coverage are derived from current catalog/clock, so the agent sees the premium horizon (F09-01 is visible here, not hidden).
+- **Observable/recoverable:** notices name enabling tools via `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool:2318`; rejection codes stable via `tool-codes.ts#canonicalToolCode:897`.
+- **Settled/durable:** read-only.
+- **Repeatable/economical:** idempotent reads through the horizon.
+- No open finding in this stage.

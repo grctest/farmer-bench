@@ -1,34 +1,37 @@
-# Stage 5 — Interaction with the enterprise — `compost`
+# Stage — Interaction with the enterprise (compost (Finished compost, 4,200¢/acre))
 
-Compost's three effects reach yield, water quality and real soil N at the Night completion pass, and dependent reads consume persisted `field.amendments` records rather than caller labels. 
+The published effect reaches yield/quality/water/N: uptake and water factors are read in Night agronomy and N is integrated through `applyNutrientFlux`. Dependent reads consume persisted field records.
 
 ## Evidence matrix
 
-| Claim | Class | Status | Source |
+| Aspect | Source symbol (current) | Evidence class | Verdict |
 |---|---|---|---|
-| Uptake factor multiplies biological yield factor | source-verified | PASS | agronomy.ts:1271 |
-| Water factor multiplies waterQuality | source-verified | PASS | agronomy.ts:1506 |
-| N credit applies real `applyNutrientFlux` to soil N | source-verified | PASS | agronomy.ts:917-925 |
-| Dependent read recomputes from persisted records | source-verified | PASS | registry/soil-amendments.ts:66-71 |
-| Caller cannot assert an effect label | source-verified | PASS | no effect arg in tool schema |
+| Yield path | agronomy.ts uses amendmentUptakeFactor (:1271) | source-verified | present |
+| Water path | agronomy.ts uses amendmentWaterFactor (:1506) | source-verified | present |
+| N path | crop-nutrients.ts#amendmentNitrogenCreditPerTick → applyNutrientFlux | source-verified | present |
+| Caller truth | factors read from `field.amendments`, not caller labels | source-verified | present |
 
-## Trace
+## End-to-end trace
 
-- **Tool/action + schema.** `apply_soil_amendment` only; N uptake/water factors are derived.
-- **Registration/availability.** As stage 1.
-- **Handler.** Handler passes no effect claims; engine owns all magnitudes.
-- **Engine mutation.** Night agronomy reads active records → quality multipliers → `cropStand`/sale-quality state; N flux mutates `field.soil`.
-- **Scheduler/Night.** `runTick` → systems → agronomy completion (tick.ts:19, systems.ts:138).
-- **Persisted state/invariants.** Factors are pure functions of persisted records + clock, so replay is deterministic.
-- **Observation/alert.** Status tool uses the same pure functions (no divergence).
-- **Ledger/NAV.** Value realised through crop sale settlement, not at application.
-- **Exact symbols.** `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `applyNutrientFlux`, `scoreFarmRun` (scoring.ts:968).
-- **Evidence class.** source-verified; runtime not probed.
+- **Public tool/action:** No direct tool; effect via persisted records consumed at settlement.
+- **Registration/availability:** Night agronomy system registered in `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
+- **Handler:** `applyCropNutrientUptake` (crop-nutrients.ts:187) consumes soil N pool adjusted by amendment credit.
+- **Engine mutation:** Soil nutrient flux and crop quality persist each tick.
+- **Scheduler/Night:** `runNightDomainPasses`/agronomy in `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
+- **Persisted state/invariants:** `postLedgerEntry` (src/farmbench/engine/ledger.ts:141) posts balanced debit/credit entries once and `accountBalanceCents` (:203) derives cash from the ledger; `assertStateInvariants` (src/farmbench/engine/state/invariants.ts:106) runs at commit boundaries; `runTick` (src/farmbench/engine/tick.ts:80) advances four phases/day and Night systems (src/farmbench/engine/finance/lending-night.ts, src/farmbench/engine/scheduler/index.ts) run settlement; `scoreFarmRun` (scoring.ts:968), `computeNav` (:757) and `computeDetailedNav` (:1484) consume persisted state.
+- **Observation:** `get_amendment_status` and `get_field_status` disclose the factor state.
+- **Ledger/NAV:** Effect reaches yield/quality at harvest; no separate sale outlet for the amendment.
 
-## Gates
+## Related findings
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+- F namort (latent N window); F dupn (two N helpers can disagree).
 
-## Verdict
+## Resolved / now-fixed since prior audit
 
-**Fully functional** — enterprise effects are sourced from persisted truth and are live in the production path.
+**Confirmed already fixed (source-verified pass):** the long-duration expiry work is present — `durationDays`, `untilYearIndex`, `amendmentDurationDays` and `amendmentEndOrdinal` (soil-amendments.ts:94-130) keep a 730-day record from shrinking to the 730-capped `untilDay` stamp. No stale finding was newly resolved in this re-run; the findings indexed in `findings-and-fixes.md` remain open in current source.
+
+## Evidence class note
+
+All claims here are **source-verified** against current `src/` unless explicitly marked `committed-artifact` (dated reference only) or `historical`. No dispatcher run, `bun test`, full check chain or live provider was executed; no operator authorization for a probe was given, so runtime behavior is **not re-probed**. No fixed-seed 365-day run success is claimed.
+
+Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)

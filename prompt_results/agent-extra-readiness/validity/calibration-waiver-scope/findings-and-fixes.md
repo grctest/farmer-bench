@@ -1,38 +1,45 @@
 # Findings and fixes — calibration-waiver-scope farmer
 
-Severity ordered. Runtime probes via Node 26 (`/tmp/opencode/fb-probe-calibration.mjs`), raw output in `evidence/probe-log.md`. `bun` absent — see blocker.
+Three open findings. The suspected expired/out-of-range/wrong-sourceVersion waiver seam is FIXED and removed.
 
-## F-04-01 (HIGH) — `deviationReviewFor` ignores `sourceId` and `sourceVersion`
+## F-04-01 (MEDIUM) — Calibration band/waiver state is not visible to an in-season agent
 
-**Source-verified chain.** `CalibrationDeviationReview` (`src/farmbench/validity/calibration.ts:1391-1407`) declares scope metadata: `bandId`, `sourceId`, optional `sourceVersion`, `observedMin`, `observedMax`, `expiresOn`. `deviationReviewFor` (`:1494-1520`) checks only `review.bandId === result.id` (`:1501`), the observed range (`:1502-1513`) and `expiresOn < asOf` (`:1514-1516`). It never reads `review.sourceId` or `review.sourceVersion`, and the `result` parameter is typed `Pick<CalibrationBandResult,'id'|'observed'>` (`:1495`) so it cannot compare them. The doc `lat.md/validity.md#Calibration and performance` says waivers are "scoped and expire" through these constants.
+**Claim under audit:** Prompt stage 1 requires the agent to see bands, ranges and deviation-review rules.
 
-**Runtime-probed.** Using the real band `corn-gdd-to-maturity` and its real review:
-- `probe.wrongSourceVersion`: review `sourceVersion:'packet-v9'` → `deviationReviewFor(...).decision = 'accept'`, gate status `'documented'`.
-- `probe.wrongSourceId`: review `sourceId:'some-other-source'` → `'accept'`, gate `'documented'`.
-- baseline review → `'accept'`, gate `'documented'` (expected).
+**Live-caller chain / source:** `CALIBRATION_BANDS` (`calibration.ts:309`) and `CALIBRATION_DEVIATION_REVIEWS` (`:1410`) have only one live caller chain: `scripts/calibration-report.ts#buildCalibrationRelease` (`:1093,1104`); no dispatcher tool or `buildObservation` field projects them.
 
-**Agent impact.** A band can be kept green by a sign-off for a different source packet/version — a review that was never valid for the measured value — which is exactly "past scope".
+**Evidence:** [source-verified] repo-wide grep of `src/farmbench/tools` and `engine/observe.ts`; caller chain above.
 
-**Fix.** Pass the full band result (or band + source metadata) into `deviationReviewFor` and require `review.sourceId === result.sourceId` and `review.sourceVersion === band.sourceVersion` (or the artifact's current `sourceVersion`) before accepting; return null on mismatch. Widen the parameter type to include `sourceId` and `sourceVersion`.
+**Agent impact:** An agent cannot know a band is out of range or waived until an operator runs a script.
 
-## F-04-02 (HIGH) — V8 evidence inherits the bad waiver and publishes
+**Exact fix:** Add a read-only `get_calibration_status` tool projecting band ids/ranges, dispositions and active review scopes.
 
-**Source-verified.** `calibrationEvidence` (`calibration.ts:1529-1579`) computes `waived = review?.decision === 'accept'` (`:1548`) and emits `{ id, withinBand:false, waived:true }` for a documented deviation. `evaluateCalibration` (`gates.ts:476-497`) fails metrics only when `!withinBand && waived !== true`; a `waived:true` metric passes. `buildCalibrationRelease` writes those metrics to V8 evidence (`scripts/calibration-report.ts:1102-1105`, `1177-1190`).
+## F-04-02 (LOW) — Expiry is pinned to `CALIBRATION_REVIEW_AS_OF`, not the run date
 
-**Runtime-probed.** `probe.evidenceWaived` with a wrong-sourceVersion review → `[{"id":"corn-gdd-to-maturity","withinBand":false,"waived":true,"decision":"accept"}]` — the gate would pass.
+**Claim under audit:** Prompt stage 5 requires an expired review to stop keeping a band green.
 
-**Agent impact.** The downstream publication gate cannot catch the scope bug because the bad review is laundered into a valid-looking waiver.
+**Live-caller chain / source:** `calibrationAcceptanceGate` defaults `asOf = CALIBRATION_REVIEW_AS_OF = "2026-11-14"` (`calibration.ts:1336,1485`); `deviationReviewFor` rejects only `expiresOn < asOf` (`:1523`). The single live caller (`calibration-report.ts:1101`) supplies no explicit `asOf`.
 
-**Fix.** Fix F-04-01; additionally include the review's scope metadata in the V8 metric so the gate can validate it independently.
+**Evidence:** [source-verified] exact default chain; [runtime-probed] expiry rejection works when a later `asOf` is supplied.
 
-## F-04-03 (MEDIUM) — as-of date is hardcoded and not passed by the release report
+**Agent impact:** A review expiring after 2026-11-14 but before the run date would still be honoured.
 
-`CALIBRATION_REVIEW_AS_OF = '2026-11-14'` (`calibration.ts:1485`) is the default `asOf` for `deviationReviewFor` (`:1497`) and `calibrationAcceptanceGate` (`:1336`). `buildCalibrationRelease` calls `calibrationAcceptanceGate(acceptanceResults)` with no `asOf` (`scripts/calibration-report.ts:1101`) and `calibrationEvidence` with no `asOf` parameter at all (`:1102-1105`; `:1529-1531` has no asOf). A review expiring after 2026-11-14 but before the actual release date would still be honoured. Fix: thread the release/artifact date through both functions and require it explicitly in the release CLI.
+**Exact fix:** Derive `asOf` from the run/artifact date at the call site and document the deterministic-date policy.
 
-## F-04-04 (INFO/NON-FINDING) — range and expiry checks work
+## F-04-03 (LOW) — Current calibration report is blocked and not consumed by release
 
-**Runtime-probed.** `probe.expired` (expiresOn `2020-01-01`, asOf `2026-11-27`) → `review:null`, gate `'blocked'`. `probe.outOfRange` (observed `99999`) → `review:null`, gate `'blocked'`. `probe.bandEval` on the real band with observed 1425 → disposition `'documented'`, confirming band evaluation reaches the waiver path. No fix needed for those checks.
+**Claim under audit:** Prompt stage 8 requires observable evidence that waivers respect scope.
 
-## Blocker / non-findings
+**Live-caller chain / source:** `bun run calibration:report -- --report-only` → `blocked` with 560 blockers, 2 missing bands, 2 rejected deviations; `RELEASE_COMMANDS` (`release.ts:94-119`) and `bun run check` (`package.json:15`) do not include `calibration:report`.
 
-`bun` not installed. `bun run calibration:report`, `bun run farmbench smoke --seed 1`, and `bun test tests/unit/validity/*calibration*` were **not** run. The probes are direct calls to the real exported functions under Node 26 with constructed review copies; no repo band or review constant was modified.
+**Evidence:** [runtime-probed] calibration report probe. [source-verified] release/package scripts.
+
+**Agent impact:** The fail-closed verdict exists but does not reach any publication or agent-facing surface.
+
+**Exact fix:** Add a V8 evidence producer and a release step (or gate) for the calibration verdict.
+
+
+## Now-fixed items (removed from the open finding count)
+
+- **F-04-R1 — Expired/out-of-range/wrong-sourceVersion reviews accepted — FIXED:** `deviationReviewFor` (`calibration.ts:1496-1529`) checks band id, source id, sourceVersion, observedMin/Max and `expiresOn`. [runtime-probed] all three rejection cases returned `null`; sourceId/sourceVersion checks landed in `d65e9624` (2026-11-28).
+- **F-04-R2 — Unreviewed deviation auto-passes — RESOLVED:** `calibrationAcceptanceGate` (`calibration.ts:1354-1362`) requires `deviationReviewFor(...).decision === "accept"`; otherwise the band is a blocker. [runtime-probed] `status:"blocked"` with no observations.

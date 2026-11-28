@@ -1,29 +1,9 @@
-# Stage 8: Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show the malting premium/discount landing in cash?
+**Committed artifact (committed-artifact).** `docs/reference/scripted-year-baseline.json` has a `specialty_ip_malting_sale` scenario, but `src/farmbench/runner/scripted.ts:1172-1191` calls `get_malting_n_guidance(corn)`, `end_phase` ×2 and `sell_spot(corn)`. It never settles a malting lot, so there is no committed in-spec-vs-feed cash delta (finding F-02).
 
-## Design intent
+**Verified reality.** The mechanic is not cosmetic: `maltingBarleyQuality` is called at harvest (source-verified), the report is persisted and read at sale, `maltingContractClaimStatus` gates, and both premium/discount constants reach cash through two live callers. The observation gap (F-01) means the agent sees 0 premium for a grade-only malting lot, which is the only functional observability defect.
 
-lat.md/validity-evidence#Baselines.
+**Fix (F-02).** Replace the scenario with an in-spec barley lot carrying a persisted harvest report → `settle_specialty_contract`, assert the 150c premium cash delta; add an out-of-spec counterfactual asserting the 40c discount and a zero-cash failed claim.
 
-## Source-verified evidence
-
-- The baseline's `specialty_ip_malting_sale` scenario uses corn and `sell_spot` (`scripted.ts:1172-1191`) — no barley spec, no malting claim, no specialty tool.
-- No committed artifact compares in-spec premium cash with out-of-spec feed cash; chain is source-verified only.
-- Fixed-seed probe blocked by EIO (README Probe note).
-
-## Verdict
-
-GAP — no artifact evidence of spec-driven malting cash.
-
-## Finding (MEDIUM)
-
-The named malting scenario does not exercise malting spec settlement.
-
-**Evidence:** scripted.ts:1172-1191; scripted-year-baseline.json
-
-**Fix:** Replace the corn `sell_spot` with a barley lot carrying a persisted in-spec `harvestReport`, settle via `settle_specialty_contract`, and add an out-of-spec counterfactual with asserted cash deltas.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/cli-and-operations.md` (reference year), `lat.md/scoring.md`, `lat.md/crops.md#Crop quality and rotation memory`.

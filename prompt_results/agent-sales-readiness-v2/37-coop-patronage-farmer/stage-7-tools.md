@@ -1,23 +1,23 @@
-# Stage 7: Tools
+# Stage 7 — Tools
 
-Are co-op actions exposed and reachable through the dispatcher?
+**Works (source-verified + runtime-probed).** Every tool the prompt names is registered and reachable through the dispatcher tool list observed at seed 1:
 
-## Design intent
+| Tool | Definition | Live producer/consumer |
+|---|---|---|
+| `get_coop_equity` | `tools/registry/finance.ts:1391` | `coopEquityValueCents` at `:1403` |
+| `join_coop` | `finance.ts:1436` | membership share purchase, equity credit |
+| `coop_capital_call` / `schedule_coop_capital_call` / `pay_coop_call` | `finance.ts:1520 / 1604 / 1817` | scheduled call item settled at Night |
+| `record_coop_failure` | `finance.ts:1709` | `coop_failure:<year>` application |
+| `leave_coop`, `get_coop_status` | `finance.ts:1746`, community/finance reads | state-derived |
+| `deliver_to_coop` | `tools/registry/community.ts:373` | marks `patronizedBushels` |
+| `pay_coop_call` | `finance.ts:1817` | named in default notice as `enablingTool` |
 
-lat.md/tool-domains#Registry groups: registry entries are spread into the public tool surface.
+Registry spread: `financeToolEntries` (`tools/registry.ts:160`) and `communityToolEntries` (`:194`).
 
-## Source-verified evidence
+**runtime-probed** (seed 1, `farmbench play --commands`): `get_coop_status` → `OK` with `haircutPct:0.15`; `get_coop_equity` with forged `equityCents`/`cashPct` → `VALIDATION_ERROR` (no additional properties); `join_coop` → `OK`, `shares:1, costCents:100000, equityCents:100000`. This proves the tools are dispatcher-reachable and state-backed, not advisory.
 
-- `financeToolEntries` (`src/farmbench/tools/registry/finance.ts`) exposes `get_coop_equity` (`:1378`), `join_coop` (`:1423`), `coop_capital_call` (`:1507`), `schedule_coop_capital_call` (`:1591`), `record_coop_failure` (`:1696`), `leave_coop` (`:1733`), `pay_coop_call` (`:1804`); spread at `src/farmbench/tools/registry.ts:39,160`.
-- `deliver_to_coop` (`community.ts:373-378`) is exposed via `communityToolEntries` (`registry.ts:23,194`) and is the only state-backed delivery/standing path; `patronageSplitCents` is called there at `:593`.
-- `input-schema-fallbacks.json` contains `join_coop`, `get_coop_equity`, `coop_capital_call`, `record_coop_failure` entries, so provider schemas can express the handlers' keys.
+**Broken / missing.** No wiring finding. The earlier caller-override seam on `get_coop_equity` is **resolved** (runtime-probed rejection). Only the documentation mismatch in F-04 remains.
 
-## Verdict
+**Fix.** None in the registry; correct the design doc.
 
-WORKS for the named actions; no separate co-op standing or patronage-due tool exists.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/tool-domains.md#Registry groups`, `lat.md/public-api.md`, `lat.md/agent-readiness.md`.

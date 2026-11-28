@@ -1,46 +1,39 @@
-# Stage 2: Scoring — body-condition-reserve-farmer
+# Stage 2: Scoring — body-condition and reserve farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Fully functional (source-verified).
 
 ## Scope
 
-Body-condition derivation and bounded history per species/detail level; trend starting from real scores and updating on Night.
+Body-condition derivation and bounded history per species/detail level; trend starts from real scores and updates on Night.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Weight-based BCS | `bodyConditionScore` and `bcsTrend` in `livestock-depth` | source-verified |
-| Health-derived BCS | `conditionScoreFromHealth(herd.healthPct)` used in herd status | source-verified |
-| Persistence | `conditionScoreHistory` is a bounded herd-state field | source-verified |
-| Trend | `bcsTrend(history)` published directly in `herdStatus` | source-verified |
-| Night update | `advanceHerdForTick` and `updateLivestock` advance condition from sufficiency | source-verified |
-| Species/detail split | Depth helpers are realism-oriented; standard status uses health-derived score | source-verified |
-| Invariants | Livestock invariants bound health and reserves | source-verified |
-| Ledger / NAV | No direct posting for a score | source-verified |
+| Exposed | Condition score and trend in herd status | source-verified |
+| Reachable | Herd detail seam | source-verified |
+| Executed | `bodyConditionScore`/`conditionScoreFromHealth` compute score; Night updates history | source-verified |
+| Effective | Weight-based vs health-derived condition per species; bounded history | source-verified |
+| Observable | `bcsTrend` published | source-verified |
+| Settled | Persisted in herd state | source-verified |
+| Repeatable | Night updates deterministic | source-verified |
 
 ## Positive path
 
-A tracked herd's Night pass appends a bounded condition score, and status reports a trend derived from those real scores.
+A weight-based species reports a real BCS whose trend moves with Night condition changes.
 
 ## Negative / guard path
 
-A herd without tracking still gets a health-derived score; the two authorities are distinct but both published. No scoring defect found; the gap is visibility of tier detail (**BC-02**).
+Health-derived species fall back to `conditionScoreFromHealth`; empty history yields a neutral trend.
 
 ## Exact source citations
 
 - src/farmbench/engine/livestock-depth.ts#bodyConditionScore#bcsTrend
 - src/farmbench/engine/livestock-reserves.ts#conditionScoreFromHealth
 - src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
-- src/farmbench/engine/livestock.ts#updateLivestock
-- src/farmbench/tools/registry/foundation.ts#herdStatus
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-None open at this stage.
+**source-verified** throughout; no **runtime-probed** claim.

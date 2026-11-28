@@ -1,26 +1,19 @@
 # Due window
 
-**Verdict: GUARDED (pure gate).** Preventive work is bounded to an inclusive due window; no anytime-claim path was found in this repair seam.
+**Docs:** `lat.md/machinery-labor.md#Shop, parts and preventive maintenance`. **Source:** `engine/upkeep.ts#dueWindowOpen:149`, `engine/upkeep.ts#deferUpkeepItem:155`, `engine/shop.ts#maintenanceDue:204`. Evidence `S`,`R`.
 
-## Design intent
+## Intended behaviour
 
-[[lat.md/machinery-labor.md#Inputs and upkeep]]: "done items and items still inside their due window accrue nothing: `dueWindowOpen` gates the clock." [[lat.md/machinery-labor.md#Shop, parts and preventive maintenance]]: `maintenanceDue` combines machines past `machineHoursUntilService` with dated infrastructure inspections, "so an inspection cannot be satisfied by an hour-based service."
+Preventive work is gated to a persisted inclusive due window, not claimable at any time.
 
-## Source trace (source-verified)
+## Verified path
 
-- `src/farmbench/engine/upkeep.ts:149-152` `dueWindowOpen(item, day)` calls `assertInteger(day, 'day')` then returns `day >= item.dueStartDay && day <= item.dueEndDay`.
-- `src/farmbench/engine/upkeep.ts:141-145` `UpkeepItem` carries `dueStartDay`, `dueEndDay`, `status` and optional `deferredFromDay`, so the window is persisted rather than caller-recomputed.
-- `src/farmbench/engine/shop.ts:203-229` `maintenanceDue` emits machine items with `hoursUntilService`/`dueInHours` and infrastructure items with `dueInHours: null`; `:283-286` `openRepairJob` classifies a job as `service` when explicitly requested **or** when `machineHoursUntilService(machine) <= 0`.
-- `src/farmbench/engine/shop.ts:353-359` only a `service` job resets `lastServiceEngineHours`/`odometerKm`/`maintenanceScheduled`; a plain `repair` cannot clear the service clock.
-- `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` and `upkeep.ts:271-282` `deferralTradeoff` tie the debt clock to `deferredFromDay` rather than to an arbitrary claim day.
+| Lever | Observed | Class |
+| --- | --- | --- |
+| Inside window | `dueWindowOpen(item, 5)` for `dueStartDay=0, dueEndDay=10` → `true` (`upkeep.ts:149-152`) `R` | guarded |
+| Outside window | `false` outside the inclusive bounds `S` | guarded |
+| Due items | `maintenanceDue` keeps hour-based machine service separate from dated infrastructure inspections (`shop.ts:203-229`) `S` | guarded |
 
-## Observed state changes / rejection codes (source-derived)
+## Verdict
 
-- A day outside `[dueStartDay, dueEndDay]` makes `dueWindowOpen` false, so no deferral/accrual transition is justified by that window.
-- An hour-based machine service cannot satisfy a dated infrastructure inspection: the two item kinds are emitted separately by `maintenanceDue` (`shop.ts:208-229`).
-- `assertInteger(day)` throws a `TypeError`-class boundary error for a fractional day; there is no silent coercion.
-- Score effect: none directly from the predicate; it governs whether debt accrues and therefore whether asset haircuts apply.
-
-## Assessment
-
-The due-window gate is real and state-backed. No finding beyond the ruleset caveat shared with [upkeep-debt.md](upkeep-debt.md).
+**HELD.** No open finding on this path.

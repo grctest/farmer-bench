@@ -1,36 +1,30 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation (harvest-logistics farmer)
 
-Verify harvest readiness, real scheduler slots, cart/crew records, regional capacity and alerts without assuming advisory records consume capacity.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`get_field_status` (observability.ts), `get_action_capacity` (observe.ts), `get_machinery_status` (machinery.ts), `get_contractor_market` (machinery.ts), `manage_harvest action=status` (harvest-logistics.ts `field_work/M/A/E`).
+Harvest readiness, real scheduler slots, cart/crew records, regional capacity and alerts are observable without assuming advisory records consume capacity.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | harvest-logistics.ts#harvestLogisticsToolEntries:25; machinery.ts#machineryToolEntries | source-verified | Pass |
-| Executed | capacityResourcesForState→scheduler/capacity.ts:194 | source-verified | Pass |
-| Effective | contractorWeekQuote→observe-views.ts:3151+ | source-verified | Pass |
-| Observable | manage_harvest status carts/crews/strawFates | source-verified | Pass |
-| Settled/durable | n/a read-only | source-verified | N/A |
-| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `get_field_status` (`*`) | `observability.ts#observabilityToolEntries` | source-verified |
+| `get_action_capacity` (`*`) | `scheduler.ts` | source-verified |
+| `get_machinery_status` (`*`) | `machinery.ts#machineryToolEntries` | source-verified |
+| `get_contractor_market` (`*`) | `machinery.ts#machineryToolEntries` | source-verified |
+| `manage_harvest action=status` (M/A/E) | `harvest-logistics.ts#harvestLogisticsToolEntries` | source-verified |
+| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY/*`; `tool-validation.ts#validateToolArgs`; `dispatcher.ts#invokeTool` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `get_field_status` (`*`), `get_action_capacity` (`*`), `get_machinery_status` (`*`), `get_contractor_market` (`*`), `manage_harvest action=status` (M/A/E)
-- **Registration and availability predicate:** One `manage_harvest` entry with action aliases; read tools phase `*`.
-- **Handler / dispatcher validation & normalization:** Status branch reads persisted logistics records via `logisticsFor`.
-- **Engine mutation:** No mutation in status branch.
-- **Scheduler / Night caller:** Capacity derived from real resources (`capacityResourcesForState`).
-- **Persisted state and invariants:** `assertHarvestLogisticsState` live at invariants.ts:168.
-- **Observation / alert / recovery:** Alerts and enabling tools returned.
-- **Ledger / NAV settlement:** No cash effect from status.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** four `*` reads plus M/A/E status action, single-registered.
+- **Registration & availability:** owners above; no phase lock for reads.
+- **Handler:** read-only; `manage_harvest status` surfaces cart/crew/straw records.
+- **Engine mutation:** none.
+- **Scheduler/Night caller:** n/a for reads.
+- **Persisted state/invariants:** logistics records persist; `assertHarvestLogisticsState` bounds them.
+- **Observation/alert:** `harvestLogisticsAlerts` surfaces starvation and enabling tools.
+- **Ledger/NAV settlement:** none.
+- **Exact source symbols:** `harvest-logistics.ts#harvestLogisticsToolEntries`, `scheduler.ts`, `machinery.ts#machineryToolEntries`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.**

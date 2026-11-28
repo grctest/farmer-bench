@@ -2,48 +2,44 @@
 
 ## Stage verdict
 
-Not functional for the advertised direct companion path (source-verified blocker); the engine primitive itself is live when called with a bound cover-termination work order.
+Not functional (direct companion path blocked) — source-verified Critical C-60-1.
 
 ## Scope
 
-`terminate_intercrop` (`M/A/E`), minimum age, one-time termination, per-cover N credit, residue, forage removal, zoned-field behaviour and year-boundary timestamps — kept distinct from `terminate_crop` work-order cover termination.
+`terminate_intercrop` (`M/A/E`) with `fieldId`/`field_id`; minimum age, one-time termination, per-cover N credit, residue, forage removal, zoned-field behaviour, year-boundary timestamps; kept distinct from `terminate_crop` cover work orders.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry / phase | Single `terminate_intercrop` entry, order 153, phase `M/A/E`, field_work | source-verified |
-| Handler precondition | Requires `state.workOrders` entry for the field with `operation === 'terminate_cover'`, non-null `machineId`, status `active`/`reserved`; otherwise `ENABLING_TOOL_REQUIRED` with `enablingTool:'terminate_crop'`, `alternativeTool:'start_work_order'` | source-verified |
-| Enabling work-order gate | `createTerminateWorkOrder` returns `NO_CROP` when `field.cropStand === undefined` and `NOT_A_COVER` unless stand is failed or in `COVER_TERMINATION_CROP_IDS = ['cover_mix','alfalfa']` | source-verified |
-| Engine mutation | `terminateIntercrop` enforces year-aware age ≥ `INTERCROP_MIN_TERMINATION_AGE_DAYS = 30`, one-time `terminatedYearIndex`, banks `profile.nitrogenCreditKgHa` via `applyNutrients`, adds `0.6 × biomass` residue, zeroes forage | source-verified |
-| Work-order side effect | `terminate_cover` completion acts on the crop stand/zones, not on `field.intercrop`; no shared N-credit authority with `terminateIntercrop` | source-verified |
-| Dispatcher | Phase lock and idempotent rejection via `invokeToolCore`; no caller-supplied credit argument | source-verified |
-| Persisted state / invariant | `terminatedYearIndex`/`terminatedDay` persisted; invariant hub validates intercrop and work-order state | source-verified |
-| Observation | `coverTerminationReady` projected in `get_intercrop_status`; the enabling work-order prerequisite is not projected | source-verified |
-| Ledger / NAV | `terminateIntercrop` posts no ledger; N moves only through soil/residue value if priced by scoring | source-verified |
-| N-credit parity | Standard cover path uses `coverCropNitrogenCredit`; companion path banks profile N directly and skips `cerealRyeImmobilizationPenaltyLbAc` | source-verified |
+| Exposed | Single `terminate_intercrop` entry, order 153, phase `M/A/E` | source-verified |
+| Reachable | **Blocked:** handler requires an active/reserved `terminate_cover` order bound to a machine; `createTerminateWorkOrder` returns `NO_CROP`/`NOT_A_COVER` for companion/cash-crop fields | source-verified |
+| Executed | Engine `terminateIntercrop` would mutate, but handler returns `ENABLING_TOOL_REQUIRED` first | source-verified |
+| Effective | `terminateIntercrop` banks `profile.nitrogenCreditKgHa` via `applyNutrients`, residue `biomassKgHa*0.6`, clears forage, stamps `terminatedYearIndex/Day` | source-verified |
+| Observable | `terminationEligible` and observation cover-ready alert exist | source-verified |
+| Settled | Engine path posts no direct cash; N enters soil pool | source-verified |
+| Repeatable | One-time via `terminatedYearIndex` guard; second call returns `PRECONDITION_FAILED` | source-verified |
 
-## Positive path
+## Positive path (engine only)
 
-On a field that already carries a `cover_mix` stand, an activated `terminate_cover` order plus an aged companion lets `terminate_intercrop` bank N and residue once.
+Given an aged companion and no gate, `terminateIntercrop` terminates once, banking N and residue with year-aware timestamps.
 
 ## Negative / guard path
 
-For the persona's companion-only field, `terminate_crop` returns `NO_CROP`; for a cash-crop field it returns `NOT_A_COVER`. The required bound order therefore never exists and `terminate_intercrop` always returns `ENABLING_TOOL_REQUIRED` (**C-60-1**). Early-age and repeat termination return `PRECONDITION_FAILED`.
+In the public tool path an agent with an aged companion receives `ENABLING_TOOL_REQUIRED` naming `terminate_crop`/`start_work_order`, but `terminate_crop` cannot create a qualifying order (only `cover_mix`/`alfalfa`). **C-60-1:** the advertised direct path cannot complete. **L-60-4:** companion rye credit bypasses the immobilization penalty.
 
 ## Exact source citations
 
 - src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 153)
-- src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder#terminationAllowedForStand#coverTerminationEligible#COVER_TERMINATION_CROP_IDS
-- src/farmbench/engine/intercropping.ts#terminateIntercrop#coverTerminationReady#INTERCROP_MIN_TERMINATION_AGE_DAYS#INTERCROP_PROFILES
-- src/farmbench/engine/soil.ts#coverCropNitrogenCredit
-- src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc
+- src/farmbench/engine/intercropping.ts#terminateIntercrop#coverTerminationReady#INTERCROP_PROFILES
+- src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder#terminationAllowedForStand#COVER_TERMINATION_CROP_IDS#NOT_A_COVER
+- src/farmbench/engine/soil.ts#coverCropNitrogenCredit; src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc
 
 ## Evidence labels
 
-**source-verified** for all rows; prior v6 report is **historical** and described this as a direct path. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **C-60-1 (Critical):** unreachable enabling work order blocks the entire termination stage.
-- **L-60-4 (Low):** companion rye N credit does not compose with the published immobilization penalty.
+- **C-60-1 (Critical):** unreachable direct termination.
+- **L-60-4 (Low):** rye immobilization penalty bypass.

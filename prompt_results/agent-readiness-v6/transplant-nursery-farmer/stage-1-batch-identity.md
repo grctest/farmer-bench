@@ -1,19 +1,23 @@
 # Stage 1 — Batch identity
 
-Verdict: **Fully supported by source** (runtime not re-probed).
+**Verdict:** Partially functional. Bounded batches with cell caps and unique-in-window ids are created, but the id scheme can be reused after a batch is consumed, and the nursery prerequisite has no enabling tool (F102-03).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `raise_transplants` (`tools/registry/crop-animal-expansion.ts:735`, order 153, domain field_work, phase M/A/E) and `plant_transplants` (`:770`, order 154) — one entry each (source-verified) |
-| Reachable | Pass | Requires a `TRANSPLANT_CROPS` crop, a real nursery/greenhouse field, positive integer cells, cash (source-verified) |
-| Executed | Pass | `raiseTransplants` posts `seed` debit / `cash` credit and appends a batch atomically (source-verified) |
-| Effective | Pass | `TRANSPLANT_CROPS` publishes days-to-ready, window, cost per cell and establishment bonus; caps `MAX_TRANSPLANT_BATCHES=12`, `MAX_TRANSPLANT_CELLS=20000` (source-verified) |
-| Observable/recoverable | Pass | Specific codes `UNKNOWN_CROP`, `UNKNOWN_FIELD`, `TRANSPLANT_REQUIRES_NURSERY`, `INVALID_QUANTITY`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`; no state on failure (source-verified) |
-| Settled/durable | Pass | `transplantBonusPct` bounded to `[0, 0.05]` by `invariants-foundation.ts:97` (source-verified) |
-| Repeatable/economical | Partial | Ids are `TRANS-<year>-<count+1>`, unique among live batches but reusable after consumption (F102-03) |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Crop catalog / caps | `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS` (daysToReady, windowDays, costPerCellCents, establishmentBonusPct) | source-verified | pass |
+| Batch creation | `transplants.ts#raiseTransplants:150-194` (cash/cell check, persisted batch) | source-verified | pass |
+| Id construction | `transplants.ts:160` — `TRANS-${yearIndex}-${batches(state).length + 1}` | source-verified | **F102-03** |
+| Nursery prerequisite | `transplants.ts#raiseTransplants` returns `TRANSPLANT_REQUIRES_NURSERY` with no enabling tool | source-verified | **F102-03** |
 
-## Trace
+## Complete trace
 
-`raiseTransplants` (`engine/transplants.ts:105`) validates the crop against `TRANSPLANT_CROPS` (`:15`), the field's `protectedStructure.kind` (`nursery`/`greenhouse`), integer cells within 1..20000, the batch cap and cash; it computes ready/expiry absolute days, posts a balanced ledger entry and stores the batch. `useTransplantBatch` (`:190`) finds a batch by matching `id` **and** `fieldId`, so a forged id from another field cannot consume capacity. The batch is removed on successful use. No runtime probe was run.
+- **Exposed:** `raise_transplants`/`plant_transplants` registered via `crop-animal-expansion.ts#cropAnimalExpansionToolEntries`; no shadow found.
+- **Reachable:** requires a greenhouse/nursery seam, eligible crop, field and cash for cells.
+- **Executed:** `raiseTransplants` posts a ledger cost, persists the batch and derives ready/expiry absolute days.
+- **Effective:** batch identity and cell count are persisted; capacity is bounded by catalog/cell checks.
+- **Observable/recoverable:** `transplantAlerts` discloses readiness/expiry; `TRANSPLANT_REQUIRES_NURSERY` gives no named next tool (F102-03).
+- **Settled/durable:** cost posts once; batches survive ticks; id reuse after consumption is possible because the counter is `batches.length + 1` (F102-03).
+- **Repeatable/economical:** repeat raising works; forged id cannot mint capacity (length-based), but a consumed id can be reissued.
+- **Finding link:** F102-03.

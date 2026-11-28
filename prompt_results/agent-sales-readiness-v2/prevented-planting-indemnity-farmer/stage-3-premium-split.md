@@ -1,40 +1,33 @@
-# Stage 3 — Premium split
+# Stage 3 — Premium split — prevented-planting indemnity farmer
 
-**Question:** Do `insurancePremium` and `insuranceSubsidyCents` split the unsubsidised share from published rates?
+**Verdict: Fully functional. Evidence: source-verified.**
+
+The unsubsidised producer share must be split from published rates and charged once in Night settlement.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Status |
+| Gate | Symbol | Current source | Evidence |
 |---|---|---|---|
-| Published premium table exists | `src/farmbench/engine/insurance.ts#INSURANCE_RATES` (line 9) | source-verified | Pass |
-| `insurancePremium` derives from the rate table | `engine/insurance.ts#insurancePremium` (line 22) | source-verified | Pass |
-| Catalog RMA premium per acre is authoritative at enrollment | `registry/insurance.ts` line 222 `premiumCents: rmaInsurancePremiumCents(crop, coverage, insuredAcres)`; `engine/insurance-engine.ts#rmaInsurancePremiumCents` lines 207–216 | source-verified | Pass |
-| Producer-paid share folds the federal share | `engine/insurance-engine.ts#insuranceSubsidyCents` lines 302–313 (`gross * (1 - subsidyPct)`) | source-verified | Pass |
-| Subsidy split has live Night callers | `engine/finance/insurance-night.ts` line 72 and `engine/finance/obligations-night.ts` line 154 call `insuranceSubsidyCents(policy.premiumCents, policy.subsidyPct)` | source-verified | Pass |
-| Subsidy percentage is caller-influenced | `registry/insurance.ts` lines 187–192 ignore caller `subsidyPct`; line 220 hardcodes `0.48` | source-verified | Pass |
+| Engine helper | `engine/insurance-engine.ts#insuranceSubsidyCents` | Lines 302–313: validates whole cents and `[0,1]` share, returns `round(gross * (1 - subsidyPct))` | source-verified |
+| Live caller (premium) | `engine/finance/insurance-night.ts:72` | Calls `insuranceSubsidyCents(...)` in the Night insurance pass | source-verified |
+| Live caller (obligations) | `engine/finance/obligations-night.ts:154` | Calls `insuranceSubsidyCents(policy.premiumCents, policy.subsidyPct)` | source-verified |
+| Gross premium | `engine/insurance-engine.ts#rmaInsurancePremiumCents` | Catalog rate × insured acres, non-negative finite guard (`:206–216`) | source-verified |
+| Enrollment subsidy | `tools/registry/insurance.ts:220` | `subsidyPct: 0.48` from published authority; caller `subsidyPct` ignored | source-verified |
 
 ## Trace
 
-- **Tool/action:** `buy_insurance` computes `premiumCents` from `rmaProducerPremiumCentsPerAcre` (`engine/calibrated-finance.ts:228`), not from the caller.
-- **Handler:** `createInsurancePolicy` stores `premiumCents` and `subsidyPct` on the policy.
-- **Engine mutation:** Night `insurance-night.ts` / `obligations-night.ts` derive the producer share via `insuranceSubsidyCents` and post/due the premium.
-- **Persisted state:** `InsurancePolicy.premiumCents`, `.subsidyPct`; ledger postings.
-- **Observation:** `get_insurance_status` publishes `totalPremiumCents` and `policy.subsidyPct`.
-- **Settlement:** Night finance composer (`engine/finance-system.ts:143` calls `settlementSweepsNight`).
+- **Exposed / reachable:** premium and subsidy are set at enrollment from catalog values, not caller arguments.
+- **Executed:** both Night composers call the single engine helper; no duplicate local formula found.
+- **Effective:** the producer-paid share is derived from the persisted policy terms; the federal share is the complement.
+- **Observable:** `get_insurance_status` reports `totalPremiumCents`; the split rows themselves are not projected (minor transparency gap already covered by INS-02's proposed `subsidySource`).
+- **Settled / durable:** nightly passes post against `state.finance` through the ledger; no fractional cents.
+- **Repeatable:** the helper is pure and idempotent across Night ticks.
 
 ## What works
-
-The unsubsidised share is engine-derived from published rates, and the federal share is applied by a validating helper that rejects negative money, non-safe-integer cents, and a subsidy outside `[0,1]`. A caller cannot quote a lower premium or a larger subsidy.
+Single authoritative formula with two live Night callers; caller `premiumRate`/`subsidyPct` values are ignored and echoed; safe integer arithmetic.
 
 ## What is broken or missing
+No independent finding. The only residual is disclosure of the subsidy source row in status, folded into INS-02.
 
-Two legacy authorities coexist: `engine/insurance.ts#INSURANCE_RATES`/`insurancePremium` and `engine/calibrated-finance.ts#rmaProducerPremiumCentsPerAcre`/`rmaInsurancePremiumCents`. The enrollment tool uses the RMA path; the older table is reachable from the public engine barrel but has no live tool caller. The hardcoded `0.48` subsidy is not published in a catalog row, so an agent cannot discover or audit it except by reading `get_insurance_status` after enrollment.
-
-## Fix
-
-Single-source the premium: have `insurancePremium` delegate to `rmaInsurancePremiumCents` (or remove the legacy table from the public barrel), move `0.48` into `RMA_CROP_PROFILES`/a subsidy catalog row and read it at enrollment, and echo the row id in `get_insurance_status` so the split is traceable.
-
-## Regression scenarios
-
-- **Positive:** enrolling 100 corn acres at coverage 80 produces the catalog premium and a 52% producer share; Night debits exactly that share once.
-- **Negative:** a caller passing `premiumRate: 0.01` and `subsidyPct: 0.95` sees both keys in `ignoredArgs` and the same premium/subsidy as the no-arg call.
+## How to fix
+No fix required for functionality. Optional: include `subsidySource: 'rma_published'` in the INS-02 `coverageBasis` projection.

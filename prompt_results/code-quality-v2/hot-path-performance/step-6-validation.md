@@ -1,32 +1,19 @@
-# Step 6 — Validation (baseline, analysis-only)
+# Step 6 — Validation
 
-Commands actually run, with exit codes and captured logs:
+All commands read-only; outputs captured under `/tmp/opencode/evidence/`. Evidence: **[RT]**.
 
-| Command | Exit | Evidence |
-|---|---|---|
-| `bun run bench:tick` | 0 | `/tmp/opencode/farm-audit/bench-tick.log` |
-| `bun run check` | 1 | `check.log` — stops at `file-size` (audit artifacts under `prompt_results/` + two unrelated one-line source growths) |
-| `bun run lint` | 0 | `gate-lint.log` (warnings only) |
-| `bun run types` | 0 | `gate-types.log` |
-| `bun run arch` | 0 | `gate-arch.log` |
-| `bun run api:check` | 0 | `api-check.log` — 1,008 exports match |
-| `bun run api:barrels` | 0 | `gate-api-barrels.log` |
-| `bun run catalog` | 0 | `catalog.log` — catalog hash `e0adb84b…` |
-| `bun run cycles` | 1 | `gate-cycles.log` — 71-module engine import cycle |
-| `bun run reference:check` | 0 | `reference-check.log` |
-| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
-| `bun test` | terminated | SIGTERM at 600 s during `tests/unit/cli.test.ts`; no failure observed before termination |
+| Command | Result |
+|---|---|
+| `bun run bench:tick` | PASS — p95 17.421 ms standard / 0.834 ms realism; checksum 33.8787 (`bench-tick.txt`) |
+| `bun test tests/unit/parallel-determinism.test.ts` | 2 pass / 0 fail (`test-parallel-determinism.txt`) |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 6 pass / 0 fail (`test-parallel-rollup-cache.txt`) |
+| `bun test tests/unit/wire-canonical-helpers.test.ts` | 8 pass / 0 fail (`test-wire-canonical-helpers.txt`) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 4 pass / 0 fail, 987 expects (`test-tool-schema-parity.txt`) |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts` | 37 pass / 1 fail — unrelated CLI-leaderboard artifact case at `:793` (`test-zz-todo-v3-contracts.txt`) |
+| `bun test tests/golden` | FAIL — catalog hash drift `e0adb84b…` vs `408500d4…` (`golden.txt`) |
+| `bun run reference:check` | FAIL — seed-2 profit drift (`reference:check.txt`) |
+| `bun run api:check` | FAIL — manifest out of date (`api:check.txt`) |
+| `node_modules/.bin/lat check` | PASS — `All checks passed in 40.8s` (`lat-check.txt`) |
+| `bun run check` | Not completed: chain stops at `file-size` (four grown source files) |
 
-## Golden / determinism tests
-
-Not run to completion in this pass (harness timeout). The relevant suites are `tests/golden`, `tests/unit/parallel-determinism.test.ts`, `tests/unit/parallel-rollup-cache.test.ts`, `tests/unit/zz-todo-v3-contracts.test.ts`; they are listed as the required equivalence gate in `step-4-equivalence-proof.md`. No test result is claimed here that was not observed.
-
-## Source-anchored behavior probes
-
-- `canonicalHashCached` is a pass-through (source read, lines 53-55) — no after-benefit can be claimed.
-- `get_observation` calls `buildObservation` directly at `tools/registry/observe.ts:310` — cache bypass confirmed in source.
-- `createSession` mutates `run.state.extendedSystems` in place at `runner/dispatcher.ts:374-385` — precondition blocker for O1 confirmed in source.
-
-## Blockers
-
-Full `bun run check` and full `bun test` could not complete. These are environment/parallel-work issues, not caused by this read-only audit. No repository file was modified to make any gate pass.
+No file was changed to force a gate green. The golden/reference failures are committed-artifact drift unrelated to the proposed optimizations [ART].

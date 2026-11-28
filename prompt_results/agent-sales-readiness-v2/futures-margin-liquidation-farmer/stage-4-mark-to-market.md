@@ -1,26 +1,17 @@
-# Stage 4 — Mark-to-market
+# Stage 4 — Mark-to-market — futures-margin-liquidation farmer
 
-WORKS with a caveat: nightly marks use deferred convergence, enforcement does not..
+**Status: WORKS — expiry-aware marks are persisted, but a second mark is recomputed at enforcement.**
 
 ## What works
+- `markFuturesToMarket` (`engine/market-system.ts:1412-1443`) maps each position to `futuresMarkPriceCents(market, position, yearIndex, day)` and persists `markCents`, `unrealizedCents` and last-mark dates. Marks are state postings only; realized P&L stays with settlement so nothing double-counts. (**source-verified**)
+- `futuresMarkPriceCents` (`engine/markets.ts:626-655`) uses the stored expiry, converges to spot on expiry, and holds flower positions at entry. (**source-verified**)
+- Night wiring at `market-system.ts:326-331` calls mark before maintenance. (**source-verified**)
 
-- `markFuturesToMarket` computes `futuresMarkPriceCents` from the stored expiry, stores mark and unrealized P&L each Night (`market-system.ts:1412-1443`), and is called in the night block (`:327`).
-- `futuresMarkPriceCents` blends the deferred quote toward spot and converges exactly at expiry (`markets.ts:626-655`).
+## Broken / missing
+- `enforceFuturesMaintenance` (`:988-994`) recomputes `mark = marketPrice(...)` (spot) and `unrealized = (mark − entry) × qty × direction` instead of reading the persisted `markCents`/`unrealizedCents` from the same night. A deferred hedge can be called on a different number than the displayed P&L. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- Marks are state postings only; no cash moves until close/expiry/liquidation (documented at `market-system.ts:1406-1410`), so daily P&L is not in cash.
-- `enforceFuturesMaintenance` recomputes `unrealized` from `marketPrice(...)` spot (`:988-994`) rather than the persisted `markCents`/`unrealizedCents`, so the call threshold can disagree with the displayed mark.
-
-## How to fix
-
-- Use `position.markCents`/`unrealizedCents` from the preceding mark step in maintenance, or recompute with `futuresMarkPriceCents`.
+## Fix
+- Pass the mark computed by `markFuturesToMarket` into `enforceFuturesMaintenance` (or read `position.markCents`/`unrealizedCents` with a freshness check) so mark, display and liquidation share one value.
 
 ## Evidence
-
-- Source-verified: `market-system.ts:327,1412-1443,980-1033`; `markets.ts:626-655`.
-- Runtime-probed: same position mark at day 1 = 441, day 100 = 435 from entry 463 (deferred convergence), while spot was 462.
-
-Lens: Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
-
-Persona: Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
+- `engine/market-system.ts#markFuturesToMarket`, `#futuresMarkPriceCents`, `#enforceFuturesMaintenance`, and their shared caller `#createMarketSystem` (`:326-331`).

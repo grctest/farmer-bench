@@ -1,11 +1,27 @@
-# Stage 7 — Gate evaluation
+# Stage 07: Gate evaluation — does V9 fail closed on defects?
 
-Does `ValidityGateId` V9 fail closed on forbidden capabilities, exposed secrets, or missing declared-tool evidence?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/validity/gates.ts#ValidityGateId:17-27` includes `'V9'`; `GATE_NAMES:183` names it 'Tool-boundary security'. `#evaluateSecurity:499-511` sets `pass = declaredToolsOnly && forbiddenCapabilities.length === 0 && exposedSecrets.length === 0`. `#evaluateValidityGates:236-239` emits V9 as `missing()` when `evidence.v9 === undefined` (`:522-524`), so absence fails closed. The gate is real.
+## What works
 
-**Runtime probe [R]:** `evaluateValidityGates({v9:{declaredToolsOnly:true,forbiddenCapabilities:[],exposedSecrets:[]}})` → `V9.pass:true`, evidence `declaredToolsOnly=true; forbidden=none; secrets=none`. Omitting `v9` would yield `pass:false`. With `exposedSecrets:['sk-live-123']`, the same evaluator would fail.
+`evaluateSecurity` (`:511-522`) fails on `declaredToolsOnly:false`, any forbidden capability or any exposed secret ([S]). `ValidityGateId` includes V9, and `missing()` (`:533-535`) fails a missing V9 section closed ([S]).
 
-**What is broken [S/R].** `evaluateSecurity` does **not** recompute any of the three inputs — it trusts the `SecurityGateEvidence` object (`gates.ts:142-147`). Recomputation happens earlier in `collectAutomatedValidityEvidence`, but that path never receives real secrets (stage 4) and `runSelfCheck` prints a stub (stage 5). So V9's fail-closed logic is correct on paper while its inputs are unmeasured on two of three dimensions in the shipped paths.
+## What is broken or missing for an AI agent
 
-**Fix.** Add a V9 verifier hook (parallel to `ValidityVerifiers` for V1/V3) that re-runs `capabilityEnforcementReport` with the committed allowlist and real secret values at gate-evaluation time.
+Verification is read-only over the evidence object: a stub-sourced `pass:true` record produced `V9.pass:true` in the probe ([R], `probe.json`), and `ValidityVerifiers` has no V9 recompute hook ([S]). `dist/release.json` carries no V9 evidence ([A]).
+
+## How to fix it
+
+Add a V9 verifier that recomputes boundary and secret scan, and require it in `validityReleaseReport` for publication (as V1/V3 already do) ([S]).
+
+## Evidence
+
+Stub V9 probe: `V9.pass:true` ([R]); verifier type read ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

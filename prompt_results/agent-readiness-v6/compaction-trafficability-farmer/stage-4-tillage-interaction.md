@@ -1,42 +1,41 @@
-# Stage 4: Tillage interaction
+# Stage 4 — Tillage interaction
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Tillage policy is enforced through work orders and the scheduler; there is no public till_field tool by design.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry-work-orders.ts#createOperationWorkOrder + field-work registry; schema: operation=till binds through activate_work_order; no till_field tool | source-verified |
+| Reachable | Partially functional | M/A/E mutation | source-verified |
+| Executed | Partially functional | TILLAGE_POLICIES/tillagePolicyFor (engine/tillage-policy.ts), applyFieldOperationCompletion (engine/crop-operations.ts); Night caller: Scheduler via createOperationWorkOrder | source-verified |
+| Effective | Partially functional | Residue, erosion, fuel/wear, compaction relief; no-till refusal | source-verified |
+| Observable and recoverable | Partially functional | Observed field state; source symbols: tools/registry-work-orders.ts#createOperationWorkOrder + field-work registry | source-verified |
+| Settled and durable | Partially functional | Fuel/wear ledger posting; state/invariants: Field residue/compaction persisted | source-verified |
+| Repeatable and economical | Partially functional | The public path is a work order bound via activate_work_order, not an invented till_field tool; fuel/wear and residue/compaction settle once through applyFieldOperationCompletion. source-verified. | source-verified |
 
-- **Public tool / action:** set_tillage_system (M/A/E); start_work_order operation=till; activate_work_order
-- **Exact schema / aliases:** tillageSystem from TILLAGE_POLICIES; no till_field tool.
-- **Registration & availability predicate:** schedulerToolEntries, fieldWorkToolEntries.
-- **Handler:** tillagePolicyFor (tillage-policy.ts:68) via createOperationWorkOrder and scheduler/index.ts:2089.
-- **Engine mutation:** applyFieldOperationCompletion (crop-operations.ts:1203) settles residue/erosion/fuel/wear/compaction relief.
-- **Scheduler / Night caller:** runScheduler completes orders at tick (scheduler/index.ts:2152).
-- **Persisted state & invariants:** field.tillageSystem, residue, compaction.
-- **Observation / alert:** No-till refusal reason via tillageSystemForbids.
-- **Ledger / NAV settlement:** Fuel/wear and residue once.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Work-order path only (source-verified). |
-| Reachable | Machine/operator binding (source-verified). |
-| Executed | Scheduler live (source-verified). |
-| Effective | Residue/compaction/fuel mutate (source-verified). |
-| Observable | Policy reason (source-verified). |
-| Settled | Once at completion (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| TILLAGE_POLICIES closed set and policyFor | source-verified | tillage-policy.ts:23, :68 |
-| applyFieldOperationCompletion live in scheduler | source-verified | scheduler/index.ts:2152 |
-| No-till refusal | source-verified | tillage-policy.ts:123; scheduler/index.ts:2089 |
-| No till_field tool | source-verified | src-wide tool-name search |
+| Public tool / action | set_tillage_system (M/A/E), start_work_order operation=till (M/A/E), activate_work_order | source-verified |
+| Exact schema (aliases / required / alternatives) | operation=till binds through activate_work_order; no till_field tool | source-verified |
+| Registration entry (exactly one) | tools/registry-work-orders.ts#createOperationWorkOrder + field-work registry | source-verified |
+| Availability predicate | M/A/E mutation | source-verified |
+| Handler | TILLAGE_POLICIES/tillagePolicyFor (engine/tillage-policy.ts), applyFieldOperationCompletion (engine/crop-operations.ts) | source-verified |
+| Engine mutation | Residue, erosion, fuel/wear, compaction relief; no-till refusal | source-verified |
+| Scheduler / Night caller | Scheduler via createOperationWorkOrder | source-verified |
+| Persisted state and invariants | Field residue/compaction persisted | source-verified |
+| Observation / alert | Observed field state | source-verified |
+| Ledger / NAV settlement | Fuel/wear ledger posting | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+The public path is a work order bound via activate_work_order, not an invented till_field tool; fuel/wear and residue/compaction settle once through applyFieldOperationCompletion. source-verified.
+
+## Findings touching this stage
+
+- **CT-01 [Medium, OPEN]** — Trafficability gate is not uniform across field operations
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

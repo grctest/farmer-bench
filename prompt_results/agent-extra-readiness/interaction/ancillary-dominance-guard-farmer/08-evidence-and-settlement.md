@@ -1,24 +1,17 @@
-# Stage 8 — Evidence and settlement (verdict)
+# Stage 8 — Evidence and settlement
 
-Final determination for "dominance guard holds and capped calls settle real cash".
+Final verdict on cap-and-settle behavior.
 
-## Evidence standard applied
+## Intent (docs)
 
-**No fixed-seed probe was run**: `bun` is unavailable in this shell, so no observed response sequence or cash delta is claimed. Findings are source-verified by helper definition, tool handler and dispatcher chain.
+`lat.md/enterprise-economics.md#Ancillary income`, `lat.md/finance-night.md`, `lat.md/error-model.md`.
 
-## What works
+## Evidence assembled
 
-- `ancillaryDominanceGuard`, `phaseAncillaryCapCents` and `cappedAncillaryIncomeCents` all have live callers in `record_ancillary_income` (`finance.ts:2124, 2136, 2142`).
-- Phase and season caps are hard arithmetic ceilings on `recordedCents` (`:2143-2147`), so ancillary income cannot dominate a season beyond four million cents.
-- Capped calls post balanced ledger entries and sync cash (`:2229-2313`) and return `OK` with `cappedCents` (`:2354-2373`).
-- Capped calls are not failures, so `dispatcher.ts:1564-1572` does not increment strikes; no wrongful lockout.
+- **[source-verified]** live chains: `ancillaryDominanceGuard`/`phaseAncillaryCapCents`/`cappedAncillaryIncomeCents` → `finance.ts:2137-2159` → `postLedgerEntry` settlement at `:2300-2345`; `customHire` observation → `buildObservation` → provider prompts.
+- **[runtime-probed]** seed-1 helper probes confirmed the four phase caps, clipping of 20,000¢ to 6,000¢, and `dominanceGuard(6000,'morning') === true`.
+- No full dispatcher transcript (`bun` unavailable); no strike-count probe was run, so the no-lockout conclusion is source-verified from the `OK` code path.
 
-## What does not work
+## Verdict
 
-1. The agent cannot see cap headroom before acting; `observe-views.ts:1106` mislabels booked income as `capCents` and no strike view is exposed (F1).
-2. A fully capped call with no costs returns `OK` and `recordedCents: 0` with no posting (`:2207-2227`) — a silent zero-income success (F2).
-3. Night ancillary calls use the `evening` cap, making the published `night` cap unreachable through the tool (F3).
-
-## Overall verdict
-
-**The narrow systems lens passes mechanically.** The cap-and-settle behavior is live, observable after the fact, and does not trip the lockout. The remaining work is read-side honesty and edge-case response codes.
+**The guard, caps and capped settlement are live and correct.** Three residual findings: misleading/missing observation fields (F1), zero-cash `OK` envelope on exhaustion (F2), and an unreachable published night cap with no dynamic dominance measure (F3).

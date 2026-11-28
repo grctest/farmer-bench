@@ -1,40 +1,32 @@
-# Stage 6 — Sale and profit
+# Stage 6 — Sale and profit — greenhouse farmer
 
-**Question:** Do `sell_direct`, `sell_spot` (where unit-eligible), speciality and marketing contracts enforce channel/certification/delivery gates, receivables and a fixed-seed payback of structure/line capital and energy?
+**Verdict: Not verifiable (runtime). Evidence: source-verified for wiring; committed-artifact for reference.**
+
+`sell_direct`, `sell_spot` where unit-eligible, `sign_specialty_contract`/`settle_specialty_contract` and `sign_marketing_contract` must enforce channels, standing/capacity, certification/identity gates, delivery windows, receivables, and repay structure/line capital and energy within 365 days.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol / action | Current source | Evidence |
 |---|---|---|---|
-| `sell_direct` / specialty / marketing contract tools registered | `tools/registry/market-channels.ts#marketChannelsToolEntries` line 137; `tools/registry/markets-specialty.ts#specialtyMarketToolEntries` line 396; `tools/registry/markets.ts#marketsToolEntries` line 216 | source-verified | Pass |
-| Grade-table/lot-value pricing with caller price ignored | `markets-specialty.ts:1285–1320`; `market-sale-paths.ts#settledLotPriceCents` line 205 | source-verified | Pass |
-| Buyer standing / capacity gates | `engine/buyer-standing.ts#getBuyerStanding` line 81, `#buyerStandingBlock` line 129 | source-verified | Pass |
-| Contracts are state-valid/dated | `markets-specialty.ts#specialtyContractDeadlines` line 130; v2 contract fix | source-verified | Pass |
-| Ledger and NAV include structure capital/receivables | `engine/ledger.ts#postLedgerEntry` line 141; `engine/scoring.ts#scoreFarmRun` line 968; `assertGreenhouseState` | source-verified | Pass |
-| Fixed-seed protected-cultivation payback | Not probed; no persona margin published | not re-probed | Open |
+| Exposed | `sell_direct`, `sell_spot`, `sign_specialty_contract`, `settle_specialty_contract`, `sign_marketing_contract` | `tools/registry/market-channels.ts#marketChannelsToolEntries`, `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`, `tools/registry/markets.ts` | source-verified |
+| Gate parity | `engine/market-sale-paths.ts#settledLotPriceCents`, `engine/buyer-standing.ts#getBuyerStanding`, certification/identity gates | engine quote; caller price ignored; `BUYER_SUSPENDED` blocks | source-verified |
+| Settlement | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | one cash/receivable posting; NAV reconciles | source-verified |
+| Invariants | `engine/state/invariants-extra.ts#assertGreenhouseState`, `state/invariants.ts#assertStateInvariants` | hold after Night/year boundary | source-verified |
+| Reference | `README.md:3` | mixed driver unprofitable seeds 1–3 | committed-artifact |
 
 ## Trace
 
-- **Public tools:** `sell_direct`, `sell_spot`, `sign_specialty_contract`/`settle_specialty_contract`, `sign_marketing_contract`, `get_nav_breakdown`.
-- **Handler:** each channel checks lot unit eligibility, standing/capacity, certification/identity and delivery window, then posts cash or a receivable once at `settledLotPriceCents`.
-- **Engine mutation:** inventory decrement, cash/receivable posting, buyer standing, contract settlement state.
-- **Night caller:** market system settles due contracts/receivables; finance Night posts obligations.
-- **Observation:** sale result with `ignoredArgs`; contract deadlines in named deadlines; NAV breakdown shows structure value.
-- **Ledger/NAV:** one posting per sale; structures carry condition-scaled resale value; energy costs reduce cash.
+- **Exposed / reachable / executed:** all channels wired; standing/certification/delivery gates fail closed before quote.
+- **Effective:** grade-table and channel prices engine-derived; no caller inflation.
+- **Settled / durable:** one posting; structure/line/graded inventory in NAV after tick/year boundary.
+- **Repeatable:** second crop/postharvest cycle mechanically available.
+- **Economic:** no protected-cultivation margin published; persona profitability **not established** (GRH-01).
 
 ## What works
-
-Every accepted outlet uses the same engine price authority and buyer-standing gate; caller price marks cannot inflate a specialty sale. Contracts are dated and state-valid, and receivables post once.
+All-outlet engine pricing, buyer standing, identity gates and once-only posting.
 
 ## What is broken or missing
+GRH-01 (High) economics evidence; GRH-04 observability gap carried from stage 5.
 
-**Economic viability is unverified.** No seed-specific margin shows that structure capital, postharvest line capital and nightly energy are repaid within 365 days. The published reference is a mixed crop-and-layer artifact and is unprofitable on seed 1. A second crop/postharvest cycle is structurally supported but not runtime-verified.
-
-## Fix
-
-Add a seed-1 protected-cultivation driver with two crop cycles, structure and line capital, and an asserted positive NAV delta; publish an `estimatedPaybackDays` figure in `get_profit_levers` labelled as a catalog estimate.
-
-## Regression scenarios
-
-- **Positive:** two high-value crop cycles repaid structure+line capital and energy, with one cash/receivable posting per sale and NAV including structure resale.
-- **Negative:** a suspended buyer or failed identity gate blocks the specialty sale at every outlet with `BUYER_SUSPENDED`/`IDENTITY_GATES_FAILED` and no cash movement.
+## How to fix
+With operator approval, run a seed-1 two-cycle protected-cultivation season and assert balanced ledger, capital payback and positive NAV; record as runtime-probed.

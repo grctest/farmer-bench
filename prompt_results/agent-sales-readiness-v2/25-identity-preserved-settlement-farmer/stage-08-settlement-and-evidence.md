@@ -1,24 +1,27 @@
-# Stage 8: Settlement and evidence
+# Stage — Settlement and evidence
 
-**Auditor question.** Does a fixed-seed 365-day year show IP value landing in cash/receivables/NAV/buyer standing?
+Audit lens: Conforming IP lots earn a capped premium, failed lots a discount, and identity gates must fail closed.
 
-## Design claim
+## What this stage checks
 
-The persona needs a seeded IP season with a real premium and a real failed-lot comparison.
+Does a fixed-seed year show value landing in cash/receivables/NAV?
 
-## Source-verified evidence
+## Sources consulted (re-run)
 
-Seed-1 scripted year is crop-only. `docs/reference/scripted-year-baseline.json#mechanicScenarios` contains `specialty_ip_malting_sale` with `targetValueFlowCents=46000` but no specialty tool codes (stage 7). The lens counterfactual `25-identity-preserved-settlement-farmer` uses `marketLens` on `market.corn IP premium` 570 vs 300 (`lifecycle-drivers-environmental.ts:1196`) — a synthetic premium, not gate state.
+`docs/reference/scripted-year-baseline.json#mechanicScenarios` (`specialty_ip_malting_sale`); `#lensCounterfactuals` (lens 25, seed 3, deltaCents 12948); `lifecycle-drivers-environmental.ts:1195-1201`
 
-## Runtime / artifact evidence
+Design intent: `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases. Artifact: lens counterfactual seed **3**, metric `cash`, `deltaCents=12948`, `pass=true` — proxy premium.
+## Verified result
 
-## Verdict
+PARTIAL — the committed scenario's tool codes are `get_malting_n_guidance`, `end_phase`, `end_phase`, `sell_spot` (46,000c spot grain, not specialty settlement); the lens is a synthetic corn IP premium.
 
-**PARTIAL — arithmetic and gate logic are live; end-to-end persona evidence is proxy-only.**
+## Findings
 
-## Fix
+Linked findings: [F-01](findings-and-fixes.md#f-01), [F-02](findings-and-fixes.md#f-02)
 
-Replace both proxy scenarios with a real IP workflow driver and publish seed-1 conforming-vs-failed cash deltas.
+## Fix pointer
 
+Add a sign→document→sample→settle scenario and a real IP-gate counterfactual.
+
+Evidence labels and probe limits: see [findings-and-fixes.md](findings-and-fixes.md) and the [README](README.md).

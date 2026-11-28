@@ -1,27 +1,31 @@
-# Path 4 — breach is committable but costly
+# Committable but costly — frozen-ground-variance-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: the spread may post, but efficacy drops and a violation is recorded once.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/environmental-systems.md#Manure management):** A breach may post, but efficacy drops and a violation is recorded once.
 
-`src/farmbench/tools/registry/manure.ts#apply_manure` accumulates `efficacyFactor` through independent hazard branches:
+## Evidence matrix
 
-- Calibrated winter ban (liquid >500 AU, snow/frozen window): `efficacyFactor *= 0.5`, `recordViolation({kind:'manure_window'})` (`:473-481`). Legacy calendar-only winter ban: same factor and kind (`:482-490`).
-- Frozen soil temperature ≤0 °C: `×0.5`, `recordViolation({kind:'manure_frozen'})` (`:491-499`).
-- Heavy rain >25 mm: `×0.5`, `recordViolation({kind:'manure_runoff'})` (`:500-511`).
-- Unknown setbacks, setback breach, late incorporation, unsafe storage freeboard: each multiplies efficacy and records `manure_runoff` (`:553-609`).
-- Repeat runoff breaches (≥3 prior) escalate to a `community_complaint` violation (`:610-620`).
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Breach path | tools/registry/manure.ts :473-481 (winter), :566-568 (setback) | source-verified | efficacy factor cuts and `recordViolation` once |
+| Record | tools/registry/manure.ts :624-661 | source-verified | record carries `efficacyFactor` and `setbackBreach` flags |
 
-`src/farmbench/engine/compliance.ts#recordViolation` is the single writer used here; `lat.md/environmental-systems.md#Manure application` documents "free will with fines".
+## Observed state / rejection / score trace
 
-## Observed state changes / rejection codes / score effect
+- **Observed:** Winter or setback breach posts with 0.5/efficacy cut and a `manure_window`/setback violation; the spread is not silently free.
+- **Rejection code:** No hard block by design; violation kind recorded once per application.
+- **Score effect:** Lower credited nutrients and possible inspection fine reduce NAV.
 
-- `code:'OK'` with `warnings` (e.g. `winter_rule:frozen_ground`, `incorporation_late:...`) — no silent success, because `warnings`, `efficacyFactor` and the violation record are all returned/persisted.
-- Multiple hazards stack multiplicatively, so a badly timed frozen spread can cut efficacy far below 0.5; the prompt's "recorded once" is interpreted as one violation row per breach *kind* on a given call, which is what the code does.
-- No runtime probe was run.
+## Assessment
 
-## Bottom line
+**Guarded** for winter/setback breaches; the incorporation-clock path bypasses the cost (FG-1).
 
-**Guarded** (source-verified).
+## Cross-references
+
+`lat.md/scoring.md#NAV and outcomes`; `findings-and-fixes.md#FG-1`.

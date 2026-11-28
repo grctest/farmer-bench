@@ -1,10 +1,20 @@
-# Evidence (metamorphic / nightly / published gates)
+# Evidence and publication gates
 
-Published gates exist and the reference artifact reproduces; the nightly harness is narrower than the comparability contract it is asked to evidence.
+Checks that metamorphic/nightly evidence matches the published gates, including archive verification.
 
-- **S** `src/farmbench/validity/metamorphic.ts#METAMORPHIC_RELATIONS` publishes bounded relations; `src/farmbench/validity/nightly-harness.ts#checkEndToEndExample` (`:177`), `#runNightlyHarness` (`:250`) and `#buildNightlyArtifact` run two driver runs in the same process and compare `finalHash`. `src/farmbench/validity/gates.ts`, `#calibration.ts`, `#calibration-coverage.ts` and `src/farmbench/engine/verification.ts` implement the gate chain.
-- **S** `docs/reference/scripted-year-baseline.json` and `scripts/check-reference-year.ts` provide the published fixed-seed band (all three scripted seeds unprofitable, flags checked against recomputed profit).
-- **R** `runScriptedFarmYear('1'|'2')` matched the committed hashes `6049230f…` / `5d97fa92…`; the CLI and dispatcher no-op both produced `26d5020f…`. No metamorphic or nightly harness run was executed in this pass (no `bun test`/`validity-gates` invocation), so gate pass/fail claims here are source-only.
-- **Medium finding DA-4:** the nightly artefact compares hashes within one process; no cross-process/locale relation and no metamorphic relation for `callId`/batching or standard-flag neutrality. Add both to `METAMORPHIC_RELATIONS` and a four-`LANG` job comparing `canonicalHash`/`stateHash`/`scoreFarmRun`.
+## Documented intent
+- `lat.md/validity.md`, `lat.md/validity-evidence.md` (publication/metamorphic gates), `lat.md/provenance-integrity.md` (sealing chains).
 
-Verdict: reference reproducibility is runtime-confirmed; harness coverage of the comparability contract is not.
+## Current source
+- `evaluateArchives` returns `true` when `verifyArchive === undefined` — trust-by-default when no verifier is supplied. `[source-verified]` (`validity/gates.ts:385–400`).
+- `checkEndToEndExample` compares two runs in one process; `runNightlyHarness` has no cross-process/locale job. `[source-verified]` (`validity/nightly-harness.ts:177,250`).
+- `METAMORPHIC_RELATIONS` covers GDD/planting/feed monotonicity but no hash/callId/ruleset relation. `[source-verified]`.
+- Seed-commitment path is fail-closed (see season-seeds.md). `[source-verified]`.
+- Reference baseline artifact is current; driver hashes reproduce. `[committed-artifact]` (`docs/reference/scripted-year-baseline.json`).
+
+## Findings
+- **DA-2 (still open, Medium):** archive verification still defaults to trust. `[source-verified]`
+- **DA-4 (still open, Medium):** nightly evidence is single-process and lacks call-pattern/ruleset-invariance relations. `[source-verified]`
+
+## Verdict
+Seed commitment: **pass**. Archive/evidence coverage: **gap**.

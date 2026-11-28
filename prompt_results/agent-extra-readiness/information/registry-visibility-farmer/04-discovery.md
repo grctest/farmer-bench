@@ -1,18 +1,15 @@
 # Stage 4 — Discovery
 
-Does the agent's `Available tools:` line and native schemas list exactly the callable tools?
+**Question:** does the agent's `Available tools:` line and native schemas list exactly the callable tools?
 
 ## What works
 
-- `visibleToolNames` (`src/farmbench/providers/prompt.ts:253-...`) builds the text list from `availableTools(session)` minus `PLACEHOLDER_TOOL_NAMES` (257-259); `providerToolsForSession` (734-754) builds native schemas from the same `availableTools(session)` set. **[source-verified]**
-- The dispatcher admits a call only if `availableToolsForSession(session)` contains the name (`src/farmbench/runner/dispatcher.ts:1155-1159`). All three therefore share one availability authority. **[source-verified]**
-- `get_info_network` and `scout_field_visit` are in that set in every phase because their declared phase is `'*'`. **[source-verified]**
+- Text discovery (`src/farmbench/providers/prompt.ts#visibleToolNames`) and native schemas (`providerToolsForSession:735-751`) both derive from `availableTools(session)`, same as dispatcher admission (`src/farmbench/runner/dispatcher.ts`). One authority means no advertised-but-uncallable info tool. **[source-verified]**
 
 ## What is broken / missing
 
-- The `Available tools:` line is a prompt string (`prompt.ts:447`); `get_observation`'s payload is `buildObservation` plus `rumours` (`src/farmbench/tools/registry/observe.ts:306-323`) and contains no tool list. A tool-only consumer of `get_observation` cannot perform discovery from that payload. **[source-verified]**
-- No runtime probe was run (`bun` unavailable), so no observed per-phase listing is claimed. **[environment-verified]**
+- **F3 (LOW, residual):** the `Available tools:` line is built in `src/farmbench/providers/prompt.ts:447`; `src/farmbench/tools/registry/observe.ts#get_observation:306-323` returns `buildObservation` + `rumours` and no tool list. A tool-only agent cannot discover `get_info_network` or `scout_field_visit` from observations. **[source-verified]**
 
-## Fix
+## How to fix
 
-Optionally publish a bounded `availableTools` array in `get_observation` derived from the same `availableTools(session)` set, so discovery is not prompt-only.
+- Publish a bounded `availableTools` array in `get_observation` derived from `availableTools(session)`, or document that discovery is prompt/native-schema only.

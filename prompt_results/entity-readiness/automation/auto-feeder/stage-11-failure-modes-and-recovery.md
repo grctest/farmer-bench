@@ -1,28 +1,30 @@
 # Stage 11 — Failure modes and recovery
 
-**Verdict: Mostly functional.** All enumerated rejections are specific and non-destructive; no-op effects do not wear the asset. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. AF-03 affects failure reporting only.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Rejections: scale/cap/cash/duplicate/unknown | `automation-assets.ts:149-170` | source-verified |
-| Advisory/no asset → `no_execution_seam` | `automation.ts:529-543` | source-verified |
-| No power → `power_unavailable` | `automation.ts:545-560` | source-verified |
-| Worn asset skipped | `automation-assets.ts:294-309`; `automation.ts:562-569` | source-verified |
-| No feed → no state change, no wear | `automation-effects.ts:94-104`; `automation.ts:132-138` | source-verified |
+| Scale-not-met / cap-exceeded / insufficient cash rejected specifically | `automation-assets.ts`, purchase handler | source-verified |
+| Unbound/advisory rule honest notice | `automation.ts:531-545` | source-verified |
+| No power → `power_unavailable`; worn-out → skip | `automation.ts:547-572` | source-verified |
+| Failed Night execution mints no inventory/cash | `automation-effects.ts`, `automation.ts` | source-verified |
+| `applied` may misreport a no-op as applied | `automation.ts:579/:623` (AF-03) | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** Buy/service/set tools return coded failures with no state mutation.
-- **Handler.** All purchase checks precede ledger; Night no-op effects do not call `useAutomationAsset`.
-- **Night caller.** `runNightAutomations`.
-- **State + invariants.** No mint on failure.
-- **Observation / alert.** Each failure has a notice and next tool.
-- **Ledger / NAV.** No posting on rejected actions.
-- **Exact source symbols.** `buyAutomationAsset` `automation-assets.ts:142`; `executeAutomationAsset` `automation.ts:117`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`.
+- **Registration/availability:** each failure path reachable by a correct agent.
+- **Handler:** specific rejection codes; no state/cash on failure; advisory/power notices with enabling tools.
+- **Engine mutation:** none on failure; wear only on real execution.
+- **Scheduler/Night:** failure logged in execution log (AF-03 may mark applied).
+- **Persisted state/invariants:** execution log; `state/invariants.ts:104`.
+- **Observation/alert:** actionable recovery path disclosed.
+- **Ledger/NAV:** no cash/inventory mint on failure.
+- **Exact symbols:** `buyAutomationAsset` `automation-assets.ts`; `runNightAutomations` `automation.ts`; `applied` `:579`.
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- AF-03 caveat: the execution *log* can mark a no-op note as applied, though state/cash are unchanged. Pass at state level, Medium at observability level.
+All rejection codes specific/non-destructive (pass). Actionable path present (pass). No mint on failure (pass). `applied` misreport (AF-03) is a reporting gap.

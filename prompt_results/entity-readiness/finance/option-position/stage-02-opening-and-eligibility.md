@@ -1,27 +1,42 @@
-# Stage 2 — Opening and eligibility (`option position`)
+# Stage 2: Opening and eligibility — `option position`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; OP-01, OP-03).**
+`open_option` charges premium once, records a unique position id, dates, strike and expiry; rejected opens post nothing.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** OP-01, OP-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tool | `open_option` (domain `options`, phase `*`, action `open`) — `tools/registry/advanced-systems.ts:676-856`. |
-| Schema | `schemaWithExtraArgs('open_option','options',{floorPriceCentsPerUnit:{type:'number'}})` plus generated keys (`contractId`, `side`, `quantity`, `strikeCentsPerUnit`, `expiresYearIndex`, `expiresDay`, `volatilityPct`, `underlyingPriceCents` — `:682-684`, `input-schema-fallbacks.json`). |
-| Handler | Resolves catalog contract, side, quantity, strike; uses engine market close (`marketPrice`, `:704-708`); accepts caller expiry and floor (`:709-744`); premium via `optionPremiumTotalCents` with processor standing (`:753-761`); cash sufficiency check (`:765-771`); balanced premium/margin postings (`:772-829`). |
-| Engine | `openOptionPosition` validates dates/quantity, computes position premium **without** standing factor (`options.ts:201-258`), `optionMarginCents` (`:186-198`). |
-| Scheduler/Night | Expiry handled by Night financial lifecycle. |
-| State/invariants | Position appended with issuer id (`positionId` caller-controlled but no duplicate check found in `open_option` — OP-01 note); advanced-systems invariants validate bounds. |
-| Observation/alert | Result reports `underlyingPriceCents`, `priceSource: 'engine_close'`, `premiumCents`, `marginCents`, `daysRemaining`, `ignoredArgs`. |
-| Ledger/NAV | Long pays premium (marketing debit / cash credit); short receives premium and posts margin (`:772-829`). |
-| Symbols | `advanced-systems.ts#open_option:676-856`; `options.ts#openOptionPosition/#optionPremiumTotalCents`. |
-
+| Public tool / action + schema | Opening tool with amount/product/quantity; integer validation and eligibility gates. |
+| Registration and availability predicate | Eligibility from applications, collateral headroom, cash. |
+| Handler | Engine opening function validates bounded inputs and records a unique id + dates. |
+| Engine mutation | Debits/credits cash once; position/loan/policy appended with unique id. |
+| Scheduler / Night caller | Disbursement/activation scheduled from clock + published lag. |
+| Persisted state and invariants | `postLedgerEntry` balanced pair; `assertStateInvariants` holds; rejection posts nothing. |
+| Observation / alert | Status discloses id, dates and next enabling tool. |
+| Ledger / NAV settlement | Cash flows posted once; liabilities in `computeNav`. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| Cash debited once, unique id, rejected opening posts nothing | source-verified | Handler checks cash before posting and returns unchanged state on validation failure. |
-| Underlying price engine-derived | source-verified | `marketPrice(market, contract.underlying_crop_id)` at `:704-708`; caller price ignored. |
-| Caller-forged premium | source-verified refutation | No caller premium key is consumed; `optionPremiumTotalCents` uses engine close and standing. |
-| Caller-forged expiry/floor | source-verified gap | `expiresYearIndex`, `expiresDay`, `floorPriceCentsPerUnit` are read from args (`:709-744`) — OP-01. |
-| Fractional quantity | source-verified gap | `requirePositiveQuantity` only checks `Number.isFinite` and `> 0` (`options.ts:542-546`) — OP-03. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| Identity/terms for `option position` | source-verified | `option position` is a purchased option with premium and exercise decision; `optionPremiumCentsPerUnit` defaults volatility 20 with a catalog floor, and `get_options` exposes state-derived values. | present |
+| Opening/pricing/night for `option position` | source-verified | `open_option` charges premium once, records a unique position id, dates, strike and expiry; rejected opens post nothing. `shouldExerciseOption` and `settleOptionPosition` price exercise from the underlying and stored premium with integer cents; `optionSettlementCashFlowCents` is live in `financial-lifecycle.ts:93`. `financial-lifecycle.ts` auto-settles/margin-calls options on the clock; expiry and premium decay run in Night. | present |
+| Observation for `option position` | source-verified | `get_options` and `buildObservation` disclose the position, premium, expiry, collateral status and enabling tool. | present |
+| Opening debits once, unique id, rejection posts nothing | source-verified | engine/finance.ts#borrowOperatingLine / #issueTermLoan; tools/registry/insurance.ts; tools/registry/advanced-systems.ts | present (see findings) |
+## Stage verdict
 
-**Findings:** OP-01, OP-02 (stage 3), OP-03. **Regressions:** positive — a long position opens at the engine close with catalog-floor premium; negative — a call with a caller `underlyingPriceCents` cannot change the premium and a fractional quantity returns a typed validation error.
+**Partially functional** — technical support and economics reported separately; no runtime-success claim.

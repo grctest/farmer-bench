@@ -1,9 +1,19 @@
 # Stage 1 — Tool exposure
 
-**Claim under test:** the observe tool is registered, routed by the dispatcher, and callable from a fixed-seed run.
+**Lens audit stage** of the cross-domain-alert-farmer operational loop. Verdict: PASS — observe tool exposed and callable..
 
-**Source-verified.** `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_observation`, line 301) → `src/farmbench/tools/registry.ts` line 80 / line 125 (`TOOL_REGISTRY`), with `availableToolsForState`/`providerVisibleTools` and `src/farmbench/runner/dispatcher.ts#invokeTool` as the routing layer (`lat.md/tools.md#Tool registry`, `#Dispatcher sessions`). `Observation.alerts` is declared at `src/farmbench/engine/observe.ts#Observation` line 2177.
+## What works
+- `get_observation` registered at `tools/registry/observe.ts#observeToolEntries` -> `tools/registry.ts#TOOL_REGISTRY`; `--seed 1` `get_observation` OK.
 
-**Runtime-probed.** Direct `buildObservation(state, {seed:'1'})` on the canonical opening returned 16 alerts across several domains (`machine:condition_service:*`, `nutrient:status:*`, `species:H-001:*`, `reserve:feed:*`, `farmplan:unfiled`). No dispatcher round was executed.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Verdict:** PASS (source-verified registration); dispatcher call NOT PROBED.
+## How to fix
+- No change required; preserve the current behavior.
+
+## Evidence
+- source-verified: `tools/registry/observe.ts#observeToolEntries` -> `tools/registry.ts#TOOL_REGISTRY`.
+- runtime-probed: `--seed 1` `get_observation` OK with an `alerts` slice.
+
+## Stage verdict
+PASS — observe tool exposed and callable.

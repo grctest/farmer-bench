@@ -1,41 +1,41 @@
-# Findings and fixes — contractor-only capacity-guard farmer
+# Findings and fixes — contractor-only capacity guard (re-audit)
 
-Severity: **Critical** = no usable alternate path; **High** = core economics/capacity/window correctness; **Medium** = material observability or evidence gap; **Low** = disclosure/hygiene. All fixes are prose proposals: no source, test, fixture, golden or `lat.md/` file was changed by this audit.
+Severity: **High** = usable alternate path or correct wire contract broken; **Medium** = economics/observability gap; **Low** = disclosure; **Design** = documented constraint. Fixes are prose proposals only; no source/test/config/`lat.md`/golden file was changed.
 
-## High
+## Open findings
 
-### CG-1 — Scheduler and `get_action_capacity` are blind to contractor slots
-`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` derives crew/machines/trucks only from payroll and the owned fleet; `schedulableCrewSlots`/`crewSlotsAfterReserves` have no contractor term. `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` (`:176`) therefore reports crew/machines/trucks but 0 contractor fields. **R:** seed-1 opening snapshot `crew:1, machines:10, trucks:1, schedulableCrew:1` while `get_contractor_market` advertised pools of 11–69 crew-days across 9 services. **Fix:** add an optional `contractorCapacity` block to `get_action_capacity` and `Observation`, sourced from `machinery.ts#contractorMarketView` and outstanding `contractor_booking` crew-days; keep `runScheduler` binding semantics and truck slots owned-fleet-only. Regression: assert the block changes after a booking at the same clock.
+### CG-3′ (High) — overlap guard returns an unregistered result code
+The new overlap rejection in `[[src/farmbench/tools/registry/machinery.ts#hire_contractor]]` (`:2273–2285`) emits `WINDOW_OVERLAP`, which is absent from `TOOL_RESULT_CODES`/`BOUNDARY_RESULT_CODES`/canonical sets. `[source-verified]` plus `[runtime-probed]` `isKnownToolCode('WINDOW_OVERLAP') === false`; `[[src/farmbench/runner/dispatcher.ts#invokeToolCore]]` (`:1460–1467`) rewrites unknown codes to `HARNESS_ERROR`.
+**Fix:** register `WINDOW_OVERLAP` in `tool-codes.ts` result-code union and set, then add a dispatcher regression asserting an overlapping booking returns `rejected`/`WINDOW_OVERLAP` (not `HARNESS_ERROR`).
 
-### CG-3 — Overlapping contractor windows are accepted and only the start week is charged
-`src/farmbench/tools/registry/machinery.ts#hire_contractor` validates `endDay` range (`:2224–2240`) but never compares it with existing `contractorSpec.endDay`; `#bookedCrewDaysForWeek` (`:500`) keys on `Math.floor((dueDay-1)/7)` only. **R:** `[8,15]` and `[10,17]` for field F-001 / `combine_harvest` both returned `OK`, storing two overlapping payable reservations. **Fix:** persist a `[startDay,endDay]` window on the booking item, reject overlap for the same field/service with `WINDOW_OVERLAP`, and spread charged crew-days across all covered weeks in `bookedCrewDaysForWeek` (integer-safe). Add a dispatcher regression for the overlapping pair.
+### CG-1 (High) — capacity tools are blind to contractor slots
+`[[src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState]]` (`:193–230`) and `[[src/farmbench/tools/registry/scheduler.ts#get_action_capacity]]` (`:177–250`) expose only owned crew/machines/trucks. `[source-verified]`
+**Fix:** add an optional `contractorCapacity` block sourced from `contractorMarketView` and outstanding booking crew-days; keep truck slots owned-fleet-only; assert the block changes after a booking at the same clock.
 
-### CG-4 — Two read tools disagree about the same week's rate/capacity
-`src/farmbench/tools/registry/markets.ts#get_contractor_rate` (`:253`) returns `contractorWeekQuote` ignoring `contractorContext` (agent bookings + standing), while `machinery.ts#contractorMarketView` (`:546`) uses `contractorAdjustedRemainingPct`. **R:** after the seed-1 bookings the market view's week-1 till rate rose 3,500→3,624¢ but `get_contractor_rate` still quotes the raw seeded quote for the requested week. **Fix:** have `get_contractor_rate` reuse `contractorMarketView(state, seed, 9)` (or call `contractorAdjustedRemainingPct` with the same `contractorContext`) and return both raw and adjusted quotes; add a parity test across the two tools for the same `(service,week)`.
+### CG-4 (Medium) — two quote tools disagree after bookings
+`[[src/farmbench/tools/registry/markets.ts#get_contractor_rate]]` (`:250–269`) returns raw `contractorWeekQuote`; `[[src/farmbench/tools/registry/machinery.ts#contractorMarketView]]` (`:553–560`) applies `contractorAdjustedRemainingPct`. `[source-verified]`
+**Fix:** have `get_contractor_rate` reuse `contractorMarketView(state, seed, 9)` and return raw + adjusted quotes; add a parity test for the same `(service, week)`.
 
-## Medium
+### CG-6 (Medium) — no contractor-only driver / viability band
+Reference artifact and `runScriptedFarmYear` publish only owned-machine years; `check-reference-year.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS` is a sign-consistency check, not a profitability gate. `[committed-artifact]`, `[source-verified]`
+**Fix:** add a deterministic `contractor_only_year` driver, publish a band, then add a profitability floor — without hand-editing the fixture.
 
-### CG-6 — No all-contractor driver or fixed-seed viability band
-`docs/reference/scripted-year-baseline.json` and `README.md` publish only machine-owning scripted results (seeds 1–3 all `profitable:false`); no contractor-only driver exists. **R:** `runScriptedFarmYear('1')` profit `−20,105,289¢`; no-op floor `−23,097,395¢`. **Fix:** add a deterministic `contractor_only_year` driver that books all work through `hire_contractor`/booking-id tools, publish a reference band, and only then add a profitability floor to `scripts/check-reference-year.ts`. Do not claim viability from the current artifact.
+### CG-7 / CG-5 (Low) — read views omit cause fields
+Cancellation result omits the forfeiture notice id; market/reputation views omit honoured/cancelled history. `[source-verified]`
+**Fix:** echo `NOTICE-CONTRACTOR-FORFEIT-*` id and score delta; add a bounded `contractorJobHistory` readout.
 
-### CG-7 — Cancellation disclosure lacks a reason field
-`cancel_contractor_booking` returns the penalty and standing effect but no `reason`/`noticeId`; `settleBookingForfeiture` does create `NOTICE-CONTRACTOR-FORFEIT-*`. **Fix:** echo the notice id and `contractorScore` delta in the tool data so an agent can connect the cash charge to the standing change.
+### CG-2 (Design) — plant/spray from a booking needs a multi-call chain
+`bookOnly` hire → `plant_field`/`spray_field`; no single-call job and no capacity hint for the chain. `[source-verified]`
+**Fix:** document the chain in `lat.md/scheduler.md` and surface it as an `enablingTool` hint.
 
-## Low
-
-### CG-5 — Reputation movement is not explained in the read view
-`hire_contractor` writes +2 on fulfilment and `settleBookingForfeiture` −3 on cancellation, but `get_reputation` and `get_contractor_market` expose only the score. **Fix:** add a bounded `contractorJobHistory` readout (honoured/cancelled counts) to the market view.
-
-## Stale claims from the earlier audit (verified fixed here)
-
-- Split cancellation constants (15% engine vs 25% tool): both are now 25% (`contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT`, `coop-system.ts#CONTRACTOR_BOOKING_CANCELLATION_PCT`); cancel charges exactly 25% once.
-- `nextAvailableWeek` pointing at a full week: `bookContractor` now uses `nextWeekWithCapacityFor` with the caller's context (`:400–414`).
-- `ENABLING_TOOL_REQUIRED` → `HARNESS_ERROR`: code is registered in `tool-codes.ts:288,701`.
-- "No public path writes contractor reputation": `hire_contractor` (`:2997`) and forfeiture (`:553`) both write it.
-- "Future bookings never become work orders": `settleDueContractorBookings` is wired at Night (`labor-system.ts:702`); `plant_field` consumes `contractorBookingId`.
-- `get_contractor_market` absent / market quotes only a week wide: tool exists at `machinery.ts:1970` with 9 weeks.
-- `get_contractor_rate` accepting caller prices: it now ignores caller prices; only the context discrepancy (CG-4) remains.
+## Now-fixed since the earlier pass (not re-reported as open)
+- Overlapping windows accepted / only start week charged — **fixed** by `machinery.ts:2255–2285` and multi-week `bookedCrewDaysForWeek` (`d65e9624`). `[source-verified]`
+- Split 15%/25% cancellation constants — **fixed** (both 0.25). `[source-verified]`
+- `nextAvailableWeek` pointing at a full week — **fixed** via `nextWeekWithCapacityFor`. `[source-verified]`
+- `ENABLING_TOOL_REQUIRED` unmapped → `HARNESS_ERROR` — **fixed** (registered). `[source-verified]`
+- No public reputation write / no Night booking settlement / booking id unconsumed — **fixed**. `[source-verified]`
+- `get_contractor_market` absent / quote horizon one week — **fixed** (9 weeks). `[source-verified]`
+- `get_contractor_rate` trusting caller prices — **fixed** (ignores them); only context parity (CG-4) remains. `[source-verified]`
 
 ## What held
-
-Seeded pool/quote curve and physical-capacity cap (`contractor-capacity.ts#bookContractor`), 25% idempotent cancellation, contractor standing writes, same-week capacity drawdown, enabling-tool refusals with registered codes, Night settlement of due bookings, truck-slot bounds, reference-hash reproduction on seeds 1/2, provider-free operation.
+Seeded pool/quote curve and capacity cap, 25% idempotent cancellation, contractor standing writes, same-week capacity drawdown, overlap rejection (modulo CG-3′), Night settlement, truck-slot bounds, provider-free operation.

@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — observable enforcement
 
-Does a fixed-seed 365-day year produce observable evidence that ranking rules are enforced?
+Audit lens: only rankable outcomes enter leaderboards and small samples cannot be published as strong results. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** Exclusion and small-sample state are observable in the artifacts: `LeaderboardEntrySchema` (`src/farmbench/runner/results.ts:326-351`) carries `smallSample` and `minimumRankedSamples`, and `validateLeaderboard:1101-1203` re-checks summary consistency, ordering and tie ranks. Runtime probes confirmed both annotations and the V10 evidence string. `writeLeaderboard:1240-1275` atomically writes the board after `assertPublicArtifactDisclosesNoSeed`, so a published board is a durable artifact.
+## What works
 
-**What is broken [S/R].** The evidence chain breaks at three points: (1) `collectSeasonEvidence` (`src/farmbench/season/reports.ts:268-289`) is called only by tests — no production caller writes its `SeasonValidityEvidence`; (2) `SeasonReport` (`reports.ts:48-63`) carries no validity-gate status, only leaderboards, costs and totals, so `writeSeasonReport:292-299` records no evidence that V1–V10 were evaluated; (3) automated gate paths omit V10 (stage 7). The nightly probe (`validity:gates --nightly --master-seed 1`, exit 0, 20,000 examples) exercises exploit/metamorphic invariants but says nothing about ranked sample size.
+The observable effects are: CLI leaderboard exit 2 + skipped write ([S]), `validity publish` `allowed:false` with `reason:'gates failed: V10'` when a small board is supplied ([S]), and a `smallSample` field on the board entry ([R]). These are real, decision-changing effects on two paths ([S]/[R]).
 
-**Fix.** Include a `validity` section in `SeasonReport` from `validityReleaseReport`, have `writeSeasonReport` refuse to write a report whose ranked board is small, and wire `collectSeasonEvidence` into the season CLI.
+## What is broken or missing for an AI agent
+
+The automated gate artifact (`--collect`, `--self-check`) carries no V10, and `dist/release.json` records only step exit codes, so the release artifact cannot prove the small-sample rule was evaluated ([R]/[A]). The season evidence collector `collectSeasonEvidence` (now default 4 dominance seeds) is still test/barrel-only with no production caller ([S]).
+
+## How to fix it
+
+Persist V10 result and ranked count into the collect/release artifacts; wire `collectSeasonEvidence` into `season/cli.ts` before `writeSeasonReport` and include its result in the report ([S]).
+
+## Evidence
+
+`collect.json` lacks `v10` ([R]); caller grep for `collectSeasonEvidence` shows only `public/ops-season.ts` and tests ([S]).
+
+## Design references
+
+- `lat.md/scoring.md#Rankability and validity gates` (43-49) — `isRankable`, `MIN_RANKED_ATTEMPTS=5`, conditional V10.
+- `lat.md/validity.md#Publication gates` (7-11) — V10 emitted only when ranking evidence supplied.
+- `lat.md/season-workflows.md#Reports` (41-47) — ranked board filters excluded attempts.
+- `lat.md/design-decisions.md#Evidence over claims` (55-57) — optional sections fail closed.
+- `README.md`.

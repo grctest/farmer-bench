@@ -1,29 +1,29 @@
-# Stage 6: Channel separation — The mixed flower + oilseed sunflower farmer (bunches and pounds)
+# Stage 6 — Channel separation — mixed flower + oilseed farmer
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
-
-**Stage verdict:** Partially functional.
-
-## Gate assessment
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
-| Reachable | Partial | catalog identity present but some persona prerequisite missing |
-| Executed | Pass (source) | handler mutation traced to persisted state |
-| Effective | Partial | generic path reaches state but persona-specific lever absent |
-| Observable/recoverable | Partial | generic observation only |
-| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
-| Repeatable/economical | Not verifiable | no runtime probe |
+Verdict: **Partially functional**. Evidence: **source-verified** / **committed-artifact**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard`, `standard` scenario, 365 days / 1460 ticks.
 
 ## Evidence matrix
 
-| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Channel separation | sell_direct vs sell_product/sell_spot/sign_specialty_contract | market-channels + markets + specialty entries | ornamental lot rejected in non-flower channel; oil_crush takes sunflower lb only; IP gates on specialty | Night settlement | directSales counter keyed channel:crop:unit | get_market_channels/get_market_standing | cash/receivable per channel | tools/registry/market-channels.ts:516-535; engine/direct-channels.ts:20-45; engine/specialty-contracts.ts | source-verified |
-| Florist direct sale | sell_direct(channel=florist_direct|flower_cull, crop, qty, lotId) | market-channels.ts:335 | unit/grade/capacity gates; settledLotPriceCents; sellSpotLot cash; ignored price/grade args | Night settlement reconciles receivables | inventory decremented once; directSales counter | get_market_standing; nextStanding; remainingCapacity | cash + crop_sales ledger; labour charged | tools/registry/market-channels.ts:335,463,540,697,700,933; engine/markets.ts:794-925 | source-verified |
-| Florist contract | sign_specialty_contract, file_specialty_document, settle_specialty_contract | specialtyMarketToolEntries registered | programme florist_recurring: bunch unit, grade/identity gates, shortfall pricing, caller args ignored | settleDueCollections / Night | signed contract with committedQuantity; settledLotIds | get_specialty_terms; delivery slot alerts | cash via postSpecialtySettlement | engine/specialty-contracts.ts:543,938-965; tools/registry/markets-specialty.ts:1151,1335 | source-verified |
+| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+|---|---|---|---|---|
+| Exposed | flower channel | `tools/registry/market-channels.ts#marketChannelsToolEntries`, `florist_direct` | crop scope `cut_flowers`/`sunflower_flowers`, `bunch` unit | committed-artifact |
+| Exposed | oilseed channels | `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`, `oil_crush`, `engine/specialty-contracts.ts#identityPreservedSettlementCents`, `#cleanoutComplete` | lb oilseed sale and IP gates | source-verified |
+| Reachable | standing gate | `market-channels.ts:359` `buyerStandingBlock`, `engine/buyer-standing.ts#buyerStandingBlock` | blacklisted buyer blocked — **now fixed (AUD-03)** | source-verified |
+| Effective | caller-price rejection | `engine/market-sale-paths.ts#settledLotPriceCents` | state-derived prices | source-verified |
+| Effective | cross-enterprise rejection | `engine/markets.ts#sellSpotLot`, `engine/direct-channels.ts#isCullChannel` | bushel-only paths reject bunches; oil_crush rejects non-`sunflower` | source-verified |
 
-## Complete trace
+## Trace
 
-Grading and cooling are live but generic-capital: `flower_grading` is a registered postharvest line that preserves the persisted florist grade, and `hold_flowers` stamps catalog-derived cold-chain state. There is no dedicated flower cooler asset and no flower-specific storage invariant. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.
+- **Exposed / reachable:** each channel enforces crop scope and unit; caller price ignored.
+- **Executed / effective:** a bunch cannot enter `oil_crush` by alias; a sunflower oilseed lot cannot enter `florist_direct`.
+- **Settled:** single cash post per outlet.
+- **Repeatable:** no runtime replay.
+
+## Gaps / now-fixed
+
+- **Now-fixed AUD-03:** standing block live in `sell_direct`.
+- MX-06 (High): no `flower_cull` outlet; cull bunches unsellable.
+
+## Verdict rationale
+
+Cross-enterprise channel gates are sound; the cull tail and unprobed runtime keep this partial.

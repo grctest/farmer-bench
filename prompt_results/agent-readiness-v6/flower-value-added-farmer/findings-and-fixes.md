@@ -1,55 +1,38 @@
 # Findings and fixes — The flower value-added farmer (bouquets, wreaths, dried stems)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Re-run against current source on 2026-11-28. Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`**; horizon **365 days / 1460 ticks**. No probe or live provider (no authorization) — runtime **not runtime-probed**. Labels: **source-verified**, **committed-artifact**, **historical**. Economics separate and **not verifiable**. No fix applied during this audit.
 
-Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
+## Resolved in current source (now-fixed / do not re-report) — source-verified
 
-## AUD-01 — High
+- **AUD-03 — FIXED.** `sell_direct` calls `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359-370`). Do not re-report.
+- Prompt premise (no flower enterprise / no flower value-added products) is false in current source — see AUD-01.
 
-Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
+## AUD-01 — High — stale premise, not a source defect
 
-**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+**source-verified.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `flower-contract.ts`, `markets.json` `florist_direct`, and value-added lines `bouquet`/`wreath`/`dried_flowers` (`engine/value-added-processing.ts:146-190`) confirm the enterprise; `CHANGELOG.md:7` records it (**committed-artifact**). Prior reports are **historical**.
 
-**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+**Fix (exact symbol):** regenerate the premise of `prompts/scenario-prompts/92-99-*.md` (out of scope here). **Positive:** source scan resolves every cited flower/VA symbol. **Negative:** pre-flower commit resolves none.
 
-**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+## AUD-02 — Medium — flowering heat rule has no flower branch
 
-## AUD-02 — Medium
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1338-1372`) and `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595`) have no flower branch/key, so raw-stem supply quality under heat is only generically modeled.
 
-`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and keys in `engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive:** hot bloom lowers raw-stem grade. **Negative:** unchanged.
 
-**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+## VA-04 — Medium — no packaging state or action
 
-**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+**source-verified.** Finished goods are minted as `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` kg lots (`value-added-processing.ts:141-190,750-785`). There is no packaging state field, action or NAV bucket. Shelf life is carried only by `advanceProcessingNight` (`:818`) and `SHELF_LIFE_SPOILAGE_SHARE` (`:283`). The persona's packaging step has no live state effect.
 
-**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+**Fix (exact symbol):** add a `packagingState` field and a grade-preserving packaging cost in `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`, exposed through `tools/registry/value-added-processing.ts#valueAddedToolEntries`. **Positive:** a packaged bouquet retains grade longer and posts a packaging charge. **Negative:** packaged and unpackaged batches have identical shelf life/cash.
 
-## AUD-03 — Medium
+## VA-05 — Medium — no flower finished-good lineage view
 
-`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+**source-verified.** `get_lot_provenance` (`tools/registry/quotes.ts:557-590`) is generic: it returns `traceabilityLotId(lot)` and `sourceLotId: lot.seedLotId ?? null`. Finished lots carry `processedFromLotId` (`value-added-processing.ts:765`), which this readout does not resolve into a raw `bunch` lot or vase-life snapshot.
 
-**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+**Fix (exact symbol):** add a flower finished-good lineage branch in `src/farmbench/tools/registry/quotes.ts#getLotProvenance` resolving `processed_*` → raw `bunch` via `processedFromLotId`. **Positive:** a spoiled bouquet traces to its raw bunch lot in one read. **Negative:** no raw-stem lineage reported.
 
-**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+## VA-06 — Medium — finished-good prices are provisional in-code, not catalog rows
 
-**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+**source-verified / committed-artifact.** `PROCESSING_LINES.salePriceCentsPerKg` is an in-code provisional register; the module comment (`value-added-processing.ts:37-41`) states the product catalog has no `processed_*` rows, and a catalog scan confirms none. Flower finished-good prices are therefore not a catalog-backed authority, so catalog edits cannot reprice bouquets/wreaths/dried stems.
 
-## VA-04 — Medium
-
-Finished flower goods are minted as `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` lots in `kg` (`engine/value-added-processing.ts:141-190,750-785`). There is no packaging state field, packaging action, or packaging NAV bucket; shelf life is carried by `advanceProcessingNight` (`value-added-processing.ts:824-878`) and `SHELF_LIFE_SPOILAGE_SHARE` (`:283`). The persona’s packaging step has no live state effect; only line capital, labour, energy and shelf-life haircuts are posted.
-
-**Fix (exact symbol):** Add a `packagingState` field and a packaging cost/grade-preserving action in `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` and expose it through `tools/registry/value-added-processing.ts#valueAddedToolEntries`.
-
-**Positive regression:** A packaged bouquet batch retains grade for longer and posts a packaging charge.
-
-**Negative regression:** A packaged and unpackaged bouquet batch have identical shelf life and cash.
-
-## VA-05 — Medium
-
-Flower finished goods are kg-denominated `processed_*` lots (`engine/value-added-processing.ts:750-785`) while raw bunches are count-denominated; the conversion uses `flowerBunchesToPounds` and catalog net weight. Lineage is persisted as `processedFromLotId`, but `get_lot_provenance` (`tools/registry/quotes.ts:557`) is generic and has no flower-specific finished-good view.
-
-**Fix (exact symbol):** Add a flower finished-good lineage view in `src/farmbench/tools/registry/quotes.ts#get_lot_provenance` that resolves `processed_*` → raw `bunch` lot and vase-life snapshot.
-
-**Positive regression:** A spoiled bouquet lot traces back to its raw flower bunch lot in one read.
-
-**Negative regression:** A bouquet lot reports no raw stem lineage.
+**Fix (exact symbol):** add `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` rows to `src/farmbench/catalog/data/products/` and resolve `finishedGoodPriceCentsPerKg` (`engine/value-added-processing.ts:195`) from the catalog. **Positive:** a catalog price edit changes realized finished-good cash. **Negative:** price is unchanged, proving the in-code register is authoritative.

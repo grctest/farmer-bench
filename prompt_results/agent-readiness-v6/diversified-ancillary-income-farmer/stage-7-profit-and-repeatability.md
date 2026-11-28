@@ -1,48 +1,47 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Not verifiable**.
+Stage verdict: **Not verifiable**. Evidence: **source-verified** (no runtime probe).
 
 ## Scope
 
-Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability.
+Run two offering/settlement cycles or an equivalent second season path through day 365; test denied coverage, exhausted caps, duplicate annual settlement, retirement and invariant durability.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | Trace recorded in the cited source symbols listed below; no separate additional evidence. | source-verified |
-| Reachable | Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability. | source-verified |
-| Executed | Reads: `scoreFarmRun`, `environmentalQualityBreakdown`, `landEnterpriseNavBucket`, `assertStateInvariants`. | source-verified |
-| Effective | No dedicated profit tool; scoring and invariants are engine-side. | source-verified |
-| Observable/recoverable | NAV and obligations are observable. | source-verified |
-| Settled/durable | Cash/inventory post once per event (source-verified); no fixed-seed diversified persona margin was measured. | source-verified |
-| Repeatable/economical | Run two offering/settlement cycles; assert caps, idempotency and liabilities reconcile. / Repeat an annual settlement after retirement; assert `NOT_FOUND`/`ALREADY_SETTLED` with no duplicate cash. | source-verified |
+| Exposed | source supports all diversified revenue/settlement tools. | source-verified |
+| Reachable | Tools gated on real enterprise/cap state. | source-verified |
+| Executed | Handlers and settlement tools run. | source-verified |
+| Effective | State-derived economics; two accounting gaps remain (F18-01, F18-02). | source-verified |
+| Observable/recoverable | Readouts and result codes disclose outcomes. | source-verified |
+| Settled/durable | `assertDiversifiedState`/`assertStateInvariants` at commit/tick. | source-verified |
+| Repeatable/economical | Second cycle proposed but not re-probed; no persona margin measured. | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** Trace recorded in the cited source symbols listed below; no separate additional evidence.
-- **Registration and availability predicate:** Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability.
-- **Handler:** Reads: `scoreFarmRun`, `environmentalQualityBreakdown`, `landEnterpriseNavBucket`, `assertStateInvariants`.
-- **Engine mutation:** No dedicated profit tool; scoring and invariants are engine-side.
-- **Scheduler / Night caller:** Night systems run in fixed order; manual annual tools have idempotency stamps.
-- **Persisted state and invariants:** Invariants survive ticks and the year boundary; proxy lanes are advisory and labeled.
-- **Observation / alert:** NAV and obligations are observable.
-- **Ledger / NAV / settlement:** Cash/inventory post once per event (source-verified); no fixed-seed diversified persona margin was measured.
+- **Public tool / action and schema:** offering/settlement/retirement tools.
+- **Registration and availability predicate:** Enterprise/cap prerequisites.
+- **Handler:** Diversified handlers mutate state and post ledger entries.
+- **Scheduler / Night caller:** Finance Night sweeps; annual settlement tools.
+- **Persisted state and invariants:** `assertDiversifiedState`, `assertStateInvariants`.
+- **Observation / alert:** `buildObservation` discloses diversified state.
+- **Ledger / NAV / settlement:** Structures, liabilities and receivables in NAV; accounting gaps at F18-01/F18-02.
 
-Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/scoring.ts#environmentalQualityBreakdown; src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
+Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
 
 ## Positive path
 
-Run two offering/settlement cycles; assert caps, idempotency and liabilities reconcile.
+Run two offering/settlement cycles; assert durable invariants, single postings and correct NAV.
 
 ## Negative / guard path
 
-Repeat an annual settlement after retirement; assert `NOT_FOUND`/`ALREADY_SETTLED` with no duplicate cash.
+Test denied coverage and exhausted caps; assert specific rejection with unchanged cash.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None; economic viability not verifiable from source alone. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no persona margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

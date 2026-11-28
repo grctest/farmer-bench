@@ -1,28 +1,29 @@
-# Stage 10 — Harvest, sell, cull and price by grade
+# Stage 10 — When to harvest, sell and cull, price by grade
 
-**Verdict: Mostly functional.** Grade/multiplier truth is persisted; withdrawal and bloom-spray gates apply. Runtime not re-probed.
+**Verdict: Mostly functional.** Source-verified; runtime not re-probed. Findings HB-01, HB-03, HB-05.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Harvest charges labour and writes a graded lot | `tools/livestock/registry-apiary-harvest.ts:193-329` | source-verified |
-| Withdrawal blocks honey sale | `registry-apiary-harvest.ts:56`; `bees.ts:194` (`honeyWithdrawalUntilTick`) | source-verified |
-| Grade/multiplier not caller-controlled at sale | `registry-livestock-sales.ts:511`, `:1284-1287` | source-verified |
-| Pollination fee 5000 catalog / 6500–9000 calibrated / 7750 baseline | `apiary.json:9`; `calibrated-livestock.ts:306`, `:341-347` | source-verified |
+| Sell honey at earned grade/multiplier; fulfil contracts at calibrated fee | `apiary-quality.ts:123/:650`, `bees.ts:1559-1562` | source-verified |
+| Too-early harvest above moisture limit downgraded | `apiary-quality.ts:123` | source-verified |
+| Queenless/mite-ridden/starved colony culled/requeened, not effective hive | `bees.ts:263/:667` | source-verified |
+| Caller cannot override grade/fee; 25000 hive value is asset at acquisition | `markets.ts:1284-1287`, `registry-livestock-bees.ts:176-215` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `manage_bees action=harvest`, `sell_livestock_product product=honey_extracted`; seller grade/price args ignored.
-- **Handler / engine mutation.** Harvest checks withdrawal, computes grade from hive state, charges labour, creates lot; sale applies honey grade multiplier from the lot.
-- **Night caller.** Apiary night tick.
-- **State + invariants.** Lot grade/quantity and colony value persist; `assertApiaryContracts` validates.
-- **Observation / alert.** Withdrawal/harvest-readiness alerts with enabling tools.
-- **Ledger / NAV.** Graded honey cash and contract fees posted; 25000¢ hive value is acquisition-only.
-- **Exact source symbols.** `harvestApiaryHoney` `registry-apiary-harvest.ts`; `honeyQualityMultiplier` `registry-livestock-sales.ts:511`; `calibratedPollinationFeeCentsPerHive` `calibrated-livestock.ts:341`.
-- **Evidence class.** source-verified; no runtime probe.
+- **Public tool/schema:** `manage_bees action=harvest/grade`; contract accept/fulfil; `sell_product`.
+- **Registration/availability:** harvest requires grade gate; sale requires withdrawal clear.
+- **Handler:** `honeyGradeFromHiveState` (`:650`) derives grade; calibrated fee at settlement (HB-05); caller grade ignored.
+- **Engine mutation:** honey lot, cash/receivable, colony cull/requeen.
+- **Scheduler/Night:** settlement at Night (`ledger.ts`, `tick.ts:80`).
+- **Persisted state/invariants:** lot/contract state; `assertApiaryContracts`.
+- **Observation/alert:** grade/withdrawal/contract deadlines in `buildObservation`.
+- **Ledger/NAV:** multiplier × price, fee at calibrated band; hive value once.
+- **Exact symbols:** `honeyGradeFromHiveState` `apiary-quality.ts:650`; `effectiveHives` `bees.ts:667`; `buy_livestock` bee rejection `registry-livestock-sales.ts:1419` (HB-03).
+- **Evidence class:** source-verified; no runtime probe.
 
-## §3 specific checks
+## §3 checks
 
-- Too-early harvest (high moisture) grades lower; too-late smoke/taint or residues downgrade. Pass.
-- **HB-05 (Medium):** two fee authorities exist (catalog 5000 offer vs calibrated 7750 baseline / 6500–9000 band); settlement cites the calibrated band (`bees.ts:1560`). Both are intentional per source comments, but the brief should name which is authoritative at which stage.
+Same grade/multiplier truth across outlets (pass). Breach penalty real (pass). No caller override (pass). Harvest labour unbinding (HB-01) and rejection code drift (HB-03) remain.

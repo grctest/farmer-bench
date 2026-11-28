@@ -1,27 +1,26 @@
 # Stage 5 — Reputation consequences
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Fully functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `recordCommunityReputation` writes `neighbour:<id>` | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
-| `mirrorNeighbourStanding` dual write | `src/farmbench/tools/registry/community.ts:102-114` | source-verified |
-| `neighbourReputationKey` | `src/farmbench/engine/community.ts:630-633` | source-verified |
-| `reputationReport` sorted keys | `src/farmbench/engine/reputation.ts:350-380` | source-verified |
+| `recordCommunityReputation` key form | `src/farmbench/engine/reputation.ts:341-348` | source-verified |
+| `landlordReputationKey` for lease → landlordId | `src/farmbench/engine/reputation.ts:167-180` | source-verified |
+| Lease conduct moves named standing | `src/farmbench/engine/lease-shared.ts:21-32`; `lease-engine.ts:1189+` | source-verified |
+| Later lease/NAV reads use update | `community.ts:1468`; `scoring.ts:426` | source-verified |
 
 ## Complete trace
 
-- Writers resolve the key through the helper, not a caller string.
-- Later `get_reputation`/`get_community` reads the updated standing from state.
-- The reputation graph is sorted, bounded and persisted with the state snapshot.
+- Renewal and renegotiation write named-lessor standing; NAV reads it; later lease decisions use it.
+- Negotiation does not (LH-01), but the reputation consequence path itself is correct.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- The correct `neighbour:<id>` key is recorded and read back.
-- No caller-forged key path found in live neighbour tools.
+- Right key recorded — yes. Later interaction reads update — yes in lease/NAV.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- LH-01 (High) (partial read path).

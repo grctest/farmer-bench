@@ -1,11 +1,13 @@
-# Stage 7 — Profit (winter-colony-survival)
+# Stage 7 — Profit (winter colony survival)
 
-**Intent.** A fixed-seed year should reward overwintering strong colonies and punish neglect.
+**Intent.** A fixed-seed 365-day year should reward overwintering strong colonies and punish neglect.
 
-**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20`: seeds 1–3 `profitCents` −20,105,289 / −26,548,381 / −13,077,812, all `profitable:false`; `mechanicScenarios:47+` has no apiary/winter scenario. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` has no winter-colony lens. No careful/control season (feed+treated+requeened vs neglected) is published.
+**Source-verified [S].** Profit flows from survivors' honey and pollination settlement (`bees.ts:1413-1417`, `:1455-1570`). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:13-19`) has no winter-survival lens.
 
-**Runtime probe.** Only pure functions (survivors, winter-loss curve, varroa season). No 365-day season was executed: Bun runtime unavailable in this shell; no provider invoked.
+**Committed artifact [C].** `docs/reference/scripted-year-baseline.json` seeds 1–3 all `profitable:false`.
 
-**Finding (High).** No fixed-seed evidence that overwintering management pays at NAV/profit level. **Fix:** add a `winter_survival` careful/control driver (feed, treat before day 365, requeen) and publish terminal NAV, survivor counts, honey revenue and profit deltas.
+**Findings.**
+- **High (F37-01) [S]/[C]** — no published fixed-seed proof that overwintering well beats neglect; no winter lens. **Fix:** add a `winter_survival` careful/control driver with NAV/profit and survivor deltas.
+- **Medium (F37-02)/(F37-03) [S]** — advisory survivor curve and day-1 queen checkpoint weaken the deterministic profit signal. **Fix:** see F37-02/F37-03.
 
-**Verdict:** per-colony effects are live and consequential; season-level profitability unproven.
+**Resolved:** winter mechanics are live and consequential — gap is proof-of-profit and signal fidelity, not dead code.

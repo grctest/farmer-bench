@@ -1,43 +1,41 @@
-# Stage 5: Standstill and sale gates
+# Stage 5 — Standstill and sale gates
 
-## Verdict
+**Stage verdict:** Fully functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Most livestock sale handlers call a gate, but different outlets call different authorities and some product processing paths gate inventory rather than the live herd, so parity is not proven.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Fully functional | tools/registry/markets.ts, tools/registry/animal-care.ts, tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-depth.ts; schema: gate returns code/reason/enablingTool/daysRemaining before mutation | source-verified |
+| Reachable | Fully functional | livestock domain; every checked outlet calls the gate | source-verified |
+| Executed | Fully functional | livestockSaleGate (engine/livestock-sale-gate.ts), saleGateForHerd (livestock-cohorts.ts); Night caller: None (synchronous handler gate) | source-verified |
+| Effective | Fully functional | Rejects before inventory/head/cash mutation; state returned on rejection | source-verified |
+| Observable and recoverable | Fully functional | Specific code on rejection; source symbols: tools/registry/markets.ts, tools/registry/animal-care.ts, tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-depth.ts | source-verified |
+| Settled and durable | Fully functional | Gate precedes ledger booking; state/invariants: Gate consumes persisted standstill/quarantine/withdrawal/certificate state | source-verified |
+| Repeatable and economical | Fully functional | livestockSaleGate is called at markets.ts:1118 (send_to_processing), registry-livestock-sales.ts:319 (product), animal-care.ts:1110 (cull), registry-livestock.ts:2090 and registry-livestock-depth.ts:259/468. Arrival standstill, quarantine, withdrawal, deadstock and cohort scope are enforced; stale BF-01 bypass is resolved. source-verified. | source-verified |
 
-- **Public tool / action:** manage_livestock sell; cull_livestock; process_livestock; send_to_processing; sell_product; auction/processor delivery
-- **Exact schema / aliases:** herdId, headCount/head, animalIds/cohort scope; certificate prerequisite on movement paths.
-- **Registration & availability predicate:** Multiple registries: tools/livestock/registry-livestock.ts, registry-livestock-sales.ts, registry/animal-care.ts, registry/markets.ts.
-- **Handler:** livestockSaleGate (livestock-sale-gate.ts:274), saleGateForHerd (livestock-cohorts.ts:1493), checkLivestockSaleAllowed (livestock-health.ts:92).
-- **Engine mutation:** Rejection returns before head/inventory/cash mutation; removal via removeHead.
-- **Scheduler / Night caller:** Withdrawal ticks advance in livestock ticks.
-- **Persisted state & invariants:** herd.treatments, disease, movements, evasion-fine markers.
-- **Observation / alert:** Gate rejection codes name enabling tool and reason.
-- **Ledger / NAV settlement:** Cash only on allowed sales.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Many entries, some duplicative sale verbs (source-verified). |
-| Reachable | Gate prerequisites enforced handler-by-handler (source-verified). |
-| Executed | Rejection before mutation in gated handlers (source-verified). |
-| Effective | Withdrawal/standstill block sale (source-verified). |
-| Observable | Specific codes (source-verified). |
-| Settled | Cash posted only on allowed paths (source-verified). |
-| Repeatable | No outlet-parity probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| cull_livestock uses liveHeadSaleGateBlock | source-verified | tools/registry/animal-care.ts:899-901 |
-| process_livestock uses livestockSaleGate with animal scope | source-verified | animal-care.ts:1110-1119 |
-| send_to_processing body has no herd gate at entry | source-verified | tools/registry/markets.ts:1057-1075 |
-| sell_product settles catalog inventory lots, not live herd head | source-verified | markets.ts:654-672 |
-| Gate combines arrival standstill, withdrawal and quarantine | source-verified | livestock-sale-gate.ts:304, :360 |
+| Public tool / action | manage_livestock sell, cull_livestock, process_livestock, send_to_processing, sell_product, auction/processor delivery | source-verified |
+| Exact schema (aliases / required / alternatives) | gate returns code/reason/enablingTool/daysRemaining before mutation | source-verified |
+| Registration entry (exactly one) | tools/registry/markets.ts, tools/registry/animal-care.ts, tools/livestock/registry-livestock-sales.ts, tools/livestock/registry-livestock-depth.ts | source-verified |
+| Availability predicate | livestock domain; every checked outlet calls the gate | source-verified |
+| Handler | livestockSaleGate (engine/livestock-sale-gate.ts), saleGateForHerd (livestock-cohorts.ts) | source-verified |
+| Engine mutation | Rejects before inventory/head/cash mutation; state returned on rejection | source-verified |
+| Scheduler / Night caller | None (synchronous handler gate) | source-verified |
+| Persisted state and invariants | Gate consumes persisted standstill/quarantine/withdrawal/certificate state | source-verified |
+| Observation / alert | Specific code on rejection | source-verified |
+| Ledger / NAV settlement | Gate precedes ledger booking | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-Alert: send_to_processing and sell_product do not visibly call livestockSaleGate at handler entry; they operate on inventory/receivables. Whether a quarantined herd can reach them via process_livestock first is a source-derived gap to probe.
+livestockSaleGate is called at markets.ts:1118 (send_to_processing), registry-livestock-sales.ts:319 (product), animal-care.ts:1110 (cull), registry-livestock.ts:2090 and registry-livestock-depth.ts:259/468. Arrival standstill, quarantine, withdrawal, deadstock and cohort scope are enforced; stale BF-01 bypass is resolved. source-verified.
+
+## Now-fixed items recorded here
+
+- **BF-01 [RESOLVED]** — Outlets processing inventory rather than live herd no longer bypass the standstill gate
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

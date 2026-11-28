@@ -1,15 +1,11 @@
 # Stage 5 — Outcome
 
-Intent: a fixed-seed year must show real cash and NAV with no double-pay and forged per-acre rates ignored (`lat.md/validity-evidence#Baselines`, `lat.md/validity#Exploits, metamorphic, and counterfactual`).
+**Stage verdict: evidence gap.** **Evidence: committed-artifact / runtime-probed (blocked).**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1` and `... --driver scripted_farm_year --seed 1`, five attempts each. **Fixed seed:** 1. **Observed ledger delta:** none observable — every attempt aborted before dispatch with injected `EIO` on a CLI command module. No cash/NAV figure is claimed.
+Intent: `lat.md/validity.md#Validity#Exploits, metamorphic, and counterfactual`.
 
-**Source symbols inspected:** enrollment ledger (`engine/land-enterprises.ts:189-205,225-228`), `enroll_land_enterprise` tool (`tools/registry/land-enterprises.ts:44`), registered lens (`runner/lifecycle-drivers-environmental.ts:1609-1626`), `COUNTERFACTUAL_LENSES` (`:1524-1535`).
+- Probe command: `bun src/farmbench/cli.ts run --seed 1`; fixed seed 1.
+- Observed ledger delta: none obtained (Bun unavailable; Node aborts on `bun:` imports). A non-proxy lens is registered (`runner/lifecycle-drivers-environmental.ts:1609-1626`, metric `nav`) but is absent from `docs/reference/scripted-year-baseline.json`'s 120 committed lens entries.
+- Source symbols inspected: `engine/land-enterprises.ts:189-205,289-354,422-545`; `runner/lifecycle-drivers-environmental.ts:1609-1626`.
 
-- Code: rate comes only from `LAND_ENTERPRISES[kind].annualPaymentCentsPerAcre` (`:139,168`); the tool accepts `fieldId`, `kind`, `acres` (`tools/registry/land-enterprises.ts:44`) and has no per-acre rate argument, so a forged rate cannot enter. Duplicate enrollment on the same field is refused (`:151-158`) — no double-pay.
-- Evidence is stronger than the flower lens: a **non-proxy** lens is registered for `v6-land-enterprise-enrollment-farmer` with `tool: 'enroll_land_enterprise'`, `kind: 'hunting_lease'`, arms `enrolled` vs `unenrolled` and metric `nav` (`lifecycle-drivers-environmental.ts:1609-1626`). It is not wrapped in `proxyLens`.
-- However no CLI/dispatcher ledger delta was observed in this audit, so the cash/NAV claim is source-verified plus lens-registration-verified, not runtime-probed.
-
-**Verdict:** `works` in code with a registered real counterfactual; runtime probe blocked (F-04, Medium).
-
-**Findings:** F-02, F-04.
+Real cash and NAV mutations are source-verified with a no-double-pay guard, but neither runtime-probed nor committed here (F-04); forged per-acre rates are ignored because payment derives from published bands.

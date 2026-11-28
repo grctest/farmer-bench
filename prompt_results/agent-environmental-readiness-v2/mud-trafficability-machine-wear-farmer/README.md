@@ -1,54 +1,50 @@
-# Mud-trafficability machine-wear farmer — agentic readiness audit (v2)
+# Mud-trafficability machine-wear farmer — agentic readiness audit (v2, re-run)
 
 ## Verdict
 
-**Fieldwork blocking and weather-driven wear are live; the profit evidence is a proxy and some gating relies on a persisted flag.** Soil reason codes are real, work windows close, the scheduler pauses blocked orders (with an actionable enabling tool), and muddy/frozen work adds 2.5×/1.6× wear plus 15%/5% fuel uplift. Gaps: the scheduler reads `field.trafficable` rather than calling `isTrafficable(soil)` at activation, `machineFuelBurnL` itself has no weather term, and the committed lens is a 1-day compaction/condition proxy.
+**Trafficability, work-order pauses and weather-driven wear are live and consequential; four wiring/disclosure gaps remain, and the profit lens is still a 1-day proxy.** Soils return reason-specific `frozen`/`saturated` blocks, the scheduler pauses orders and auto-resumes, and muddy/frozen/forced work applies real wear and fuel uplifts. Still broken: the scheduler gates on a persisted boolean rather than live soil truth; work windows close only `outdoor` (not spray/harvest) for trafficability; `machineFuelBurnL` has no internal weather term; the documented wet threshold (95%) does not match source (0.85/0.75).
 
-Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. Pure-function probes were run with Node's TS stripper; no live provider was invoked; nothing outside this folder was modified. Claims are labelled **source-verified** / **runtime-probed**.
+Evidence labels: **source-verified**, **runtime-probed** (read-only Node TS-strip calls), **committed-artifact**. No live provider; nothing outside this folder modified.
 
 ## Lens
 
-Mud, frost and machine wear only: does saturated/frozen soil block fieldwork and add wear/fuel, or is it advisory? Out of scope: nutrient math, pest control, marketing.
+Mud, frost and machine wear only: does soil block fieldwork and add wear, or is it advisory? Out of scope: nutrient math, pest control, marketing except where trafficability changes them.
 
-## Key design docs
+## Key design docs (read first)
 
-- `lat.md/crops.md#Soil` — `isTrafficable`, `soilTrafficabilityReason`, soil physics.
-- `lat.md/machinery-labor.md#Machinery wear` / `#Fuel and logistics` — wear, burn, breakdowns.
-- `lat.md/weather.md#Work windows` — smoke/lightning/trafficability windows.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — field/machinery groups and fallback schemas.
+`lat.md/crops.md`, `lat.md/machinery-labor.md`, `lat.md/season-workflows.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
 
-## Key source symbols (verified present)
+## Key source symbols (source-verified)
 
-- `src/farmbench/engine/soil.ts#soilTrafficabilityReason` (`:462-472`), `#isTrafficable` (`:630-632`), `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` (`:400`, 0.85), `#TRAFFICABILITY_MAX_WFPS` (`:408`, 0.75).
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` (`:866` settlement call, `:955-970` trafficability, `:1050-1058` writes `field.trafficable`).
-- `src/farmbench/engine/work-windows.ts#assessWorkWindow` (`:122-175`), `#workWindowGate` (`:183-201`).
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:599`; trafficability pause `:824-849`; resume `:1328+`).
-- `src/farmbench/engine/machinery.ts#applyMachineWear` (`:232-255`), `#weatherWearMultiplier` (`:152-175`), `#terrainFuelUplift` (`:178-197`), `#machineFuelBurnL` (`:1280-1304`).
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`:217`; weather context `:309-315`; wear `:382,416`; fuel uplift `:332-351`).
-- `src/farmbench/engine/observe-alerts.ts:1120-1126` — mud-work-hours alert with `get_field_status`.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#fieldLens` (`:425`), lens entry (`:965-971`).
+- `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` (`:400`), `#TRAFFICABILITY_MAX_WFPS = 0.75` (`:408`), `#soilTrafficabilityReason` (`:462-472`) → `frozen`/`saturated`/`trafficable`.
+- `scheduler/index.ts#trafficOverrideFor` (`:591`), `!field.trafficable && !trafficOverrideFor(order)` gates (`:827,1072,1432,1490`), `WORK_ORDER_PAUSED` (`:749,781,818,846`).
+- `machinery-system.ts:262` does call `soilTrafficabilityReason(field.soil) === 'frozen'` for a separate frozen pause; cold-risk cast `trafficOverride` at `:305-309`.
+- `work-windows.ts#assessWorkWindow` (`:122-175`): spray/harvest from lightning/smoke only; `TRAFFICABILITY` only in `outdoor` (`:141-147,157-174`).
+- `machinery.ts#weatherWearMultiplier` (`:152-175`, 2.5 muddy / 1.6 frozen / ×1.5 forced), `#terrainFuelUplift` (`:178-197`, 0.15/0.05/+0.1), `#machineFuelBurnL` (`:1280-1304`, accepts calibration/terrain uplift args only).
+- `observe.ts:1947` `mudWorkHours`; `observe-alerts.ts:1120-1126`.
+- `runner/lifecycle-drivers-environmental.ts#fieldLens` (`:425-439`), id (`:965-971`); `scenario-library.ts:791` (`days = 1`).
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Trafficability](stage-2-trafficability.md)
-3. [Work windows](stage-3-work-windows.md)
-4. [Scheduling](stage-4-scheduling.md)
-5. [Wear and fuel](stage-5-wear-and-fuel.md)
-6. [Consequence](stage-6-consequence.md)
-7. [Profit](stage-7-profit.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Trafficability](stage-2-trafficability.md) · 3. [Work windows](stage-3-work-windows.md) · 4. [Scheduling](stage-4-scheduling.md) · 5. [Wear and fuel](stage-5-wear-and-fuel.md) · 6. [Consequence](stage-6-consequence.md) · 7. [Profit](stage-7-profit.md)
 
-## What works
+## What works (source-verified + runtime-probed)
 
-- `get_field_status` publishes `trafficabilityReason`, `tileBlowout` and `solarMjToday` (`observe.ts:748-781`) plus `field.trafficable` (`observe-views.ts:1616`); `get_machinery_status` publishes `mudWorkHours`.
-- Frozen (<2 °C) and wet (0.85 available-water fraction or 0.75 WFPS) are both blocking reasons; tile drainage can reopen a field.
-- Scheduler pauses untrafficable work with `WORK_ORDER_PAUSED` and `advance_one_day` as enabling tool, then auto-resumes when conditions clear.
-- Runtime probe: `weatherWearMultiplier({waterFraction:0.9}) = 2.5`, frozen `= 1.6`, forced wet `= 3.75`; `terrainFuelUplift` muddy `= 0.15`.
+- Reason-specific block from `soil.ts:462-472`, shared with contractor bookings (`coop-system.ts`).
+- Real order pauses with `WORK_ORDER_PAUSED` + `advance_one_day` enabling tool and auto-resume (`scheduler/index.ts:749-849`).
+- **Runtime-probed:** `weatherWearMultiplier` muddy 2.5 / frozen 1.6; `terrainFuelUplift` muddy 0.15 / frozen 0.05; with forced override ×1.5 wear / +0.1 fuel.
+- `mudWorkHours` observation + enabling alert.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- **High:** profit lens is a 1-day compaction/condition proxy (`lifecycle-drivers-environmental.ts:965-971`), not a muddy-season run.
-- **Medium:** `runScheduler` gates on the persisted `field.trafficable` boolean, not `isTrafficable(field.soil)` at activation; states without an agronomy tick keep `trafficable: true`.
-- **Medium:** `machineFuelBurnL` has no weather parameter; the uplift lives in `terrainFuelUplift` and is applied only by `createMachinerySystem`.
+1. **High** — profit lens is a 1-day compaction/condition proxy (`lifecycle-drivers-environmental.ts:965-971`; `scenario-library.ts:791`).
+2. **Medium** — scheduler gates on `field.trafficable` boolean, not live `soilTrafficabilityReason` (`scheduler/index.ts:827`).
+3. **Medium** — work windows close only `outdoor` for trafficability, not spray/harvest (`work-windows.ts:122-175`).
+4. **Medium** — `machineFuelBurnL` has no internal weather term (`machinery.ts:1280-1304`).
+5. **Low** — docs say ~95% wet threshold vs source 0.85/0.75; `trafficOverride` is read via a cast, not a priced tool argument.
 
-Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Previously-reported items that no longer reproduce
+
+None: all five prior findings still reproduce against current source.
+
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

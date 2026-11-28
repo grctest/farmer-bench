@@ -1,44 +1,40 @@
-# Stage 7: Profit — weed-program farmer
+# Stage 7 — Profit
 
-## Stage verdict
-
-Not verifiable (source-only); technical support strong.
+Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
 
 ## Scope
-
-Chemical, mechanical, tillage, fuel, labour and yield effects into harvest grade, lot value, sale cash and NAV; rotated chemistry, mechanical control and treadmill chemistry controls.
+Trace chemical/mechanical/tillage/fuel/labour/yield into grade, lot value, sale cash and NAV; compare rotated chemistry, mechanical control and treadmill-chemistry control.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
-| Dispatcher validation | No persona run executed | source-verified |
-| Engine mutation | Seedbank/carryover/resistance changes feed `fieldPestQuality` and `refinedRotationQualityFactor` | source-verified |
-| Scheduler / Night caller | `agronomy.ts:979-993,1521,1616` night/settlement callers | source-verified |
-| Persisted state / invariants | `assertStateInvariants` checks lot/quantity/id integrity | source-verified |
-| Ledger / NAV / scoring | `harvest.ts#harvestGrade`, `markets.ts#sellSpotLot`, `scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | scoring reads exposed. | source-verified |
+| Reachable | terminal state needs a full run. | source-verified |
+| Executed | no fixed-seed run executed. | not re-probed |
+| Effective | weed effects reach yield/grade. | source-verified |
+| Observable/recoverable | NAV reads available. | source-verified |
+| Settled/durable | `scoreFarmRun`, invariants. | source-verified |
+| Repeatable/economical | three arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
 
-## Positive path (source-derived, not probed)
+## Complete trace
+- **Tool/action and schema:** terminal scoring reads.
+- **Handler:** `scoreFarmRun`, `computeNav`.
+- **Engine mutation:** none at read.
+- **Scheduler/Night caller:** Night seedbank/quality passes feed yield.
+- **Persisted state/invariants:** unique lot/order ids; `assertStateInvariants`.
+- **Observation/alert:** terminal observation.
+- **Ledger/NAV:** cash once per sale; NAV from persisted grade.
+- Exact symbols: src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor; src/farmbench/engine/harvest.ts#harvestGrade; src/farmbench/engine/markets.ts#sellSpotLot; src/farmbench/engine/scoring.ts#scoreFarmRun.
 
-Rotation plus mechanical control reduces resistance and seedbank, improving grade and lot value while paying real implement costs.
+## Positive path
+A fixed-seed rotation-aware season yields higher NAV than treadmill chemistry.
 
-## Negative / guard path (source-derived)
+## Negative / guard path
+Seed-1 reference loss is not attributed to this persona (proposed probe required).
 
-Treadmill chemistry compounds resistance and escapes, degrading grade; M-41-2 can let unlabelled product swaps fake rotation credit.
+## Findings raised in this stage
+E-41-1 (economic, not verifiable). No runtime success claimed.
 
-## Exact source citations
-
-- `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `#rotationWeedPressure`
-- `src/farmbench/engine/harvest.ts#harvestGrade`
-- `src/farmbench/engine/markets.ts#sellSpotLot`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
-
-## Evidence labels
-
-**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
-
-## Stage-specific findings
-
-- **E-41-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and the three-way control comparison remain unmeasured.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

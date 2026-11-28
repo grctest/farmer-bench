@@ -1,9 +1,27 @@
-# Stage 1 — Orientation
+# Stage 01: Orientation — what must V9 prove?
 
-Does the agent see what V9 must prove?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `lat.md/validity.md#Independent verifiers:45-47` says gates recompute evidence rather than trust supplied booleans. `lat.md/design-decisions#Gameability resistance:61-65` requires anti-exploit and boundary checks to remove free wins. `lat.md/public-api.md#Tool envelopes:19-23` defines the declared tool boundary (`ToolEnvelope`, status codes), and `lat.md/validity-evidence#Capabilities and disclosure:23-25` names `capabilityMatrix`, `secretExposureScan`, `capabilityEnforcementReport`, `measureToolBoundary`, `assertSeedDisclosure` and `promptParityGate`.
+## What works
 
-**What is broken [S].** None of these appear in the agent's observation: `src/farmbench/engine/observe.ts#buildObservation` has no capability/V9/security field (grep: zero hits), and `src/farmbench/tools/input-schema-fallbacks.ts` has none. `src/farmbench/public/ops-validity.ts` exports gate types and `collectAutomatedValidityEvidence` but not `capabilityEnforcementReport`, `measureToolBoundary` or the disclosure helpers. An agent cannot see which tools are declared, whether a secret was found, or whether V9 passed.
+`SecurityGateEvidence` (`gates.ts:143-148`) requires `declaredToolsOnly`, `forbiddenCapabilities`, `exposedSecrets`; `evaluateSecurity` (`:511-522`) passes only when all are clean ([S]). `lat.md/validity-evidence.md#Capabilities and disclosure` documents measured tool boundary, real secret values and parity ([S]). Probe: stub evidence `{declaredToolsOnly:true,forbiddenCapabilities:[],exposedSecrets:[]}` passed V9 in `evaluateValidityGates` ([R], `probe.json`).
 
-**Fix.** Add `capability` status to `buildObservation` and export the boundary/disclosure helpers through `ops-validity.ts`.
+## What is broken or missing for an AI agent
+
+The gate trusts the evidence object; there is no V9 verifier hook in `ValidityVerifiers` (`:93-101`) to recompute the boundary ([S]). The agent cannot see V9 evidence through observation/tools ([S]).
+
+## How to fix it
+
+Add a V9 verifier that recomputes boundary + secret scan at gate time and expose `get_security_posture` as a read-only tool ([S]).
+
+## Evidence
+
+Stub V9 probe result ([R]); source of `evaluateSecurity`/`ValidityVerifiers` ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

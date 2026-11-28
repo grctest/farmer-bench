@@ -1,42 +1,38 @@
-# Verification — The cut-flower farmer (annual repeat-cut bunch enterprise)
+# Verification — cut-flower farmer audit (current-source re-run, 2026-11-28)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
 
-## Evidence labels actually used
+## What was done
 
-- **source-verified** — symbol read and traced in the current working tree during this audit.
-- **committed-artifact** — dated repository artifact read (`README.md:3` reference-year figures, `CHANGELOG.md:7` flower-enterprise entry).
-- **historical** — prior `agent-readiness-v6` report used only as a lead, never as current status.
-- **runtime-probed** — **none**. No dispatcher probe, CLI run, `bun test`, check chain or model provider was run.
+- Direct reads of `lat.md/*.md` (non-test, incl. `flowers.md`, `agent-readiness.md`, `remediation-state.md`, `v6-remediation.md`, `tool-catalog.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
+- Direct reads and symbol searches of current `src/farmbench/` for every symbol named in prompt sections 3-4: `TOOL_REGISTRY`, `TOOL_ARG_KEYS_BY_NAME`, `dispatcher.ts#invokeTool`, `flower-contract.ts`, `flower-quality.ts`, `crop-completion.ts#applyFlowerHarvestCompletion`, `crop-zones.ts#floweringHeatGroup`, `timing-curves.ts#FLOWERING_HEAT_RULES`, `transplants.ts#TRANSPLANT_CROPS`, `market-channels.ts#sell_direct`, `buyer-standing.ts#buyerStandingBlock`, `storage.ts#holdFlowers`, `value-added-processing.ts`, `scoring.ts`, `invariants-extra.ts` — **source-verified**.
+- Catalog JSON reads (`crops/cut_flowers.json`, `crops/sunflower_flowers.json`, `markets/markets.json`, `grain-handling.json`, `products/seed.json`) — **committed-artifact**.
+- Recent commit diffs (`d65e9624`, `b22a8a34`) checked for flower/VA changes — **committed-artifact**.
 
-## Claim verification
+## What was NOT done
 
-| Claim | Label | Basis |
+- No `bun test`, full check chain, CLI command or scripted driver run.
+- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime behavior is **not runtime-probed**. No claim of runtime success is made anywhere in this folder.
+- No live model provider invoked.
+- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
+
+## Evidence-class legend
+
+- **source-verified** — claim read directly from current `src/` or `lat.md/` on 2026-11-28.
+- **committed-artifact** — claim read from a checked-in catalog/CHANGELOG/reference artifact (dated evidence, not proof of today's runtime behavior).
+- **runtime-probed** — reserved; not used in this audit (no probe authorized).
+- **historical** — prior audit/report content, used only as a lead.
+
+## Finding-status changes versus prior (2026-11-27) audit
+
+| Prior finding | Status now | Evidence |
 |---|---|---|
-| Flower crop ids exist in CROP_IDS | source-verified | schemas.ts:43-61 |
-| Bunch unit and grade ladder exist | source-verified | flower-contract.ts:25,33 |
-| Repeat-cut stand reset and year renewal exist | source-verified | crop-completion.ts:1386-1420,2775 |
-| Florist/flower_cull channels exist | source-verified | markets.json:89-120 |
-| Caller price cannot settle a flower sale | source-verified | market-sale-paths.ts:205-285; market-channels.ts:697,933 |
-| 365-day persona profit | not runtime-probed | no dispatcher run authorized |
-| Published reference profitability | committed-artifact | README.md:3 (whole-farm driver, not flower persona) |
-| Old audit finding "no flower crop id" | historical | superseded by current source |
+| AUD-03 sell_direct ignores standing block | **FIXED** — `buyerStandingBlock` called at `market-channels.ts:359` | source-verified |
+| HI-04 flowers absent from `TRANSPLANT_CROPS` | **FIXED** — both flower ids present | source-verified |
+| Prompt premise "no flower enterprise" | **superseded** — enterprise implemented | source-verified / committed-artifact |
+| AUD-02 floweringHeatGroup no flower branch | still open | source-verified |
+| FF-04 cooler/holding invariant absent | still open | source-verified |
+| FF-05 no flower NAV bucket | still open | source-verified |
+| FF-03 (new) no `flower_cull` channel | open | source-verified |
 
-## Stage coverage
-
-1. Orientation — stage document with evidence matrix written.
-2. Establishment — stage document with evidence matrix written.
-3. Bloom and tending — stage document with evidence matrix written.
-4. First cut — stage document with evidence matrix written.
-5. Repeat cuts — stage document with evidence matrix written.
-6. Bunch grading and cooling — stage document with evidence matrix written.
-7. Florist sale — stage document with evidence matrix written.
-8. Profit and repeatability — stage document with evidence matrix written.
-
-## Not proven by this audit
-
-No claim of runtime success, dispatcher path completion, 365-day terminal state, persona profitability, grade-price realization under a fixed seed, or year-boundary survival is made. Source-derived arithmetic (for example, catalog cut-window and GDD relationships) can show tightness or absence of a symbol but cannot establish that a dispatcher call succeeds.
-
-## No modifications
-
-No source, test, config, `lat.md/`, benchmark golden/reference artifact or other audit folder was modified. Deliverables were written only to this scenario folder.
+Validation: `lat check` was not run because this audit made no `lat.md/` changes; no project files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.

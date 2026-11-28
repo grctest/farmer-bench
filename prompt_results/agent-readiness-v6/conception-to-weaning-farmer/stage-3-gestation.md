@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Night gestation clock | advance_one_day / end_day | clock tools | `advanceHerdGestation` (livestock-breeding.ts:233) | `advanceHerdForTick` (livestock-tick.ts:663) via `createLivestockSystem` | herd `breeding.daysBred` | due-date alerts | n/a | livestock-tick.ts, livestock-breeding.ts | source-verified |
-| Species BREEDING_WINDOWS | n/a (engine table) | `BREEDING_WINDOWS` defined once, 6 readers | Authoritative cow 283 / ewe 147 / doe 150 / sow 114 days | Night tick | no mutation | n/a | n/a | livestock-breeding.ts:36 | source-verified |
-| Loss risk and rebreeding | get_herd_status | `gestationLossProbability` live on Night tick | `advanceHerdGestation` carries fractional litter accumulator | Night | herd status after loss | alerts | n/a | livestock-breeding.ts, livestock-systems.md | source-verified |
-| Scheduled parturition | get_advanced_reproduction_status | `forecastOnly: true` row | Not the birth authority | Night AI resolver | n/a | readout marks forecast | n/a | advanced-reproduction.ts:415 | source-verified |
+| `advanceHerdGestation` runs at Night | Night livestock tick | live caller in livestock-tick.ts | `daysBred` advances | Night | breeding seam | due-date alerts | n/a | livestock-breeding.ts#advanceHerdGestation | source-verified |
+| Species `BREEDING_WINDOWS` is the authority | read tools / engine | `gestationDays` from window | due date derived | n/a | breeding seam | `dueInDays` | n/a | livestock-breeding.ts#advanceGestation | source-verified |
+| Timed-AI parturition row is forecast-only | `get_advanced_reproduction_status` | `forecastOnly` + `dueDay` published | advisory only | Night | protocol seam | labelled forecast | n/a | observe-views.ts:2136-2144 | source-verified |
+| Loss risks apply before term | Night tick | loss ordering in advance | head change | Night | herd head | n/a | n/a | livestock-tick.ts | source-verified |
 
 ## Complete source trace
 
-`BREEDING_WINDOWS` is the single authority for gestation length; `advanceHerdGestation` is called by `advanceHerdForTick` from the live livestock tick, and `advanceGestation` is the individual-female helper reached by the husbandry tool. `gestationLossProbability` is the live sire/dam risk (baseline 0.01 with condition/health/disease adders) and the fractional litter accumulator converges on the published curve (`lat.md/livestock-systems.md:17`). The scheduled parturition row is explicitly forecast-only (C-02).
+The authoritative birth clock is `daysBred` advanced by `advanceHerdGestation` against `BREEDING_WINDOWS`, called from the Night livestock tick. The timed-AI `parturition` scheduled item is forecast-only; `advanceReproductionNight` resolves timed AI at the protocol AI day and never overwrites an already-bred herd. The readout now discloses `calvingDue.dueDay` with `forecastOnly` (C-02 partially closed), so an agent can distinguish the forecast from the authoritative clock.
 
 ## Stage findings
 
-- C-02: scheduled item does not trigger birth.
+- C-02: parturition forecast-only; `daysBred` remains the birth clock.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

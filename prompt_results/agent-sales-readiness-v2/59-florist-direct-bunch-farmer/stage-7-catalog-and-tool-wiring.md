@@ -1,16 +1,20 @@
-# Stage 7: Catalog and tool wiring
+# Stage 7: Catalog and tool wiring — The florist-direct-bunch farmer
 
-Status: **Florist channel and bunch grade wiring exist; prompt absence claim stale.**
+**Stage verdict: works.** The florist channel, bunch unit and accepted flower grades are all present in current catalog data and routed by `marketChannelsToolEntries`; the prompt absence premise is stale.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance` describes channel records and `crop_ids`; `lat.md/flowers.md#Ornamental flower enterprise#Markets and settlement` describes the flower sale path.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `src/farmbench/catalog/data/markets/markets.json` contains `florist_direct` with a `bunch` capacity unit and `florist_a/b/c` grades; the dispatcher exposes `sell_direct` and `get_market_channels`.
+- **source-verified:** `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` registers `sell_direct` (:335); `src/farmbench/engine/grade-discounts.ts:61-64` has florist grades plus `cull`, and `src/farmbench/engine/flower-quality.ts:53-65` stamps grades from vase life.
+- **runtime-probed:** a sale through the channel settled real cash and debited 10 bunches from the lot (100 -> 90), so the wiring is live rather than a label.
 
-## What the source shows
-- `src/farmbench/catalog/data/markets/markets.json` contains `florist_direct` (bunch, grades florist_a/b/c, 18% premium, 2 min/bunch) — the prompt claim of no florist channel is **stale**.
-- `marketChannelsToolEntries` (`src/farmbench/tools/registry/market-channels.ts:137`) is spread into the registry at `src/farmbench/tools/registry.ts:164`; `sell_direct` is order 78 (`:333`). Closest owner for any future extension is `direct_local`, not a fabricated symbol. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59b.ts`
+- Seed: `1`
+- Observed ledger delta: cash +400; lot 100 -> 90 bunches; channel routed
+- Source symbols inspected: `src/farmbench/catalog/data/markets/markets.json#florist_direct`, `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`, `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

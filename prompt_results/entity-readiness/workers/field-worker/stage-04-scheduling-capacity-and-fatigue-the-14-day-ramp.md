@@ -1,40 +1,36 @@
-# Stage 4 — Scheduling, capacity and fatigue: the 14-day ramp
+# Stage 4 — Scheduling Capacity And Fatigue: The 14 Day Ramp
 
-**Stage verdict: Partially functional.** `ONBOARDING_RAMP_DAYS = 14` and the 1.25× hours factor are live and consumed by capacity as the reciprocal, but ramp is derived from skill≥0.8 stamps and nightly −12 recovery is conditional, so a ramping hand who works overtime may not recover.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | Ramp is engine-internal, no public setter (source-verified) |
-| Reachable | PASS | Derived from persisted hire stamps (source-verified) |
-| Executed | PASS | `capacityResourcesForState` applies reciprocal factor (source-verified) |
-| Effective | PARTIAL | −12 recovery gated on zero order hours/no overtime (source-verified) |
-| Observable | PARTIAL | Ramp days echoed at hire, not in `buildObservation` crew view (source-verified) |
-| Settled | PASS | Hire stamps and fatigue persist (source-verified) |
-| Repeatable | PASS | Ramp recomputed from absolute day (source-verified) |
+| Exposed | PASS | ramp constants live (src/farmbench/engine/labour-ramp.ts) |
+| Reachable | PASS | capacity derives from persisted hire stamps |
+| Executed | PASS | 1.25× reciprocal applied |
+| Effective | PARTIAL | 1.5× not consumed by capacity |
+| Observable/recoverable | PASS | rampDaysRemaining observable |
+| Settled/durable | PASS | stamps persist across ticks |
+| Repeatable/economical | PARTIAL | shortfall under vague plan unpriced |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `ONBOARDING_RAMP_DAYS = 14`, `ONBOARDING_HOURS_MULTIPLIER = 1.25` | `src/farmbench/engine/labour-ramp.ts:5,20` | source-verified |
-| Ramp ends at skill ≥ 0.8 | `src/farmbench/engine/labour-ramp.ts:58` | source-verified |
-| `capacityResourcesForState` uses `1/onboardingHoursFactorForWorker` | `src/farmbench/engine/scheduler/capacity.ts:194-207` | source-verified |
-| Night recovery `−NIGHT_FATIGUE_RECOVERY_POINTS` only when no orders/overtime | `src/farmbench/engine/labor-system.ts:1017-1025` | source-verified |
-| `NIGHT_FATIGUE_RECOVERY_POINTS = 12` | `src/farmbench/engine/labor.ts:141` | source-verified |
+| `ONBOARDING_RAMP_DAYS=14`, `ONBOARDING_HOURS_MULTIPLIER=1.25`, +2 in peak phases; skipped at skill>=0.8 | `src/farmbench/engine/labour-ramp.ts:5,20-30,54-95` | source-verified |
+| `VAGUE_HOURS_MULTIPLIER=1.5` lives in chore pricing, not capacity | `src/farmbench/engine/task-assignments.ts:190,918; src/farmbench/engine/scheduler/capacity.ts:202-207` | source-verified |
+| Fatigue `5*max(0,hours-8)` clamped [0,100] | `src/farmbench/engine/labor.ts:104-108,123-125` | source-verified |
+| Observation exposes `readiness.crew[].rampDaysRemaining` via `crewPayRampProjection`; soil reads filter to available | `src/farmbench/engine/observe-alerts.ts:2201-2212; src/farmbench/engine/observe.ts:2694-2702; src/farmbench/tools/registry/observe.ts:718` | source-verified |
 
 ## Full trace
 
-- **Public tool + schema.** No dedicated ramp tool; `hire_worker` echo includes `rampDaysRemaining`. _[source-verified]_
-- **Handler.** `onboardingHoursFactorForWorker` returns 1.25 while ramp remains, else 1. _[source-verified]_
-- **Engine mutation.** `capacityResourcesForState` divides capacity by the factor, so a ramping hand supplies 1/1.25 of a trained hand. _[source-verified]_
-- **Scheduler / Night.** `labor-system.ts` night pass recovers 12 only for idle/no-overtime hands; night-work exposure adds 5 per outstanding chore. _[source-verified]_
-- **Persisted state.** `hiredDay`/`hiredYearIndex` on `WorkerState`; `elapsedHireDays` spans year boundaries. _[source-verified]_
-- **Observation.** Ramp is not surfaced by `buildObservation`; only hire echo. _[source-verified]_
-- **Exact symbols.** `ONBOARDING_RAMP_DAYS`, `onboardingRampDaysRemaining`, `onboardingHoursFactorForWorker`, `capacityResourcesForState`, `NIGHT_FATIGUE_RECOVERY_POINTS`. _[source-verified]_
-- **Evidence class.** Source-verified; No runtime probe was performed (no operator authorization); dispatcher success is **not runtime-probed**. _[source-verified]_
+- **Public tool + schema.** `set_worker_schedule` (src/farmbench/tools/registry/labor.ts:950) and duty tools. _[source-verified]_
+- **Engine mutation.** `onboardingHoursFactorForWorker` (src/farmbench/engine/labour-ramp.ts:87-95); capacity reciprocal (src/farmbench/engine/scheduler/capacity.ts:202-207). _[source-verified]_
+- **Scheduler / Night caller.** Night −12 recovery conditional (src/farmbench/engine/labor-system.ts:1015-1035). _[source-verified]_
+- **Persisted state + invariants.** State survives `runTick` and is bounded by `assertStateInvariants` at the next tick and year boundary. _[source-verified]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-A capacity plan that ignores the 1.25× ramp is visibly short, but the 1.5× vague multiplier is a different code path and the −12 recovery is not unconditional. See FW-02 and FW-04.
+14-day ramp, 1.25× and the +2 peak-day extension are live; 1.5× capacity shortfall (FW-02) and conditional recovery (FW-04) remain.

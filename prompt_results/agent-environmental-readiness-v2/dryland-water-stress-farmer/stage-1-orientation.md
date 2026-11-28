@@ -1,28 +1,25 @@
 # Stage 1 — Orientation
 
-**Verdict: Exposed and reachable; soil/rain/ET are visible, but a forward dry-spell outlook is not.** The agent can see stored moisture, recent rain and ET0; it cannot see crop water demand, a forecast dry spell, or a calibrated drought probability through the read tools.
+**Verdict: Exposed and reachable, but incomplete for a moisture-aware plan.**
 
 ## Design intent
 
-`lat.md/weather.md#Daily weather` expects precipitation and ET in the daily record; `lat.md/tool-catalog#Observation and memory` expects field status to ground decisions; the persona needs moisture-aware stand sizing before committing seed.
+`lat.md/weather.md#Field weather` expects rainfall and ET demand legible before a dry spell lands.
 
 ## Traced caller chain
 
-`get_field_status` → `tools/registry/observability.ts:435` → `buildObservation` (`observe.ts#buildObservation`) → `projectWeatherView` (`observe-views.ts:1435-1502`) and `projectFieldBlocks` (`:1606-1664`); `get_climate` → `advanced-systems.ts:1794`.
+`get_field_status`/`get_climate` → `buildObservation` → `projectFieldBlocks` (`observe-views.ts:1645+`) and `projectWeatherView` (`:1435-1510`).
 
-## What works (source-verified)
+## What works (evidence)
 
-- `FieldObservation` publishes `soilWaterMm`, `waterFilledPoreSpace`, `rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm`, `amesAnchorGapMm`, `waterStressKyStage`, `etDeficitFactor` (`observe.ts:743-780,806-807`; `observe-views.ts:1617,1838`).
-- Weather view publishes `precipMm`, `et0Mm`, `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays`, `meteorologicalSeason` (`observe-views.ts:1453-1468`) — a probabilistic dry-spell signal, not a promise.
-- `[runtime-probed]` Seed `"1"` has 133 wet days, RH 46.6–86.8% and ET0 from `dailyWeather`; the daily record genuinely varies.
+- [source-verified] Observation carries `soilWaterMm`, rain accumulators, `etDeficitFactor`, `waterStressKyStage` (`observe.ts:713-824`).
+- [source-verified] `get_climate` is registered (`advanced-systems.ts:1794`) but absent from fallback JSON.
 
-## What is broken / missing for an AI agent (source-verified)
+## What is broken or missing for an AI agent (evidence)
 
-- No `etPotentialMm`, `etActualMm`, crop Ky or `waterDemandMm` field in `FieldObservation`; the agent sees the ET-deficit *result* only after agronomy has applied it (`etDeficitFactor`), not the demand side needed to size a stand.
-- `pWetTomorrow`/`dryStreakDays` are single-day/statistical; there is no multi-day dry-spell forecast or statement of the season's calibrated drought probability (`CALIBRATED_EXTREMES#severe_drought` is engine-only, `calibrated-weather.ts:306-311`).
-- `get_climate` is registered but absent from `input-schema-fallbacks.json#tools`, so generated tool-callers cannot express it.
-- No alert source names water stress explicitly: `environmentalReadinessAlerts` (`observe-alerts.ts:919`) covers waterlogging and heat but not ET deficit (source scan).
+- [source-verified] No ETa/ETm/demand fields or multi-day dry-spell outlook in `FieldObservation`.
+- [source-verified] No `waterStressAlerts()` source with `enablingTool: plant_field`; observation uses `dailyWeather`, not `weatherForRunDay`.
 
 ## How to fix
 
-Add `etPotentialMm`, `etActualMm`, `cropKy`, `waterDemandMm` and a bounded `drySpellOutlookDays` to `FieldObservation`, populated from `etWaterQualityFactor` inputs and `weather.pWetTomorrow`/`dryStreakDays`. Add `get_climate` to the fallback JSON and a `waterStressAlerts()` source naming `plant_field` as `enablingTool`. Publish the calibrated drought probability as an advisory so sizing can be priced.
+- Add flux/outlook fields and a `waterStressAlerts()` source; add `get_climate` to fallback JSON; use regime-aware weather in observation.

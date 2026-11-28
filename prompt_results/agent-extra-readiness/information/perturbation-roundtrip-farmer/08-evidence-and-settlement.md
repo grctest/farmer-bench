@@ -1,17 +1,15 @@
 # Stage 8 — Evidence and settlement
 
-Does the named probe show the renamed run settling to the same canonical state, or a silently different one?
+**Question:** does the named probe show the renamed run settling to the same canonical state, or a silently different one?
 
 ## What works
 
-- The translation chain is explicit and auditable: `translatePerturbedCall` (`perturbation.ts:169`) called at `session.ts:829`, with canonical args hashed at 831-833 and passed to `invokeBatch` at 844. **[source-verified]**
-- `parsePerturbationProfile` and `isPerturbationProfile` (`perturbation.ts:90-106`) reject unknown profile labels before any transformation. **[source-verified]**
+- Source-level translation is canonical and reversible, so a silent divergence is not indicated by static tracing. **[source-verified]**
 
 ## What is broken / missing
 
-- No probe result is available in this environment (`bun` unavailable, no provider authorization), and no shipped scripted driver exercises perturbed names. **[environment-verified]**
-- The missing verifier (06-verifier.md) means even a future observed mismatch would not fail a publication gate. **[source-verified]**
+- No probe was executed (bun unavailable, no provider authorization), no cross-profile verifier exists (F2), and the `units` profile is unusable as written (F1). Verdict: name round-trip plausible in source, unverified and partially uncallable. **[source-verified]**
 
-## Fix
+## How to fix
 
-Publish a `perturbationParity` evidence artifact produced by a provider-free scripted run and gate V1 on it.
+- Implement the F1 schema alias + F2 verifier, then run the named `bun run ... --perturbation baseline|renamed` probe at `--seed 1` and commit canonical-hash equality evidence.

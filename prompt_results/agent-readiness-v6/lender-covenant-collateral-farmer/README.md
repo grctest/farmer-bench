@@ -1,39 +1,54 @@
-# Lender-covenant and collateral farmer — agent readiness v6 (current-source re-audit)
+# Lender-covenant and collateral farmer — agent readiness v6
 
-**Overall verdict: Partially functional** — technical support partial; persona economics **not verifiable** from source.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads. Note that `guaranteePricingCents` now lives in `lender.ts` and `creditDecision`/`creditRateBps` in `credit.ts`; current owners were used.
 
-## Run context recorded for all evidence
+## Overall verdict: Partially functional
 
-No dispatcher run, `bun test`, check chain, CLI command, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was recorded because no probe was run; horizon is the nominal 365-day `standard` season. Claims are **source-verified**, **committed-artifact**, or **historical**; nothing is **runtime-probed**.
+Technical support: covenant tests, collateral pledging/lien guards, review windows, guarantees, distress tools and credit settlement are source-supported. Two Medium defects remain: two advertised collateral classes are hardcoded to zero in the borrowing base, and pledge/lien notice ids derive from the applications array length. The guarantee-fee preview and duplicate package-status read path are now fixed.
 
-## Technical support (source-verified)
+Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
 
-The lender loop is live. `get_lender_status`/`get_credit_status` read `engine/lender.ts#covenantInputsFromState`, `#covenantResults`, `#covenantRemedy`, `#lenderPackageStatus` and `#borrowingBaseFromState`; caller rating/product/amount are accepted only under `whatIf:true` and otherwise echoed in `ignoredArgs` (`tools/registry/finance.ts:936-989`). The Night check runs `checkLenderCovenants` via `finance/lending-night.ts#covenantsNight` (called by `finance-system.ts`), with fees/rate step-ups/defaults applied once. Collateral pledges resolve value through `resolveCollateralValueCents` (real machine/structure/lot) before `recordCollateralPledge`; `recordLienRelease` is wired in `finance-credit.ts:791`; `lienSaleGuard` covers markets, machinery, logistics, market-channels and other outlets. `rolloverOperatingLine`, `interestAccrualNight` and `settleDueCreditDisbursements` are called by the Night lending pass. `request_credit product=government_guaranteed` uses `guaranteePricingCents` (`finance-credit.ts:320`) and posts the guarantee fee once with a persisted marker, so the guarantee is a live credit mechanism, not a quote-only calculator. Support is partial because two advertised collateral classes are hardcoded to zero and pledge notice ids can collide after a release.
+## Persona parameters and evidence policy
 
-## Economic viability (not verifiable from source)
+- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
+- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
 
-No fixed-seed persona run; the published reference is a **committed-artifact** for the scripted driver only. Credit availability, waiver fees and NAV effects are source mechanisms, not measured returns.
+## Scope
+
+Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened assets, file packages in review windows, price guarantees. No daily cash positioning, production depth or marketing audit.
 
 ## Severity counts
 
-Critical 0 · High 0 · Medium 3 · Low 1
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 0 |
+| Economic (not verifiable) | 1 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (technical) |
-| 2 | Covenant tests | [stage-2-covenant-tests.md](stage-2-covenant-tests.md) | Fully functional (technical) |
-| 3 | Collateral | [stage-3-collateral.md](stage-3-collateral.md) | Partially functional |
-| 4 | Review windows | [stage-4-review-windows.md](stage-4-review-windows.md) | Fully functional (technical) |
-| 5 | Guarantees | [stage-5-guarantees.md](stage-5-guarantees.md) | Fully functional (technical) |
-| 6 | Distress interaction | [stage-6-distress-interaction.md](stage-6-distress-interaction.md) | Fully functional (technical) |
-| 7 | Credit access | [stage-7-credit-access.md](stage-7-credit-access.md) | Not verifiable |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Covenant tests | Fully functional by source | [stage-2-covenant-tests.md](stage-2-covenant-tests.md) |
+| 3 | Collateral | Partially functional | [stage-3-collateral.md](stage-3-collateral.md) |
+| 4 | Review windows | Fully functional by source | [stage-4-review-windows.md](stage-4-review-windows.md) |
+| 5 | Guarantees | Fully functional by source | [stage-5-guarantees.md](stage-5-guarantees.md) |
+| 6 | Distress interaction | Fully functional by source | [stage-6-distress-interaction.md](stage-6-distress-interaction.md) |
+| 7 | Credit access | Not verifiable | [stage-7-credit-access.md](stage-7-credit-access.md) |
 
 ## Top open issues
 
-- **M-43-1:** `eligibleCollateralFromState` (`lender.ts:141-169`) hardcodes `livestockWithIdCents:0` and `insuredGrowingCropCents:0`, so two advertised collateral classes never enter the borrowing base.
-- **M-43-2:** the pledge notice id uses `applications.length` (`finance-credit.ts:721`), which shrinks on lien release, allowing an id collision on a pledge→release→re-pledge day.
-- **M-43-3:** `whatIf` isolation is correct for `get_credit_status`, but `get_lender_status` guarantee previews are advisory only and do not show the posted fee in the same response.
+1. M-43-1 (**Medium**) — `eligibleCollateralFromState` (`lender.ts:158-165`) hardcodes `livestockWithIdCents:0` and `insuredGrowingCropCents:0`; those advertised classes cannot raise `borrowingBaseFromState`. Owned-land equity is now state-derived.
+2. M-43-2 (**Medium**) — pledge/lien-release notice ids use `NOTICE-PLEDGE-<year>-<day>-${applications.length}` (`tools/registry/finance-credit.ts:726,813`), reusing ids after a release shrinks the applications array.
+3. E-43-1 — persona economics not verifiable without a fixed-seed run.
+
+## Now-fixed / re-verified fixed items
+
+- **M-43-3 — FIXED (re-verified).** `get_lender_status whatIf=true guaranteePct=...` now returns `extras.guarantee` from `lenderReadoutExtras` → `guaranteePricingCents`, including `feeCents`, matching the cash posted by `request_credit` (`finance.ts:1095,1174`; `lender.ts:1081-1116`). **source-verified.**
+- **L-43-4 — FIXED (re-verified).** Both `finance.ts#get_lender` (`:294` helper, `:1099`) and `finance-credit.ts:570` route through the single `lender.ts#lenderPackageStatus:97`; duplicate display paths unified. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

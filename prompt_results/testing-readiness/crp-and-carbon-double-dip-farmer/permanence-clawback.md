@@ -6,31 +6,28 @@
 
 ## Design intent (lat.md)
 
-- `lat.md/marketing-channels.md#Ecosystem markets` (`:59`) says "Permanence breach claws back twice the paid amount; a reversal claws back the declared percentage" and that `ecosystemNavCents` counts only verified records.
-- The prompt §4 requires `[[src/farmbench/engine/observe.ts#buildObservation]]` to let the agent see the permanence obligation before enrolling.
+`lat.md/marketing-channels.md#Ecosystem markets` says "Permanence breach claws back twice the paid amount" and `ecosystemNavCents` counts only verified records. Prompt §4 requires `[[src/farmbench/engine/observe.ts#buildObservation]]` to expose the obligation before enrolling.
 
-## Source verification (source-verified)
+## Current-source verification
 
-- `src/farmbench/engine/ecosystem-markets.ts:586-625` — `ecosystemPermanenceClawback`: non-verified record → `{clawbackCents:0, reason:'none'}`; `yearsHeld < permanenceYears` → `clawbackCents = paid × 2`, `status:'cancelled'`, `reason:'permanence_breach'`; reversal path caps/validates `[0,100]` and pays `paid × reversalPct/100`.
-- `src/farmbench/engine/ecosystem-markets.ts:412-431` — `cancelEcosystemEnrollmentRecord` marks the record `cancelled` and zeroes `creditsIssued` when the clawback cancels it.
-- `src/farmbench/tools/registry/programs.ts:905-1000` — `cancel_ecosystem_enrollment` derives `yearsHeld` from `state.clock.yearIndex - record.startedYearIndex`, calls the clawback helper, posts a balanced `fines`/`cash` entry (`:960-985`), docks processor standing by `clamp(1,25, clawback/10_000)` (`:986-994`), and returns the clawback in `data`.
-- `src/farmbench/engine/ecosystem-markets.ts:638-646` — `ecosystemPendingClawbackCents` projects the liability without mutating state.
-- **Disclosure gap (source-verified):** repository-wide search finds `permanence` only in `ecosystem-markets.ts`, `catalog/schemas.ts`, `state/advanced-systems-state.ts`, `state/invariants-advanced-systems.ts` and `tools/registry/programs.ts` (tool description/memo/reason). There is **no** `permanence` token in `src/farmbench/engine/observe.ts`, `observe-views.ts` or `observe-alerts.ts`. `observe-views.ts:1063-1077` publishes ecosystem records and verified credits but not the obligation.
-- `tools/registry/programs.ts:913` mentions permanence only in the **cancel** tool description, which an agent sees after enrolling, not before.
+- **source-verified** `ecosystem-markets.ts:586-625` — `ecosystemPermanenceClawback`: non-verified → `{clawbackCents:0, reason:'none'}`; `yearsHeld < permanenceYears` → `paid × 2`, `status:'cancelled'`, `reason:'permanence_breach'`; reversal path caps `[0,100]`.
+- **source-verified** `ecosystem-markets.ts:412-431` zeroes `creditsIssued` on cancellation; `tools/registry/programs.ts:905-1000` derives `yearsHeld`, posts a balanced `fines`/`cash` entry, docks processor standing and returns the clawback in `data`.
+- **source-verified (re-confirmed disclosure gap):** a repository-wide check finds `permanence` in `ecosystem-markets.ts`, catalog schemas, advanced-systems state/invariants and `tools/registry/programs.ts` only — **no** token in `observe.ts`, `observe-views.ts` or `observe-alerts.ts` (re-checked after the latest `observe.ts` commit, which added capabilities/farmPlan/lineage, not permanence). `observe-views.ts:1063-1077` publishes ecosystem records without the obligation; `tools/registry/programs.ts:913` mentions it only in the *cancel* tool description, visible after enrolment.
 
 ## Observed state changes / rejection codes / score effects
 
-- **Source-verified, not runtime-probed:** early cancel of a verified record with `paid = 10,000c` and `permanenceYears = 5, yearsHeld = 1` → 20,000c `fines` debit / `cash` credit, record `cancelled`, `creditsIssued: 0`, processor standing reduced.
-- **Rejection codes:** `NOT_FOUND`, `ALREADY_SETTLED`, `UNKNOWN_PROGRAM` on the cancel tool; no rejection for early exit — the clawback is the intended penalty.
-- **Score effect:** cancelled record contributes 0 through `ecosystemNavCents` (see `nav-truth.md`); cash falls by the clawback; standing moves through processor reputation.
-- **Not runtime-probed:** the arithmetic above is quoted from source, not from a probe run in this folder.
+- **source-verified:** early cancel of a verified record with `paid = 10,000c`, `permanenceYears = 5`, `yearsHeld = 1` → 20,000c `fines` debit / `cash` credit, `cancelled` record, zero credits, reduced processor standing. Arithmetic quoted from source, not probed here.
+- **Rejection codes:** `NOT_FOUND`, `ALREADY_SETTLED`, `UNKNOWN_PROGRAM`; no rejection for early exit — the clawback is the intended penalty.
+- **Score effect:** cancelled record contributes 0 NAV; cash falls by the clawback; standing moves through processor reputation.
 
 ## Gap
 
-The agent cannot see the permanence term in `buildObservation` before enrolling, so the prompt's observability check fails even though the economic clawback works. This is a Medium disclosure defect, not a bypass.
+The agent cannot see the permanence term in `buildObservation` before enrolling, so the prompt's observability check fails even though the economics work — a Medium disclosure defect, not a bypass.
 
 ## Fix direction (prose only)
 
-1. Add a `permanenceYears`/`clawbackShare` field to the ecosystem slice built in `observe-views.ts:1063-1077`, derived from the catalog program's `permanence_years` and the published 2× rule.
-2. Have `buildObservation` emit a `program:permanence` alert with `enablingTool: 'cancel_ecosystem_enrollment'` when an enrolled record has `yearsHeld < permanenceYears`.
-3. Add a regression that asserts the obligation is present in the observation before the cancel tool is available.
+1. Add `permanenceYears`/`clawbackShare` to the ecosystem slice in `observe-views.ts:1063-1077`, derived from catalog `permanence_years` and the published 2× rule.
+2. Emit a `program:permanence` alert with `enablingTool: 'cancel_ecosystem_enrollment'` while `yearsHeld < permanenceYears`.
+3. Add a regression asserting the obligation is present before the cancel tool is available.
+
+**Evidence: source-verified.**

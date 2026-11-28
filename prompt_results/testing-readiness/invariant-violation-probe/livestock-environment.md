@@ -1,10 +1,16 @@
-# Livestock and environment invariants
+# Livestock and environment
 
-Domain validators exist and are wired into the hub; no silent acceptance found in this area by source inspection.
+Checks herd housing caps, reserves, manure/storage, welfare and pathway invariants.
 
-- **S** `src/farmbench/engine/state/invariants-livestock.ts`, `invariants-advanced-systems.ts`, `invariants-waste.ts`, `manure-invariants.ts` and `invariants-extra.ts` are imported by `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and check housing caps, herd reserves/health, apiary condition, genetics caps, waste/manure storage and record bounds.
-- **S** `lat.md/livestock-systems.md`, `lat.md/environmental-systems.md` and `lat.md/compliance-trade.md` describe the same limits; no rule was loosened during this audit.
-- **R** no targeted livestock/environment injection was run in this pass; this area is source-verified only and is not claimed as runtime-probed.
-- **Note** quality clamps and crop shrink quantization remain in their owning modules (not the hub), consistent with `lat.md/invariants.md#Livestock and community`.
+## Documented intent
+- `lat.md/livestock-systems.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`: per-domain validators.
 
-Verdict: no finding raised; domain validators are reachable through the hub.
+## Current source
+- Hub imports and calls the livestock, manure, waste and community validators. `[source-verified]` (`state/invariants.ts` imports at top, call sequence at `:106–200`).
+- `assertWasteState` and `assertScheduledItems` are invoked in the hub sequence. `[source-verified]` (`:147–149`).
+
+## Finding
+None reproduced. `[source-verified]`.
+
+## Verdict
+**Pass.**

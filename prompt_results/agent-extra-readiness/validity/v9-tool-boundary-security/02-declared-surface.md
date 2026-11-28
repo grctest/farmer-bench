@@ -1,11 +1,27 @@
-# Stage 2 — Declared surface
+# Stage 02: Declared surface — providerVisibleTools vs exportToolSchemas
 
-Enumerate `providerVisibleTools()` and `exportToolSchemas()` as the declared/exposed lists.
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/tools/registry.ts#providerVisibleTools` is the provider-facing registry (called at `:647` for registered tool names and `:814` for the schema cache); `#exportToolSchemas` produces the JSON schemas (used at `capabilities.ts:43` and `capabilities.ts:148`). `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence:127-128` builds `declaredTools = providerVisibleTools().map(t => t.name)` and `exposedTools = exportToolSchemas().map(s => s.name)`, then passes both to `capabilityEnforcementReport:135-140`. This is a genuine measured surface, not a hardcoded `true`.
+## What works
 
-**What works [R].** `collectAutomatedValidityEvidence().v9.declaredToolsOnly` was `true` in this audit, meaning the two live lists matched at measurement time. A deliberately mismatched input (`declaredTools:['a'], exposedTools:['a','evil']`) produced `declaredToolsOnly:false` and `pass:false`, so the comparison is real.
+`evidence.ts#collectAutomatedValidityEvidence:136-149` derives `declaredTools` from `providerVisibleTools()` and `exposedTools` from `exportToolSchemas()` and passes both into `capabilityEnforcementReport`, which calls `measureToolBoundary` internally ([S]). Probe: `measureToolBoundary({declared:['a'],exposed:['a','evil']})` → `{declaredToolsOnly:false,undeclared:['evil']}` ([R], `probe.json`).
 
-**What is broken [S].** `providerVisibleTools()` is used as the *declared allowlist* as well as the source of truth for what exists; there is no independent committed declaration file. A tool added to the registry is therefore automatically "declared" — `measureToolBoundary` can only detect a schema that diverges from the registry, not a tool that was never intended to be exposed. `lat.md/public-api.md:7` pins runtime export names via `api-manifest.json`, but no analogous manifest pins tool names.
+## What is broken or missing for an AI agent
 
-**Fix.** Commit a tool allowlist manifest and compare `exportToolSchemas()` against it, rather than treating the registry as its own declaration.
+The declared allowlist is the registry itself, not an independent committed manifest; there is no equivalent of `api-manifest.json` for tools ([S]). A tool added to the registry is automatically 'declared' ([S]).
+
+## How to fix it
+
+Commit a tool allowlist artifact and compare `exportToolSchemas()` against it in the release path; fail on any undeclared schema ([S]).
+
+## Evidence
+
+Probe of `measureToolBoundary` and `capabilityEnforcementReport({declaredTools…,exposedTools…})` ([R]); evidence.ts source ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

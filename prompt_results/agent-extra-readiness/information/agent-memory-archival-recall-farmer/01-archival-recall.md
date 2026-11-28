@@ -1,19 +1,19 @@
 # Stage 1 — Archival recall
 
-## Question
+## Contract
 
-Can each overwritten value be paged back with its reason and stamp via `paginateMemoryArchive`?
+Each overwritten value must be paged back with its reason and stamp.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/agent-memory.md#Archival:27-33`: overwritten/deleted values are retained in append-only history and paged back linearly with reason, stamp and overflow count.
+`applyMemoryPatch` (`engine/memory.ts:536-632`) archives previous values with `reason:'overwritten'|'deleted'` and `archivedAt` (`:544-621`). `paginateMemoryArchive` (`:737-758`) filters by section/entryId, slices by cursor and returns `overflowCount`. Public read path: `tools/registry/memory.ts` → `update_memory` / archive paging tools.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/memory.ts#MemoryArchiveEntry:106-110` (section, entryId, value, reason, archivedAt) and `#paginateMemoryArchive:737-758` — filters by section/entry id **before** slicing (`:744-748`), returns `items`, `nextCursor` and cumulative `overflowCount` (`:751-757`). Live caller: `tools/registry/memory.ts#readMemory:265-273`, reached from `get_memory` (`:304-321`).
-- **Source-verified:** archive writes funnel through `appendArchiveEntry:51-61` from `applyMemoryPatch:544-548` (overwrite/delete) and `clearScratchpad:650-659`.
-- **Runtime-probed:** after 1,005 structured overwrites of `notes.audit`, `get_memory({section:'notes',entry_id:'audit',archive:true,cursor:0,limit:3})` returned entries `v5,v6,v7` each with `reason:'overwritten'`, `archivedAt:{yearIndex:0,day:1}`, `nextCursor:3`, `overflowCount:5`; tail page at cursor 997 returned `v1002,v1003,v1004`, `nextCursor:null`. Active value was `v1005`.
+- **runtime-probed:** seed 1, 1005 overwrites of `notes.n0` → archive length 1000, overflow 4, `paginateMemoryArchive(...,'notes','n0')` returned 3 items + `overflowCount:4`.
 
 ## Verdict
 
-**Works.** Recall is exact, ordered, filtered and stamped. No finding at this stage.
+**Works.** Recall is complete and observable. No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,32 +1,18 @@
-# Stage 1 — Identity and profile: Not functional (deliberately unreachable in-horizon)
+# Stage 1 — Identity and catalog (`organic`)
 
-Scope: single entity audit of `organic`. `organic` — USDA Organic, transition_years 3, audit 25%, premium 18%, fee 3,000¢/acre, annual_record_requirement 1 (certifications.json:4-32) Persona/setup: Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
+**Verdict: Fully functional (source-verified).** The catalog profile and its 365-day unreachability are honestly exposed.
 
 ## Evidence matrix
 
-| Claim | Evidence (file:symbol / line) | Evidence class | Gate | Status |
-|---|---|---|---|---|
-| Catalog/profile loads entity terms | `organic` — USDA Organic, transition_years 3, audit 25%, premium 18%, fee 3,000¢/acre, annual_record_requirement 1 (certifications.json:4-32) | committed-artifact | Exposed | PASS (terms present) |
-| get_certifications / get_programs exposure | certification.ts:338-439 (yes) / observe.ts:1216 (no) | source-verified | Exposed | PARTIAL — CER-04 |
-| 365-day reachability honest | UNREACHABLE in 365 days: 3*365 = 1095 > 365 - day for every day >= 1 (certifications.ts:176-181); `apply_certification` returns CONFIRM_REQUIRED unless `confirm:true` (certification.ts:122-142). Paying the confirmed fee (120,000¢ on 40 acres) buys status `applying` for the whole horizon — certifiedAt lands in yearIndex 1 (createCertificationApplication:712-728). | source-verified | Reachable | UNREACHABLE in 365 days |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Catalog row | `catalog/data/certifications/certifications.json:4-32` | committed-artifact | `organic`, 3 transition years, 18% premium, 3,000¢/acre, 1 record, 25% audit |
+| Engine definition authority | `beneficials` n/a; `certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION:29-41`, `#certificationsWithTransitional:164-173` | source-verified | catalogue is authority; transitional appended only if absent (no shadow duplicate) |
+| Reachability predicate | `certifications.ts#certificationUnreachableThisRun:176-181` | source-verified | `3×365 > 365−day` → true for days 1–365 |
+| Agent exposure | `registry/certification.ts#get_certifications:340-439` | source-verified | `availablePrograms[]` with `reachableThisRun`, premium, fee, audit %, record requirement |
 
 ## Complete trace
 
-- **Public tool / action & schema:** Certification tools `apply_certification`, `log_certification_record`, `get_certifications` (certification.ts:43-439); sale tools carry no premium argument (premium is state-derived).
-- **Registration & availability predicate:** One entry per tool in `certificationToolEntries`; phase M/A/E (reads `*`); domain `certification`; no placeholder/shadow registration (certification.ts:42-440).
-- **Handler:** `apply_certification` (66-206), `log_certification_record` (237-334), `get_certifications` (347-437); sale handlers call `resolveCertificationSale` (see stage 4).
-- **Engine mutation:** certifications.ts#createCertificationApplication (697-734), #recordCertificationPractice (737-772), #suspendCertification (775-797), #auditCertificationsNight (592-694), #resolveCertificationSale (884-1048).
-- **Scheduler / Night caller:** `auditCertificationsNight` called from finance/lending-night.ts:132; no certification system in `CANONICAL_SYSTEM_ORDER` (tick.ts:26-43).
-- **Persisted state & invariants:** `CertificationState` on `extendedSystems.certifications`; status derived from clock by `certificationStatus` (69-95) / `certificationStatusFromState` (104-130); night markers in `programsState.applications` (605-615).
-- **Observation / alert:** `get_certifications` (certification.ts:338-439); `buildObservation` credentials slice (observe.ts:1521-1545) built at observe-views.ts:905-934; notice `CERTIFICATION_PREMIUM_WITHHELD` (certifications.ts:1014-1029).
-- **Ledger / NAV settlement:** Fee posts debit `marketing` / credit `cash` (certification.ts:158-174); fraud fine posts debit `fines` / credit `cash`+`accounts_payable` (certifications.ts:510-574); premium rides the paid price into cash at every sale path.
-- **Exact source symbols:** certifications.ts#certificationStatus, #certificationUnreachableThisRun, #certificationCoversCrop, #certificationPremiumPct, #certificationRecordsComplete, #resolveCertificationSale, #certificationPracticeReady, #certificationEvidenceCorroborated, #certificationAuditFires, #auditCertificationsNight, #recordCertificationPractice, #ORGANIC_TRANSITIONAL_DEFINITION; certification.ts#certificationToolEntries; observe.ts#buildObservation; observe-views.ts#buildSalesObservationSlices; tick.ts#runTick.
-- **Evidence class:** All rows source-verified by direct read; committed-artifact used for catalog terms; no runtime probe was executed.
+Catalog row → loader → `definitionsFrom(context)` (`certification.ts:32-38`) → `certificationsWithTransitional` → `get_certifications.availablePrograms`. Honest disclosure: `reachableThisRun:false` and `apply_certification` `CONFIRM_REQUIRED` (stage 2). No runtime probe.
 
-## Findings implicated at this stage
-
-CER-04. Full severity, exact-symbol fixes and regression scenarios are in `findings-and-fixes.md`.
-
-## Verdict
-
-**Not functional (deliberately unreachable in-horizon)**. **source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity. No dispatcher path was executed for this stage; source-derived mechanics are reported as such and no runtime success is claimed.
+**Reclassified:** stale "organic 18% premium cannot fire" is a verified design fact, not a defect — the prompt itself states organic is unreachable in 365 days and requires honesty, which the source provides.

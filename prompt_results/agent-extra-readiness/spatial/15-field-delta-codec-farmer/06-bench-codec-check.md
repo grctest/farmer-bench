@@ -1,13 +1,19 @@
 # Stage 6 — Bench codec check
 
-**Verdict: the bench codec suspicion is partly false — `encodeDelta` is genuinely inside the field delta; `computeDirtyChunks` is the bench-only piece.**
+Confirm the snapshot-delta module is a bench helper only, not the persistence path.
 
-**Doc intent.** `lat.md/spatial-internals.md#Delta encoding` presents `computeDirtyChunks`/`encodeDelta`/`decodeDelta` as the deterministic encoding contract, then distinguishes the `grid-chunk-delta-v1` variant with `chunkLens`. `lat.md/scripts-and-tooling.md#Bench and docs` places parallel harnesses under `scripts/bench/`.
+## What works
 
-**Source-verified.** `encodeDelta` (`src/farmbench/engine/spatial/parallel/snapshot-delta.ts:48-91`) is imported by `grid-tick.ts:100-103` and called from `encodeChunkSlices` at `:1181`, which serves both `encodeFieldDelta` and `encodeRecordFieldDelta`. So the "grid-delta-v1" primitive is the deterministic core of the "grid-chunk-delta-v1" persisted record — one codec family, not two competing paths. `computeDirtyChunks` (`:21-45`) is **not** used by that path: live dirty state comes from `DirtyChunks` (`grid.ts:211`). Its only callers are `scripts/bench/parallel-bench.ts:198-201` and `tests/unit/parallel-determinism.test.ts:91`.
+`src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta/#decodeDelta` is the **shared deterministic codec** used inside `GridChunkDelta.delta` (`grid-tick.ts:1181,1260`) — so it is not bench-only in the strict sense. Its standalone `computeDirtyChunks` has no live `src/` caller; only `scripts/bench/parallel-bench.ts:198-201` and tests call it. `lat.md/spatial-internals.md#Delta encoding` describes both roles.
 
-**Runtime-probed.** `sharedCodec.encodeDelta` produced `{kind:'grid-delta-v1', payloadB64:'AACAPwAAAEAAAEBAAACAQA==', dirty:[0]}` and `decodeDelta` restored `[1,2,3,4]` — the inner codec is deterministic and verified by FNV-1a (`snapshot-delta.ts:89,109`).
+## What is broken or missing for an AI agent
 
-**Agent impact.** No agent-facing failure here. The finding is API/documentation hygiene: a doc-named helper has no live caller, which can mislead an auditor into probing the wrong codec.
+[runtime-probed] `bun scripts/bench/parallel-bench.ts` reported parity/determinism true; `encodeDelta([1,2,3,4],[0],4)` round-trips to `[1,2,3,4]` via `decodeDelta` in the harness. The suspected "replay uses one codec while tests exercise the other" seam is resolved: both paths end in `grid-delta-v1`.
 
-**Fix.** State the two-layer codec structure explicitly in the doc and either wire `computeDirtyChunks` into a live comparison or label it a bench oracle.
+## How to fix it
+
+Update `lat.md/spatial-internals.md#Delta encoding` to state that `encodeDelta` is shared inside `grid-chunk-delta-v1` while `computeDirtyChunks` is bench-only; keep the bench callers as-is.
+
+## Evidence
+
+[source-verified] `grid-tick.ts:1132-1139,1153-1183,1259-1261`; `parallel-bench.ts:198-203`. [runtime-probed] bench + harness.

@@ -1,13 +1,19 @@
 # Stage 1 — Orientation
 
-**Verdict: PASS.** The design rationale explicitly requires proof by pinned evidence; V1 names the fields an agent should look for.
+The agent should see which knobs alter a model observation and which evidence pins them.
 
-**Doc intent.** `lat.md/design-decisions.md#Evidence over claims`: "Publication requires collected artifacts, not prose assertions"; V1 "pins the seed-set commitment and every knob the model can see (start state, prompt, rules, tools, settings, inspection, stance, difficulty, observability, perturbation)".
+## What works
 
-**Source-verified.** `FairnessModelEvidence` (`src/farmbench/validity/gates.ts:44-57`) declares exactly those eleven fields with a doc comment stating null means unset. `evaluateFairness` (`:275-328`) compares each model to the first and requires all five run knobs set. `buildObservation` (`engine/observe.ts:2280+`) is the model-visible projection; it does not itself emit the fairness record. `input-schema-fallbacks.json` enables `get_observation`, `get_field_status`, `get_grid_status` for the agent.
+`lat.md/design-decisions.md#Evidence over claims` requires proof rather than prose; `FairnessModelEvidence` (`gates.ts:45-58`) declares the pinned fields; `evaluateFairness` (`:278-339`) compares them across models. `assertFairnessSettings` (`validity/disclosure.ts:125-152`) mirrors the same twelve comparisons and throws on divergence.
 
-**Runtime-probed.** `gate.missingKnob` proved the gate rejects a null knob; no dispatcher run was performed.
+## What is broken or missing for an AI agent
 
-**Agent impact.** The rationale is available, but the agent cannot generate the pinned evidence it is asked to verify.
+No in-run tool or observation projects fairness knobs or their hashes; the contract is discoverable only by reading `lat.md` and source. The agent cannot enumerate knobs from tool calls.
 
-**Fix.** Auto-collect the evidence (F-02-01).
+## How to fix it
+
+Add a read-only `get_fairness_settings` tool that returns the pinned knob names and current hashes from the run manifest, sourced from `disclosure.ts#assertFairnessSettings`.
+
+## Evidence
+
+[source-verified] `gates.ts:38-58,278-339`; `disclosure.ts:105-152`; `lat.md/design-decisions.md:51-57`.

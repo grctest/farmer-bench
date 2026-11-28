@@ -1,41 +1,40 @@
-# Rankability-min-sample farmer — readiness audit index
+# Rankability and minimum-sample farmer — readiness audit (re-run against current source)
 
-Scope: **only rankable outcomes enter leaderboards and small samples cannot be published as strong results.** Persona: an agent running fixed `--seed 1` seasons, inspecting which outcomes rank, and trying to publish a strong-looking claim from fewer than five ranked runs. Verdict: **PARTIAL — classification and exclusion are live, but the small-sample rule is only a warning on the leaderboard CLI and V10 is absent from automated evidence.**
+**Verdict:** **PARTIAL — exclusion and CLI/publish small-sample blocking are live; the automated gate artifact still omits V10.** 5 open findings (1 High, 2 Medium, 2 Low); 4 stale claims resolved.
 
-Evidence legend: **[S]** source-verified (file/symbol + live caller chain); **[R]** runtime-probed. No live model provider invoked; no source edited. Probe artifacts: `/tmp/opencode/fb023/{probe.out,collect.json,selfcheck.json,nightly.json}`.
+**Lens:** only rankable outcomes enter leaderboards and small samples cannot be published as strong results
 
-## Probe results (runtime-probed)
+This folder fully replaces an earlier stale audit. Every claimed gap was re-verified against the current `src/`, `scripts/` and `lat.md/` trees on the audit date; findings that were fixed since the earlier run are recorded as resolved, not repeated as open defects. Evidence labels: **[S] source-verified** (direct read plus caller chain), **[R] runtime-probed** (fixed-seed dispatcher/script/helper probe), **[A] committed/generated artifact**. Probe outputs live in `/tmp/opencode/fb023/` (`selfcheck.json`, `selfcheck-nobase.json`, `collect.json`, `nightly.json`, `probe.json`).
 
-| Probe | Call / command | Observed |
-|---|---|---|
-| Classification | `isRankable` on six records | completed/bankrupt `true`; agent_failure/excluded/failureClass/unreviewed `false`; `MIN_RANKED_ATTEMPTS=5` |
-| Exclusion | `buildLeaderboard` with excluded record | throws `Cannot rank results that are excluded or carry a failure class` |
-| Small board | `buildLeaderboard` with 2 valid records | `smallSample:true`, `minimumRankedSamples:5`; with 5 records `smallSample` absent |
-| V10 absent | `evaluateValidityGates({})` | gate ids `V1..V9` — no V10 |
-| V10 hard gate | `evaluateValidityGates({v10:{rankedAttemptCount:2}})` | `V10.pass:false`, `rankedAttempts=2; minimum=5; smallRankedSample=true`; with 5 → `pass:true` |
-| Automated paths | `validity:gates --self-check` / `--collect` JSON | no `v10` section in evidence or report |
-| Nightly | `validity:gates --nightly --master-seed 1` | exit 0, `blocked:false`, 20,000 examples, 20 driver samples |
-| Missing helpers | caller grep | `replaceHarnessFailedAttempt`, `collectSeasonEvidence` used only by tests/barrels |
+No source file, test, config, `lat.md` doc, prompt, or golden/reference artifact was changed by this audit; only the ten documents in this folder were rewritten.
+
+## Design references consulted
+
+- `lat.md/scoring.md#Rankability and validity gates` (43-49) — `isRankable`, `MIN_RANKED_ATTEMPTS=5`, conditional V10.
+- `lat.md/validity.md#Publication gates` (7-11) — V10 emitted only when ranking evidence supplied.
+- `lat.md/season-workflows.md#Reports` (41-47) — ranked board filters excluded attempts.
+- `lat.md/design-decisions.md#Evidence over claims` (55-57) — optional sections fail closed.
+- `README.md`.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — rankable outcomes and minimum ranked sample.
-2. [Outcome classification](02-outcome-classification.md) — `isRankable` / `RANKABLE_OUTCOMES`.
-3. [Exclusion check](03-exclusion-check.md) — removal vs labelling.
-4. [Failed-attempt handling](04-failed-attempt-handling.md) — harness-failed replacement.
-5. [Leaderboard build](05-leaderboard-build.md) — rankable-only consumption.
-6. [Small-sample probe](06-small-sample-probe.md) — 2 vs 5 ranked runs.
-7. [Strong-claim check](07-strong-claim-check.md) — V10 vs advisory annotation.
-8. [Evidence and settlement](08-evidence-and-settlement.md) — observable enforcement.
+- `01-orientation.md` — Orientation — does the agent see rankable outcomes and the minimum?
+- `02-outcome-classification.md` — Outcome classification — are `--seed 1` outcomes classified by the exposed helper?
+- `03-exclusion-check.md` — Exclusion check — does exclusion remove or only label?
+- `04-failed-attempt-handling.md` — Failed-attempt handling — same-seed replacement
+- `05-leaderboard-build.md` — Leaderboard build — does it consume only rankable outcomes?
+- `06-small-sample-probe.md` — Small-sample probe — fewer than five ranked runs
+- `07-strong-claim-check.md` — Strong-claim check — can a small sample be presented as a strong result?
+- `08-evidence-and-settlement.md` — Evidence and settlement — observable enforcement
 
-## Ranked findings
+- `findings-and-fixes.md` — severity-ranked current findings, exact symbol-level fixes, and a resolved-items register.
 
-See [findings-and-fixes.md](findings-and-fixes.md). Top three:
+## Top findings
 
-1. **High [S]** — `runLeaderboard` warns about a sub-5 board but still writes it and returns exit 0; the small-sample annotation is not a publication block.
-2. **High [R]** — V10 is only emitted when `v10` evidence is supplied; neither `--self-check` nor `--collect` supplies it, so automated gate paths cannot block a small sample.
-3. **Medium [S]** — `replaceHarnessFailedAttempt` and `collectSeasonEvidence` have no production callers; failed-attempt replacement and evidence collection are unreachable from the shipped season flow.
-
-## Documentation grounding
-
-Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/scoring.md#Rankability and validity gates:43-49`, `lat.md/validity.md#Publication gates:7-11`, `lat.md/season-workflows#Reports:41-47`, `lat.md/season-workflows#Cost and closure reporting:49-55`, `lat.md/design-decisions#Evidence over claims:51-57`.
+| ID | Severity | One-line |
+|---|---|---|
+| F1 | High | V10 absent from self-check/collect automated evidence [R] |
+| F2 | Medium | `collectSeasonEvidence` unreachable in production [S] |
+| F3 | Medium | Harness-failure replacement has no production caller [S] |
+| F4 | Low | Audit board shares ranked schema [S] |
+| F5 | Low | Library `buildLeaderboard` only annotates small samples [R] |

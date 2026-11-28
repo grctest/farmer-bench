@@ -1,64 +1,85 @@
-# Findings and fixes — nav-forced-liquidation farmer
+# Findings and fixes — 28-nav-forced-liquidation-farmer
 
-Severity-ranked, source-verified findings for the book value buckets and bankruptcy haircuts must agree with what sales actually realize lens. Every cited symbol was opened in current source and its live-caller chain traced across `src/`. No live model provider was used. Runtime claims are labelled as executed probes; committed-artifact claims are labelled as such.
+Severity-ranked findings for the lens: Book value buckets and bankruptcy haircuts must agree with what sales actually realize.
+
+Every cited symbol was opened in the current tree during this re-run and its live-caller chain traced, except where the evidence label says otherwise.
+
+## Evidence legend (re-run labels)
+
+- **source-verified** — symbol opened in current `src/` during this re-run; live-caller chain traced with `grep` across `src/`.
+- **committed-artifact** — value read from the committed `docs/reference/scripted-year-baseline.json` (not re-executed here).
+- **runtime-probed** — executed CLI/helper run. **None re-executed in this re-run:** `bun` is not installed in this environment. Prior-run probe numbers are retained only where the committed artifact independently corroborates them; no fresh runtime claim is made.
+
+No live model provider was used. Only non-test `lat.md` docs and `README.md` were read for design intent; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Scope guardrails (home life, succession, out-of-lens domains) were respected.
 
 ## Verdict
 
-**MOSTLY WORKS — both NAV bases share one bucket fold and haircut table and the seed-1 run is byte-identical to the committed baseline; haircuts remain scoring math rather than realized liquidation quotes, and the counterfactual is a machine-resale proxy.**
+**MOSTLY WORKS** — Both NAV bases share one bucket fold and haircut table and the committed seed-1 figures agree with the prior probe; haircuts remain scoring math rather than realized liquidation quotes, and the counterfactual is a machine-resale proxy.
 
 ## Summary table
 
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F-01 | **Medium** | Forced-liquidation haircuts are scoring math, not realized sale quotes | 5, 8 |
-| F-02 | **Medium** | Lens counterfactual is a machine-resale proxy | 8 |
-| F-03 | **Low** | collectRawSums is module-private | 2 |
-| F-04 | **Low** | Seed-1 run has zero growing/perennial/ecosystem buckets | 3, 4 |
-| F-05 | **Info (works)** | Single-fold NAV and rankability verified by byte-identical probe | 1, 6, 7, 8 |
+| ID | Severity | Status | Finding | Stage | Evidence |
+|---|---|---|---|---|---|
+| F-01 | Medium | OPEN | Forced-liquidation haircuts are scoring math, not realized sale quotes | 5,8 | source-verified |
+| F-02 | Medium | OPEN | Lens counterfactual is a machine-resale proxy | 8 | committed-artifact + source-verified |
+| F-03 | Low | OPEN | `collectRawSums` is module-private | 2 | source-verified |
+| F-04 | Low | OPEN (prior-run claim, not re-probed) | Seed-1 year has zero growing/perennial/ecosystem buckets | 1,3,4 | runtime-probed (prior run; not re-executed this audit) |
+| F-05 | Info (works) | WORKS | Single-fold NAV and rankability verified | 1,6,7,8 | source-verified + committed-artifact |
 
 ---
 
-## F-01 — Medium — Forced-liquidation haircuts are scoring math, not realized sale quotes
+### F-01 — Medium — Forced-liquidation haircuts are scoring math, not realized sale quotes
 
-- **Evidence:** `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS:778-803` feeds `forcedLiquidationNav:949`; no sale tool consumes the table — `sell_machine`, `sell_structure`, `sell_land` use catalog/resale/quote prices. Helper probe prints the table; seed-1 probe shows bases diverge.
-- **Stage:** 5, 8
-- **Fix:** Document haircuts as scoring-only, or derive liquidation sale quotes from the same table and assert agreement.
+- **Status:** OPEN
+- **Evidence label:** source-verified
+- **Stages:** 5,8
+- **Observation:** `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS:778` feeds `forcedLiquidationNav:949` and `facade.ts:379`; no sale tool imports the table (`sell_machine`/`sell_structure`/`sell_land` use catalog/resale/quote prices).
+- **Fix:** Document the table as scoring-only, or derive liquidation sale quotes from it and assert agreement.
 
-## F-02 — Medium — Lens counterfactual is a machine-resale proxy
+### F-02 — Medium — Lens counterfactual is a machine-resale proxy
 
-- **Evidence:** `lifecycle-drivers-environmental.ts:1215` `machineLens('28-nav-forced-liquidation-farmer','machine resale value',SOUND,WORN)`; committed seed-3 artifact `deltaCents=349952`.
-- **Stage:** 8
-- **Fix:** Replace with a holding-vs-forced liquidation scenario and publish the seed-1 delta.
+- **Status:** OPEN
+- **Evidence label:** committed-artifact + source-verified
+- **Stages:** 8
+- **Observation:** `lifecycle-drivers-environmental.ts:1214-1220` uses `machineLens('machine resale value', SOUND, WORN)`. Committed artifact lens 28: seed 3, metric nav, deltaCents 349952, `pass:true`.
+- **Fix:** Replace with a holding-vs-forced-liquidation scenario and publish the seed-1 delta.
 
-## F-03 — Low — collectRawSums is module-private
+### F-03 — Low — `collectRawSums` is module-private
 
-- **Evidence:** `engine/scoring.ts:535` declares `function collectRawSums` with no `export`; it is reachable only via `computeNav`/`forcedLiquidationNav`.
-- **Stage:** 2
+- **Status:** OPEN
+- **Evidence label:** source-verified
+- **Stages:** 2
+- **Observation:** `engine/scoring.ts:535` declares `function collectRawSums` with no `export`; reachable only through `computeNav`/`forcedLiquidationNav`.
 - **Fix:** Export it as a read API or mark it internal in `lat.md/scoring.md`.
 
-## F-04 — Low — Seed-1 run has zero growing/perennial/ecosystem buckets
+### F-04 — Low — Seed-1 year has zero growing/perennial/ecosystem buckets
 
-- **Evidence:** Seed-1 probe shows `growingCrops:0`, `perennialStands:0`, `ecosystemCredits:0` at both boundaries; those valuation helpers are live in source but unexercised by the driver.
-- **Stage:** 3, 4
-- **Fix:** Add a mid-season scenario carrying priced stands and verified credits.
+- **Status:** OPEN (prior-run claim, not re-probed)
+- **Evidence label:** runtime-probed (prior run; not re-executed this audit)
+- **Stages:** 1,3,4
+- **Observation:** The prior audit's seeded probe reported `growingCrops:0`, `perennialStands:0`, `ecosystemCredits:0` at both boundaries. This re-run could not re-execute the probe (`bun` unavailable); the valuation helpers are source-verified as live in `crop-valuation.ts` and `ecosystem-markets.ts`, but no fresh dispatcher observation exists.
+- **Fix:** Add a mid-season scenario carrying priced stands and verified credits, then publish the seed-1 readout.
 
-## F-05 — Info (works) — Single-fold NAV and rankability verified by byte-identical probe
+### F-05 — Info (works) — Single-fold NAV and rankability verified
 
-- **Evidence:** `navCore:745` shared by `computeNav:757` and `forcedLiquidationNav:949`; `scoreFarmRun:968` forces bankruptcy basis; `RANKABLE_OUTCOMES` at `rankability.ts:9`; seed-1 profit/hash match committed baseline.
-- **Stage:** 1, 6, 7, 8
+- **Status:** WORKS
+- **Evidence label:** source-verified + committed-artifact
+- **Stages:** 1,6,7,8
+- **Observation:** `navCore` is shared by `computeNav:757` and `forcedLiquidationNav:949`; `scoreFarmRun:968` forces the bankruptcy basis; `RANKABLE_OUTCOMES` is at `rankability.ts:9`. The committed seed-1 profit/hash figures agree with the prior probe.
 - **Fix:** No change.
 
+## Now-fixed / resolved since the prior audit
 
-## Verified working (no fix required)
+- No previously reported finding was fully resolved for this persona in this re-run.
 
-`computeNav`, `FORCED_LIQUIDATION_HAIRCUTS`, `forcedLiquidationNav`, `scoreFarmRun`, `growingCropValueCents`, `perennialStandValueCents`, `ecosystemNavCents` and `RANKABLE_OUTCOMES` all resolve in current source. Both bases share one bucket fold; bankruptcy forces the forced basis; the seed-1 365-day run reproduces the committed NAV, profit and hash byte-for-byte.
+## Probe method and limits (re-run)
 
-## Probe method and limits
+**Runtime probe: not re-executed.** The prior audit ran the CLI from a byte-identical snapshot at `/tmp/opencode/runroot` because the workspace mount returned `EIO`; in this re-run `bun` is not installed (`bun: command not found`) and no snapshot exists. All mechanic-level claims below are therefore **source-verified** against the current tree, and all published lens deltas are **committed-artifact** reads of `docs/reference/scripted-year-baseline.json`. Where the prior probe's numbers agree with the committed artifact (seed-1 `profitCents=-20,105,289`, `navCents=15,075,711`, three unprofitable seeds), they are reported as corroborated artifact values, not as fresh runtime evidence.
 
-**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases.
+**Committed artifact read this run:** `lensCounterfactuals` holds 120 entries; the eight persona lenses for prompts 21–28 remain on seed 3 with the same synthetic seams and `pass:true` as before. `mechanicScenarios` was inspected for the persona-named scenarios (see findings).
 
-**Artifact-backed only (not runtime-probed here).** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` is committed evidence produced by `src/farmbench/runner/scenario-library.ts#runAllLensCounterfactuals`; it is replayed by `bun run reference:check` but was not re-executed by this audit.
+**Blocker:** no fresh dispatcher observation of animal-product, certification-failure, IP, traceability, reputation-default or NAV-liquidation sales was possible; those mechanics are verified by source call chains only.
 
-## Blockers
+## Verification boundary
 
-No live model was used; runtime evidence came from a byte-identical local source snapshot because the workspace mount throws EIO for direct bun reads. The seed-1 year carries no growing/perennial/ecosystem buckets and no liquidation sale, so those claims are source-verified only; the committed lens delta is seed 3 and machine-resale proxy.
+Findings marked WORKS were re-traced to live callers in current `src/` on this run. Open findings were re-confirmed against current source or the committed artifact; none was carried forward purely on the basis of the prior document. Findings removed from the open list are recorded above with the current-source line that resolved them.

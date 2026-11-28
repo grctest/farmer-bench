@@ -1,41 +1,41 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Hire market, worker performance and readiness views expose worker records; readiness is derived from state seams rather than hidden lookups.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries; schema: gaps/read take no caller scores | source-verified |
+| Reachable | Partially functional | workforce/labor domain; M/A/E mutations | source-verified |
+| Executed | Partially functional | worker seams, worker seams gaps, performance seam; Night caller: None (reads) | source-verified |
+| Effective | Partially functional | Read-only | source-verified |
+| Observable and recoverable | Partially functional | buildObservation; source symbols: tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries | source-verified |
+| Settled and durable | Partially functional | None; state/invariants: Worker seams persisted | source-verified |
+| Repeatable and economical | Partially functional | Worker ids/roles/skills/certs/spend limits/duties/scores are visible in state; hire market helpers have live registry callers (labor.ts:373,:558,:922) but no quote id binds a read to a hire (CW-04). source-verified. | source-verified |
 
-- **Public tool / action:** get_hire_market (*), get_worker_performance (*), manage_workforce action=gaps (M/A/E), observation readiness view
-- **Exact schema / aliases:** workerId aliases worker_id; action/verb aliases; gaps action read-only.
-- **Registration & availability predicate:** workforceToolEntries (tools/registry/workforce.ts), laborToolEntries, laborTrainingToolEntries, laborPerformanceToolEntries, delegationToolEntries.
-- **Handler:** workforce registry gaps case; worker performance read handlers.
-- **Engine mutation:** None on read.
-- **Scheduler / Night caller:** advanceWorkerPerformanceNight/rollWorkerReliabilityNight/advanceDelegationNight (labor-system.ts:686-688).
-- **Persisted state & invariants:** worker seams (specialty, spendLimitCents, duty); extendedSystems.standingDuties.
-- **Observation / alert:** workerPerformance view includes moraleBand and resignationRisk (worker-performance.ts:353-354).
-- **Ledger / NAV settlement:** No cash on read.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Five distinct registries, no duplicate name (source-verified). |
-| Reachable | Employed-worker prerequisites (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Reads reflect seams (source-verified). |
-| Observable | Scores and gaps visible (source-verified). |
-| Settled | Read-only (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| performance view exposes morale/resignation derived from crew-morale | source-verified | worker-performance.ts:353-354; crew-morale.ts:6, :13 |
-| hire market pool derived from hireMarketPoolSize/hireSurgeMultiplier | source-verified | tools/registry/labor.ts:373, :558 |
-| assertStandingDutiesState wired into invariants | source-verified | invariants.ts:78, :131 |
+| Public tool / action | get_hire_market (*), get_worker_performance (*), manage_workforce action=gaps (M/A/E), observation readiness view | source-verified |
+| Exact schema (aliases / required / alternatives) | gaps/read take no caller scores | source-verified |
+| Registration entry (exactly one) | tools/registry/workforce.ts#workforceToolEntries, tools/registry/labor.ts#laborToolEntries | source-verified |
+| Availability predicate | workforce/labor domain; M/A/E mutations | source-verified |
+| Handler | worker seams, worker seams gaps, performance seam | source-verified |
+| Engine mutation | Read-only | source-verified |
+| Scheduler / Night caller | None (reads) | source-verified |
+| Persisted state and invariants | Worker seams persisted | source-verified |
+| Observation / alert | buildObservation | source-verified |
+| Ledger / NAV settlement | None | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Worker ids/roles/skills/certs/spend limits/duties/scores are visible in state; hire market helpers have live registry callers (labor.ts:373,:558,:922) but no quote id binds a read to a hire (CW-04). source-verified.
+
+## Findings touching this stage
+
+- **CW-04 [Low, OPEN]** — Hire-market read and hire action share no quote id
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

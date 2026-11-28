@@ -1,42 +1,41 @@
-# Stage 4: Application
+# Stage 4 — Application
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Lime is ordered through inputs then applied through a priced, spreader-gated work order; inventory is debited once and soil mutated through applyLime.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/inputs.ts + tools/registry/field-work.ts#fieldWorkToolEntries; schema: field_id/fieldId, tonsPerAcre/rate aliases, optional zoneId/zones/spreaderId, machine/operator | source-verified |
+| Reachable | Partially functional | inputs/crop domain; M/A/E | source-verified |
+| Executed | Partially functional | createLimeWorkOrder, applyLimeWorkOrder (engine/crop-operations.ts), applyLime (engine/soil.ts), maybeActivateCropWorkOrder, bindRunnableCropWorkOrder; Night caller: Work-order scheduler | source-verified |
+| Effective | Partially functional | Inventory reservation, queueing, spreader capability, soil mutation | source-verified |
+| Observable and recoverable | Partially functional | Notice enablingTool activate_work_order; source symbols: tools/registry/inputs.ts + tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
+| Settled and durable | Partially functional | Lime cost + completion ledger; state/invariants: Lime seam + soil ph persisted | source-verified |
+| Repeatable and economical | Partially functional | applyLimeWorkOrder settles inventory debit and soil mutation once; applyLime writes persisted pH. soilClassYieldMultiplier is a separate fixed ceiling from phQualityFactor. Caller rates are accepted without completed-test cross-check (LP-03). source-verified. | source-verified |
 
-- **Public tool / action:** order_input lime; apply_lime (M/A/E) with field_id/fieldId, tonsPerAcre/rateTonsPerAcre/rate_t_ac/tons_per_acre, zoneId/zones, spreaderId, machine/operator
-- **Exact schema / aliases:** Rate alias set; zone and spreader aliases; machine/operator binding or queue.
-- **Registration & availability predicate:** inputsToolEntries; fieldWorkToolEntries; createLimeWorkOrder (registry-work-order-lime.ts).
-- **Handler:** applyLimeWorkOrder (crop-operations.ts:377) via createLimeWorkOrder.
-- **Engine mutation:** applyLime (soil.ts:672) changes ph; inventory debit; queue promotion.
-- **Scheduler / Night caller:** maybeActivateCropWorkOrder + bindRunnableCropWorkOrder; applyCropWorkOrderCompletion (crop-completion.ts:2659).
-- **Persisted state & invariants:** field.soil.ph, lime history, work-order status, inventory.
-- **Observation / alert:** pH delta estimate (registry-work-order-lime.ts:185); work-order status.
-- **Ledger / NAV settlement:** postLedgerEntry once at completion.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Distinct apply_lime from VRA (source-verified). |
-| Reachable | Inventory/spreader/operator (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Soil pH persists (source-verified). |
-| Observable | Delta estimate (source-verified). |
-| Settled | Debit once (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| applyLime changes soil ph | source-verified | soil.ts:672 |
-| Lime work order consumes inventory once | source-verified | crop-operations.ts:436; crop-completion.ts:2659 |
-| Spreader capability gate present | source-verified | registry-work-order-lime.ts |
-| Class ceiling separate from pH sufficiency | source-verified | soil.ts:690 vs soil-grading.ts:79 |
+| Public tool / action | order_input (M/A/E), apply_lime (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | field_id/fieldId, tonsPerAcre/rate aliases, optional zoneId/zones/spreaderId, machine/operator | source-verified |
+| Registration entry (exactly one) | tools/registry/inputs.ts + tools/registry/field-work.ts#fieldWorkToolEntries | source-verified |
+| Availability predicate | inputs/crop domain; M/A/E | source-verified |
+| Handler | createLimeWorkOrder, applyLimeWorkOrder (engine/crop-operations.ts), applyLime (engine/soil.ts), maybeActivateCropWorkOrder, bindRunnableCropWorkOrder | source-verified |
+| Engine mutation | Inventory reservation, queueing, spreader capability, soil mutation | source-verified |
+| Scheduler / Night caller | Work-order scheduler | source-verified |
+| Persisted state and invariants | Lime seam + soil ph persisted | source-verified |
+| Observation / alert | Notice enablingTool activate_work_order | source-verified |
+| Ledger / NAV settlement | Lime cost + completion ledger | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+applyLimeWorkOrder settles inventory debit and soil mutation once; applyLime writes persisted pH. soilClassYieldMultiplier is a separate fixed ceiling from phQualityFactor. Caller rates are accepted without completed-test cross-check (LP-03). source-verified.
+
+## Findings touching this stage
+
+- **LP-03 [Medium, OPEN]** — Caller-authored target/buffer pH and rates are not bound to a completed soil test
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

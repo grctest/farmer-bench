@@ -1,9 +1,27 @@
-# Stage 3 — Report build
+# Stage 03: Report build — does it consume settled, rankable results?
 
-Trace building the season leaderboard; does it consume settled, rankable results?
+Audit lens: a season report cannot be published without V1-V9 and with thin dominance evidence. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `src/farmbench/season/reports.ts#buildSeasonLeaderboard:109-130` filters manifests through `isRankable` by default (`:120`), throws when no attempt is rankable (`:121-125`), and delegates to `src/farmbench/runner/results.ts#buildLeaderboard:965-1098`, which validates every card, rejects duplicates and computes a single shared median (`:1020-1022`). `buildSeasonReport:133-208` joins rank, costs, tokens, failures and per-attempt NAV audits; `checkSeasonAttemptArchives:223-252` re-verifies archive checksums via `collectArchiveEvidence`. `lat.md/season-workflows#Reports:43-47` documents the filter.
+## What works
 
-**What is broken [S].** "Settled" is only partially verified: `checkSeasonAttemptArchives` sets `reportMatchesSavedScore` from a caller argument defaulting to `false` (`evidence.ts:187`), so unless an operator supplies it, the archive check fails closed rather than proving settlement. `buildSeasonReport` itself does not call `checkSeasonAttemptArchives` — the two are independent helpers, with `collectSeasonEvidence` (stage 4) being the caller. `allAttemptsLeaderboard` is always built with `includeExcluded:true` (`reports.ts:171-173`), bypassing the rankability guard under a different field name.
+`season/reports.ts#buildSeasonLeaderboard:109-130` filters via `isRankable` and throws when nothing is rankable; `buildSeasonReport:133-208` builds ranked and all-attempts boards, NAV audits and failure tallies ([S]). `checkSeasonAttemptArchives:223-252` exists and re-verifies archive checksums without re-executing runs ([S]).
 
-**Fix.** Have `buildSeasonReport` run `checkSeasonAttemptArchives` internally with measured `reportMatchesSavedScore`, and mark the excluded board with a distinct schema kind.
+## What is broken or missing for an AI agent
+
+`buildSeasonReport` does **not** call `checkSeasonAttemptArchives`, so report build does not itself verify settlement ([S]). `collectArchiveEvidence` defaults `reportMatchesSavedScore` to false when absent (`evidence.ts:196`), so an archive row without that evidence fails closed only if it reaches a gate ([S]).
+
+## How to fix it
+
+Call `checkSeasonAttemptArchives` inside `buildSeasonReport` and fail closed when any saved-score match is absent; persist its verdict in `SeasonReport` ([S]).
+
+## Evidence
+
+Caller grep: `checkSeasonAttemptArchives` referenced only by `collectSeasonEvidence` and tests ([S]).
+
+## Design references
+
+- `lat.md/season-workflows.md#Reports` (41-47) — report writer and evidence collector.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — RELEASE_COMMANDS and dist/release.json.
+- `lat.md/validity.md#Publication gates` (7-11) — V1-V9/V10 fail-closed report.
+- `lat.md/validity-evidence.md#Automated evidence assembly` (51-55) — opt-in external sections.
+- `README.md`.

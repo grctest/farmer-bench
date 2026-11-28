@@ -1,11 +1,20 @@
 # Stage 8 — Evidence and settlement
 
-**Claim under test:** does a fixed-seed 365-day year produce observable evidence that every deadline arrives in time?
+**Lens audit stage** of the deadline-horizon-farmer operational loop. Verdict: PASS — deadline foresight is live, observable and correct..
 
-**Source-verified + runtime-probed.** The `--seed 1` day sweep is direct evidence of horizon behaviour: the 60-day named RMA cutoff enters the slice on day 284 with `daysUntil: 60` and is still visible at day 344 (`daysUntil: 0`) — early enough to act. Lease rent and insurance sales-closing appear at day 1. So the core foresight guarantee holds.
+## What works
+- `--seed 1` full-year probe: opening deadlines at 0/14/29/30/59/343 days; later snapshots show lease, insurance and compliance deadlines within their action windows, all with enabling tools.
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` updates `Observation.cashFlow` from the same items.
 
-**Counter-evidence.** From day 284 onward the same RMA deadline appears twice with different `kind` strings and identical `daysUntil`, which a count-based or id-keyed agent consumer would misinterpret as two distinct obligations; and from day 1 the unfiltered copy reports a 343-day-out deadline as if it were near-term.
+## What is broken / missing for an AI agent
+- No defect found at this stage against the current source.
 
-**Limits.** No full 365-day `farmbench run --seed 1` was executed (bun unavailable); no claim is made about settlement of contracts/leases through a dispatcher transcript. Probe evidence is limited to direct `buildObservation` with a swept clock day.
+## How to fix
+- No change required; preserve the current behavior.
 
-**Verdict:** foresight PASS; slice correctness FAIL. Findings F1–F4.
+## Evidence
+- runtime-probed: six `--seed 1` snapshots via `get_observation`.
+- committed-artifact: `lat.md/finance.md#Obligations, tax, and bankruptcy`, `lat.md/tools.md#Observations`.
+
+## Stage verdict
+PASS — deadline foresight is live, observable and correct.

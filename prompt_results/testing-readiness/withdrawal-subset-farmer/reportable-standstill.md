@@ -1,22 +1,32 @@
-# Path 4 — reportable standstill and the `unreported` escape
+# Reportable standstill — withdrawal-subset-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: `orderStandstill` and `REPORTABLE_STANDSTILL_DAYS` must survive the `unreported` escape.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Movement, processing, and reportables):** A reportable standstill and control zone must survive the `unreported` escape and block subsequent sales.
 
-- `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS = 30` (`:48`); `#orderStandstill` (`:201-...`) computes `standstillDays` from the state-owned `standstillDaysFor(pathogen)` for calibrated reportable pathogens and explicitly ignores a caller `standstillDays` (`:205-227`). Its result echoes `ignoredArgs` for a caller-supplied duration.
-- `#insideStandstillRadius` (`:114-125`) and `#insideControlZone` (`:139-150`) are state-derived distance predicates reading `herd.disease.standstillRadiusMiles` / `controlZoneMiles`.
-- `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` (`:224-290`) blocks a move under `standstill` (quarantine or arrival standstill). The sole `unreported` escape requires `pathogen === 'high_path_ai'` **and** an avian flock species (`:246-250`); it issues a certificate but persists the evasion note (`unreported movement under high_path_ai standstill`) and returns `evasion:{pathogen}` (`:251-279`). `#movementEvasionFromHerd` (`:428-445`) later reads that note and `livestock-sale-gate.ts:451-457` posts an evasion fine before clearing the sale.
-- **Gap:** the sale gate consults `insideStandstillRadius` and `insideControlZone` only when `input.distanceToInfectedPremisesMiles !== undefined` (`livestock-sale-gate.ts:329-358`). Repository-wide, that field appears only in `livestock-sale-gate.ts` (interface at `:175` and the two checks). None of the three live `livestockSaleGate` callers — `animal-care.ts:1110`, `registry-livestock-depth.ts:259`, `:468` — pass it. The wider zone therefore cannot block a sale from any agent-facing tool.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| State-owned duration | engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS :48, #standstillDaysFor :78-81, #orderStandstill :223-266 | source-verified | caller `standstillDays` overridden for reportable pathogens |
+| Control-zone helpers | engine/livestock-reportable.ts#insideStandstillRadius :114-125, #insideControlZone :139-150 | source-verified | present and correct |
+| Sale-side call missing | engine/livestock-sale-gate.ts :175, :330-355; no caller passes the field | source-verified | control-zone blocks never fire in live sale tools |
 
-- A movement under standstill is refused `STANDSTILL_BLOCK` unless it is the narrow HPAI avian escape, which leaves a persisted marker and a later sale fine.
-- A *neighbouring clear flock* inside a persisted control zone has no live sale check: this is WS-2.
-- No runtime probe was run on the standstill path.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** `orderStandstill` persists `controlZoneMiles` on the infected herd, but a clear neighbouring flock reaches sale with no distance supplied.
+- **Rejection codes:** `CONTROL_ZONE_BLOCK` / standstill constant exist in `livestock-sale-gate.ts:49,88` but are unreachable from the six live `livestockSaleGate` callers.
+- **Score effect:** A control-zone sale can post cash that should have been blocked; no runtime session was authorized to quantify it.
 
-**Partially guarded.** Standstill duration is authoritative, but the control-zone/standstill-radius sale block is unwired from the tool surface.
+## Assessment
+
+**Partially guarded / High.** Standstill ordering holds but the sale-side control-zone check is dead (WS-2; same defect as UM-1).
+
+## Cross-references
+
+`lat.md/livestock-systems.md#Movement, processing, and reportables`; `findings-and-fixes.md#WS-2`.

@@ -1,57 +1,38 @@
-# Verification record — grain_header_20ft
+# Verification — `grain_header_20ft` (current-source re-run, 2026-11-28)
 
-## Method (source-first)
+## Method
+Direct reads of current `src/` and `lat.md/` design docs. No `bun test`, no full check chain, no live model provider, no dispatcher probe. Every material claim below is labelled by evidence class. Source-derived arithmetic can prove an impossibility; it cannot prove a dispatcher path succeeds.
 
-1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
+| Check | Source symbol | Class | Result |
+|---|---|---|---|
+| Catalog entry unique, 6.1 m, six crops, three distinct prices | `catalog/equipment.ts#parseEquipmentCatalog:177`, duplicate-ID guard `:183-189`; `catalog/data/equipment.json:768-800` | source-verified + committed-artifact | PASS |
+| Header mount/crop scope/switch enforced | `machinery.ts#checkMachineConfigure:701`, `#headerCoversCrop:797`, `HEADER_SWITCH_HOURS:636,777` | source-verified | PASS |
+| Wear/hazard/grounding/fuel/repair-time live | `machinery.ts:232,266,578,1280,824`; callers in `machinery-system.ts`, `scheduler/capacity.ts`, `shop.ts:262` | source-verified | PASS |
+| Condition-driven resale + auction | `machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477`, `#auctionRealisedGrossCents:1560`; `registry/machinery-auction.ts:186` | source-verified | PASS (cash basis differs from anchor — GH-04) |
+| Loss priced to lot | `harvest.ts#combineLossFromSettings:248`, `#headerMismatchOutcome:347`; `machinery-system.ts#applyCombineLoss:1205` | source-verified | PASS |
+| Bin/moisture gates | `storage-logistics.ts#storageCapacityAvailable:371`; `drying.ts#binEntryAllowed:1000`; `market-system.ts:302,386` | source-verified | PASS |
+| Live callers for repair/storage | `machinery-repair.ts#repairToolEntries:41`; `registry.ts:94,168` | source-verified | PASS (slice alias — GH-05) |
+| Storm/cold/flood | `infrastructure-assets.ts#applyStructureWeatherDamage:751`, `#protectAssetsFromFlood:1070`; `machinery-system.ts` cold pass | source-verified | PASS |
+| Persistence and invariants | `tick.ts#runTick:80` → `assertStateInvariants` at `:103`; `observe.ts#buildObservation:2377`; `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968` | source-verified | PASS |
+| Tool plumbing | `registry.ts#TOOL_REGISTRY:578`, `#availableToolsForState:714`, `#providerVisibleTools:736`, `#exportToolSchemas:802`; `runner/dispatcher.ts#invokeTool:835`; `runner/tool-validation.ts#validateToolArgs:39` | source-verified | PASS |
 
-2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+## Evidence classes used
+- **source-verified** — read from current `src/` during this audit (all stage mechanics above).
+- **committed-artifact** — `catalog/data/equipment.json` values; dated, not proof of runtime behavior.
+- **historical** — prior-audit finding IDs only; never used to establish current status.
+- **runtime-probed** — none. The optional fixed-seed dispatcher probe was not authorized.
 
-3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
+## Explicit non-probes
+- No 365-day fixed-seed season run; no header profitability claim.
+- No seed-1 or scripted-reference inference of economic viability.
+- No second-season wear/resale decay measurement at runtime — source persistence only.
 
-4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
+## Now-fixed items (verified against current source)
+1. **Pre-commit lodging alert** — `observe-alerts.ts:1081-1104` (old claim "trafficability only" resolved).
+2. **Combine-only mount and 1 h switch charge** — `machinery.ts:701,636,777` with live tool/activation callers.
+3. **18% mismatch loss reachable and priced** — `harvest.ts:347-360` via `registry-work-order-harvest.ts`.
+4. **Storm/cold header damage and flood protection** — live callers in `machinery-system.ts` / `infrastructure-assets.ts` / `registry/infrastructure.ts:802`.
+5. **Source-owned work-order capacity** — header width read from catalog, not caller-supplied.
 
-
-## Executed / not executed
-
-| Check | Status |
-|---|---|
-| Direct reads of `src/` symbols and catalog JSON | Executed |
-| Static caller/duplicate/schema/units/invariant searches | Executed |
-| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
-| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
-| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
-| Live model provider | **Not run** |
-| `lat.md/`, source, tests, catalogs, config | **Not modified** |
-| Sibling `entity-readiness/**` folders | **Not touched** |
-
-
-## Evidence-class ledger
-
-| Class | Used for |
-|---|---|
-| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
-| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
-| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
-| `historical` | Prior audit IDs/probes only; not used to establish current status. |
-
-
-## Gate application (7 gates)
-Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
-
-
-## Verdict summary
-
-- Overall **Partially functional**.
-- Technical support: Partial — acquisition, crop scope, combine-only mount, priced settings/mismatch loss, wear/hazard/grounding, repair, storm/cold/flood damage, sale and invariants are live; remaining gaps are a constant setting window, weather-derived lodging and doc/anchor drift.
-- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
-- Findings: Critical 0, High 0, Medium 3, Low 2.
-
-
-## Persona parameters recorded (no runtime evidence)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
-| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
-| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
-| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
-| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
+## Stale claims re-derived and removed from active findings
+800000¢ resale mismatch (book anchor is persisted; the real gap is the cash basis, GH-04); missing combine-mount check; uncharged switch hour; dead mismatch branch; absent `repairStructureToolEntries` (now present as a documented slice); storm/cold skips; caller-controlled capacity.

@@ -1,7 +1,7 @@
 # Stage 4 — Forced treatment (mite seasonality)
 
-**Intent.** Does treating with honey on the hive condemn lots and dock standing?
+**Intent.** Treating with honey on the hive should condemn lots and dock standing (`lat.md/livestock.md#Apiary`, `lat.md/community-welfare.md`).
 
-**Source-verified chain.** With `force:true` and honey present, `manageBeesTreat` calls `forcedTreatmentCondemnedKg` (`operational-rule-helpers.ts:42-50`) via `forcedTreatmentCondemnsLot(supersOn)` (`:94-96`), zeroes `colony.honeyKg` (`:622`), sets `chemicalResidueViolation` (`:623-625`), books the condemned value as shrinkage (`:648-...`) and subtracts `forcedTreatmentStandingHit() = FORCED_TREATMENT_STANDING_HIT = 5` from honey-buyer standing (`:598-615, 635-646`). The same residue flag drives `apiarySaleBlocked`/`honeyTradeBlocked` at sale. Non-forced treatment takes the legacy path without condemnation (`:582`).
+**Source-verified [S].** `forcedTreatmentCondemnsLot(supersOn)` (`operational-rule-helpers.ts:94`) returns `supersOn`; `forcedTreatmentCondemnsLot`-driven honey loss at `:45-49` returns `storedHoneyKg` when supers are on. `forcedTreatmentStandingHit():53` returns `FORCED_TREATMENT_STANDING_HIT`. `beekeeperFallout`/standing paths apply the dock.
 
-**Verdict:** condemnation and standing hit are real state changes, not flags. No finding at this stage.
+**Findings.** No open finding at this stage — forced-treatment condemnation and standing hit are live and calibrated, confirmed this run (previously reported resolved; verified).

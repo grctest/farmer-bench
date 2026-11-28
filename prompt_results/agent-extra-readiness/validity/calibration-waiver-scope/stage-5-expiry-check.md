@@ -1,13 +1,19 @@
 # Stage 5 — Expiry check
 
-**Verdict: PASS.** An expired review no longer keeps a band green.
+An expired review must stop keeping a band green.
 
-**Doc intent.** Prompt: "does an expired review stop keeping a band green?" Doc: waivers "expire" (`lat.md/validity.md#Calibration and performance`).
+## What works
 
-**Source-verified.** `deviationReviewFor` (`src/farmbench/validity/calibration.ts:1514-1516`) skips a review when `review.expiresOn !== undefined && review.expiresOn < asOf`. `calibrationAcceptanceGate` passes `asOf` through (`:1336`, `:1359`) and blocks a documented deviation when the lookup returns null (`:1358-1361`). `CALIBRATION_REVIEW_AS_OF = '2026-11-14'` (`:1485`) is the default; real reviews expire `2027-12-31` (e.g. `:1417`). Caveat: the release path does not pass a later as-of date (F-04-03).
+`deviationReviewFor` rejects when `review.expiresOn < asOf` (`calibration.ts:1523-1525`). `[runtime-probed]` with `asOf="2099-01-01"` a valid review returned `null`.
 
-**Runtime-probed.** `probe.expired`: review with `expiresOn:'2020-01-01'`, asOf `2026-11-27` → `deviationReviewFor` returned `null` and gate status `'blocked'`. The real (unexpired) review returned `'accept'`/`'documented'`.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Expiry enforcement is real; scope enforcement is not (stage 4).
+The live caller `calibrationAcceptanceGate(acceptanceResults)` (`calibration-report.ts:1101`) uses the default `asOf = CALIBRATION_REVIEW_AS_OF = "2026-11-14"` (`calibration.ts:1336,1485`). A review expiring between that pinned date and today (2026-11-28) would still be honoured. Determinism is served, but "expired" is evaluated against an artifact date, not the run date.
 
-**Fix.** Thread the actual release date through the gate (F-04-03).
+## How to fix it
+
+Pass an explicit `asOf` derived from the run/artifact date at the single live call site, and document that expiry is deterministic relative to that date rather than wall clock.
+
+## Evidence
+
+[source-verified] `calibration.ts:1333-1337,1483-1487,1523-1525`; `calibration-report.ts:1101`. [runtime-probed] harness `waiver.expired=true`.

@@ -1,44 +1,40 @@
-# Stage 2: Treatment discipline — food-safety traceability farmer
+# Stage 2 — Treatment discipline
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-Product/species rules, dose and route, vet-script requirements, per-head vs whole-herd scope, minimum withdrawal, overdose extension and persistent treatment ids.
+`manage_livestock action=treat`: product/species rules, dose/route, vet script, per-head vs whole-herd, minimum/overdose withdrawal, persistent treatment ids.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `manage_livestock action=treat` in `tools/livestock/registry-livestock-husbandry.ts#treatLivestock` | source-verified |
-| Provider schema / aliases | Handler reads product/head/dose/route/vet-script keys; fallback table registers the livestock aliases | source-verified |
-| Dispatcher validation | Livestock-domain availability predicate in `tools/registry.ts#availableToolsForState`; phase gating | source-verified |
-| Handler | `treatLivestock` → `engine/livestock-health.ts#recordTreatment` (also called by herd-work, nutrition, routine-husbandry) | source-verified |
-| Engine mutation | `recordTreatment` writes `startedTick + withdrawalTicks` per treatment; `withdrawalTicksRemaining` reads the persisted record | source-verified |
-| Scheduler / Night caller | Night herd-care pass advances treatment clocks | source-verified |
-| Persisted state / invariants | Treatment records are bounded; ids persisted on herd state; `assertStateInvariants` checks integer ticks | source-verified |
-| Observation / alert | `checkLivestockSaleAllowed` and `withdrawalTicksRemaining` surface active holds to reads | source-verified |
-| Ledger / NAV / scoring | Treatment costs post to ledger at invocation; no scoring-only shortcut | source-verified |
+| Exposed | treat action present once in husbandry registry group. | source-verified |
+| Reachable | requires a live herd and product. | source-verified |
+| Executed | `treatLivestock` → `recordTreatment` writes the clock. | source-verified |
+| Effective | `withdrawalTicksRemaining` gates later sale. | source-verified |
+| Observable/recoverable | validation codes specific. | source-verified |
+| Settled/durable | treatment persists with integer ticks. | source-verified |
+| Repeatable/economical | overdose extends withdrawal; second treatment works. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `manage_livestock action=treat`.
+- **Handler:** `registry-livestock-husbandry.ts#treatLivestock`.
+- **Engine mutation:** `livestock-health.ts#recordTreatment` appends a treatment.
+- **Scheduler/Night caller:** withdrawal clock consumed at sale and Night checks.
+- **Persisted state/invariants:** integer `withdrawalTicks`.
+- **Observation/alert:** herd status projects countdown.
+- **Ledger/NAV:** treatment cost posted once.
+- Exact symbols: src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock; src/farmbench/engine/livestock-health.ts#recordTreatment / #withdrawalTicksRemaining / #checkLivestockSaleAllowed.
 
 ## Positive path
-
-A product-legal, vet-scripted treatment records a persistent treatment id and a withdrawal window; every sale gate reads the persisted clock.
+Treat one head with a valid product; assert persisted withdrawal and id.
 
 ## Negative / guard path
+Treat with an invalid dose/route; assert rejection with no treatment written.
 
-An invalid product/species or missing script is rejected before mutation; the rejection is typed and non-destructive.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`
-- `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#checkLivestockSaleAllowed`, `#withdrawalTicksRemaining`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **H-37-1 (High):** `food-safety.ts#matchingWithdrawalActive:76-94` uses a species-wide fallback whenever a raw lot has no `sourceHerdIds`. A treated dairy cow can therefore block the sale of milk lots from other, untreated dairy herds; clean operators face hidden over-blocks with only a generic enabling tool.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

@@ -1,18 +1,14 @@
-# Stage 06 — Observation and alerts — lime
+# Stage 06 — Observation and alerts (lime)
 
-**Verdict: Pass (source-verified).**
+**Intent.** Status/scouting tools disclose inventory, rate, window and next tool.
 
-## Evidence matrix
-
-| Claim | Evidence class | Source |
+| Gate | Current source | Result |
 |---|---|---|
-| Quotes disclose catalog price/stock/ETA | source-verified | registry/markets.ts:1453+ `get_input_market` |
-| Field status discloses soil state | source-verified | registry/observability.ts:435 `get_field_status` |
-| Inventory lots visible in observation | source-verified | observe-views.ts:375+ storage/inventory projection |
+| Input market | `get_input_market` exposes catalog price/availability | Pass |
+| Scouting | soil pH/sufficiency surfaced by scouting/observation views | Pass |
+| Enabling tools | notices map to `order_input`/`start_work_order`; expected pH delta disclosed before spend (`registry-work-order-lime.ts` 185, 202) | Pass |
+| Schema drift | fallback `order_input` over-advertises | F-I4 |
 
-## Trace
+**Evidence matrix:** input market [source-verified Pass]; pH views [source-verified Pass]; expected delta disclosure [source-verified Pass]; schema drift [source-verified F-I4].
 
-- `get_input_market` publishes catalog-derived quotes with live stock and delivery ETAs; `get_field_status` exposes the soil nutrients/pH/standing that the input changed. `buildObservation` projects graded lots and storage rows (observe-views.ts:381,3402).
-- No lime-specific expiry seam exists; an empty inventory is visible through quotes/lots.
-
-No runtime probe.
+**Findings:** F-I4 (Low). **Regression:** + agent sees price/inventory/rate and expected pH change; - empty inventory -> `order_input`.

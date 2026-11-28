@@ -1,41 +1,41 @@
-# Stage 3: Seedbed and downforce
+# Stage 3 — Seedbed and downforce
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Depth/population/downforce/saturation feed one establishment factor; there is no separate seedbed-preparation tool and plate/meter mismatches are warnings beyond the factor.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry-work-order-planting.ts#createPlantingWorkOrder; schema: plate/meter/cleanout accepted as warnings | source-verified |
+| Reachable | Partially functional | *; M/A/E mutation | source-verified |
+| Executed | Partially functional | plantingSeedbedFactor (engine/crop-interventions.ts); Night caller: Work-order activation | source-verified |
+| Effective | Partially functional | Effect fields persisted on work order; no hard refusal on plate/meter mismatch | source-verified |
+| Observable and recoverable | Partially functional | Observed warnings; source symbols: tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
+| Settled and durable | Partially functional | No direct cash on warning; state/invariants: Plant-effect fields on order | source-verified |
+| Repeatable and economical | Partially functional | registry-work-order-planting.ts:282-288 pushes plate_mismatch warnings only; no source path refuses a mismatched plate/meter or unverified cleanout (SP-02). There is no separate public seedbed-preparation tool. source-verified. | source-verified |
 
-- **Public tool / action:** plant_field args planterDepthIn/planterDepth, downForcePsi/down_force_psi/downForce, seedPlateId, meterSetting, tenderCleanoutVerified, implementWeightKg, tyrePressureKpa
-- **Exact schema / aliases:** Alias sets via stringArgAny/numberArg; no dedicated seedbed tool name.
-- **Registration & availability predicate:** fieldWorkToolEntries.
-- **Handler:** planting work order effect fields -> plantingSeedbedFactor.
-- **Engine mutation:** plantingSeedbedFactor (crop-interventions.ts:50) multiplies depth, population, downforce and saturation; downForceEstablishmentFactor (:112).
-- **Scheduler / Night caller:** Completion at scheduler tick.
-- **Persisted state & invariants:** Stand establishment fields.
-- **Observation / alert:** Result warnings for plate/meter mismatch.
-- **Ledger / NAV settlement:** No separate seedbed cost.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Arguments on plant_field only (source-verified). |
-| Reachable | Schema admits aliases (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Factor affects establishment (source-verified). |
-| Observable | Warnings only for plate/meter (source-verified). |
-| Settled | No separate cash (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| plantingSeedbedFactor called at crop-completion.ts:925 | source-verified | crop-interventions.ts:50, :80 |
-| downForceEstablishmentFactor owner and re-export | source-verified | crop-interventions.ts:112; crop-completion.ts:441 |
-| No public seedbed-preparation tool | source-verified | src-wide tool name search |
+| Public tool / action | plant_field args planterDepthIn, downForcePsi/down_force_psi/downForce, seedPlateId, meterSetting, tenderCleanoutVerified, implementWeightKg, tyrePressureKpa | source-verified |
+| Exact schema (aliases / required / alternatives) | plate/meter/cleanout accepted as warnings | source-verified |
+| Registration entry (exactly one) | tools/registry-work-order-planting.ts#createPlantingWorkOrder | source-verified |
+| Availability predicate | *; M/A/E mutation | source-verified |
+| Handler | plantingSeedbedFactor (engine/crop-interventions.ts) | source-verified |
+| Engine mutation | Effect fields persisted on work order; no hard refusal on plate/meter mismatch | source-verified |
+| Scheduler / Night caller | Work-order activation | source-verified |
+| Persisted state and invariants | Plant-effect fields on order | source-verified |
+| Observation / alert | Observed warnings | source-verified |
+| Ledger / NAV settlement | No direct cash on warning | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+registry-work-order-planting.ts:282-288 pushes plate_mismatch warnings only; no source path refuses a mismatched plate/meter or unverified cleanout (SP-02). There is no separate public seedbed-preparation tool. source-verified.
+
+## Findings touching this stage
+
+- **SP-02 [Medium, OPEN]** — Plate/meter mismatch and cleanout claims are warnings, not enforced gates
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

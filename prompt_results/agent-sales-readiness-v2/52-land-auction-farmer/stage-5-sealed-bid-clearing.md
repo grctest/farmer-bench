@@ -1,13 +1,7 @@
 # Stage 5 — Sealed-bid clearing
 
-**Question.** Is the winning bid posted to cash and lease/parcel state changed? **Verdict: WORKS; cash direction is an outflow for purchases.**
+A winning bid changes real state: rent/renewal adds a lease, parcel and field; a sale debits land and cash and adds the parcel.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV][RP]`.** `settleLeaseAuction` (`engine/lease-engine.ts:810-864+`) returns `won`, `reason`, `clearingBidCentsPerAcre`, `topNeighbourId` and all bids. On a rent win, `bid_on_land_auction` creates a lease, leased parcel and field (`land-auctions.ts:429-487`). On a sale win it computes closing costs, checks cash, posts a balanced land/cash ledger entry and adds the parcel (`:489-529+`). Seed-1 rent probe returned `won:true`, `leaseId`, `fieldId`, `bidSource:'first_price_sealed_bid'`.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
-
-- `[SV]` `settleLeaseAuction` (`lease-engine.ts:809-870`) returns `won`, `reason`, `clearingBidCentsPerAcre`, `topNeighbourId/Bid` and full `bids`; it compares agent bid to reserve (`:837-847`) and top neighbour bid (`:849-863`).
-- `[SV]` Rent/renewal win: `createLeaseAgreement` and a leased parcel plus field are added (`land-auctions.ts:429-460`); no immediate cash leg at clearing.
-- `[SV]` Sale win: `parcelClosingCostsCents(priceCents)` and `totalCents = price + closing` (`:489-491`), cash check (`:492-500`), then a `land` debit / `cash` credit ledger (`:511-523`), owned parcel with catalog market value and a new field (`:524-556`).
-
-No no-op defect. Note the agent **pays** cash to buy land; this is not sale revenue.
+**Fix.** None for state mutation.

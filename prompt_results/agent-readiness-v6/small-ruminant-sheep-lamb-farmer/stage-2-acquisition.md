@@ -1,6 +1,6 @@
 # Stage 2 — Acquisition
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
@@ -16,7 +16,7 @@ Stage verdict: **Fully functional by source**.
 | Effective | Arrivals write standstill (`arrivalStandstill`); feed/water reserves persist across the next tick. | source-verified |
 | Observable/recoverable | `get_herd_status`, `get_observation` expose new herd, reserves and standstill. | source-verified |
 | Settled/durable | Purchase debits cash via ledger; input orders are payables with `dueDay`/`etaTick`. | source-verified |
-| Repeatable/economical | Buy sheep with a positive head count and starter feed/water; assert unique herd id and arrival standstill in observation. / Buy beyond `HERD_CAPACITY_CAPS` or with insufficient cash; assert a specific rejection, unchanged herd list and unchanged ledger. | source-verified |
+| Repeatable/economical | Positive head count and starter reserves yield a unique herd id and arrival standstill; over-capacity or insufficient cash gives a specific non-destructive rejection. | source-verified |
 
 ## Complete trace
 
@@ -33,7 +33,7 @@ Exact source symbols: src/farmbench/tools/livestock/registry-livestock-sales.ts#
 
 ## Positive path
 
-Buy sheep with a positive head count and starter feed/water; assert unique herd id and arrival standstill in observation.
+Buy sheep with a positive head count and starter feed/water; assert a unique herd id and arrival standstill in observation.
 
 ## Negative / guard path
 
@@ -41,8 +41,8 @@ Buy beyond `HERD_CAPACITY_CAPS` or with insufficient cash; assert a specific rej
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md` for the ranked findings and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624` and `b22a8a34`). No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: `--seed 1` (recorded, not executed); ruleset `standard`; livestock detail `herd`; default/base opening; horizon 365 days (1460 ticks).

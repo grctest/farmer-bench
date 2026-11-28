@@ -1,12 +1,13 @@
 # Stage 3 — Realized rain versus anchor
 
-**Verdict: PARTIALLY FUNCTIONAL — two readouts disagree; one is correct.**
+Daily precipitation must accumulate against the Ames anchor so a gap is detectable.
 
-- **Weather view is wrong (source-verified):** `src/farmbench/engine/observe-views.ts:1472-1475` calls `amesPrecipitationAnchorGapForSeason(todayWeather.precipMm, clock.day)`. The helper (`src/farmbench/engine/calibrated-weather.ts:54-67`) prorates the 959 mm Ames annual anchor by `day/365` and subtracts a **single day's** rain. On day 200 an ordinary 8 mm day reads ≈ −517 mm, so the agent sees a permanent, spurious drought signal.
-- **Field view is correct (source-verified):** `observe-views.ts:1838-1844` passes `(field.seasonPrecipMm ?? 0)` to the same helper. That accumulator is real: `src/farmbench/engine/weather.ts#nextFieldRainAccumulator` (`:103-119`) adds each day's field precipitation, and `src/farmbench/engine/agronomy.ts:1060-1062` writes it on the night phase.
-- So `get_field_status` does expose a usable cumulative gap, but `buildObservation`'s weather block (used by general observation/alerts) does not. The two `amesAnchorGapMm` fields have identical names and different semantics — a high-risk trap for an agent.
-- `amesPrecipitationAnchorGapMm()` (`calibrated-weather.ts:39-41`, 959 minus the live-normal total) is a **dead constant helper** — no production caller found in `src/`. There is no tool that reports realized mm, expected mm and signed gap side by side.
+**Design intent:** `lat.md/weather.md#Daily weather` publishes the 959 mm Ames annual normal and the wet-day threshold; `lat.md/environmental-systems.md#Environmental readiness integration` expects weather effects to settle and be observable in a 365-day run.
 
-**Fix:** make the weather view use a season-to-date accumulator (carry it from field settlement), rename the two readouts (`dailyAnchorGapMm` vs `seasonAnchorGapMm`), and publish a `get_weather_regime_status` tool.
+**What works (source-verified + runtime-probed):** `AMES_ANCHOR` and `LIVE_NORMAL_ANNUAL_PRECIP_MM` feed `amesPrecipitationAnchorGapMm` (`calibrated-weather.ts:34-41`); `amesPrecipitationAnchorGapForSeason` (`:54-67`) pro-rates the anchor to day `d`. Runtime probe at day 182 with 400 mm realized returned −78.2 mm, confirming the signed, day-prorated gap. `dailyWeather` scales Gamma draws to monthly normals (`weather.ts:337-353`), and `nextFieldRainAccumulator` (`weather.ts:103-119`) updates `field.seasonPrecipMm` in `agronomy.ts:1061`.
 
-Design intent: `lat.md/weather.md#Daily weather` (Ames anchor); `lat.md/design-decisions.md#Evidence over claims`.
+**Previously reported now resolved:** the old H-1 ("weather view compares one day's rain to a cumulative expectation") no longer reproduces. `observe-views.ts:1502-1509` now emits `dailyAnchorGapMm` from `todayWeather.precipMm` at day 1 and `seasonAnchorGapMm` from `seasonToDatePrecipMm(state, seed)` at `clock.day`; the helper `seasonToDatePrecipMm` (`:1440-1457`) sums `weatherForRunDay` per elapsed day. The field view also uses `field.seasonPrecipMm` (`:1882-1888`). The anchor-gap helper now has production callers, resolving the "no production caller" part of old M-1.
+
+**What is broken (source-verified, Medium):** the gap is only exposed inside `buildObservation`; there is still no dedicated read tool returning realized mm, expected mm, signed precipitation gap and solar gap (F-2).
+
+**Fix / verdict:** exposure is sufficient for an agent reading observations; add the read tool for parity with other domains.

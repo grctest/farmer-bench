@@ -1,41 +1,37 @@
-# Entity readiness audit: Lady beetle (`lady_beetle`)
-
-Source-only individual-entity readiness audit of prompt `beneficial-01-lady-beetle.md`. Evidence classes: **source-verified** (read from current source in this audit), **committed-artifact** (dated file, not re-run), **runtime-probed** (none executed here), **historical** (prior reports). No `bun test`, full check chain or live provider was run.
+# Entity readiness — Lady beetle (`lady_beetle`)
 
 ## Verdict
 
-**Overall: Partially functional.** Technical support: partial — the release writes real state and its suppression reaches harvest settlement, but the exported tool schema hides the release arguments and the published economics/doc chain drift from source. Economic result: **not verifiable** by source-only audit; no fixed-seed 365-day dispatcher probe was executed.
+**Partially functional.** The priced release, six-release cap, 30-day window, and a live suppression seam that reaches harvest settlement are present in current source. The per-acre price basis, an unforwarded `lotId`, an unexported floor constant and a narrow documentation helper-name drift remain. All claims are **source-verified**; no runtime probe was executed.
 
-## Persona recorded (not probed)
+- **Technical support:** supported with the listed gaps.
+- **Economic viability:** **not verifiable** from source alone; no fixed-seed 365-day dispatcher run was authorized.
 
-Seed 1 (fixed, recorded only), standard ruleset, opening scenario: a soybean field with `soybean_aphid` pressure, opening day 1, horizon 365 days. This is a reproducibility record, not a runtime claim.
+## Persona and evidence frame
 
-## Entity parameters (source-verified)
+- Seed: 'farmbench' (engine default; standard scheduler passes the run seed)
+- Ruleset: standard systems (createStandardSystems), ruleset default
+- Opening: late-game opening with the target enterprise already at/above min scale, cash >= capital
+- Horizon: 365 days / 1 crop year; a second season is described but not re-run
 
-| Field | Value | Source |
-|---|---|---|
-| id / name | `lady_beetle` / Lady beetles | `beneficials.ts#BENEFICIAL_PROFILES` |
-| target | `soybean_aphid` | same |
-| efficacy | 0.35 | same |
-| price | 1,800 cents **per acre** | `costCentsPerAcre` in same row |
-| persistence | 30 days | same |
-| cap | `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` | `beneficials.ts` |
-| suppression floor | `MIN_SUPPRESSION = 0.4` (module-private const) | `beneficials.ts` line 66 |
+## Stage index
 
-## Stage documents
+- [Identity and profile](01-identity-and-profile.md)
+- [Release action and cost](02-release-action-and-cost.md)
+- [Suppression math and live seam](03-suppression-math-and-live-seam.md)
+- [Pest interaction](04-pest-interaction.md)
+- [Expiry and repeatability](05-expiry-and-repeatability.md)
+- [Observation and alerts](06-observation-and-alerts.md)
+- [Failure modes and recovery](07-failure-modes-and-recovery.md)
+- [Profit, invariants and repeatability](08-profit-invariants-and-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) — Identity and profile
-- [stage-02-release-action-and-cost.md](stage-02-release-action-and-cost.md) — Release action and cost
-- [stage-03-suppression-math-and-live-seam.md](stage-03-suppression-math-and-live-seam.md) — Suppression math and live seam
-- [stage-04-pest-interaction.md](stage-04-pest-interaction.md) — Pest interaction
-- [stage-05-expiry-and-repeatability.md](stage-05-expiry-and-repeatability.md) — Expiry and repeatability
-- [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) — Observation and alerts
-- [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) — Failure modes and recovery
-- [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) — Profit, invariants, repeatability
+## Findings at a glance
 
-## Cross-cutting trace
-
-Public tool `release_beneficials` in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (order 24.6, domain `field_work`, phase `M/A/E`) → handler `releaseBeneficials` in `src/farmbench/engine/beneficials.ts` → ledger `crop_protection`/`cash` and persisted `field.beneficials` → settlement `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` → `beneficialSuppression` → `fieldPestQuality` at `agronomy.ts:1166` → graded harvest value. Observations use `activeBeneficialReleaseView` via `observe-alerts.ts:2073`. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) and field-state validation. No runtime probe was run.
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| ID | Severity | Title |
+| --- | --- | --- |
+| B-F1 | Medium | Published 1,800c price is per acre, not a flat release cost |
+| B-F2 | Low | Public release tool cannot select a specific input lot |
+| B-F3 | Low | MIN_SUPPRESSION is not exported |
+| B-F4 | Low | lat.md names the scouting helper as the settlement helper |

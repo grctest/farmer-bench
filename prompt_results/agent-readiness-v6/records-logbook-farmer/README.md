@@ -1,39 +1,53 @@
-# Records-and-logbook farmer — agent readiness v6 (current-source re-audit)
+# Records-and-logbook farmer — agent readiness v6
 
-**Overall verdict: Partially functional** — technical support partial; persona economics **not verifiable** from source.
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were dated 2026-11-27 (committed at `265dcc16`); every claimed gap was re-verified by direct reads after `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
 
-## Run context recorded for all evidence
+## Overall verdict: Partially functional
 
-No dispatcher run, `bun test`, check chain, CLI command, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was recorded because no probe was run; horizon is the nominal 365-day `standard` season. Claims are **source-verified**, **committed-artifact**, or **historical**; nothing is **runtime-probed**.
+Technical support: filing, coverage alerts, filings/deadlines, verification, mail routing and chain audit are source-supported. Three defects remain: coverage can be satisfied by one generic entry per action/target (M-38-1), the 120-entry retention cap outruns the unbounded coverage denominator (M-38-2), and truncation of note/action is undisclosed (L-38-4). The previously flagged `executeCommand` gap is **closed as intentional** — it is documented `@intentional-unwired`, and `recordCompletedWorkOrder` has a live scheduler caller.
 
-## Technical support (source-verified)
+Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed.
 
-The recordkeeping loop is live in current source. `file_log_entry` reaches `engine/operations-log.ts#fileOperationsLog` with 1-64 char action validation, bounded retention and suffix-based id deduplication. Both backfill paths are wired: `engine/scheduler/index.ts:2077` calls `recordCompletedWorkOrder` on completion, and `tools/registry/scheduler.ts:1016` calls `withAutoRecordedWorkOrders` (the `verify_field` path). `file_operations_log`, `recordsDue` and `operationsLogCoverage` are called by `tools/registry/records.ts:40,69,71`; `operationsLogAlerts` is merged into observation (`observe-views.ts:2873`); `loggedActionsFor` feeds verification and chain audit; `operationsLogCoverage` feeds verification readiness and scoring. Compliance filings (`sweepComplianceFilings`, `auditComplianceFilings`, `sweepMmpDeadlines`) are called by `finance/lending-night.ts`; `routeLetter` and the verification/chain-audit tools are wired. Support is partial because coverage evidence identity is coarse and retention can create a false gap.
+## Persona parameters and evidence policy
 
-## Economic viability (not verifiable from source)
+- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
+- RulesetId: `standard`; livestock detail: `herd`; opening scenario id: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
 
-No fixed-seed persona run; the published reference is a **committed-artifact** for the scripted driver only. Avoided penalties and audit credit are source mechanisms, not measured profit.
+## Scope
+
+Evidence-first recordkeeper: file log entries, close coverage gaps, meet filing deadlines, keep chain audits and spot checks clean. No production/price-depth audit.
 
 ## Severity counts
 
-Critical 0 · High 0 · Medium 4 · Low 1
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 2 |
+| Low | 1 |
+| Economic (not verifiable) | 1 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Filing | [stage-2-filing.md](stage-2-filing.md) | Partially functional |
-| 3 | Gap closure | [stage-3-gap-closure.md](stage-3-gap-closure.md) | Partially functional |
-| 4 | Filings | [stage-4-filings.md](stage-4-filings.md) | Fully functional (technical) |
-| 5 | Verification | [stage-5-verification.md](stage-5-verification.md) | Partially functional |
-| 6 | Mail and documents | [stage-6-mail-and-documents.md](stage-6-mail-and-documents.md) | Fully functional (technical) |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Filing | Partially functional | [stage-2-filing.md](stage-2-filing.md) |
+| 3 | Gap closure | Partially functional | [stage-3-gap-closure.md](stage-3-gap-closure.md) |
+| 4 | Filings | Fully functional by source | [stage-4-filings.md](stage-4-filings.md) |
+| 5 | Verification | Fully functional by source | [stage-5-verification.md](stage-5-verification.md) |
+| 6 | Mail and documents | Fully functional by source | [stage-6-mail-and-documents.md](stage-6-mail-and-documents.md) |
+| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **M-38-1:** `allDueRecords` clears a due record by `action` + `targetId`, not by `workOrderId`, so one generic entry can cover multiple completed orders.
-- **M-38-2:** `MAX_OPERATIONS_LOG_ENTRIES=120` drops old entries while the coverage denominator still counts all completed orders, creating a false coverage gap late in a long season.
-- **M-38-3:** `executeCommand` is intentionally unwired, so command/planning emissions never auto-file evidence.
+1. M-38-1 (**Medium**) — `allDueRecords` (`operations-log.ts:229-232`) treats any entry with matching `action`+`targetId` as satisfying a completed work order; `workOrderId` is ignored.
+2. M-38-2 (**Medium**) — `appendOperationsLogEntry` keeps only the last 120 entries (`:79`) while `operationsLogCoverage` (`:250-262`) and `allDueRecords` iterate every completed work order with no age bound.
+3. L-38-4 (**Low**) — `fileOperationsLog` truncates `note` to 200 chars (`:201`) and caps `action` at 64 (`:181`) without echoing truncation.
+
+## Now-fixed / re-verified fixed items
+
+- **M-38-3 — CLOSED AS INTENTIONAL (re-verified).** `commands.ts#executeCommand` is explicitly `@intentional-unwired`; `operations-log.ts#recordCompletedWorkOrder` has a live caller at `scheduler/index.ts:2077`. Not a defect; no auto-logging from arbitrary commands by design. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

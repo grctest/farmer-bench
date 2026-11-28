@@ -1,23 +1,25 @@
 # Stage 02 — Opening and eligibility
 
-**Verdict: Functional.**
+Verify pledge records a unique state marker with engine-derived value and rejected pledges post nothing. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Opening tool checks eligibility | `tools/registry/finance-credit.ts#pledge_collateral` at `663-706` | `collateralId` required; `resolveCollateralValueCents` must resolve to a real machine/structure/lot or `UNKNOWN_COLLATERAL` | S |
-| Capacity / borrowing base | `finance-credit.ts:708-715` | `funds` derived from state; headroom = `min(pledgedCollateralHeadroomCents, pledgedCollateralValueCents)` | S |
-| One-time record / dates | `finance-credit.ts:716-745` | `recordCollateralPledge` marker + `COLLATERAL_PLEDGED` notice; `alreadyPledged` reported, no second value claim | S |
-| Rejected opening posts nothing | `finance-credit.ts:673-705` | Original state on missing/unknown collateral | S |
+| Pledge tool | finance-credit.ts:663-690 `pledge_collateral`: collateralId required, value from `resolveCollateralValueCents` | source-verified | state-derived |
+| Id marker | `COLLATERAL_PLEDGE_PREFIX` marker in `programsState.applications`, idempotent | source-verified | unique |
+| Rejection | missing/ineligible collateral returns `VALIDATION_ERROR`; no ledger post | source-verified | non-destructive |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / action**: `pledge_collateral` (order 21.8, `finance`, `M/A/E`); aliases `record_collateral_pledge` (order near 21.8) forward via `creditAliasInvoke` (`finance-credit.ts:83-93,1168-1176`).
-- **Handler**: `finance-credit.ts:669-747`; `loanId`/`loan_id` accepted at `680-681` (but absent from exported schema — LIEN-01); caller `collateralValueCents` echoed as ignored (`682-689`).
-- **Engine mutation**: `programsState.applications` and `programsState.funds` updated; notice appended.
-- **Scheduler / Night caller**: Night pending-pledge settlement (CA `lender.ts#lienSaleGuard` doc at `657-659`).
-- **Persisted state / invariants**: marker prefixes `COLLATERAL_PLEDGE_PREFIX`, `LIEN_RELEASE_PREFIX`, `LIEN_PAYOFF_PREFIX` in `engine/lender.ts`.
-- **Observation / alert**: `get_lender_status` publishes `pledgedCollateral` with `valueCents` and `lienRelease` (`finance.ts:1182-1188`).
-- **Ledger / NAV**: no cash at pledge; `borrowingBaseCents`/`eligibleCollateralCents` bound draws (CA `finance.md#Lender covenants`).
-- **Evidence class**: S/CA; no runtime probe.
+- **Exposed**: `pledge_collateral` + alias `record_collateral_pledge`
+- **Reachable**: finance domain, eligible machine/structure/lot
+- **Executed**: handler records marker once
+- **Effective**: borrowing base headroom changes
+- **Observable**: status lists pledged ids
+- **Settled / durable**: marker survives ticks
+- **Repeatable**: second pledge idempotent
+
+## Verdict
+
+Fully functional. Finding: none.

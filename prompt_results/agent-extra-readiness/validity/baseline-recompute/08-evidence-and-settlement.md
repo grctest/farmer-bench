@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — observable effect
 
-Does a fixed-seed 365-day year produce observable evidence that baselines were recomputed, or is supplied evidence authoritative?
+Audit lens: baseline recomputation is live, observable and correct (supplied NAV/hash are claims to verify, not truth). This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S/R].** Recompute is observable in the strict gate's return: `BaselineReleaseGate.failures` names supplied and recomputed nav/hash values (`src/farmbench/validity/baselines.ts:269-271`, `:320-322`). `bun run validity:gates -- --collect --baseline committed --pretty` printed `baselineGate` in stdout with five concrete failure strings. A 365-day rerun genuinely settles: `runLifecycleDriver('null','1',365)` produced a terminal hash and NAV in this audit. `lat.md/validity-evidence.md#Baselines:11` describes independent recomputation as the contract, and the strict gate implements it.
+## What works
 
-**What is broken [S/R].** `scripts/validity-gates.ts#runCollection:376-391` builds `output` with `evidence`, `report`, `missing`, `publishable` and `baselineGate`, but `--out` writes only that `output` object — actually the probe shows `baselineGate` is present in stdout; the gap is that no separate committed artifact is *produced* anywhere. There is no `baseline:emit` script, no producer for the `--baseline <file>` input, and `COMMITTED_BASELINE_GATE_INPUT` is a hand-edited literal that has already drifted (stage 3). `src/farmbench/public/ops-validity.ts` exposes none of the baseline symbols, and `buildObservation` exposes no baseline state, so a fixed-seed year yields no agent-visible evidence chain from committed seed → measured NAV → publish decision.
+The strict gate returns a typed `BaselineReleaseGate` with `baselineIds`, `pass` and per-row `failures`; both script paths print it and use it for the exit code ([S]). The recompute is deterministic across reruns ([R]).
 
-**Fix.** Add a `baseline:emit` command that writes `{baselines, survivalistNavBySeed, engineBuildHash, catalogHash, days, seeds}` from a live recompute; have `--baseline committed` read that file; persist the full `output` (including supplied/measured values) to the run evidence directory; and surface a `lastBaselineGate` field through the public API and observation.
+## What is broken or missing for an AI agent
+
+No content-addressed baseline evidence artifact is committed (`docs/reference/committed-baselines.json` absent), and `dist/release.json` stores only `{name, exitCode}` per step (`scripts/release.ts:236-239`), so an operator cannot see the recomputed numbers or the gate failure from the release artifact ([A]/[S]). The emitter exists but is not wired into `check` or `RELEASE_COMMANDS` ([S]).
+
+## How to fix it
+
+Emit a hashed baseline artifact and persist `baselineGate` (ids, failures, recomputed nav/hash, engineVersion) into `dist/release.json`; add a drift check to the aggregate `check` script ([S]).
+
+## Evidence
+
+Directory read: no committed baseline artifact ([A]). `writeReleaseJson` source contains only name/exitCode ([S]). Runtime exit codes corroborate ([R]).
+
+## Design references
+
+- `lat.md/validity-evidence.md#Baselines` (lines 7-11) — named helpers and committed-seed recompute contract.
+- `lat.md/validity.md#Publication gates` (7-11) — fail-closed V1-V9/V10 release decision.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scoring.md#NAV and outcomes` (9-13) — score/outcome authority.
+- `README.md` — repository overview and tool surface.

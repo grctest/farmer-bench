@@ -1,40 +1,32 @@
 # Stage 10 — Resale, auction and NAV
 
-**Entity:** `grain_header_20ft` · **Verdict: Mostly functional**
+**Entity:** `grain_header_20ft` · **Verdict: Mostly functional** (GH-04)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified**.
 
 ## Full trace
 
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `sell_machine`, `auction_machine`, quote tools (`tools/registry/machinery.ts`, `machinery-auction.ts`, `quotes.ts`) | source-verified |
+| Handler | `registry/machinery-auction.ts:186`, `registry/quotes.ts:500`, `registry/machinery.ts:1627` | source-verified |
+| Engine mutation | `machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477`, `#auctionRealisedGrossCents:1560` (book/condition/hours/seed-derived; no caller price) | source-verified |
+| Haircut basis | `USED_MACHINE_SALE_HAIRCUT_PCT=0.25` (`machinery.ts:1503`); `transaction-friction.ts#appraisalResaleCents` | source-verified |
+| Ledger / NAV | `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968`; asset removed from inventory on sale | source-verified |
+| Invariant | `assertStateInvariants` (`tick.ts:103`) | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition-driven price from source truth | `machinery.ts:1560,1648`; `machinery-auction.ts:186` | source-verified | Effective | PASS |
-| Caller price ignored | `structures.ts:189-197` `ignoredArgs` | source-verified | Effective | PASS |
-| Inventory removed + one ledger post | `structures.ts:243-260` | source-verified | Settled | PASS |
-| Published anchor vs cash realisation | `machinery.ts:477-491` | source-verified | Effective | PARTIAL |
+| Condition-driven resale live on sale handlers | `machinery.ts:400,477`; handlers at `registry/machinery.ts:1627` | source-verified | Effective | PASS |
+| Auction price from source truth, once | `machinery.ts:1560`; `registry/machinery-auction.ts:186` | source-verified | Settled | PASS |
+| Worn/grounded header fetches less | `withRecomputedResale:453` + hazard/wear | source-verified | Effective | PASS |
+| Asset removed from inventory; NAV counted | sale handler + `scoreFarmRun:968` | source-verified | Settled | PASS |
+| Published 800000¢ equals cash realisation | book anchor persisted; cash uses haircut basis | source-verified | Observable | FAIL (GH-04) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (GH-04) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+**Gates:** Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PARTIAL · Settled PASS · Repeatable PARTIAL (GH-04).
 
-## Findings
+**Findings:** GH-04 (Medium) — publish both book and cash bases; do not price a sale from the anchor alone.
 
-- **GH-04 (Medium)** — Published resale anchor is not the cash realisation for the 20 ft header. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

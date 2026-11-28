@@ -1,20 +1,20 @@
 # Stage 4 — Noisy reading
 
-## Question
+## Contract
 
-Do `interpolateSoilTestIdw` and sampling conditions actually change the reported value?
+Sampling conditions and IDW interpolation must change the reported value; noise must be seeded and bounded.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/precision-agronomy.md#Soil testing:17-24`: sampling-condition uncertainty, composite noise and IDW interpolation deliver noisy — not instant — value.
+`measureComposite` (`soil-test.ts:690-803`) applies mean-preserving lognormal nutrient error and additive normal pH error scaled by `uncertaintyMultiplier`; warnings from `assessSoilTestSamplingConditions` set it to 2 (`:373-374`). `interpolateSoilTestIdw` (`:512-575`) interpolates only grid-sampled composites with locations.
 
 ## Evidence
 
-- **Source-verified:** `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions:248-305` emits severe warnings for recent fertilizer/manure (<28d), waterlogging (>90% filled pore space) and >50 mm rain in 7 days; `createSoilTestRecord:368-374` turns any warning into `uncertaintyMultiplier:2` and `invalidatedAnalytes`; `measureComposite` (`:682+`) applies sampling/lab error with that multiplier. So the *engine mechanic* exists.
-- **Source-verified:** `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw:512-575` builds a 5×5 raster from composite locations; its only live caller is `src/farmbench/tools/registry/observe.ts:909` inside `get_soil_report` (read-only surface).
-- **Runtime-probed:** at seed 1 the flagged `samplingConditions` argument was ignored (`warnings:[]`, `uncertaintyMultiplier:1`); scouting variants produced the same stored conditions. The waterlogging gate at `:270-288` uses `waterFilledPoreSpace = waterContentFraction / saturationFraction`; `field-work-advisory.ts:247` supplies `waterMm/1000` (metres) against dimensionless `soil.saturation`, so probe value `0.14/0.4 = 0.35 < 0.9` — the warning cannot fire from production wiring.
-- **Source-verified:** `precisionGridPrescription` (`field-work.ts:772`, `field-work-advisory.ts`) builds P/K prescriptions from composite ppm, not from `idwSurface`; the raster is diagnostic-only and absent for `standard` mode.
+- **source-verified:** `createSoilTestRecord:368-405` → `measureComposite`; `observe.ts:901-919` is the only IDW caller.
+- **runtime-probed:** explicit conditions changed `uncertaintyMultiplier` 1→2; seed 1 noise is deterministic.
 
 ## Verdict
 
-**Partially broken.** Composite noise is seeded and real, but the condition multiplier is unreachable from the tool surface and the IDW raster never changes a decision. Findings F1–F2 and F7 in [findings-and-fixes.md](findings-and-fixes.md).
+**Partial — see [S5](findings-and-fixes.md):** the reading is genuinely noisy and condition-sensitive, but the IDW raster is emitted only for `precision_grid`, is diagnostic-only, and is not consumed by `precisionGridPrescription` (`field-work.ts:858`).
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

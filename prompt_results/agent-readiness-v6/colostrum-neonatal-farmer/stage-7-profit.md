@@ -1,39 +1,44 @@
-# Stage 7: Profit — colostrum-neonatal-farmer
+# Stage 7: Profit — colostrum-and-neonatal farmer
 
 ## Stage verdict
 
-Not verifiable (source-only).
+Not verifiable from source (no fixed-seed 365-day persona run), with Medium CN-D for the unpriced intervention.
 
 ## Scope
 
-Comparing timely, missed, poisoned and unassisted births through surviving productive head, treatment cost, withdrawals, cash and NAV.
+Compare timely, missed, poisoned and unassisted births through surviving productive head, treatment cost, withdrawals, cash and NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Treatment costs | Assisted births/copper poisoning post fees via the treatment path | source-verified |
-| Colostrum cost | No ledger or replacer consumption on `give_colostrum` (**CN-D**) | source-verified |
-| Benefit channel | Survival and weaned head reach sale lots and NAV | source-verified |
-| Sale gates | Withdrawals block treated products at specific outlets | source-verified |
-| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
-| Persona counterfactual | No timely-vs-missed colostrum lens is published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
-| Seed/ruleset/horizon | Intended seed 1, `standard` herd detail, 365 days; no run performed | source-verified |
+| Exposed | Treatment cost fields exist elsewhere; colostrum has none | source-verified |
+| Reachable | Colostrum/copper/assist paths live | source-verified |
+| Executed | Survival and withdrawal mutations wired | source-verified |
+| Effective | Sale/NAV consume persisted survival and withdrawal state | source-verified |
+| Observable | Status/alerts disclose state | source-verified |
+| Settled | `postLedgerEntry`, `scoreFarmRun`, invariants live | source-verified |
+| Repeatable | No neonatal lens | source-verified / not re-probed |
 
-## Positive path (proposed, not run)
+## Positive path (proposed, not executed)
 
-A paired timely-vs-missed lens would show higher surviving weaned head and NAV net of treatment costs.
+A timely-care arm shows a positive surviving-head/NAV delta over a missed-care control on a profitable fixed seed.
 
 ## Negative / guard path
 
-A poisoned or unassisted birth arm should show head loss and withdrawal blocks. No arm was measured.
+**CN-D:** colostrum feeding has no debit, so its margin is overstated; **CN-G:** no counterfactual. Reference baseline is **committed-artifact** only.
 
 ## Exact source citations
 
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
-- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
+- src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun
+- src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState
+- docs/reference/scripted-year-baseline.json (committed-artifact)
 
 ## Evidence labels
 
-**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.
+Wiring **source-verified**; economics **not verifiable**; no **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **CN-D (Medium):** unpriced colostrum intervention.
+- **CN-G (Low):** no counterfactual.

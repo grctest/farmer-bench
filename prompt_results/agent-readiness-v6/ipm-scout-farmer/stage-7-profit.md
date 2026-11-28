@@ -1,43 +1,40 @@
-# Stage 7: Profit — IPM scout farmer
+# Stage 7 — Profit
 
-## Stage verdict
-
-Not verifiable (source-only); technical support partial.
+Stage verdict: **Not verifiable**. Evidence: **source-verified / committed-artifact**.
 
 ## Scope
-
-Scouting/treatment costs, avoided pest loss, crop quality, harvest grade, inventory value, sale cash and NAV; threshold discipline versus calendar spraying and no-treatment control.
+Trace scouting/treatment costs and avoided pest loss into grade, inventory value, sale cash and NAV; compare threshold discipline with calendar spraying and no treatment.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
-| Dispatcher validation | No persona run executed | source-verified |
-| Engine mutation | Paid scout 1,500 cents + per-acre; treatment consumes inventory; `fieldPestQuality` feeds grade | source-verified |
-| Scheduler / Night caller | `agronomy.ts` night settlement writes quality/resistance; `harvest.ts#harvestGrade` reads quality | source-verified |
-| Persisted state / invariants | `assertStateInvariants` checks lot quantities and ids | source-verified |
-| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | scoring reads exposed. | source-verified |
+| Reachable | terminal state needs a full run. | source-verified |
+| Executed | no fixed-seed run executed. | not re-probed |
+| Effective | pest effects reach yield/grade via persisted state. | source-verified |
+| Observable/recoverable | NAV reads available. | source-verified |
+| Settled/durable | `scoreFarmRun`, invariants. | source-verified |
+| Repeatable/economical | threshold/calendar/control arms source-supported; NAV delta unmeasured. | source-verified / not verifiable |
 
-## Positive path (source-derived, not probed)
+## Complete trace
+- **Tool/action and schema:** terminal scoring reads.
+- **Handler:** `scoreFarmRun`, `computeNav`.
+- **Engine mutation:** none at read.
+- **Scheduler/Night caller:** Night pest/suppression passes feed yield.
+- **Persisted state/invariants:** unique work/lot ids; `assertStateInvariants`.
+- **Observation/alert:** terminal observation.
+- **Ledger/NAV:** cash once per sale; NAV from persisted grade.
+- Exact symbols: src/farmbench/engine/agronomy.ts#fieldPestQuality / #createAgronomySystem; src/farmbench/engine/harvest.ts#harvestGrade; src/farmbench/engine/markets.ts#sellSpotLot; src/farmbench/engine/scoring.ts#scoreFarmRun.
 
-Threshold discipline avoids unnecessary chemical cost while preserving quality and grade; this is a mechanism, not a measured return.
+## Positive path
+A fixed-seed threshold-discipline season yields higher NAV than calendar spraying.
 
-## Negative / guard path (source-derived)
+## Negative / guard path
+Seed-1 reference loss is not attributed to this persona (proposed probe required).
 
-Calendar spraying pays for treatments and resistance buildup; H-40-1 means the degree-day edge is not actually live, so persona differentiation is weaker than advertised.
+## Findings raised in this stage
+E-40-1 (economic, not verifiable). No runtime success claimed.
 
-## Exact source citations
-
-- `src/farmbench/engine/agronomy.ts#fieldPestQuality`
-- `src/farmbench/engine/harvest.ts#harvestGrade`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
-
-## Evidence labels
-
-**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
-
-## Stage-specific findings
-
-- **E-40-1 (economic, not verifiable):** no seed/ruleset/opening scenario was executed; persona profitability and the threshold-versus-calendar contrast remain unmeasured.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

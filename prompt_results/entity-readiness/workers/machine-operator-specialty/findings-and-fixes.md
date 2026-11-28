@@ -1,19 +1,19 @@
 # Findings and fixes — Machine operator
 
-Evidence classes: every finding is **source-verified** unless marked otherwise. No runtime probe was executed; nothing here is claimed as runtime-probed.
+All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
-| ID | Severity | Finding | Source evidence |
-|---|---|---|---|
-| MO-01 | Low | `labor-management.ts` (American) does not exist; British module is live hiring authority. | `engine/labour-management.ts:22` |
-| MO-02 | High | Night −12 recovery is conditional; a working/overtime operator may not recover. | `labor-system.ts:1015-1025` |
-| MO-03 | Medium | Pay settles to `wagesPayableCents`; cash only via `pay_payroll`. | `labor-system.ts:1052` |
-| MO-04 | Medium | Cold-start/lay-up/trafficability effects are applied at execution, not all as pre-bind rejection codes. | `engine/machinery.ts:1307,1120` |
-| MO-05 | High | No fixed-seed 365-day run authorized; operator profitability unprobed. | `source-only` |
+| ID | Severity | Status | Evidence class | Finding | Source evidence |
+|---|---|---|---|---|---|
+| MO-01 | Low | open | source-verified (documentation drift) | `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; the single live hiring authority is `src/farmbench/engine/labour-management.ts` (British spelling) plus the tool handlers. Keep the old citation visible as drift. | `src/farmbench/engine/labour-management.ts:22,514,717` |
+| MO-02 | Medium | partially-fixed | source-verified | Night −12 recovery is now applied to ordinary day workers: at Night `orderHours` is forced to 0, so the `orderHours === 0` gate no longer blocks a worker who worked that day. It is still skipped for overtime workers (`cycle.overtimeHours > 0`), injured hands, and hands with outstanding `nightWorkExposure` (`+5` per exposure instead). The earlier claim that *any* booked order hours suppress recovery is fixed. | `src/farmbench/engine/labor-system.ts:876-893,1010-1044`; `src/farmbench/engine/labor.ts:104-108,143` |
+| MO-03 | Medium | open | source-verified | Night settles wages to `labour.wagesPayableCents` only; cash debits solely through the `pay_payroll` tool. `payrollPenaltyCents` and `workersCompPremiumCents` are quoted in `extendedSystems.labourManagement`, not posted; however injury comp claims are now posted to ledger/insurance at Night (a recently fixed nuance). | `src/farmbench/engine/labor-system.ts:1052-1056,1107-1154,1193-1221`; `src/farmbench/tools/registry/labor-payroll.ts:19` |
+| MO-05 | High | open | source-only | No fixed-seed 365-day public-dispatcher run was authorized. Technical support for a full season and entity-level profitability are not runtime-probed; committed reference artifacts are dated evidence, not proof of today's source. | `source-only; no runtime evidence` |
+| MO-04 | Medium | open | source-verified | Cold-start/lay-up/trafficability effects are applied at execution (wear, breakdown risk, fuel) rather than all as pre-bind rejection codes, so a grounded/low-fuel machine can be committed and then fail at execution. | `src/farmbench/engine/machinery.ts:1307,1221`; `src/farmbench/engine/scheduler/index.ts` |
 
 ## Fix proposals and regression scenarios
 
-- **MO-01** — Fix: Retain old citation as drift; verify British module. Positive regression: British module exports hireWorker. Negative regression: American module absent.
-- **MO-02** — Fix: Apply recovery unconditionally to surviving hands. Positive regression: An 11h operator sheds 12 fatigue. Negative regression: An injured operator stays unavailable.
-- **MO-03** — Fix: Document two-phase settlement. Positive regression: `pay_payroll` debits cash once. Negative regression: Zero payable posts nothing.
-- **MO-04** — Fix: Add pre-bind condition readouts. Positive regression: A grounded machine is refused at activation. Negative regression: No engine hours consumed on refusal.
-- **MO-05** — Fix: Authorize seeded probe. Positive regression: Seeded run reaches terminal state. Negative regression: Guard paths fail safely.
+- **MO-01** — Fix: Update doc citations to the British-spelling module; keep the legacy citation annotated as drift. Positive regression: `labour-management.ts` exports `hireWorker`/`hireMarketCandidate`/`trainWorker`. Negative regression: No American-spelling module resolves in current source.
+- **MO-02** — Fix: If unconditional recovery is desired, apply `NIGHT_FATIGUE_RECOVERY_POINTS` to all surviving employed hands at Night and charge night-work exposure as a separate additive debit. Positive regression: An 11h (non-overtime) hand sheds 12 fatigue at Night; an overtime hand does not. Negative regression: An injured or night-exposed hand is not returned to availability by the −12 rule.
+- **MO-03** — Fix: Document the two-phase settlement (accrue at Night, debit at `pay_payroll`) and the comp-claim posting in the design doc. Positive regression: One `pay_payroll` call moves the payable to cash exactly once. Negative regression: A second `pay_payroll` call with zero payable posts no cash change.
+- **MO-05** — Fix: Obtain operator authorization for a minimal fixed-seed public-dispatcher probe and record seed/ruleset/opening scenario/horizon. Positive regression: A seeded run reaches terminal state with intact invariants. Negative regression: Guard paths fail with specific codes and no harness fault.
+- **MO-04** — Fix: Add pre-bind condition/fuel/trafficability readouts (and a dry-run code) so the agent can see the gate before committing an operator. Positive regression: A grounded/out-of-fuel machine is refused at activation with a specific code. Negative regression: No engine hours or fuel are consumed on refusal.

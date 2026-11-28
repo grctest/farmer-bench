@@ -1,25 +1,7 @@
 # Step 2 — Interleaving invariance
 
-**Runtime-probed** (in-memory, no files written, no provider):
+Evidence: **[RT]** (`bun test tests/unit/parallel-determinism.test.ts`, captured in `/tmp/opencode/evidence/test-parallel-determinism.txt`), **[SRC]**.
 
-```
-two independent seed-1 runs byte-identical: true
-createSession mutates run.state: true
-```
+`parallel-determinism.test.ts` asserts `checksumScalar(inline) === checksumScalar(ref)` and, for workers in `[1,2,4,8]`, `checksumScalar(parallelResult.value) === checksumScalar(ref)` (`:52-66`). **Result: 2 pass / 0 fail, 14 expects.**
 
-Method: `await createRun({ seed: '1' })` twice; compare `canonicalHash(state)`. Then `createSession(runA)` and compare `canonicalHash(runA.state)` before/after. Full transcript/idempotency-envelope interleaving comparison across concurrent provider sessions was **not run** — it requires a provider session harness and would need operator authorization for a live provider; no such claim is made here.
-
-## Source-level invariance reasoning
-
-- Pure draws: `src/farmbench/core/rng.ts#uniform` is stateless, addressed by `(seed, stream, day, phase, index)`; no scheduler-order dependency in the draw itself.
-- Canonical ordering: `src/farmbench/core/canonical.ts#encode` sorts object keys via `compareCodeUnits`; `Set`/`Map` entries are sorted before serialization (lines 106-127, 146).
-- Tick order: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` is fixed and `assertSameSystemSet` rejects subsets/extras.
-- Grid checksum: `src/farmbench/engine/spatial/grid-tick.ts#gridLiveChecksum` sorts store keys before hashing (line 211), so snapshot iteration order cannot leak into the checksum.
-
-## Where a scheduling decision could still leak
-
-`createSession` in-place mutation (step 1) is the only observed shared-state write outside a lock. If an identity-keyed canonical cache is enabled (`canonicalHashCached` → `canonicalStringifyCached`), a hash taken by session A before session B's `createSession` mutation can be stale. This is a real interleaving hazard even though the mutation itself is deterministic when performed once. Proposed fix in `findings-and-fixes.md`.
-
-## Transcript / idempotency
-
-`session.transcript` and `session.idempotency` are session-local (`ToolSession` created per `createSession`), so interleaving across sessions cannot cross-contaminate them; snapshots restore both from captured copies. No failure observed in source.
+Under `lat.md/testing.md#Determinism and parallelism`'s 6-dp checksum contract this is acceptable. Earlier probing found 0/1 workers raw-equal and 2/4/8 differing by ~1e-16 while 6-dp checksums agree; the current test still compares only `checksumScalar`, so the *wording* "bit-identical" (finding 1) remains broader than the *tested* invariant. No engine math was changed and no new interleaving defect reproduced.

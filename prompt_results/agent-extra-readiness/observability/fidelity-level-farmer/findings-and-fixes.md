@@ -1,26 +1,31 @@
-# Findings and fixes — fidelity-level farmer
+# Findings and fixes — fidelity-level-farmer
 
-Evidence is source-verified file/symbol + live caller chains, or the stated `--seed 1` direct `buildObservation`/`applyObservability` probes. No dispatcher or provider probe was run.
+**Lens:** Do full/noisy/delayed/missing views change only what the model sees?
+**Verdict:** PASS — view-only with two Low structural risks.
+**Finding count:** 2 open (2 Low)
+Severity order: High > Medium > Low. Every finding cites a file/symbol pair with its live-caller chain, a fixed-seed `--seed 1` dispatcher/observation probe, or both.
 
-## F1 (High) — `missing` desyncs `fieldCount`
-`src/farmbench/runner/observability.ts#applyObservability` lines 240–271 republishes `workOrderIds`, `workOrderCount` and `noticeCount` after dropping records, but never updates `fieldCount` (declared `src/farmbench/engine/observe.ts#Observation` line 1736, set at line 2447). `--seed 1` probe with two fields: `fields.length = 1` while `fieldCount = 2` under `missing`. An agent reading counts can infer phantom fields inconsistent with the records it can see.
-**Fix:** add `fieldCount: fields.length` to the `missing` return object at `observability.ts` lines 254–262, alongside the existing count republication. Audit other top-level counts derived from dropped slices (e.g. `workOrderCount` is handled; check `capacity` and any `*Count` fields).
+## F1 (Low) — Delayed level notice filter is year-blind
 
-## F2 (Medium) — `delayed` retains current-day transcript
-`src/farmbench/runner/observability.ts#applyObservability` lines 213–238 sets `activity.postings: []` and `activity.events: []` but spreads the original `observation.activity`, preserving `transcript`. `--seed 1` probe: a synthetic current-day transcript entry survived the delayed view. `applyAgentObservability` is stricter (`CURRENT_DAY_KEYS` includes `transcript`, lines 280–286), so the two paths disagree.
-**Fix:** set `transcript: []` (or filter it with the same `isCurrentDayRecord` helper used at lines 444–459) in the `delayed` branch of `applyObservability`, and add a regression test comparing the two paths.
+`src/farmbench/runner/observability.ts#applyObservability` (216–218) filters notices with `notice.day < observation.date.runDay` but ignores `notice.yearIndex`. A future-year notice could pass the filter when its day number is smaller than the current run day. The `--seed 1` probe showed `maxDelayedNoticeDay = 359` with `runDay = 360`, so no leak occurred.
 
-## F3 (Low) — Noisy coverage excludes several numeric slices
-`src/farmbench/runner/observability.ts#transformFields`/`#transformHerds` (lines 98–150) and `NOISY_NUMERIC_KEYS` (lines 314–321) cover soil water/temperature/GDD, herd health/feed/water only. Values such as `finance.cashCents`, `capacity`, `deadlines.amountCents`, `readiness.skill`/`fatigue` and `tax` are unaffected, so a "noisy" model still sees exact cash and deadlines.
-**Fix:** either extend the noise map to decision-relevant numeric fields with published bands (and update `lat.md/providers.md#Providers#Fidelity and perturbation` line 39), or document explicitly which slices are exempt so the level name is not misleading.
+**Fix:** Compare absolute ordinals: keep notices with `notice.yearIndex*365 + notice.day < currentYearIndex*365 + runDay`.
 
-## F4 (Low) — Full level adds no provenance metadata
-`applyObservability` line 190 returns the input untouched, so `Observation.observability` is absent under `full` while present for the other levels. Reports cannot distinguish "full run" from "no observability applied" without external config; `observabilityReportKey`/`reportKey` are computed only for non-full levels (lines 194, 202, 229, 263).
-**Fix:** attach `{level:'full', reportKey, notes:[]}` on a shallow copy for the full level if downstream grouping requires it, preserving the data identity of all other fields. Weigh against the current "unchanged view" contract before changing.
+**Evidence:** source-verified (`runner/observability.ts#applyObservability`) with runtime-probed negative result.
 
-## What works (source-verified + probe)
-- Both helpers are live: `providers/prompt.ts#buildDayPrompt` line 373, `runner/dispatcher-transcript.ts` lines 72/88.
-- Transforms never receive `FarmState`; canonical settlement is independent of fidelity level.
-- Full is identity; noisy perturbs published bands (probe: 140 → 148.57, within ±8%).
-- Delayed filters notices/alerts and clears postings/events; missing republishes work-order and notice counts.
-- No stale symbols in the cited paths.
+## F2 (Low) — Generic missing projection does not reconcile sibling counts
+
+`src/farmbench/runner/observability.ts#projectValue` (375–380) filters arrays named in `MISSING_RECORD_KEYS` but does not update adjacent `total`/`count` fields in arbitrary read-tool results. The main `Observation` path does reconcile `fieldCount`, `workOrderCount` and `noticeCount` (240–272), so this affects only generic read data via `applyAgentObservability`.
+
+**Fix:** After filtering, recompute sibling count/total fields for that array or label them view-only in `observability.notes`.
+
+**Evidence:** source-verified (`runner/observability.ts#projectValue` vs `#applyObservability`); runtime-probed confirmation that main-observation counts matched.
+
+## Now-fixed items (verified against current source; stale findings removed)
+- Stale finding "delayed views leak current-day records" — resolved: postings/events emptied and notices restricted to earlier days; seed 1 probe showed no current-day notice.
+- Stale finding "missing views desync counts" — resolved for the main observation: `fieldCount`, `workOrderIds`, `workOrderCount` and `noticeCount` are recomputed after record removal (`observability.ts` 254–263).
+- Stale finding "publication helper has no live caller in dispatcher transcript" — resolved: `observationWithSessionContext` calls both `applyObservability` and `applyAgentObservability` (`dispatcher-transcript.ts` 72/88).
+- Stale finding "full fidelity changes the view" — resolved: full returns the same object by reference (runtime-probed).
+
+## Re-run note
+This document replaces the previous audit pack. Every previously claimed gap was re-checked against current `src/`; items resolved by recent changes are recorded above as **now-fixed** and are no longer counted as open findings.

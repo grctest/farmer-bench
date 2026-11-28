@@ -1,53 +1,51 @@
 # Findings and fixes — comment enrichment (analysis only)
 
-Severity-ranked from a fresh, source-verified read on 2026-11-27. No source, test, config, `lat.md/`, README or generated file was edited; every fix is a proposed comment rewrite for a later, separately authorized pass.
+Severity-ranked from a fresh read of current source on 2026-11-28. No source, test, config, `lat.md/`, README, golden catalog value or generated file was edited; every fix is a proposed comment rewrite for a later, separately authorized pass.
 
-| ID | Severity | Finding |
-|---|---|---|
-| C-01 | High | 440 leading comments still only restate the symbol name, violating `CONTRIBUTING.md:36-42`. |
-| C-02 | High | `engine/clock.ts:20` `PHASE_WINDOWS` comment omits the hour vs round-budget unit distinction and its sync owner. |
-| C-03 | Medium | `catalog/provisional.ts:26` `provisional` has no provenance warning; tag status could be mistaken for calibrated truth. |
-| C-04 | Medium | `engine/bees.ts:357`, `engine/care.ts:548`, `core/units.ts:123` state no unit/scale or consumer. |
-| C-05 | Low | `engine/run-config.ts#parseRulesetId` has no adjacent `@lat:`, though `lat.md/architecture.md:29` documents it. |
-| C-06 | Info | Anchors `Money`, `ERROR_CODES`, `CANONICAL_TOOL_ERROR_CODES`, `CANONICAL_SYSTEM_ORDER`, `createFinanceSystem`, `buildObservation` already carry intent — do not rewrite. |
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| C-01 | High | Open | 1,085 name-restatement JSDoc candidates remain (11,251 blocks / 618 files); triage explicitly not applied. |
+| C-02 | High | Open | `engine/clock.ts:19` `PHASE_WINDOWS` omits hour-vs-round units and sync owner. |
+| C-03 | Medium | **Partially resolved** | `ProvisionalEstimate` gained `unit`/`sourceId`/`limitation` and the register comment is enriched, but `provisional` still has `/** Provisional. */`. |
+| C-04 | Medium | Open | `pollinationContribution`, `daysSince`, `tonnesToKilograms` state no unit/scale or consumer. |
+| C-05 | Low | **Partially resolved** | `parseRulesetId` comment is now enriched; the adjacent `@lat:` is still missing. |
+| C-06 | Info | Open by design | Anchor comments already carry intent — do not rewrite. |
 
-## C-01 — High — 440 restatements
+## Previously reported, now fixed
 
-**Evidence.** AST scan of 616 non-artifact `.ts` files; first-sentence ≤45 chars and name-equivalent. Confirmed examples: `catalog/provisional.ts:26 "/** Provisional. */"`, `cli/commands/replay.ts:76 "/** Run replay. */"`, `engine/ancillary-income.ts:203 "/** Require non negative. */"`, `engine/crop-quality.ts:38 "/** Clamp. */"`, `:43 "/** Assert finite. */"`, `engine/care.ts:548 "/** Days since. */"`, `engine/application-constraints.ts:124 "/** Refuse. */"`.
+- **C-05 comment half** — `src/farmbench/engine/run-config.ts:90-97` now has a full Purpose / Owner / Sync block. The "comment merely restates" part no longer reproduces; only the missing backlink remains. [source-verified]
+- **C-03 partial** — `catalog/provisional.ts:6-18,26-45` now has explicit unit/source/limitation fields and an intent-bearing `PROVISIONAL_REGISTER` comment; the bare helper comment still reproduces. [source-verified]
 
-**Fix.** Apply the exact rewrites in [step-2-enrich-in-place.md](step-2-enrich-in-place.md), then work the remaining candidates module by module in the same three-field shape. Never delete a comment to "clean up" (`CONTRIBUTING.md:36`). Prioritise helpers that feed money, units, calendar and result codes because a misuse there changes hashed state or the agent-visible contract.
+## C-01 — High — 1,085 candidates
 
-## C-02 — High — PHASE_WINDOWS units and authority
+**Evidence [runtime-probed].** Scan of 618 files / 11,251 JSDoc blocks with a name-equivalence heuristic; counts are a ceiling. Verbatim restatements confirmed [source-verified]: `catalog/provisional.ts:25`, `cli/commands/replay.ts:75`, `cli/commands/report.ts:1,6`, `engine/crop-quality.ts:37,42`, `engine/care.ts:547`, `engine/clock.ts:19`. `lat.md/code-quality-improvements.md:51` records the triage as not applied [committed-artifact].
 
-**Evidence.** `src/farmbench/engine/clock.ts:20` `PHASE_WINDOWS` has `startHour`/`endHour` (6-12, 12-17, 17-21, 21-6) and `maxRounds` (5/4/4/…) but the comment at :19 is only "Phase windows and provisional action budgets." `lat.md/simulation.md` and `lat.md/tool-domains.md` tie `maxRounds` to dispatcher rounds, not hours.
+**Fix.** Apply [step-2-enrich-in-place.md](step-2-enrich-in-place.md) first, then work remaining candidates module by module in the same three-field shape; never delete a comment (`CONTRIBUTING.md:36`). Prioritize money, units, calendar and result-code helpers.
 
-**Fix.** Enrich the comment on `PHASE_WINDOWS` with Purpose (operator clock and round budget), Owner (`engine/clock.ts`), Sync: hours are local clock hours in `[0,24)` with night wrapping; `maxRounds` is a dispatcher round budget that must stay in lockstep with `maxRoundsForPhase` and the round-limit tests; changing either changes phase-closing behavior. Do not change any value.
+## C-02 — High — PHASE_WINDOWS units
 
-## C-03 — Medium — provisional provenance missing from comment
+**Evidence [source-verified].** `clock.ts:19-58`: hour fields and `maxRounds` coexist; `MAX_ROUNDS_PER_DAY` sums rounds plus `MAX_REFLECTION_ROUNDS = 3`. `lat.md/simulation.md` ties `maxRounds` to dispatcher rounds.
 
-**Evidence.** `catalog/provisional.ts:26` `provisional(constantId, value, owner, issue)`; `CONTRIBUTING.md:62-64` requires every estimate to keep its `provenance` block and provisional data to be tagged `estimate`/`low`. `lat.md/catalog-domains.md` and `lat.md/catalog-loaders.md` describe calibrated vs provisional authority.
+**Fix.** Rewrite per step 2: Purpose (clock + round budget), Owner (`engine/clock.ts`), Sync (hours `[0,24)` with night wrap; rounds must track `maxRoundsForPhase`). Do not change values.
 
-**Fix.** Use the step-2 rewrite; add Sync that `constantId` must match the calibrated catalog register and that a provisional value is never promoted to truth by this module.
+## C-03 — Medium — provisional provenance
 
-## C-04 — Medium — missing unit/scale in domain helpers
+**Evidence [source-verified].** `catalog/provisional.ts:25` still `/** Provisional. */`; `:6-18` now has `unit`/`sourceId`/`limitation`; `PROVISIONAL_REGISTER` comment at `:28-32` carries intent.
 
-**Evidence.** `engine/bees.ts:357` `pollinationContribution` returns `healthPct * population` (dimensionless score) but says only "Returns pollination contribution score"; `engine/care.ts:548` `daysSince` returns `number | null` with no clock basis; `core/units.ts:123` `tonnesToKilograms` uses an exact 1000 factor with no authority statement.
+**Fix.** Expand the helper comment to warn that `estimate`/`low` values keep their provenance block and are never promoted to truth; keep the new fields documented.
 
-**Fix.** Apply the step-2 rewrites. State "dimensionless" for the bee score, `core/calendar.ts` yearIndex/day basis and null-on-missing for `daysSince`, and the exact 1000 kg/t factor plus `CANONICAL_UNITS` mass ownership for `tonnesToKilograms`.
+## C-04 — Medium — missing units
+
+**Evidence [source-verified].** `bees.ts:356-358`, `care.ts:547`, `units.ts:122-124`.
+
+**Fix.** Apply step-2 rewrites: dimensionless bee score; crop-year coordinates and null-on-missing for `daysSince`; exact 1000 kg/t factor for `tonnesToKilograms`.
 
 ## C-05 — Low — parseRulesetId backlink
 
-**Evidence.** `engine/run-config.ts:98` has no adjacent `@lat:`; `lat.md/architecture.md:29` names `parseRulesetId` as the ruleset gate, and `lat.md/design-decisions.md#Realism behind data presence` links the same symbol in prose.
+**Evidence [source-verified].** `run-config.ts:90-98` has no `// @lat:`; `lat.md/architecture.md` names `parseRulesetId` in the ruleset paragraph.
 
-**Fix.** Add `// @lat: [[architecture#Architecture#Rulesets and comparability]]` immediately above the declaration in the same pass that enriches its comment. Do not relocate the `STANDARD_SPATIAL` or other neighbouring backlinks.
+**Fix (proposed).** `// @lat: [[architecture#Architecture#Rulesets and comparability]]` above `:98`; do not relocate neighbouring backlinks.
 
 ## C-06 — Info — do-not-touch set
 
-**Evidence.** `core/money.ts:8-13` has Purpose/Owner/Sync; `core/errors.ts:1-19` has the throw-kind convention and a Sync line; `engine/tick.ts:20-25` states owner and comparability sync; `tools/tool-codes.ts` and `engine/finance-system.ts` anchor comments were confirmed present.
-
-**Fix.** None. Leave these comments unchanged; step 3 of the prompt requires it.
-
-## Blockers
-
-- `bun` missing → `bun run lint`, `bun run types`, `bun run check` not executed. Direct `tsc --noEmit` and `biome check` were run as read-only equivalents (both exit 0).
-- No runtime probe of comment behavior was attempted; comment text cannot change behavior, and no source was edited.
+**Evidence [source-verified].** `Money`, `ERROR_CODES`, `CANONICAL_TOOL_ERROR_CODES`, `CANONICAL_SYSTEM_ORDER`, `createFinanceSystem`, `buildObservation` all carry Purpose/Owner/Sync blocks. **Fix:** none.

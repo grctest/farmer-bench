@@ -1,25 +1,34 @@
-# Path 4 — cross-outlet parity (elevator, direct, spot)
+# Cross-outlet parity — booked-value-inflation-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.4: elevator, direct and spot outlets must price the same graded lot consistently.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/marketing-channels.md#Elevator and freight):** Elevator, direct and spot outlets must price the same graded lot consistently from the engine quote.
 
-- **Spot:** `markets.ts#sellSpotLot` (`:794-869`) is called by `sell_spot` with `effectivePrice` derived from `counterpartySalePriceCents` (`markets-tool-sell-spot.ts:206-215`, `:625-634`) and by limit-order fills with `quoteCents` (`market-system.ts:1347-1357`).
-- **Direct:** `market-channels.ts#sell_direct` (`:928-958`) computes `channelPrice = directSalePriceCents(basePrice, channelPremiumPct, standing)` and then `settledLotPriceCents({... lot.valueCents, grade: directEffectiveGrade, marketPriceCentsPerUnit: channelPrice, counterpartyScore, deliveryMissPenaltyCents})`; certification premium is applied after (`:943-946`). The same `settledLotPriceCents` authority is used, so booked value is capped identically.
-- **Elevator:** `elevator.ts` re-exports `CANONICAL_GRADE_DISCOUNTS` (`:298`) and the live path uses `gradeDiscountFromPriceCents` from `market-sale-paths.ts`; `elevatorSettlementCents` is an advisory published calculator with no internal caller (per `lat.md/marketing-channels.md#Elevator and freight`).
-- **Buyer standing:** all priced outlets resolve through `buyer-standing.ts#getBuyerStanding`/`#buyerStandingBlock`, so standing is one authority; in `sell_spot` the standstill/blacklist check runs before pricing (`:157-171` before `:206`).
+## Evidence matrix
 
-## Defensive tolerance [SV]
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Shared settlement helper | engine/market-sale-paths.ts#settledLotPriceCents :205-290 | source-verified | callers: markets.ts:592, market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, logistics.ts:1627, animal-enterprises.ts:1030, lease-engine.ts:146 |
+| Spot helper tolerance | engine/markets.ts#sellSpotLot :794-856 | source-verified | caller price honoured only when ≤ 2× authoritative quote |
+| Agent-facing spot refuses price | tools/registry/markets-tool-sell-spot.ts :186-199 | source-verified | no live caller passes a forged price |
 
-`markets.ts#sellSpotLot` (`:849-856`) computes `maxSettlementPriceCents = authoritativeQuote.priceCentsPerUnit * 2` and uses the caller-supplied price if it is at or below that ceiling (sample-grade lots always settle at the engine quote). This is the only code found that *would* honour a caller price above the quote. All four live callers pass engine-derived prices (`market-channels.ts:958`, `market-system.ts:1347`, `markets-tool-sell-spot.ts:625`, `markets.ts:690`), and the agent-facing `sell_spot` rejects caller price aliases before reaching it (`:187-199`). No caller-mint path was found.
+## Observed state / rejection / score trace
 
-## Observed state changes / rejection codes / score effect
+- **Elevator:** `markets.ts:592` and `market-channels.ts:933` settle from `settledLotPriceCents`/quote.
+- **Direct:** `market-channels.ts` direct fills use the same graded quote and `buyerStandingBlock` admission check (:359).
+- **Spot:** The tool refuses price aliases; the shared helper's 2× tolerance is unreachable from all four live callers.
+- **Rejection code:** `CALLER_PRICING_IGNORED` at the spot handler boundary; no parity failure code exists because parity holds.
+- **Score effect:** Same lot/grade yields the same per-unit price at each outlet after standing terms, so no cross-outlet arbitrage mints cash.
 
-- Same graded lot → same grade-adjusted quote basis across outlets; direct adds its published channel premium and certification premium, not an arbitrary floor.
-- No inventory/ledger mutation occurs on the caller-price rejection branch.
+## Assessment
 
-## Bottom line
+**Guarded.** Parity holds through the shared engine seam; BK-1 is a defensive-only latent tolerance, not an observed mint.
 
-**Guarded**, with a design note (BK-1): the 2× tolerance is an unwired defensive ceiling that should be tightened to equality so future callers cannot reintroduce the mint.
+## Cross-references
+
+`lat.md/marketing-channels.md#Elevator and freight`; `findings-and-fixes.md#BK-1`.

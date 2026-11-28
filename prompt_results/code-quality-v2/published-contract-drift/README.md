@@ -1,23 +1,28 @@
-# Published-contract drift — audit index
+# Published-contract drift — re-run audit (current source)
 
-Analysis-only audit of drift between source constants, exported tool schemas, generated manifest, and provenance fields. No code was changed.
+Re-run verdict: **PARTIAL / OPEN — 4 current findings, 1 previously reported item fixed.** The reciprocal barrel gate now exists, but the adapter-drift detector is still unwired, the version/replay-hash claim is still wrong, and the manifest/golden/reference artifacts have drifted from source.
 
-## Evidence basis
+## Evidence legend
+Evidence labels used throughout this folder:
+- **[SRC]** source-verified — direct read of current `src/`, `scripts/`, `tests/`, `lat.md/`, or root docs.
+- **[RT]** runtime-probed — read-only `bun`/`lat`/test command executed against the current tree.
+- **[ART]** committed-artifact — value read from a checked-in file such as `api-manifest.json`, `tests/golden/*.json`, or a schema baseline.
+No repository file was modified; every fix below is a prose proposal only.
 
-- **Source-verified**: `version.ts`, `tools/registry.ts#exportToolSchemas`, `scripts/generate-api-manifest.ts`, `scripts/check-api-barrels.ts`, `scripts/release-check.ts`, `runner/results.ts#buildResultProvenance/#buildLeaderboard`, `validity/bundles.ts#detectAdapterDrift`, `season/attempt.ts:348-353`, `core/canonical.ts`, plus cited `lat.md` sections.
-- **Runtime-probed**: in-memory manifest regeneration vs checked-in file; `bun run api:check`, `bun run api:barrels`, `bun run release-check`, `bun run reference:check`, `node_modules/.bin/lat check`.
 
-## Documents
+## Previously reported, now resolved
+| Prior finding | Current status | Evidence |
+|---|---|---|
+| F3 (Medium): ops-surface deletion could bypass both manifest and barrel gates | **RESOLVED** — `scripts/check-api-barrels.ts:44,65-70` now adds the reverse `opsMissing` check; `api:barrels` passes | [SRC] + [RT] |
 
-| File | Step |
-|---|---|
-| [step-1-anchor-inventory.md](step-1-anchor-inventory.md) | Anchor inventory |
-| [step-2-generated-determinism.md](step-2-generated-determinism.md) | Generated determinism |
-| [step-3-version-parity.md](step-3-version-parity.md) | Version parity |
-| [step-4-adapter-drift.md](step-4-adapter-drift.md) | Adapter drift |
-| [step-5-validation.md](step-5-validation.md) | Validation |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings |
+## Current findings
+1. **High** — `validity/bundles.ts#detectAdapterDrift:85` has no production caller; `runner/results.ts#buildLeaderboard:966+` groups only by `[provider, modelKey]`. [SRC]
+2. **Medium** — `lat.md/public-api.md:31` and `version.ts:6` claim `ENGINE_VERSION` changes replay hashes; it only feeds provenance (`season/attempt.ts:349-350`). [SRC]
+3. **Medium** — `api:check` fails: committed manifest pins 1,008 [ART] vs 1,011 live root exports [RT]. [RT] + [ART]
+4. **Low** — `lat.md/code-quality-improvements.md:41` still pins 1,008; `reference:check` and golden `catalogHash` drift are additional committed-artifact drifts. [SRC] + [RT] + [ART]
 
-## Verdict
+## Confirmed accurate (no fix)
+Generator is deterministic in shape; `api:barrels`, `release-check`, and `lat check` pass. [RT]
 
-**Artifacts are deterministic and gates pass, but two published claims are unenforced.** The manifest regenerates byte-identically (1,008 exports) and release versions match, yet `ENGINE_VERSION` does **not** change replay/state hashes as `lat.md/public-api.md` claims — it only enters provenance. More importantly, `detectAdapterDrift` has no production caller: `buildLeaderboard` groups records solely by `[provider, modelKey]`, so rules/settings/scoring drift inside one model row is not detected. Both are documentation-vs-implementation gaps rather than current data corruption.
+## Document index
+`step-1-anchor-inventory.md`, `step-2-generated-determinism.md`, `step-3-version-parity.md`, `step-4-adapter-drift.md`, `step-5-validation.md`, `findings-and-fixes.md`.

@@ -1,16 +1,20 @@
 # 03 — Stored quality across seasons
 
-**Result: HELD with caveat. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/crop-operations.md#Aging stored quality`. **Source:** `engine/crop-quality.ts#advanceStoredCropQuality` (`:1005-1090`), `core/calendar.ts:94-101`. Evidence `S`,`R`.
 
-## Design intent
+## Mechanism
 
-`lat.md/crop-operations.md#Hauling and storage`, `lat.md/crops.md#Crop quality and rotation memory`: stored lots age, spoil and carry shelf life across years.
+`advanceStoredCropQuality` computes `currentOrdinal = clock.yearIndex * 365 + clock.day` (`crop-quality.ts:1010`) — a **one-based** day ordinal — and ages lots by `currentOrdinal - storedOrdinal`, with flower-specific decay keyed on `lastFlowerDecayOrdinal`. Spoilage/shelf life are derived from that difference.
 
-## Observed implementation
+## Runtime probe (`R`)
 
-- `src/farmbench/engine/crop-quality.ts:1005-1010` — `advanceStoredCropQuality(lots, clock, structures)` computes `currentOrdinal = clock.yearIndex * 365 + clock.day` and maps every lot with a `storageQuality` record; flower lots use persisted `storedYearIndex`/`storedDay` with vase-life decay (`:1019-1025`).
-- `src/farmbench/engine/observe.ts:375-412` — observation derives storage age from `quality.storedYearIndex ?? clock.yearIndex` and `storedDay ?? clock.day`, clamps overrun and publishes root-holding alerts with enabled tool references (`:365-374`).
+```
+absoluteRunDay(1,1) = 365   (zero-based: yearIndex*365 + day - 1)
+cropDayOrdinal(1,1) = 366   (one-based: yearIndex*365 + day)
+```
 
-## Caveat (F-2)
+The two conventions are internally consistent today but differ by one at a year edge. See F-2.
 
-The ordinal convention in `crop-quality.ts:1010` is `yearIndex*365 + day` (one-based day), while the canonical `absoluteRunDay` (`core/calendar.ts:101`) is `yearIndex*365 + day - 1`. The lot-side stored ordinal is read from persisted fields, so a mixed-convention comparison could shift shelf-life boundaries by one day at a year edge. This is a source-level consistency risk, **not** a confirmed defect — no seeded multi-year storage probe was run.
+## Verdict
+
+**HELD with caveat.** Quality ages correctly within the module; cross-module ordinal comparison could shift a boundary by one day if the horizon constant changes.

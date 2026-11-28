@@ -1,36 +1,37 @@
-# Stage 8: Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability
 
 ## Claim under audit
 
-Reconcile a seeded year of processor interactions through price changes and reputation movement, then repeat to show state persistence; report technical support and economics separately.
+Does a fixed-seed year of processor interactions reconcile through price/term change and reputation movement, and does a second season prove standing persists — with technical support and economics reported separately?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `runTick` / invariants | source-verified | `runTick()` advances the clock, runs systems in `CANONICAL_SYSTEM_ORDER` (clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation) and calls `assertStateInvariants()` (`tick.ts:64-96`). `assertStateInvariants` imports and calls `assertReputation` from `invariants-community.ts` (`invariants.ts:43-48,155-158`). |
-| `scoreFarmRun` credits landlord standing only (`scoring.ts:424-429`); `reputation.ts:3-8` states reputation is not valued into NAV. | source-verified | Processor standing persists but has a direct economic effect only through price/risk readers. |
-| `CHANGELOG.md:5` records `supplier/processor/regulator standing consequences` as implemented in the published artifact. | committed-artifact | Dated evidence only, not proof of today's runtime. |
-| Runtime probe status | not-probed | No fixed-seed public-dispatcher probe was run (no explicit operator authorization). All runtime-success claims are therefore not re-probed; source-derived arithmetic and caller-chain proofs only. |
+| `markets.ts:1364-1392` | source-verified | one dated `kind:'processing'` receivable posts once to `receivables`/`livestock_sales` |
+| `markets.ts:1393-1406` | source-verified | `scheduled` item collected at pickup day; daily slot usage persisted |
+| `reputation.ts#adjustReputation:233-242` | source-verified | immutable state update preserves other `extendedSystems` |
+| `state/invariants.ts#assertStateInvariants` | source-verified | ledger balance / reputation / scheduled validation on the tick path |
+| `scoring.ts#scoreFarmRun` | source-verified | NAV consumes ledger-derived receivables |
+| Fixed-seed 365-day terminal state | not re-probed | no dispatcher probe; economics not verifiable |
+| CHANGELOG reputation notes | committed-artifact | dated evidence only, not proof of current behavior |
 
 ## End-to-end trace
 
-| Gate | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Repeat | same tool set both seasons | registry immutable | `adjustReputation` writes a new state object; `runTick` validates invariants each tick | all 16 systems run each tick | score survives tick/phase/year boundary via `state.reputation` | observation refreshes each tick | no processor NAV bucket | `tick.ts#runTick`, `invariants.ts#assertStateInvariants` | source-verified |
+| Settled | `send_to_processing` | markets tool | receivable + scheduled item | Night collection of `kind:'processing'` | `state.ledger`, `state.scheduled` | sale `data` | single posting; NAV via ledger | `markets.ts:1376-1398`, `scoring.ts#scoreFarmRun` | source-verified |
+| Durable | reputation update | n/a | immutable spread | tick/phase/year boundary (source-only) | `state.reputation` | counterparty slice | score persists in state | `reputation.ts:233-242`, `invariants.ts` | source-verified (no runtime probe) |
+| Repeatable | second-season path | n/a | n/a | n/a | n/a | n/a | economics not verifiable | n/a | not re-probed |
 
 ## Verdict
 
-**Technical support: partially functional.** Persistence and invariant coverage are source-verified. **Economics: not verifiable** — no fixed-seed 365-day dispatcher probe was run, and one seed or a reference baseline cannot establish processor-specific profitability.
-
-## Findings raised by this stage
-
-No new finding; previously published gaps remain as recorded in `findings-and-fixes.md`.
+**Technical support: partial (source).** Ledger posting, slot persistence and reputation immutability are source-verified. **Economics: not verifiable** — a fixed-seed 365-day run was not probed; no entity-profitability claim is made. Standing persistence across a real season boundary is not re-probed.
 
 ## Regression scenarios
 
-Positive: lower processor standing, run a year boundary, confirm band/multiplier persist. Negative: assert a score outside 0..100 after a tick; `assertReputation` must fail the run.
+Positive: a seeded year with one processor sale posts exactly one receivable and a second-year sale reads the persisted score. Negative: a sale posts twice or resets the score; test must fail.
 
 ## Audit frame
 
-Seed `farmbench-audit-052`; ruleset `standard`; opening scenario `buildStartingState(catalog) default opening, day 1 morning`; horizon 365 days / 1460 phase ticks. Runtime was not re-probed — see the evidence matrix.
+Seed `farmbench-audit-052`, ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

@@ -1,9 +1,27 @@
-# Stage 8 — Evidence and settlement
+# Stage 08: Evidence and settlement — is the nightly artifact advisory?
 
-Does a fixed-seed regression produce an observable release block, or is the artifact advisory?
+Audit lens: the seeded nightly validity artifact is actually reviewed and can block a release on regression. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [R/S].** A nightly run is observable when explicitly invoked: `kind:'nightly_gate'`, `blocked`, failure arrays and driver samples are printed, and exit code follows `blocked` (`scripts/validity-gates.ts:175`). The harness computes a deterministic `seedSetHash` (`nightly-harness.ts:344`).
+## What works
 
-**What is broken [S/R].** The release settlement artifact carries no nightly evidence: `dist/release.json` records only step names/exit codes (`release.ts:137-140`), the release step list omits `--nightly`, and no V1–V9 gate consumes `blocked`. The artifact builder that would make the report reviewable is dead (stage 5). A fixed-seed regression that flips `blocked` therefore produces a nonzero CLI exit only for an operator who runs the command by hand; there is no durable, hash-bound record and no publish/no-publish consequence. The nightly gate is advisory.
+The emitted nightly JSON is a real content-addressed report with a `blocked` bit and a `--check` hash comparison that returns 1 ([S]/[R]). An operator who runs it can review sampled drivers and seed hash ([R]).
 
-**Fix.** Emit `buildNightlyArtifact`, write it to an evidence path, add the nightly step to `RELEASE_COMMANDS`, and include its `reportHash` and `blocked` status in `dist/release.json` and the validity release report.
+## What is broken or missing for an AI agent
+
+Because no release step runs or consumes nightly, a regression does not block publication; the artifact is advisory at the release seam ([S]/[A]). The `--collect` artifact also lacks V10 and V1-V5/V8 by default ([R], `collect.json`).
+
+## How to fix it
+
+Wire a blocking nightly release step, merge its verdict into `validityReleaseReport`, and persist the artifact hash in `dist/release.json` ([S]).
+
+## Evidence
+
+Runtime probes + release artifact/source reads ([R]/[A]/[S]).
+
+## Design references
+
+- `lat.md/validity.md#Nightly harness` (13-17) — sample counts, blocked conditions, hashed artifact.
+- `lat.md/validity-evidence.md#Baselines` (7-11) — baseline regression evidence.
+- `lat.md/validity.md#Publication gates` (7-11) — blocking result reaching publish decision.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — release steps.
+- `README.md`.

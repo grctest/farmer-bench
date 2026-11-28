@@ -1,37 +1,28 @@
-# Stage 6: Manure overlap
+# Stage 6 — Manure overlap (nitrogen-MRTN steward farmer)
 
-Where reachable, trace apply_manure species/profile units, incorporation/volatilization, setbacks and compliance and check double counting against the MRTN readout.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable (reachability-limited).**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`apply_manure` registered in manure.ts with domain `field_work`, phase `*`; engine helpers in manure-application.ts.
+`apply_manure` (`*`) and its nutrient/incorporation/volatilization helpers are source-present, but reachability depends on the recorded opening scenario (not probed); no livestock enterprise is added for this persona.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | manure.ts#manureToolEntries apply_manure | source-verified | Pass |
-| Reachable | requires reachable manure inventory/domain | source-verified | Pass |
-| Executed | manure-application.ts#calculateManureNutrients:456 → manure.ts:400 | source-verified | Pass |
-| Executed | #manureIncorporationTiming:701 → manure.ts:575 | source-verified | Pass |
-| Effective | #manureVolatilizationLossFraction:313 → :496 | source-verified | Pass |
-| Settled/durable | one nutrient ledger | source-verified | Pass |
-| Observable | get_manure_applications | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `apply_manure` (`*`) | `manure.ts#manureToolEntries:734` | source-verified |
+| Nutrient calculation | `manure-application.ts#calculateManureNutrients:456` | source-verified |
+| Incorporation/volatilization | `manure-application.ts#manureIncorporationTiming/#manureVolatilizationLossFraction` | source-verified |
+| Read-tool manure credit disclosure | `observe.ts:747-768,810-821` (`appliedToBand:false`) | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `apply_manure` (`*`) is the single public mutation (manure.ts).
-- **Registration and availability predicate:** Reachable only with manure inventory in the recorded opening; noted as a reachability limit.
-- **Handler / dispatcher validation & normalization:** Tool computes nutrients, incorporation and volatility before mutating soil.
-- **Engine mutation:** One nutrient ledger; `manureLbNPerAcre` netted once in `authoritativeCreditedNRecommendation`.
-- **Scheduler / Night caller:** Compliance records persisted; no separate Night credit.
-- **Persisted state and invariants:** Manure invariants validated.
-- **Observation / alert / recovery:** `get_manure_applications` exposes records.
-- **Ledger / NAV settlement:** No duplicate manure/legume/test credit; MRTN nets manure once.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `apply_manure` is a `*` read/write tool in `manure.ts#manureToolEntries`.
+- **Registration & availability:** single entry; gated by `availableToolsForState` on opening state (not probed).
+- **Handler:** resolves species/profile units into soil pools and compliance records.
+- **Engine mutation:** soil N/P/K pools and compliance record updated.
+- **Scheduler/Night caller:** manure compliance records are read by the MRTN read tool (`observe.ts:747-768`) for disclosure only (`appliedToBand:false`).
+- **Persisted state/invariants:** records persist; no double-counted credit (read tool marks manure as reported-not-applied).
+- **Observation/alert:** MRTN tool reports `manurePoolLbNPerAcre` with `appliedToBand:false` (`:810-821`).
+- **Ledger/NAV settlement:** n/a for the overlap read path.
+- **Exact source symbols:** `manure.ts#manureToolEntries`, `manure-application.ts#calculateManureNutrients`, `observe.ts#get_corn_mrtn_n_rate_band`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Conclusion:** Mechanics source-supported; reachability not runtime-probed. Manure credit is explicitly separated from the MRTN band, preventing double counting in the read tool.

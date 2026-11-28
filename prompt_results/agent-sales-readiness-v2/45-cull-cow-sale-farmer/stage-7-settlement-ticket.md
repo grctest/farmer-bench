@@ -1,14 +1,9 @@
 # Stage 7 — Settlement ticket
 
-**Question.** Is cash posted and the herd mutated? **Verdict: WORKS.**
+Cash, herd value, movement history and buyer standing all move in one balanced posting.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Works `[SV][RP]`.** `sellLivestock` posts a balanced `cash` debit / `livestock_sales` credit at `registry-livestock.ts:2344-2363`, recomputes `finance.cashCents` from the ledger (`:2388-2391`), removes sold head and value (`:2364-2371`), appends a `sale` herd movement (`:2372-2382`) and calls `recordSaleReputation(state,'livestock_buyer',netRevenueCents)` (`:2384-2396`). Seed-1 probe showed cash +335 cents for 5 head, `herdValueRemovedCents:800`, and a 60→55 head change.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Gap `[RP]`.** Transport mortality is not part of the herd mutation (stage 5), so the ticket's `transportMortalityHead` has no corresponding disposal or death row. The sale itself is balanced; the welfare consequence is not.
 
-- `[SV]` `netRevenueCents` computed at `registry-livestock.ts:2332-2340`; balanced `postLedgerEntry` debits `cash`, credits `livestock_sales` at `:2344-2363`; `finance.cashCents` recomputed at `:2390`.
-- `[SV]` Herd mutation at `:2364-2371`: `head -= head`, `valueCents -= unitValue*head` (capped), reported as `herdValueRemovedCents` at `:2412`.
-- `[SV]` Movement appended (`:2372-2382`); `recordSaleReputation(..., 'livestock_buyer', netRevenueCents)` at `:2384-2396`.
-- `[SV]` Zero-revenue sales skip ledger posting (`:2345-2347`) but still remove herd value.
-
-No settlement defect beyond stage-5 mortality caveat. **Fix:** none required for cash/NAV correctness.
+**Fix.** Fold mortality into the same write as described in stage 5 and expose the death/disposal id in the result data.

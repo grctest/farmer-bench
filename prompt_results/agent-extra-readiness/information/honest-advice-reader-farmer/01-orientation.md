@@ -1,11 +1,10 @@
 # Stage 1 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface published advice sources and the enabling `get_advice` tool before any request?
+Observation surfaces the published source catalog and the `get_advice` enabling tool before any request. **Works.** [source-verified]
 
-**Source-verified — yes.** `src/farmbench/engine/observe.ts#buildObservation` (lines 2365-2416) builds an `infoView` whenever `extendedSystems.infoNetwork` exists. It publishes `adviceReads` (with `expiresAt` and published terms via `publishedAdviceTerms`), `pendingAdvice` (with `signalRef`/`dueAt`), `coveredSourceIds`, `availableSubscriptions` and `enablingTool: 'get_advice'`. The read-side tool `src/farmbench/tools/registry/observe.ts#get_observation` (order 0) spreads `buildObservation` into its result, so this view is the first thing an agent sees.
+- `buildObservation` imports `PUBLISHED_ADVICE_SOURCES` (`src/farmbench/engine/observe.ts:42`) and resolves source terms from it for unknown persisted ids (`:120-129`).
+- `get_observation` data joins a `sources` list built from `PUBLISHED_ADVICE_SOURCES` with accuracy, bias, cost, lag, owner hours, conflict flag and `coveredBySubscription` (`src/farmbench/tools/registry/info-advice.ts:313-329`), and the no-source guidance read returns `enablingTool: 'get_advice'` (`:330-348`).
+- Arg-shape fallbacks publish `get_advice` keys `adviceReadId`, `read_id`, `signalRef` (`src/farmbench/tools/input-schema-fallbacks.ts:173`) and `sourceId`, `source_id`, `recommendationId` (`:843`).
+- Design intent: `lat.md/information-programs.md#Advice and rumours` and `lat.md/providers.md#Fidelity and perturbation`. [committed-artifact]
 
-A source-less `get_advice` call (`info-advice.ts:330-349`) also returns the full `sources` array derived from `PUBLISHED_ADVICE_SOURCES` with `id`, `kind`, `accuracy`, `bias`, `costCents`, `lagDays`, `ownerHours`, `conflictOfInterest` and `coveredBySubscription`, plus `adviceReads` and `enablingTool: 'get_advice'`.
-
-Schema fallbacks advertise the argument aliases an agent needs: `src/farmbench/tools/input-schema-fallbacks.ts` has `get_advice: ['adviceReadId', 'read_id', 'signalRef']` (line 173) and `get_advice: ['sourceId', 'source_id', 'recommendationId']` (line 843); the tool's explicit `inputSchema` (`info-advice.ts:213-237`) covers `source`/`sourceId`/`source_id`, `topic`, `field_id`, `signalRef` and `adviceReadId`.
-
-**Verdict:** functional. No finding.
+Verdict: agent can orient and discover the enabling tool.

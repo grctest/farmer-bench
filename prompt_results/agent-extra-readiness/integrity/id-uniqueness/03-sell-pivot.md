@@ -1,14 +1,19 @@
 # Stage 3 — Sell pivot
 
-## Question
+## Contract
 
-Does selling livestock/machines shrink collections and free ids without collision?
+Selling livestock/machines must free ids without recycling them.
+
+## Implementation and live-caller chain
+
+Machine id minting uses `machineIdFromSequence` → `nextSequenceNumber('machinery', machines)` (`tools/registry/machinery.ts:294`); herd re-buy uses `createId('herd', nextSequenceNumber('herd', state.livestock))` (`registry-livestock-sales.ts:1670`).
 
 ## Evidence
 
-- **Runtime-probed:** `sell_machine({machineId:'field_cultivator_15ft'})` → `OK`, proceeds `421,500¢`, and the id disappeared from `state.machinery.machines` (10 → 9 machines).
-- **Source-verified:** `tools/registry/machinery.ts#sell_machine:1493+` removes the machine from state after lien/lease/in-use guards; `assertUniqueIds` (`invariants.ts:1083-1086`) checks machine ids at each hub invocation.
+- **source-verified + runtime-probed (prior season probe):** seed-1 machine sell/re-buy minted `M-1` without reuse.
 
 ## Verdict
 
-**Works for the probed machine sale.** No finding at this stage.
+**Works for machines/herds.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

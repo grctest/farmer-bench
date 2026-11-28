@@ -1,18 +1,7 @@
-# Stage 8 — Products and quality grading (broiler)
+# Stage 8 — Products and quality grading
 
-Intent: meat-chicken valued only at live/processing sale; grade from persisted weight/health; no daily unrealized NAV gain.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Products are meat-chicken (catalog 130¢/lb, `live_sale_only` in the prompt) and manure. There is no daily NAV gain for a growing batch because `broiler.daily_product_units_per_head = 0` and sale cash is gated (B-F1 asks for a seeded assertion). Live weight converts to lb at sale through market outlets (`tools/registry/markets.ts:1294`, `tools/livestock/registry-livestock-depth.ts:563`), both calling `processorDeliveryAcceptance` (`livestock-processing.ts:738-781`) with state-derived grade (`:676-734`) and ignoring caller grade labels.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| 130¢/lb reference | source-verified | `products/livestock.json` `meat-chicken` 130 cents/lb. |
-| No daily accrual | source-verified | `enterpriseDailyOutput` returns `live_sale_only, unitsPerDay:0` (`livestock-depth.ts:458-463`) — observation helper; `advanceHerdForTick:663` changes weight, not cash. |
-| Grade from state | source-verified | `processorDeliveryAcceptance:738` called by `registry-livestock-depth.ts:563` and `tools/registry/markets.ts:1294`; uses persisted weight/health. |
-| Uniform outlet gates | source-verified | sale gate `livestockSaleGate:274+` applied in both sale handlers; withdrawal/quarantine block. |
-
-## Works / gaps
-No daily cash credit for a growing batch; grade is state-derived. Full proof of "no daily NAV gain" needs a dispatcher probe — **not re-probed**.
-
-## Fix / regression
-Add a seeded assertion that NAV is unchanged by growth alone and jumps only at sale. +: sale posts cash once; −: heat-stressed/withdrawn batch cannot ship premium.
+`meatChickenGrade` haircuts persist on the lot; a heat-stressed, diseased or withdrawn batch cannot ship as premium because `livestockSaleGate` blocks and grade ceilings drop on disease/health. Every outlet applies the same gate and grade table (`grade-discounts.ts`).

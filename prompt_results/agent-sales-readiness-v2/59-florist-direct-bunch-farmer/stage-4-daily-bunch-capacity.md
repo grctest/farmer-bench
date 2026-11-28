@@ -1,16 +1,20 @@
-# Stage 4: Daily bunch capacity
+# Stage 4: Daily bunch capacity — The florist-direct-bunch farmer
 
-Status: **Daily cap enforced with explicit CAPACITY_EXCEEDED.**
+**Stage verdict: works.** The 2,400-bunch daily cap is enforced with an explicit `CAPACITY_EXCEEDED` before any price or cash effect.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed. For lenses 59/60 the required second-seed run was also not possible.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md#Marketing channels#Direct channels` specifies daily capacity; the prompt requires an over-capacity rejection, not a silent fill.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (and a second fixed seed for this lens). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** `sell_direct {channel:"florist_direct", crop:"cut_flowers", quantity:5000}` -> `CAPACITY_EXCEEDED`, cash delta 0.
+- **runtime-probed:** after a 10-bunch sale, `get_market_channels` reports `soldToday:10`, `remainingCapacity:2390` under `counterKey:"florist_direct:*:bunch"`.
+- **source-verified:** `src/farmbench/engine/direct-channels.ts#directCapacityRemaining` is called at `src/farmbench/tools/registry/market-channels.ts:880-884` on the live sale path before pricing.
 
-## What the source shows
-- `directCapacityRemaining` (`src/farmbench/engine/direct-channels.ts:115-125`) called at `src/farmbench/tools/registry/market-channels.ts:715-726,882,1066`.
-- Counter key `directSalesCounterKey` (`:705`) shared with the read model (`src/farmbench/tools/registry/quotes.ts:303-308`). Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe59.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0 on over-capacity; remaining 2390 after 10 bunches
+- Source symbols inspected: `src/farmbench/engine/direct-channels.ts#directCapacityRemaining`, `src/farmbench/tools/registry/market-channels.ts:860-885`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

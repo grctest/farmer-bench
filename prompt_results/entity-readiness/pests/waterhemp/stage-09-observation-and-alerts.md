@@ -1,32 +1,27 @@
-# Stage 9: Observation and alerts — waterhemp
+# Stage 09 — Observation and alerts — `waterhemp`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Scouting/field status and threshold alerts should disclose pressure, economic threshold, stage window and the next enabling tool. 
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `scout_field` publishes profileId, pressure, economics and enabling hint | `src/farmbench/tools/registry/field-work.ts:403-603` | source-verified | PF6 |
-| `pestObservationAlerts` wired but excludes provisional | `src/farmbench/engine/pests.ts:352-404; observe-views.ts:2903` | source-verified | PF6 |
-| `buildObservation` is the main observation surface | `src/farmbench/engine/observe.ts#buildObservation; observe-views.ts#buildObservationContext:2353` | source-verified | — |
+| scout_field | `tools/registry/field-work.ts:17.5 (397-510)` | source-verified | PASS — advisory block via `pestEpidemiologyAdvice` with pressure, threshold and enabling tool. |
+| pestObservationAlerts | `engine/pests.ts#pestObservationAlerts:352-404 / observe-views.ts:2952` | source-verified | PARTIAL — names pressure and `spray_field`, but excludes provisional profiles and omits the stage window/numeric threshold. |
+| buildObservation | `engine/observe.ts#buildObservation:2377` | source-verified | PASS — observation tail publishes pressure/leaf wetness where persisted. |
 
 ## Complete trace
 
-- **Public tool:** `scout_field`, `get_observation`.
-- **Handler:** field-work.ts:541 publishes `profileId`; alerts from pests.ts:352 and observe-views.ts:2903.
-- **Disclosure:** Pressure, economic threshold and `enablingTool:'spray_field'` present; stage window absent (PF6).
-- **Ledger / NAV:** Scouting charges `scoutingCostCents` + owner hours; alerts are free.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `waterhemp`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF6
-- PF5
-
-## Regression proposals
-
-- **Positive:** An above-threshold in-stage read produces an alert naming the correct profile, stage window and enabling tool.
-- **Negative:** An out-of-stage or provisional-profile read produces no alert; assert the absence is explained to the agent (current gap).
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

@@ -1,29 +1,9 @@
-# Stage 3: Bids
+# Stage 3 — Bids
 
-Does `auctionBidsFromPrice` generate sealed bids with live callers the auction tool uses?
+**Works (source-verified).** The live auction tool builds a sealed-bid ladder with `auctionBidsForState(gate.state, {head, priceCentsPerHead: baseCentsPerHead, seedDraws})` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:366-370`) and feeds `auctionLadder.bids` into `auctionSale` (`:375-383`). Bids are seed-derived and the winning bid is the highest (with deterministic tie-break by bidder id, `engine/livestock-processing.ts:518-522`).
 
-## Design intent
+**Broken / missing (finding F-03, LOW).** `auctionBidsFromPrice` (`livestock-processing.ts:894`) is consumed only by the advisory quote path (`tools/registry/quotes.ts:533`), while the live sale uses the separate `auctionBidsForState`. Both produce a ladder, but an auditor cannot rely on the named helper to predict the settled bids.
 
-lat.md/events-markets#Events: sealed bids derived from seed and market price.
+**Fix.** Make `auctionBidsForState` delegate to `auctionBidsFromPrice` (or rename the quote helper to make its advisory role explicit) so one bid schedule authority serves both surfaces.
 
-## Source-verified evidence
-
-- `auctionBidsFromPrice` (`src/farmbench/engine/livestock-processing.ts:894-906`) has a live caller in `quotes.ts:37,533` (the quote/advice path).
-- The live auction tool calls `auctionBidsForState` (`livestock-processing.ts:907`, `registry-livestock-depth.ts:25,366`) with `seedDraws` from `uniform(...)` keyed by seed/day/phase/herd (`:334-348`).
-- So the auction settles from the state-derived ladder, not from `auctionBidsFromPrice` directly; caller `bidSpreadFraction` is ignored (`:359-365`).
-
-## Verdict
-
-WORKS — bids are seeded and consumed; the specifically cited helper is only used by quotes.
-
-## Finding (LOW)
-
-`auctionBidsFromPrice` is not the bid source of the live auction tool; `auctionBidsForState` is.
-
-**Evidence:** quotes.ts:533 vs registry-livestock-depth.ts:366; livestock-processing.ts:894,907
-
-**Fix:** Document `auctionBidsForState` as the live authority or make `auctionBidsForState` delegate to `auctionBidsFromPrice` so there is one bid generator.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/events-markets.md`, `lat.md/livestock.md`, `lat.md/quotes` in `lat.md/tool-catalog.md`.

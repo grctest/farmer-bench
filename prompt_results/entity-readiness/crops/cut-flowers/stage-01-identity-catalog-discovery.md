@@ -1,29 +1,49 @@
-# Stage 1 — Identity, catalog and discovery (cut_flowers)
+# Stage 1 — Identity, catalog and discovery
 
-**Stage verdict:** Partially functional  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify CROP_IDS, flower contract, seed/plug row and catalog magnitudes.
 
-Verify the now-present cut_flowers identity and catalog contract.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_crop_guide` / `get_field_status` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | catalog/crops.ts#loadCropCatalog / #assertFlowerCropContract:140 |
+| Engine mutation | Catalog read only |
+| Scheduler / Night caller | None |
+| Persisted state + invariants | Catalog row; FLOWER_CROP_IDS schemas.ts:68 |
+| Observation / alert | get_crop_guide publishes name/windows |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | schemas.ts:59,68; cut_flowers.json:1-62; flower-contract.ts:25-26; seed-populations.ts:168 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Present id and row | source-verified | schemas.ts:43-68; catalog/data/crops/cut_flowers.json:2-61; crops.ts#assertFlowerCropContract:140-177 | loadCropCatalog / findCropDefinition | resolvable, 17 crops |
-| Bunch units and cut plan | source-verified | CuttingPlanSchema schemas.ts:175-182; CuttingPlan JSON:6-15 | flower contract | 4 cuts, flowering maturity, bunch/ac and bunch price |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | CROP_IDS includes cut_flowers | schemas.ts:59 | source-verified | PASS — prompt premise historical |
+| 2 | bunch unit and 650¢/bunch | cut_flowers.json:41-48; flower-contract.ts:25 | source-verified | PASS |
+| 3 | 45,000 seeds/ac, 0.82 stand | cut_flowers.json:33-34; seed-populations.ts:168 | source-verified | PASS |
+| 4 | Name differs from prompt | cut_flowers.json:3 | source-verified | GAP — CF-02 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | (n/a) |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-CF-01 stale premise; CF-02 name/magnitude drift.
+- **CF-02 (Medium, open)** — Prompt identity and published magnitudes are stale
+
+## Stage verdict
+
+Stage 1 verdict: crop is fully live; prompt identity is stale (CF-02).

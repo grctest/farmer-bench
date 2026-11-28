@@ -1,25 +1,17 @@
-# Stage 4 — Base prices
+# Stage 4 — Base prices — limit-order-price-provenance farmer
 
-FIXED for live runs: catalog-sourced; fallback literals remain untagged..
+**Status: PARTIAL — live base prices are catalog-sourced; literals remain a documented fallback.**
 
 ## What works
+- `BASE_PRICES_CENTS` (`engine/markets.ts:194-200`) and `DEFAULT_PRICE_PROFILES` (`:247-...`) are documented fallbacks for no-catalog/tool paths; their comment says live runs override them from the crop catalog. (**source-verified**)
+- `createMarketState(basePricesCents, provenance)` (`:376-416`) overrides profile bases from supplied catalog values and builds a `priceProvenance` map; `scenario.ts:446-464,557` supplies `catalog:<crop>#provenance.economics` with confidence and citation. (**source-verified**)
+- Design anchor: `lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance` (catalogs are the data contract for prices). (**source-verified**)
 
-- `createMarketState(basePricesCents, provenance)` overrides `DEFAULT_PRICE_PROFILES` and records a provenance row per crop (`markets.ts:376-416`). Live `scenario.ts` builds `marketBasePrices` from `catalog.crops.crops[].base_price` and `sourceId: catalog:<id>#provenance.economics` (`scenario.ts:446-464,557`).
-- Example: corn catalog base 460c vs `BASE_PRICES_CENTS.corn` fallback 500c (`catalog/data/crops/corn.json`, `markets.ts:194-200`).
+## Broken / missing
+- The fallback path still uses hard-coded literals with a self-citation (`MARKET_BASE_PRICE_FALLBACK_PROVENANCE`, `markets.ts:358-366`), so a no-catalog run reports `code-literal:markets.ts#BASE_PRICES_CENTS` rather than a catalog source. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `BASE_PRICES_CENTS`/`DEFAULT_PRICE_PROFILES` are still hard-coded fallbacks used by no-arg `createMarketState()` paths (e.g. `marketing-plan.ts:67`, many `state.market ?? createMarketState()` guards).
-- The fallback provenance is a self-citation `code-literal:markets.ts#BASE_PRICES_CENTS` with `confidence: "low"` (`markets.ts:358-366`), not a register row.
-
-## How to fix
-
-- Tag the fallback literals in both registers or remove them in favour of catalog-only opening state.
+## Fix
+- Register the fallback literals in the catalog registers (stage 5) or remove no-catalog price paths from scored runs.
 
 ## Evidence
-
-- Source-verified: `markets.ts:194-200,247-356,358-366,376-416`; `scenario.ts:446-464,557`; `catalog/data/crops/corn.json`.
-
-Lens: Limit/stop fills and catalog provenance for base prices may both be dead.
-
-Persona: Seed-1 agent placing limit orders, expecting fills against the engine price path, and checking that base prices trace to a catalog source.
+- `engine/markets.ts#BASE_PRICES_CENTS`, `#DEFAULT_PRICE_PROFILES`, `#createMarketState`, `#MARKET_BASE_PRICE_FALLBACK_PROVENANCE`; `engine/scenario.ts` market creation block.

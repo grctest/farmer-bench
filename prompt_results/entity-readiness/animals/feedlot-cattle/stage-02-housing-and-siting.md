@@ -1,17 +1,7 @@
-# Stage 2 — Housing and siting (feedlot)
+# Stage 2 — Housing and siting
 
-Intent: clean pen with correct manure facility; 600-head CFO barn vs 1,000-head non-CFO open lot enforced by live callers.
+Verdict: partial. Evidence: source-verified.
 
-## Evidence matrix
+Best: clean, properly stocked pen with a suitable manure facility; worst: overcrowded/>60-head pen or a facility mismatched to CFO status. `facility_beef_confinement_barn` (600 head, is_cfo true) and `facility_beef_open_lot` (1,000 head, is_cfo false) are catalog data and are bound through `buyLivestock:1582-1599`; `HERD_HOUSING_CAPS.feedlot = 60` (`livestock-constants.ts:54`) is enforced by buy and tick/welfare. THI heat windows are alerted at `observe-alerts.ts:1188-1212,1800-1822`.
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Facility capacities | source-verified/runtime-probed | `animals.json manure_facilities`: `facility_beef_confinement_barn` (`is_cfo:true`, `design_head_capacity:600`), `facility_beef_open_lot` (`is_cfo:false`, `design_head_capacity:1000`). |
-| Live enforcement | source-verified | `registry-livestock-sales.ts:1602-1610` compares `currentHead + head > facility.design_head_capacity` and returns a specific rejection with cap; `manure-management.ts:364-374` derives AU/CFO status; `tools/registry/housing.ts:170,218` exposes capacity/CFO. |
-| Pen cap / THI disclosure | source-verified | `HERD_HOUSING_CAPS.feedlot=60`; THI via heat factors and observation; not dispatcher-probed. |
-
-## Works / gaps
-Facility capacity is a live buy-path gate with explicit cap in the rejection. No dedicated pre-purchase THI/pen-condition tool found (Medium observability gap).
-
-## Fix / regression
-Expose `facilityId`, `isCfo`, `capacityHead`, `thiBand` in observation. +: open lot accepts 800 head; −: confinement barn rejects 700 with `cap:600`.
+Gap (FF-F2): no single pre-commit tool field discloses `facilityId`, `isCfo`, `capacityHead`, `thiBand` or `penCondition`; the agent sees these only after placement or in separate readouts. Facility choice does affect manure handling/compliance through the nutrient seams.

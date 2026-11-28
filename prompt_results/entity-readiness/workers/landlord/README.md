@@ -1,14 +1,14 @@
-# The landlord (counterparty audit) — agentic readiness (source-first audit)
+# The landlord stakeholder — agentic readiness (source-first re-audit)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: partial. Economic viability: not verifiable from source alone.
 
 ## Recorded context
 
-- Seed: `b051-source-audit (fixed; no dispatcher probe authorized)`
-- Ruleset: shipped catalog (neighbours/landlords/competitors/markets/negotiation profiles)
-- Opening scenario: Opening leased 40-acre parcel bound to `landlord-hansen`; agent negotiates `neg-landlord-standard`, renews on notice, manages conservation clawback.
-- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only
-- Runtime: **not re-probed** (no dispatcher run, no `bun test`, no live model). All claims are **source-verified** against current files; committed artifacts are historical dated evidence only.
+- Seed: `b051-reaudit (fixed; no public-dispatcher probe authorized)`
+- Ruleset: shipped catalog (`landlords.json`, `neighbours.json`, `negotiation/profiles.json`, `leases.json`, `finance.json`, `events.json`)
+- Opening scenario: opening farm with `LeaseAgreement.landlordId = landlord-hansen` (40 acres); agent opens `neg-landlord-standard`, works rent renegotiation, conservation duties and standing.
+- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only.
+- Evidence: all material claims **source-verified** by direct reads of current `src/farmbench`. No `bun test`, check chain, live model or dispatcher run: runtime **not re-probed**. The prior deliverables (2026-11-27) are **committed-artifact/historical** and were re-derived, not trusted.
 
 ## Stage index
 
@@ -17,24 +17,26 @@
 | 1 Identity, role and reachability | `stage-1-identity-role-reachability.md` | Partially functional |
 | 2 Best/worst relations and lease assignment | `stage-2-best-worst-relations-lease-assignment.md` | Partially functional |
 | 3 Standing as gating credential | `stage-3-standing-gating-credential-reputation.md` | Partially functional |
-| 4 Negotiation profile and round scheduling | `stage-4-negotiation-profile-round-scheduling.md` | Partially functional |
-| 5 Task assignment, review and delegation | `stage-5-task-assignment-review-delegation.md` | Fully functional |
-| 6 Rent settlement and standing in NAV | `stage-6-rent-settlement-standing-nav.md` | Fully functional |
+| 4 Negotiation profile and rounds | `stage-4-negotiation-profile-round-scheduling.md` | Partially functional |
+| 5 Task assignment, review, delegation | `stage-5-task-assignment-review-delegation.md` | Partially functional |
+| 6 Rent settlement and standing in NAV | `stage-6-rent-settlement-standing-nav.md` | Mostly functional |
 | 7 Conservation restrictions and clawbacks | `stage-7-conservation-clawbacks.md` | Partially functional |
-| 8 Performance, coaching and autonomy | `stage-8-performance-coaching-autonomy.md` | Partially functional |
-| 9 Specific duties: lease forms | `stage-9-lease-forms.md` | Fully functional |
-| 10 Interaction with land, finance and events | `stage-10-land-finance-events-interaction.md` | Mostly functional |
+| 8 Performance, coaching, autonomy | `stage-8-performance-coaching-autonomy.md` | Partially functional |
+| 9 Specific duties: lease forms | `stage-9-lease-forms.md` | Mostly functional |
+| 10 Interaction with land, finance, events | `stage-10-land-finance-events-interaction.md` | Partially functional |
 | 11 Failure modes | `stage-11-failure-modes.md` | Partially functional |
-| 12 Economics, invariants and repeatability | `stage-12-economics-invariants-repeatability.md` | Not verifiable (source-only) |
-| 13 Deadline observability and negotiation recovery | `stage-13-deadline-observability-recovery.md` | Partially functional |
-| 14 Year-boundary lease continuity | `stage-14-year-boundary-lease-continuity.md` | Mostly functional (source-only) |
+| 12 Economics, invariants, repeatability | `stage-12-economics-invariants-repeatability.md` | Not verifiable (source-only) |
+| 13 Deadline observability and recovery | `stage-13-deadline-observability-recovery.md` | Partially functional |
+| 14 Year-boundary lease continuity | `stage-14-year-boundary-lease-continuity.md` | Partially functional |
 
-## Top findings
+## Findings
 
-- **### LD-01 (High) — Landlord negotiation standing uses a different key from leases and NAV**
-- **### LD-02 (Medium) — Prompt premise "no named landlord ID" is stale**
-- **### LD-03 (Medium) — Clawback is capped by current cash and uses a coarse breach proxy**
-- **### LD-04 (Medium) — Negotiation expiry is published but a lapsed session has no reopen**
-- **### LD-05 (Low) — `engine/reputation.ts` header claims reputation is never valued into NAV**
+| ID | Severity | Summary |
+|---|---|---|
+| LD-01 | High | `open_negotiation` reads generic `COUNTERPARTY.landlord`, not named `landlord-hansen` |
+| LD-02 | Medium | Prompt "no named landlord ID" premise is stale (catalog lessor exists) |
+| LD-03 | Medium | Clawback cash-capped and triggered by any standing crop |
+| LD-04 | Medium | Expiry published but no reopen/recovery tool |
+| LD-05 | Low | `reputation.ts` header still claims reputation is not valued into NAV |
 
-See `findings-and-fixes.md` for fixes/regressions and `verification.md` for evidence classes.
+All five are re-verified against current source; none is fixed. See `findings-and-fixes.md`, `verification.md`.

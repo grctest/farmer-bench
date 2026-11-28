@@ -1,41 +1,41 @@
-# Stage 5: Stewardship
+# Stage 5 — Stewardship
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Refuge, cleanout, audit and seed-SKU gates are live in ordering/planting/market-specialty paths; actual planted refuge evidence is required rather than caller attestation.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/markets-specialty.ts#specialtyMarketToolEntries; schema: document/isolation/lot ids | source-verified |
+| Reachable | Partially functional | specialty domain; M/A/E | source-verified |
+| Executed | Partially functional | refugeComplianceMet, REFUGE_REQUIRED_PCT, cleanoutHoursRequired, stewardshipAudit, seedSkuGateMet (engine/specialty-contracts.ts); Night caller: None (synchronous) | source-verified |
+| Effective | Partially functional | Gates evaluated against records, not planted-stand evidence | source-verified |
+| Observable and recoverable | Partially functional | Observed specialty opportunities; source symbols: tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified |
+| Settled and durable | Partially functional | No direct cash on gate; state/invariants: Contract record seam | source-verified |
+| Repeatable and economical | Partially functional | refugeComplianceMet (:378) evaluates refuge acres from records, not a planted stand; stewardAudit(true) is caller-independent but no planted-refuge evidence is required (VS-04). source-verified. | source-verified |
 
-- **Public tool / action:** order_input refuge checks; plant_field seedLotId gate; file_specialty_document, record_isolation, relicense_seed
-- **Exact schema / aliases:** Specialty document aliases; refuge acres/total; approvedSkuId.
-- **Registration & availability predicate:** inputsToolEntries, marketsSpecialtyToolEntries (tools/registry/markets-specialty.ts).
-- **Handler:** seedOrderRefugeCheck (input-market.ts:310), seedSkuGateMet (specialty-contracts.ts:592), relicenseSeedLot (input-market.ts).
-- **Engine mutation:** Stewardship markers on seed lots/specialty chains.
-- **Scheduler / Night caller:** stewardshipAudit consumed at order and market paths.
-- **Persisted state & invariants:** programsState applications, seedLot specialtyIdentity.
-- **Observation / alert:** Cleanout/refuge shortfall notices.
-- **Ledger / NAV settlement:** Fine via stewardshipAudit(true) (inputs.ts:532).
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | Multiple registries (source-verified). |
-| Reachable | Specialty program prerequisites (source-verified). |
-| Executed | Handlers live (source-verified). |
-| Effective | Gates refuse non-compliant chains (source-verified). |
-| Observable | Audit results (source-verified). |
-| Settled | Fine posted (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| REFUGE_REQUIRED_PCT 0.2 | source-verified | specialty-contracts.ts:375 |
-| seedSkuGateMet/stewardshipAudit live at chain evaluation | source-verified | specialty-contracts.ts:1144, :1172 |
-| Saved-trait seed audit fine path | source-verified | tools/registry/inputs.ts:532 |
+| Public tool / action | file_specialty_document, record_isolation, relicense_seed (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | document/isolation/lot ids | source-verified |
+| Registration entry (exactly one) | tools/registry/markets-specialty.ts#specialtyMarketToolEntries | source-verified |
+| Availability predicate | specialty domain; M/A/E | source-verified |
+| Handler | refugeComplianceMet, REFUGE_REQUIRED_PCT, cleanoutHoursRequired, stewardshipAudit, seedSkuGateMet (engine/specialty-contracts.ts) | source-verified |
+| Engine mutation | Gates evaluated against records, not planted-stand evidence | source-verified |
+| Scheduler / Night caller | None (synchronous) | source-verified |
+| Persisted state and invariants | Contract record seam | source-verified |
+| Observation / alert | Observed specialty opportunities | source-verified |
+| Ledger / NAV settlement | No direct cash on gate | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+refugeComplianceMet (:378) evaluates refuge acres from records, not a planted stand; stewardAudit(true) is caller-independent but no planted-refuge evidence is required (VS-04). source-verified.
+
+## Findings touching this stage
+
+- **VS-04 [Low, OPEN]** — Stewardship audit clears refuge without planted-stand evidence
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

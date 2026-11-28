@@ -1,29 +1,49 @@
-# Stage 4 — Weather dependence (solar)
+# Stage 4 — Weather dependence
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify weather signal reaches generation and observation.
 
-Daily solarMj, Ames anchor, regime multipliers reach generation.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` / `get_forecast` |
+| Registration + availability predicate | diversification.ts:527-539 |
+| Handler | energySeasonSolarMjTotal :732-723; weather.ts clear-sky :299-314; calibrated-weather.ts#AMES_ANCHOR:18-28 |
+| Engine mutation | Meter totals persist from season weather |
+| Scheduler / Night caller | Tool recomputes season total from state weather |
+| Persisted state + invariants | energyWeather readout in status |
+| Observation / alert | solarMjToday published |
+| Ledger / NAV settlement | No ledger effect |
+| Exact source symbols | diversified-enterprises.ts:711-723,732; calibrated-weather.ts:18-28; observe-views.ts:1889; diversification.ts:527-539 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Weather source | source-verified | tools/registry/diversification.ts#regimeWeatherForDay:53-67 and :212-227; weather.ts#applyClimateRegimeState:1539,1565 | 365-day sum | state-derived seed |
-| Regime and anchor | source-verified | weather.ts#REGIME_SOLAR_WIND:1625-1638; calibrated-weather.ts#AMES_ANCHOR:28 | fallbackClearSkySolarMj | 1.15/0.7/1.1/0.85 and 15.3 |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | AMES anchor 15.3 | calibrated-weather.ts:28 | source-verified | PASS |
+| 2 | Clear-sky scaling uses anchor | diversified-enterprises.ts:723 | source-verified | PASS |
+| 3 | solarMjToday location | observe-views.ts:1889 | source-verified | GAP — SO-03 |
+| 4 | Regime solar multipliers live | weather.ts:1626-1637 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PARTIAL | SO-03 symbol drift |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No runtime weather probe was run.
+- **SO-03 (Low, open)** — Cited symbol paths are stale
+
+## Stage verdict
+
+Stage 4 verdict: weather→generation path is live; cited symbol is stale.

@@ -1,20 +1,18 @@
-# Stage 3 — Breeding windows (breeding and genetics farmer)
+# Stage 3 — Breeding windows — breeding and genetics farmer
 
-**Stage verdict: Fully functional (technical).** Natural/AI breeding, pregnancy checks and parturition are live with species windows, rebreeding delay, gestation units and a Night gestation caller. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `manage_livestock action=breed method=natural/ai` | aliases in `MANAGE_LIVESTOCK_ACTIONS` | `manageLivestockHusbandry` `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` | `breedingReady` `src/farmbench/engine/livestock-breeding.ts:44` gates species/window; conception costs and scheduled birth ids persisted | `advanceHerdGestation` :233 | herd status due dates | source-verified |
-| `manage_livestock action=pregnancy_check/parturition` | action strings | same layer | due checks and birth resolution | Night gestation advances | notices | source-verified |
+| `manage_livestock action=breed method=natural\|ai` | method, herd, semen/tank args | registry-livestock-husbandry.ts#breedLivestock | `breedingReady` gates species window and rebreeding delay; costs posted | Night `advanceHerdGestation` moves gestation and scheduled births | scheduled birth ids observable | source-verified |
+| `manage_livestock action=pregnancy_check\|parturition` | herd/animal | livestock registries | state-derived results; no caller gestation input | Night birth identity persisted | calf creation from ledger | source-verified |
 
 ## Complete trace
 
-`breedingReady` validates species, age, condition and rebreeding delay before any conception roll; the handler does not trust a caller-supplied gestation length. `advanceHerdGestation` is the Night owner of due-date progress and scheduled birth identity, so a birth scheduled near a year boundary keeps its `yearIndex`. Semen/tank costs are charged on AI through state-derived profiles. The husbandry layer hands unclaimed actions down to depth/follow-up layers by returning `null`, so alias coverage is wider than the small handler table without duplicating mutations.
-
-## Findings raised in this stage
-
-- None.
+Species windows, rebreeding delay and gestation units are enforced by `breedingReady`; semen/tank costs are posted and Night gestation advancement uses scheduled birth identities with cross-year handling. No finding.

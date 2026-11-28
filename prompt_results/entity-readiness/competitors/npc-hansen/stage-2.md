@@ -1,24 +1,31 @@
-# Stage 2 — Live arena (`npc-hansen`)
+# Stage 2: Live arena
 
-**Frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
+This document audits the **live arena** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Install | `createCompetitorArenaState:140-156` builds competitors, rolling 7-day slots and timestamps | source-verified |
+| Tick | `createCompetitorSystem:159-230` advances once per completed clock using `lastUpdateYearIndex/lastUpdateDay` guard (`:168-174`) | source-verified |
+| Production | `engine/systems.ts:211-212`, `facade.ts:286-291`, `runner/dispatcher.ts:412`; named wrapper `advanceCompetitorArenaState:287-295` (NH-03) | source-verified |
+
+## Gate assessment
+
+Executed: the canonical arena tick is installed in the systems pipeline and guarded to once per completed clock. Effective: NPC NAV/cash and 7-day slots advance. Named-wrapper drift is NH-03.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Result |
-|---|---|---|---|
-| `createCompetitorArenaState` installs the shared arena | `competitor-arena.ts#createCompetitorArenaState:140-156`; `engine/facade.ts:164-168` | source-verified | Present |
-| `advanceCompetitorArenaState` moves on the canonical tick, not a read | `competitor-arena.ts#advanceCompetitorArenaState:287-295`; `createCompetitorSystem:158-230`; `engine/systems.ts:211-212`; `facade.ts:286-291`; `runner/dispatcher.ts:412` | source-verified | Production path is the `TickSystem`; the named helper is a validity/public wrapper |
-| Tick de-duplicates by completed clock | `createCompetitorSystem` `169-174` | source-verified | Present |
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Install | `createCompetitorArenaState:140-156` | source-verified |
+| Tick | `createCompetitorSystem:159-230` | source-verified |
+| Production | `engine/systems.ts:211-212` | source-verified |
 
-## Complete trace
+## Findings raised by this stage
 
-- **Exposed / reachable:** `createCompetitorSystem` is registered as an optional `TickSystem` named `'competitors'` (`engine/systems.ts:159,211-212`) only when the catalog has competitors (`facade.ts:286-291`). The runner preview also installs it (`dispatcher.ts:412`), so preview and engine share the same step.
-- **Executed:** `run` returns unchanged state if `arena.lastUpdateYearIndex/Day` equals `context.completedClock` (`competitor-arena.ts:169-174`). Otherwise it recomputes per-NPC `returnBps = daily + customWorkBps + capacityBps + phaseNoise` (`175-197`), updates NAV/cash and timestamps, and refreshes `elevatorSlots` from the catalog and prior slots (`213-227`). For `npc-hansen`, `daily = 2` (`conservative`) and `customWorkBps = round(0.35 * 20) = 7`.
-- **Effective:** NAV grows by `returnBps/10_000` and cash by `/20_000` (`198-208`); `lastActionYearIndex/Day` and arena timestamps are persisted. Slot IDs are stable `SLOT-<year>-<day>` with modulo-365 day (`104-137`), so a farm reservation is not silently dropped at the refresh.
-- **Read path:** `get_competitors` (`tools/registry/advanced-systems.ts:1847-1914`) is `readOnly:true` and returns `{...state}` unchanged; `publicCompetitorRows` (`competitor-arena.ts:232-237`) is a spread copy. Neither advances the arena.
-- **Helper drift (Low):** `advanceCompetitorArenaState` is not the production tick caller; it builds a system and runs it with `completedClock: state.clock`, and is exported via `public/engine-misc.ts:52` for validity checks. The prompt names it as the canonical mover; source shows the canonical mover is `createCompetitorSystem`.
-- **Settled/durable:** arena state lives on `FarmState.competitors` (`engine/state/types.ts:494-495`) and is validated by `state/invariants-advanced-systems.ts:217,599-634`. Not runtime-probed.
-
-## Verdict
-
-**Fully functional** for live arena installation and canonical advancement. One low-severity naming drift (NH-03).
+NH-03

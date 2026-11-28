@@ -1,24 +1,17 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection — advice-rumour-price-signal farmer
 
-WORKS: caller supplies only a reference id, never a value..
+**Status: WORKS; one Low allowlist nit.**
 
 ## What works
+- `adviceSalePriceMultiplier` uses only the persisted signal's `observation.value` and the engine price; a caller cannot pass a value, band or multiplier through `sell_spot` — only a `signalRef`. (**source-verified**)
+- `IGNORED_SALE_PRICE_ARGS` (`engine/markets.ts:118-130`) and `sellSpotToolEntries` echo rejected price args; `fallbackArgKeysFor('sell_spot')` removes `priceCents` (runtime-probed). (**source-verified** + **runtime-probed**)
+- `settle_option` ignores caller `underlyingPriceCents` and `exercise` and reports them in `ignoredArgs` (`advanced-systems.ts:888-897`). (**source-verified**)
 
-- `settle_option` ignores caller `underlyingPriceCents`/`exercise` and reports them (`advanced-systems.ts:888-897`); `sell_spot` accepts `signalRef` and resolves it from persisted state (`markets-tool-sell-spot.ts:129-147`).
-- `IGNORED_SALE_PRICE_ARGS` covers price aliases (`markets.ts:113-130`).
+## Broken / missing
+- `PRICE_ARGS_USED_BY_TOOL` (`tools/input-schema-fallbacks.ts:270-281`) still marks `underlyingPriceCents` as "used" for `open_option`/`settle_option`, while the handlers always override it from `marketPrice`. An agent can waste a call supplying a value that is ignored. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `PRICE_ARGS_USED_BY_TOOL` in `input-schema-fallbacks.ts:270-281` lists `open_option`/`settle_option` as genuinely reading `underlyingPriceCents`, but those handlers ignore it — a stale comment that keeps a rejected arg expressible.
-
-## How to fix
-
-- Remove option entries from `PRICE_ARGS_USED_BY_TOOL` and regenerate JSON.
+## Fix
+- Remove those allowlist entries (or document them as compatibility-only) and regenerate the JSON with a parity gate.
 
 ## Evidence
-
-- Source-verified: `advanced-systems.ts:888-897`; `input-schema-fallbacks.ts:270-281,881-899`; `markets.ts:113-130`.
-
-Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
-
-Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.
+- `engine/market-advice.ts#adviceSalePriceMultiplier`; `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `tools/input-schema-fallbacks.ts#PRICE_ARGS_USED_BY_TOOL` vs `tools/registry/advanced-systems.ts#settleOptionTool`.

@@ -1,41 +1,41 @@
-# Stage 1: Orientation
+# Stage 1 — Orientation
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** Status and movement reads are live; herdDecisionProjection exposes next containment steps.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts; schema: inspect takes herdId; standstill takes herdId/order args | source-verified |
+| Reachable | Partially functional | livestock domain; M/A/E mutations, * reads | source-verified |
+| Executed | Partially functional | manageLivestock followups, advanceHerdDisease (engine/livestock-disease.ts); Night caller: None for reads | source-verified |
+| Effective | Partially functional | Read-only status; standstill writes order state | source-verified |
+| Observable and recoverable | Partially functional | buildObservation + herdDecisionProjection (engine/observe-alerts.ts); source symbols: tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts | source-verified |
+| Settled and durable | Partially functional | None; state/invariants: Herd disease/quarantine/withdrawal/movement seams persisted | source-verified |
+| Repeatable and economical | Partially functional | Status reads are live and name the next containment action; sale gates now consistent. source-verified. | source-verified |
 
-- **Public tool / action:** get_herd_status (*), get_livestock_movements (*), manage_livestock action=inspect|standstill_status|standstill (M/A/E)
-- **Exact schema / aliases:** livestockToolEntries single manage_livestock entry with action aliases; standstill_status/reportable_disease/disease_order/depopulate aliases in followups.
-- **Registration & availability predicate:** livestockToolEntries (tools/livestock/livestock.ts:81); registry-livestock.ts dispatch to followups (registry-livestock.ts:279).
-- **Handler:** manageLivestock (tools/livestock/registry-livestock.ts), manageLivestockFollowups (:76).
-- **Engine mutation:** Reads disease quarantine, movements, treatments; standstill status from engine/livestock-reportable.ts.
-- **Scheduler / Night caller:** advanceHerdDisease via advanceHerdForTick (livestock-tick.ts:896); advanceAnimalsSeir via livestock-detail-tick.ts:233.
-- **Persisted state & invariants:** herd.disease, herd.movements, herd.treatments; programsState applications for standstill/depopulation markers.
-- **Observation / alert:** herdDecisionProjection (observe-alerts.ts), noticeEnablingTool, namedDeadlines; EVASION_SPREAD notices.
-- **Ledger / NAV settlement:** No mutation on read paths; computeNav values herds.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One registry entry with action switch (source-verified). |
-| Reachable | Livestock domain prerequisite (source-verified). |
-| Executed | Dispatcher to handler (source-verified, not probed). |
-| Effective | Reads reflect persisted disease/movement state (source-verified). |
-| Observable | Decisions projected with enabling tools (source-verified). |
-| Settled | Read-only (source-verified). |
-| Repeatable | No probe (not probed). |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| HERD_PATHOGENS closed set and advanceHerdDisease live | source-verified | engine/livestock-disease.ts:151; livestock-tick.ts:896 |
-| Reportable set and 30-day standstill | source-verified | livestock-reportable.ts:17, :48, :81 |
-| Advisory projection helpers are observation-only | source-verified | observe-alerts.ts herdDecisionProjection |
+| Public tool / action | get_herd_status (*), get_livestock_movements (*), manage_livestock action=inspect/standstill_status/standstill (M/A/E) | source-verified |
+| Exact schema (aliases / required / alternatives) | inspect takes herdId; standstill takes herdId/order args | source-verified |
+| Registration entry (exactly one) | tools/livestock/livestock.ts#livestockToolEntries, tools/livestock/registry-livestock-followups.ts | source-verified |
+| Availability predicate | livestock domain; M/A/E mutations, * reads | source-verified |
+| Handler | manageLivestock followups, advanceHerdDisease (engine/livestock-disease.ts) | source-verified |
+| Engine mutation | Read-only status; standstill writes order state | source-verified |
+| Scheduler / Night caller | None for reads | source-verified |
+| Persisted state and invariants | Herd disease/quarantine/withdrawal/movement seams persisted | source-verified |
+| Observation / alert | buildObservation + herdDecisionProjection (engine/observe-alerts.ts) | source-verified |
+| Ledger / NAV settlement | None | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Status reads are live and name the next containment action; sale gates now consistent. source-verified.
+
+## Now-fixed items recorded here
+
+- **BF-01 [RESOLVED]** — Outlets processing inventory rather than live herd no longer bypass the standstill gate
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

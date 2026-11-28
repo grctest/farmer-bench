@@ -1,40 +1,37 @@
 # Findings and fixes — oilseed sunflower buyer
 
-Evidence is source-verified unless a probe result is quoted. Defect classes: `advisory-only`, `dead/missing`, `silent default`, `caller-supplied price`, `uncalibrated`.
+Severity-ranked; each finding is **source-verified**, **runtime-probed**, or **committed-artifact**. Classes: `advisory-only`, `dead/missing`, `silent default`, `caller-supplied price`, `uncalibrated`.
 
-## F-01 — Oil manufacturer pays ~2.7× the catalog ¢/lb reference (High, mint defect / uncalibrated)
+## F-01 — Oil manufacturer pays ~2.7× the catalog ¢/lb reference (High, mint defect / uncalibrated) — source-verified
 
-- Evidence: `catalog/data/crops/sunflower.json` publishes `base_price = 25c/lb`; `engine/calibrated-finance.ts:179-182` publishes RMA 750c/bu = 25c/lb × 30. But `engine/markets.ts:280-284` sets `DEFAULT_PRICE_PROFILES.sunflower.basePriceCents = 2,000` (per bushel, since `marketPriceUnit('sunflower') = 'bu'` at `markets.ts:228-240`). `tools/registry/market-channels.ts:898-907` divides 2,000 by `oilseedLbPerBushel('sunflower') = 30` (catalog band 28–32) → 67c/lb; `directSalePriceCents` adds the `oil_crush` 4% premium → ~69c/lb.
-- Impact: a pounds lot can realize roughly 2.7× its catalog reference price on a live buyer channel; a key valuation claim in the prompt is false.
-- Fix: make 750c/bu the authoritative `DEFAULT_PRICE_PROFILES.sunflower` base (or load the base from `catalog.crops.sunflower.base_price` converted by `oilseedLbPerBushel`), and delete the 2,000 literal. Add a test asserting the `oil_crush` quote in ¢/lb equals the catalog 25c/lb times the published premium.
+`src/farmbench/catalog/data/crops/sunflower.json:64-67` publishes `base_price = 25c/lb`; `engine/calibrated-finance.ts:179-182` publishes RMA 750c/bu (= 25c/lb × 30). But `engine/markets.ts:280-284` sets `DEFAULT_PRICE_PROFILES.sunflower.basePriceCents = 2,000` (per bushel, since `marketPriceUnit('sunflower') = 'bu'` at `:228-240`). `tools/registry/market-channels.ts:898-907` divides 2,000 by `oilseedLbPerBushel('sunflower') = 30` → ~67c/lb; `directSalePriceCents` adds the `oil_crush` 4% premium → ~69c/lb. A pounds lot can realize ~2.7× its catalog reference on a live buyer channel.
+**Fix:** make 750c/bu the authoritative `DEFAULT_PRICE_PROFILES.sunflower` base (or load it from `catalog.crops.sunflower.base_price` via `oilseedLbPerBushel`) and delete the 2,000 literal. Add a test asserting the `oil_crush` quote in ¢/lb equals 25c/lb × the published premium.
 
-## F-02 — Generic sunflower direct channels omit a unit declaration and bypass the lb conversion (High, silent default)
+## F-02 — Duplicate sunflower price authorities (Medium, drift risk) — source-verified
 
-- Evidence: `catalog/data/markets/markets.json` lists `sunflower` in `direct_local`, `direct_csa` and `food_hub` with neither `capacity_unit` nor `unit_by_crop`. `tools/registry/market-channels.ts:466-471` therefore sets `expectedUnit = undefined`; `channelSaleUnit` (`engine/direct-channels.ts:42-47`) falls back to `bu`; the oilseed conversion at `market-channels.ts:898-903` requires `expectedUnit === 'lb'` and is skipped, so `basePrice = 2,000c` is applied per **pound** while the capacity counter is keyed `bu` (`:705`).
-- Impact: an oilseed lot can be sold through a generic direct buyer at ~80× the intended per-pound price — a mint risk larger than F-01.
-- Fix: add `unit_by_crop: {sunflower: 'lb'}` (and `capacity_unit: 'lb'`) to those three catalog channels, or fail closed in `market-channels.ts` when a pounds oilseed lot enters a channel whose `channelSaleUnit` is `bu`. Never default an oilseed lot to a bushel quote.
+`engine/markets.ts:280-284` (2,000c/bu), `engine/calibrated-finance.ts:179-182` (750c/bu), and `catalog/data/crops/sunflower.json:64-67` (25c/lb) are all live in different subsystems (market quotes, insurance, catalog read). Fixing one leaves the others stale.
+**Fix:** derive both the market profile and RMA profile from the catalog `base_price` and canonical `oilseedLbPerBushel`, and add a catalog-load invariant asserting agreement within a published tolerance.
 
-## F-03 — Duplicate sunflower price authorities (Medium, drift risk)
+## F-03 — No non-proxy season proof; proxy lens only (High, advisory-only evidence) — committed-artifact
 
-- Evidence: `markets.ts:280-284` (2,000c/bu) vs `calibrated-finance.ts:179-182` (750c/bu) vs `catalog/data/crops/sunflower.json` (25c/lb). All three are live in different subsystems (market quotes, insurance, catalog read).
-- Impact: a fix to one table leaves the others stale; the audit cannot infer which number an agent will see.
-- Fix: derive both the market profile and RMA profile from the catalog `base_price` and the canonical `oilseedLbPerBushel` table, and add a catalog-load invariant asserting agreement within a published tolerance.
+`proxyLens` (`runner/lifecycle-drivers-environmental.ts:1453-1456`); lens 65 at `:1513-1520`. `docs/reference/scripted-year-baseline.json` publishes seed-3 **cash** delta **13,948c**, `pass: true` — a priced proxy, not an `oil_crush` pounds sale with a rejected `sunflower_flowers` arm. No fresh seed-1 probe could run here (F-04).
+**Fix:** add a non-proxy counterfactual with an `oil_crush` arm and a forged `sunflower_flowers` arm on seed 1; assert cash delta equals pounds × 25c/lb × 1.04, inventory debit matches pounds, and the forged arm returns `UNIT_MISMATCH`/`NO_SUCH_LOT` with zero cash change.
 
-## F-04 — No fixed-seed runtime proof; proxy lens only (High, advisory-only evidence)
+## F-04 — Runtime probe unavailable (Info, environment fault) — runtime-probed
 
-- Evidence: `bun src/farmbench/cli.ts run --seed 1` attempted five times, all aborted before dispatch with injected `EIO` on CLI command modules. Registered lens: `proxyLens(marketLens('65-oilseed-sunflower-buyer-farmer', 'sunflower oil manufacturer quote (priced proxy)', 560, 300))` at `runner/lifecycle-drivers-environmental.ts:1513-1520`, with `proxyLens` defined at `:1453-1456` as an advisory seam priced proxy.
-- Impact: no committed 365-day artifact proves that oilseed pounds settle at the catalog reference or that a `sunflower_flowers` attempt is rejected with unchanged balances.
-- Fix: add a non-proxy counterfactual with an `oil_crush` arm and a forged `sunflower_flowers` arm on seed 1; assert cash delta equals pounds × 25c/lb × 1.04, inventory debit matches pounds, and the forged arm returns `UNIT_MISMATCH`/`NO_SUCH_LOT` with zero cash change.
+`bun src/farmbench/cli.ts run --seed 1` could not run: `bun` absent; `node v26.13.1 --experimental-strip-types` aborts with `ERR_UNSUPPORTED_ESM_URL_SCHEME ... 'bun:'`. No engine defect inferred.
+**Fix:** rerun on a host with Bun 1.3.14 and attach the observed ledger delta to stages 3 and 8.
 
-## F-05 — Informational: probe environment fault (Info)
+## Now fixed since the original audit (verified, not findings)
 
-- Evidence: five CLI attempts returned `error: EIO reading "/workspace/farmer-bench/src/farmbench/cli/commands/<run|archive-run|timeline|report>.ts"`; no engine code was reached.
-- Fix: rerun on a host without injected read faults and attach the ledger delta to stages 3 and 8.
+- `oil_crush` is a real oil-manufacturer channel: 4% premium, 500,000 lb/day, `capacity_unit: 'lb'`, `unit_by_crop: {sunflower:'lb'}` (`catalog/data/markets/markets.json:108-123`) — the old "no oil buyer channel" gap is resolved.
+- Generic sunflower direct channels now declare pounds: `direct_local` (`:59`), `direct_csa` (`:84`), `food_hub` (`:146`) all carry `unit_by_crop: {sunflower:'lb'}` — the old "80× mint via missing unit declaration" finding is resolved.
+- `sunflower_flowers` is a real ornamental crop/product with a florist channel (`markets.json:91-106`; `lat.md/flowers#Catalog identity and units`); the two ids are distinct and `isFlowerCropId` rejects oilseed `sunflower`.
+- `engine/crop-quality.ts#oilseedLbPerBushel` (`:1727-1735`) returns 30 for sunflower from the catalog `test_weight_lb_per_bu` band with seven live callers (`crop-completion.ts:1531,1830`, `drying.ts:381`, `market-channels.ts:902`, `markets-specialty.ts:1354`, `markets-tool-sell-spot.ts:401`, `storage.ts:1589,1618`).
+- Bushel-only routes reject flower lots via `engine/market-sale-paths.ts#bushelOnlyLotBlock` and unit mismatch fails closed at sale (`market-channels.ts:497-535`).
 
 ## Verified working (not findings)
 
-- Catalog ids and units: `sunflower` (25c/lb, 2200 lb/ac) and `sunflower_flowers` (900c/bunch) both loaded and validated (`schemas.ts:50,66`).
-- `oil_crush` lb channel with 4% premium and 500,000 lb/day capacity; `florist_direct`/`flower_cull` bunch channels.
-- `oilseedLbPerBushel` returns 30 and has seven live callers (`crop-quality.ts:1726-1735`).
-- Ornamental lots rejected from non-flower channels and unit mismatches rejected before pricing (`market-channels.ts:497-535`; `market-sale-paths.ts:43-89`).
-- Caller price/unit keys reported ignored; booked value capped by graded quote.
+- `catalog/data/crops/sunflower.json:59-68` publishes 2,200 lb/ac yield ceiling, `handling_class` oilseed via `grain-handling.json`, and 25c/lb.
+- `engine/crop-completion.ts#applyCropWorkOrderCompletion` (`:2633`) books oilseed lots with lb/bu conversion and dockage on the per-pound basis (`:1531,1830`).
+- Caller price/unit aliases are reported ignored (`engine/markets.ts:118`; `tools/input-schema-fallbacks.ts:258`).

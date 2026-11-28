@@ -1,31 +1,41 @@
-# Stage 05 — Zone-scoped cut work orders (`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`)
+# Stage 05 — Zone-scoped cut work orders (flower field zones (`flower_field_zones`))
+
 **Stage verdict:** Partially functional
+
 ## Scope
-planHarvestFanout, zone-fanout, cutter/crew binding.
-Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
-## Claim verification
-- `planHarvestFanout` (zone-fanout.ts:190), `parseZoneScope` and `crop-zone-commit.ts:375` fan out per zone; `crop-zone-commit.ts:352-387` requires a state-derived flower quality overlay before a cut (source-verified).
-- `WORK_ORDER_OPERATIONS` has `harvest` but no `cut_flowers`; `SPECIALTY_FOR_OPERATION[harvest]` is machine_operator (F-08) (source-verified).
+Verify cut work orders are per zone with a qualified cutter/crew and a bloom-window gate.
+
+Frame: Re-run source-only audit against CURRENT `src/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read of current `src/` this session), **committed-artifact** (catalog/data/*.json, README/CHANGELOG read from disk — dated evidence, not proof of current runtime), **runtime-probed** (none in this pack), **historical** (prior dated audit folders, CHANGELOG). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1` (`engine/clock.ts:77`), four phases, 365-day horizon. No seed/ruleset evidence was probed, so no runtime success is claimed.
+
+## Claim verification (current source)
+- `planHarvestFanout` (190-244) and `parseZoneScope` (35) split zones into harvestable vs skipped; `zone-fanout` observations head-line skips (source-verified).
+- `scheduler/machine-capability.ts:690` gates flower harvest on a bound `flower_cutter` with crop scope; `scheduler/capacity.ts:100-109` carries flower crew capacity (source-verified).
+- BUT `WORK_ORDER_OPERATIONS` (`work-orders.ts:16-45`) has no `cut_flowers` operation and `SPECIALTY_FOR_OPERATION` (`scheduler/index.ts:234-254`) maps harvest to machine_operator — F-08 (source-verified).
+
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Status |
 |---|---|---|---|
-| Cutter/crew binding | scheduler/work-orders.ts:16-45; scheduler/index.ts:234-254 | source-verified | F-08 |
+| Flower cutter equipment gate | engine/scheduler/machine-capability.ts:690 | source-verified | yes |
+| Flower-cut work-order op | engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS:16 (no cut_flowers) | source-verified | no — F-08 |
+
 ## Complete trace
-`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-Stage-specific path: planHarvestFanout, zone-fanout, cutter/crew binding.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Stage-specific path: Verify cut work orders are per zone with a qualified cutter/crew and a bloom-window gate.
+
 ## Gate assessment
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | verified from current source |
-| Reachable | PASS | verified from current source |
-| Executed | PASS | verified from current source |
-| Effective | PASS | verified from current source |
-| Observable/recoverable | PASS | verified from current source |
-| Settled/durable | PASS | verified from current source |
-| Repeatable/economical | PASS | verified from current source |
+| Exposed | PARTIAL | F-08 no cut_flowers operation |
+| Reachable | PASS | source-verified current handler/engine/Night path |
+| Executed | PARTIAL | F-08 no dedicated crew specialty |
+| Effective | PASS | source-verified current handler/engine/Night path |
+| Observable/recoverable | PASS | source-verified current handler/engine/Night path |
+| Settled/durable | PASS | source-verified current handler/engine/Night path |
+| Repeatable/economical | PASS | source-verified current handler/engine/Night path |
+
 ## Linked findings
-- F-07: Flower zone lot ids omit the cut ordinal; per-cut history and cross-zone parity are absent
-- F-08: There is no flower-cut work-order operation or crew specialty binding
-- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+- F-08: No flower-cut work-order operation or dedicated crew specialty binding
+
 ## Conclusion
-`flower_field_zones` — zoned `cut_flowers` / `sunflower_flowers`: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.
+flower field zones (`flower_field_zones`): Partially functional. Claims are source-verified/committed-artifact only; no dispatcher path was re-probed in this pack.

@@ -1,11 +1,27 @@
-# Stage 6 — Gate call check
+# Stage 06: Gate call check — is the validity release report on the report/release path?
 
-Does the report or release path actually call `validityReleaseReport`, or bypass it?
+Audit lens: a season report cannot be published without V1-V9 and with thin dominance evidence. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Caller map [S].** `src/farmbench/validity/gates.ts#validityReleaseReport:250-259` live callers: `evidence.ts:85,94`, `publish-gate.ts:47`, `scripts/validity-gates.ts:117,213,373`, plus tests. **No caller in `src/farmbench/season/reports.ts` or `src/farmbench/season/cli.ts`.** The report path therefore bypasses the gate entirely, confirming the suspected dead/advisory seam.
+## What works
 
-**What works [S/R].** The release CLI path *does* call it: `scripts/validity-gates.ts#runSelfCheck:213` and `#runCollection:373` build a `release` report and split it into `results`/`missing`; `scripts/release.ts#RELEASE_COMMANDS:37-48` invokes that script. `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate:26-65` is the strict publication decision and `src/farmbench/cli.ts:214-225` returns exit 2 on refusal.
+`validityReleaseReport` is called by `evidence.ts:94,103`, `publish-gate.ts:49` and `scripts/validity-gates.ts:134,299,581` ([S]: caller grep), and its results feed real exit codes in those scripts ([R]).
 
-**What is broken [R].** The release CLI call cannot succeed: `--self-check` lacks V1–V5/V8 evidence and `--baseline committed` is stale. So the only gate-aware path is permanently blocked, while the report-writing path is ungated. There is no path that both evaluates gates and writes a report.
+## What is broken or missing for an AI agent
 
-**Fix.** Make `writeSeasonReport` consume `evaluatePublicationGate`'s decision, and make the release workflow invoke `validity publish --evidence … --board …` after `--collect` succeeds.
+Neither `writeSeasonReport` nor `season/cli.ts` calls it ([S]). The report/release seam therefore bypasses the release report entirely even though the helper exists and works elsewhere ([S]).
+
+## How to fix it
+
+Thread the gate result from `validity-gates --collect --out` (or call `validityReleaseReport` directly) into `writeSeasonReport` and `runReleaseWorkflow`, and refuse to write on `publishable:false` ([S]).
+
+## Evidence
+
+Caller grep + runtime gate artifacts ([S]/[R]).
+
+## Design references
+
+- `lat.md/season-workflows.md#Reports` (41-47) — report writer and evidence collector.
+- `lat.md/scripts-and-tooling.md#Calibration and release` (31-37) — RELEASE_COMMANDS and dist/release.json.
+- `lat.md/validity.md#Publication gates` (7-11) — V1-V9/V10 fail-closed report.
+- `lat.md/validity-evidence.md#Automated evidence assembly` (51-55) — opt-in external sections.
+- `README.md`.

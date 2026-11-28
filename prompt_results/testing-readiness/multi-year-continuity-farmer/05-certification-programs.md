@@ -1,17 +1,20 @@
-# 05 — Certification and FSA program cycles
+# 05 — Certification and program cycles
 
-**Result: HELD with caveat. Evidence label: source-verified** (no runtime probe).
+**Docs:** `lat.md/compliance-trade.md#Certification lifecycle and filing audits`, `lat.md/information-programs.md#FSA timing`. **Source:** `engine/certifications.ts#certificationDaysRemaining`, `:64` (local ordinal helper), `:143` (`transition_years * 365`), `engine/programs.ts` (FSA timing), `engine/finance/lending-night.ts:105` (`settlementSweepsNight`). Evidence `S`.
 
-## Design intent
+## Attempts
 
-`lat.md/compliance-trade.md#Certifications`, `lat.md/information-programs.md#Programs`: certification transition years, audits, FSA enrolment/payment days, retention windows.
+| Lever | Observed behaviour | Class |
+| --- | --- | --- |
+| Certification days remaining across years | `certificationDaysRemaining` derives from absolute ordinal | guarded |
+| Audits / suspension windows | `certifications.ts:79,113,159` compute from `suspendedUntilYearIndex/Day` | guarded |
+| FSA enrolment / payment days | `programs.ts` + Night sweep carry across years | guarded |
+| Retention windows | `validity/retention.ts` persists | guarded |
 
-## Observed implementation
+## Caveat
 
-- `src/farmbench/engine/certifications.ts:133-145` — `certificationDaysRemaining(application, definition, clock)` returns 0 once certified, otherwise `max(0, certificationOrdinal(startedAt) + definition.transition_years * 365 - certificationOrdinal(clock))`.
-- `src/farmbench/engine/programs.ts:118-120` — `FSA_ENROLMENT_DEADLINE_DAY = 30`, acreage report day 137; program timing helpers persist in `programsState`.
-- `src/farmbench/engine/compliance.ts:407-435` — `auditComplianceFilings` runs once per year via an `audited:<year>` marker.
+`certifications.ts:64` uses a local `clock.yearIndex * 365 + clock.day` ordinal and `:143` hard-codes `365` instead of importing `DAYS_PER_CROP_YEAR` (`core/calendar.ts:12`). Consistent today; see F-2.
 
-## Caveat (F-2)
+## Verdict
 
-`certifications.ts:143` hard-codes `365` rather than importing `DAYS_PER_CROP_YEAR` from `core/calendar.ts`. The values match today, but a horizon change would desynchronise certification transitions from the clock. Low-severity source-level drift; no runtime probe.
+**HELD with caveat.** No functional reset found.

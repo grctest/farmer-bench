@@ -1,29 +1,49 @@
-# Stage 13 — Profit, invariants and repeatability (alfalfa)
+# Stage 13 — Profit, invariants and repeatability
 
-**Stage verdict:** Not verifiable (runtime)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify NAV persistence, stand-age decay to floor and +2% rotation across seasons.
 
-Season reconciliation and multi-year stand durability.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_enterprise_status` / ledger reads |
+| Registration + availability predicate | info/finance registry |
+| Handler | tick.ts#runTick; ledger.ts#postLedgerEntry; scoring.ts#scoreFarmRun; invariants.ts#assertStateInvariants |
+| Engine mutation | Postings persist across tick/year |
+| Scheduler / Night caller | Night settlement/year rollover |
+| Persisted state + invariants | Ledger, receivables, inventory, NAV |
+| Observation / alert | Period reports |
+| Ledger / NAV settlement | postLedgerEntry once |
+| Exact source symbols | tick.ts/ledger.ts/scoring.ts/invariants.ts; crop-quality.ts:606-611,1322 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Ledger/NAV | source-verified | ledger.ts#postLedgerEntry; scoring.ts#computeNav | settlement | single source |
-| Stand age across years | source-verified | field-history.ts#withFieldHistory bounded 4; crop-quality.ts#alfalfaStandAgeFactor | planting/harvest completion | decays in source |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Persistence helpers live | tick/ledger/scoring/invariants | source-verified | PASS |
+| 2 | Stand-age floor 0.65 and +2% successor bonus live | crop-quality.ts:536,606-611 | source-verified | PASS |
+| 3 | 12% vs 8% decay changes multi-year economics | crop-quality.ts:536 | source-verified | GAP — AF-01 |
+| 4 | Fixed-seed multi-season run | not executed | runtime-probed | NOT VERIFIED |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | GAP | NOT VERIFIED |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-Not verifiable: no fixed-seed multi-year run was executed; AF-01 changes the decay magnitude.
+- **AF-01 (Medium, open)** — Stand-age decay is 12%/year in source, 8%/year in the prompt
+
+## Stage verdict
+
+Stage 13 verdict: persistence live; profitability not claimed.

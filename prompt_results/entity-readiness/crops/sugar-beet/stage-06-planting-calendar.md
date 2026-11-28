@@ -1,30 +1,49 @@
-# Stage 6 — Planting calendar (sugar_beet)
+# Stage 6 — Planting calendar: right, too early, too late
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Check plantingDateYieldFactor, calibrated soil-temp gate, finalPlantingCoverage and the 0.7 void factor are live.
 
-Mar 25-Apr 30 window, day-130 deadline, 4 C gate, 0.7 void factor.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `plant_crop` / `start_work_order` |
+| Registration + availability predicate | planting registry; work-order planting registry |
+| Handler | timing-curves.ts#plantingDateYieldFactor:165 / #soilTemperatureGate / #finalPlantingCoverage:969 |
+| Engine mutation | Stand plantedDay/initialQuality and field history mutate |
+| Scheduler / Night caller | Planting work order binds planter/seed |
+| Persisted state + invariants | Field history row; FINAL_PLANTING_VOID_FACTOR = 0.7 (:982) |
+| Observation / alert | get_field_status publishes planting date and gate result |
+| Ledger / NAV settlement | Seed cost posts to ledger |
+| Exact source symbols | timing-curves.ts:128-158 (sugar_beet slope), :914, :931-940, :982; field-history.ts#withFieldHistory:17 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Window and slope | source-verified | catalog/data/crops/sugar_beet.json:11-31; engine/timing-curves.ts#PLANTING_SLOPES:101-109 | plantingDateYieldFactor | early 0.002, late 0.008, optimum day 100 |
-| Final planting and coverage | source-verified | timing-curves.ts#FINAL_PLANTING_DAYS:914, #finalPlantingCoverage:969, #FINAL_PLANTING_VOID_FACTOR:982 | insurance and planting paths | day 130, 0.7 void |
-| Soil temperature gate | source-verified | timing-curves.ts#calibratedPlantingSoilTempGate:424 / #soilTemperatureGate:206 | planting booking gate | 4 C |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 4 °C seedbed gate is published with the Mar/Apr window | sugar_beet.json:11-43; timing-curves.ts#soilTemperatureGate | source-verified | PASS |
+| 2 | Day 130 deadline and 0.7 factor live | timing-curves.ts:914,982 | source-verified | PASS |
+| 3 | Replant work order rebinds seed/labour/machine | registry-work-order-planting.ts | source-verified | PASS |
+| 4 | Day 130 is RMA-insured | RMA_CROP_PROFILES calibrated-finance.ts:135-175 | source-verified | GAP — SB-04 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | PARTIAL | partial |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-None material: all advertised constants are live. Runtime reaching of a replant path was not probed.
+- **SB-04 (Low, open)** — Published final planting day 130 is non-RMA, not an insurance deadline
+
+## Stage verdict
+
+Stage 6 verdict: the calendar itself is live; the insurance framing in the prompt is stale (SB-04).

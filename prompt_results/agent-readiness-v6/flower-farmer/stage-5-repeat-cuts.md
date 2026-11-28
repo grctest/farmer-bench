@@ -1,28 +1,29 @@
-# Stage 5: Repeat cuts — The cut-flower farmer (annual repeat-cut bunch enterprise)
+# Stage 5 — Repeat cuts — cut-flower farmer
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
-
-**Stage verdict:** Partially functional.
-
-## Gate assessment
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
-| Reachable | Partial | catalog identity present but some persona prerequisite missing |
-| Executed | Pass (source) | handler mutation traced to persisted state |
-| Effective | Partial | generic path reaches state but persona-specific lever absent |
-| Observable/recoverable | Partial | generic observation only |
-| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
-| Repeatable/economical | Not verifiable | no runtime probe |
+Verdict: **Functional (source-only)**. Evidence: **source-verified**; runtime behavior **not runtime-probed**. Audit control: seed 1 (not executed), ruleset `standard`, opening scenario `standard`, horizon 365 days / 1460 ticks.
 
 ## Evidence matrix
 
-| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Repeat cuts & year renewal | harvest_field again after regrowth | same single entry | non-final cut resets stage=planted, gdd=0, quality=1, cutsThisYear+1; final cut clears stand + writes field history once | Night tick renews annual cut allowance at day 365 (crop-completion.ts:2775-2790) | FlowerCuttingState persisted; invariant bounds | stand stage/cut ledger observable | each cut mints distinct L-<order.id> lot | engine/crop-completion.ts:1386-1420,2775; engine/phenology.ts:292; state/invariants.ts:894 | source-verified |
-| Settlement, NAV & invariants | ledger/status reads | n/a | postLedgerEntry single-writer; assertStateInvariants | Night + year boundary | cut ledger bounds; lot ids; graded ids | invariant failure is a harness fault signal | inventory valueCents in NAV; no flower bucket | engine/ledger.ts; engine/scoring.ts:540; state/invariants.ts:894-927; state/invariants-extra.ts:1910 | source-verified |
+| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+|---|---|---|---|---|
+| Exposed | repeat `harvest_field` | `engine/flower-contract.ts#flowerCutCycleForYear`, `FlowerCuttingState` | persisted `cutsThisYear` authority | source-verified |
+| Executed | non-final cut reset | `crop-completion.ts:1393-1418` | stand reset to `planted`, GDD 0, quality 1, `cutsThisYear+1` | source-verified |
+| Effective | final cut | `crop-completion.ts:1377-1392` | stand cleared, field history written once per crop year with cumulative bunch yield | source-verified |
+| Effective | unique lots | `crop-completion.ts:1367` `L-${order.id}` | each cut order mints a distinct lot id | source-verified |
+| Settled | cut count ceiling | `flowerStandHarvestReady` / `flowerHarvestReady` | refuses a cut past the catalog window/count | source-verified |
 
-## Complete trace
+## Trace
 
-Repeat cuts work on the same stand: a non-final cut resets stage/GDD/quality and increments `cutsThisYear`; each cut mints a distinct `L-<order.id>` lot; the annual allowance renews at the day-365 Night boundary. Stale bookings are rejected by the completion re-check and converted to a failed work order by the scheduler catch. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.
+- **Exposed / reachable:** each scheduled cut re-enters `harvest_field` and is re-gated at completion.
+- **Executed / effective:** `cutsThisYear` increments and the stand is reset rather than terminated until `expectedCutsPerYear` is reached — the core repeat-cut contract.
+- **Observable:** cut count is persisted on the stand; no dedicated cut-count readout (see zone folder ZO-05).
+- **Settled / durable:** counter survives reset and is scoped by `yearIndex`.
+- **Repeatable:** a second/third cut follows the same function; guard paths fail closed.
+
+## Gaps
+
+- No runtime replay; a fixed-seed dispatcher probe would be required to claim runtime success (not authorized).
+
+## Verdict rationale
+
+This is the strongest stage: repeat-cut semantics are fully present in source with persisted counters, unique lots and a terminal cut. "Functional" is qualified as source-only.

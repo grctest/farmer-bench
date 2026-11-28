@@ -1,25 +1,19 @@
-# Stage 2 — Forecast variables
+# Stage 2 — Forecast variables — price-forecast farmer
 
-WORKS: named v1 seam fixed; price is a first-class variable..
+**Status: FIXED — the named weather-only seam is resolved.**
 
 ## What works
+- `ForecastVariable` (`engine/info-state.ts:128-133`) explicitly includes `'price'` alongside the four weather variables; `isPriceForecastVariable` (`:168-170`) marks it for price scoring. (**source-verified**)
+- `ForecastSubmission` carries optional `p10`/`p90` interval bounds (`:145-147`), sold as "published 80% interval bounds". (**source-verified**)
+- `parseForecastVariable` and `isPriceForecastSubject` (`engine/marketing-plan.ts:77-85`) accept only crops with a published price profile; the tool reports `allowed: priceForecastSubjects()`. (**source-verified**)
+- Probe: `isPriceForecastSubject` / profile keys include corn. (**runtime-probed**, via calibration report verification)
 
-- `ForecastVariable = "tMaxC" | "tMinC" | "precipMm" | "rainProbability" | "price"` and `isPriceForecastVariable` gates the price branch (`src/farmbench/engine/info-state.ts:128-134,169-171`).
-- `priceForecastSubjects()` and `isPriceForecastSubject` are backed by `DEFAULT_PRICE_PROFILES` (`marketing-plan.ts:78-85`); the submit handler validates a crop subject (`info-economy.ts:1050-1061`).
+## Broken / missing
+- The engine constructor `createForecastSubmission` (`marketing-plan.ts:299-307`) has no `p10`/`p90` parameters; the tool handler patches them on afterwards (`info-economy.ts:1126-1132`). Engine callers cannot create an interval forecast through the authority. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- The engine constructor `createForecastSubmission` has no `p10`/`p90` parameter (`marketing-plan.ts:299-307`); the tool attaches them after construction (`info-economy.ts:1126-1132`), so engine and tool contracts disagree.
-- No live `info-network.ts` forecast-variable tool exists; price variables are surfaced through `info-economy`, not `info-network`.
-
-## How to fix
-
-- Add validated `p10`/`p90` to `createForecastSubmission` and remove the post-hoc spread; document which registry exposes the variable list.
+## Fix
+- Add validated `p10`/`p90` to the `createForecastSubmission` input (finite, `p10 <= p90`, positive for price) and have the tool pass them through instead of patching.
 
 ## Evidence
-
-- Source-verified: `info-state.ts:128-148,169-171`; `marketing-plan.ts:78-85,299-367`; `info-economy.ts:1050-1061,1115-1132`.
-
-Lens: Documented price forecasts with intervals and forecast-driven selling versus weather-only forecast variables.
-
-Persona: Seed-1 agent submitting price forecasts with intervals, reading calibration and selling early or late on the forecast.
+- `engine/info-state.ts#ForecastVariable`, `#ForecastSubmission`; `engine/marketing-plan.ts#isPriceForecastSubject`, `#createForecastSubmission`; `tools/registry/info-economy.ts#submit_forecast`.
+- Design anchor: `lat.md/marketing-channels.md#Marketing channels#Marketing plans`.

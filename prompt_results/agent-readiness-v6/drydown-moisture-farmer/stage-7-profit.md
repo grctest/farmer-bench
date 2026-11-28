@@ -1,39 +1,21 @@
-# Stage 7: Profit
+# Stage 7 — Profit (grain dry-down and moisture farmer)
 
-Determine whether a 365-day year rewards dry grain and punishes wet handling through fuel, shrink, dockage and spoilage.
-
-**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`computeNav`/`scoreFarmRun` live in scoring.ts; no persona probe.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Not verifiable.**
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
-| Effective | storage.ts:623-629/955-974 | source-verified | Pass source-side |
-| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
-| Repeatable/economical | none | runtime-probed | Not verifiable |
+| Item | Current source / evidence | Evidence class |
+|---|---|---|
+| Reference-year profitability | Root `README.md`: scripted driver unprofitable on seeds 1–3 | committed-artifact |
+| Dry-vs-wet economics | `drying.ts#dryGrainLot/#grainNightShrinkLoss/#mycotoxinRiskIndex`; `harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified |
+| Scoring / invariants | `scoring.ts#computeNav/#scoreFarmRun`; `state/invariants.ts#assertStateInvariants` | source-verified |
+| Fixed-seed 365-day persona probe | Not executed | not re-probed |
 
 ## Complete trace
 
-- **Public tool/action and schema:** Scoring engine-level, invoked by terminal lifecycle.
-- **Registration and availability predicate:** Terminal scoring follows the final season tick.
-- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
-- **Engine mutation:** Lot quality and quantity persisted.
-- **Scheduler / Night caller:** Night shrink applied before scoring.
-- **Persisted state and invariants:** Invariants validated at close.
-- **Observation / alert / recovery:** NAV and lot readouts available.
-- **Ledger / NAV settlement:** No persona-specific profitability claim.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Technical support:** source-supported. Fuel, shrink, dockage and spoilage reach real postings; the three residual findings are Low disclosure/helper seams, not core-loop blockers.
+- **Economic viability:** **not verifiable from source alone.** No fixed-seed 365-day dispatcher run; committed reference year unprofitable on seeds 1–3 (committed-artifact) does not prove persona profitability.
+- **Repeatability:** a second wet/dry cycle cannot be confirmed without a probe; guard paths source-supported.
+- **Terminal state:** terminal lot quantities, ledger, NAV and invariants source-present but not runtime-probed.
 
-## Findings raised here
-
-- V31-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-- V31-02 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Conclusion:** Technical support partially functional (Low seams); persona economics not verifiable. No claim of seed-1 or reference profitability.

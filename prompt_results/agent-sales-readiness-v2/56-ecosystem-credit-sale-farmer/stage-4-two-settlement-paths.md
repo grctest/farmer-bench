@@ -1,16 +1,20 @@
-# Stage 4: Two paths
+# Stage 4: Two settlement paths — The ecosystem-credit-sale farmer
 
-Status: **Dedup by note string; divergent price sources.**
+**Stage verdict: works-with-gap.** Two independent posting authorities share only a mutable note string as their dedup key; both use the same catalog price source.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/marketing-channels.md#Ecosystem markets` and `lat.md/scoring.md#Season orchestration` expect one authoritative settlement per credit.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **source-verified:** manual authority at `src/farmbench/tools/registry/advanced-systems.ts:1596-1671`; automatic authority at `src/farmbench/engine/financial-lifecycle.ts:242-296` (nightly driver) and `src/farmbench/engine/ecosystem-markets.ts:477-540`. Both call `ecosystemCreditPaymentCents`, so the prior "divergent price sources" wording is corrected here: the gap is dual authority plus a note-string dedup, not a price divergence.
+- **runtime-probed:** manual settlement set `note:"credits settled"` on the record; the auto path checks that exact string at `financial-lifecycle.ts:249` before posting, so duplicate payment is avoided only by string convention, not a persisted settlementId.
+- **source-verified:** no unique `settlementId` field exists on `EcosystemMarketRecordState`; a future record that overwrites `note` can re-open payment.
 
-## What the source shows
-- Dedup only via `note: "credits settled"` at `src/farmbench/tools/registry/advanced-systems.ts:1613`, `src/farmbench/engine/financial-lifecycle.ts:249`, `src/farmbench/engine/ecosystem-markets.ts:495`.
-- Manual prices from catalog program; night paths from recorded quote / recomputed catalog price. No unique settlement id. Verdict: **works with drift risk**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-probe56c.ts`
+- Seed: `1`
+- Observed ledger delta: manual +630 cash; auto path not exercised in dispatcher probe (source-verified)
+- Source symbols inspected: `src/farmbench/tools/registry/advanced-systems.ts#settle_ecosystem_credits`, `src/farmbench/engine/financial-lifecycle.ts`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

@@ -1,29 +1,48 @@
-# Stage 8 — Harvest timing (cut_flowers)
+# Stage 8 — Harvest timing: right, too early, too late
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify cut windows derive from persisted GDD and that a weather forecast is visible.
 
-Four flowering-window cuts; no early or out-of-window cut.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` / `start_work_order` |
+| Registration + availability predicate | work-order registry |
+| Handler | flowerStandHarvestReady:313; crop-completion.ts:1272-1282; harvestQualityOverlay:732 |
+| Engine mutation | Cut readiness/grade mutate |
+| Scheduler / Night caller | Harvest work order binds cutter |
+| Persisted state + invariants | Stand day/year, flowerCutting, weather |
+| Observation / alert | get_field_status publishes flowering outlook |
+| Ledger / NAV settlement | No cash until sale |
+| Exact source symbols | phenology.ts:313-320; crop-quality.ts#harvestQualityOverlay:732 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Cut windows | source-verified | cut_flowers.json:6-15; flower-contract.ts#flowerHarvestReady / #flowerCutWindowAllows | applyFlowerHarvestCompletion:1272 | out-of-window order throws |
-| Weather forecast | source-verified | observe-views weather signal | read-only tools | visible before booking |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Window derived from persisted stand state | crop-completion.ts:1272-1282 | source-verified | PASS |
+| 2 | Late-cut quality reduces value factor | crop-quality.ts#harvestQualityOverlay | source-verified | PASS |
+| 3 | Regrowth after a cut, not termination | crop-completion.ts:1401-1418 | source-verified | PASS |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-A cut that would terminate the stand is blocked; non-final cuts reset to planted (crop-completion.ts:1401-1418).
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 8 verdict: cut timing is live and source-derived.

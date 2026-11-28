@@ -1,21 +1,24 @@
-# 6. Deadline survival of the only approaching deadline
+# 6. Deadline survival — the only approaching deadline
 
-**Verdict: PARTIAL**
+**Verdict: PARTIAL (source-verified).**
+
+## Contract / docs
+
+`lat.md/providers.md#Prompt module` — deadline lines and their enabling tools must remain usable in the final text prompt.
 
 ## Evidence
 
-- No `deadlines` trim step exists (`prompt.ts:479-617`).
-- `prompt.ts:321-328` — floor fallback re-emits `deadlines.slice(0,5)` with `daysUntil`, `dueDay`, `enablingTool`.
+- **source-verified** — no `deadlines` trim step exists (`prompt.ts:482-620`); deadlines survive normal ordered trims.
+- **source-verified + defect** — `src/farmbench/providers/prompt.ts#truncatePromptToFloor` (lines 303-334) re-emits `deadlines.slice(0, 5)` and `criticalAlerts.slice(0, 8)`, then takes `head = prompt.slice(0, budget - needed)`. A sixth approaching deadline is dropped at the hard floor, and the head cut can truncate the already-rendered `Available tools:` line (line 447).
 
 ## What works
 
-- The nearest deadline survives normal trimming and the floor path.
+Under ordinary overflow (trim steps suffice) every deadline and its enabling tool survives.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Deadlines beyond the fifth are dropped at the floor (PB-03).
+At the hard floor only the first five deadlines survive (PB-03); a busy late-season day with a sixth deadline loses it, and the tool line may be cut mid-list.
 
 ## Fix
 
-- Apply PB-03.
-
+Widen the floor slice to all deadlines within `NEAR_TERM_DEADLINE_DAYS` or at least the nearest eight, and render the critical tool line after the head cut.

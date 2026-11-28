@@ -1,4 +1,4 @@
-# Stage 10 — Resale, auction and NAV value — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 10 — Resale, auction and NAV — Utility tractor (75 hp)
 
 Gate classification: **Fully functional**.
 
@@ -6,27 +6,28 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: condition-only and realistic resale | `engine/machinery.ts#resaleValueAtCondition:400, #realisticResaleValueCents:477` |
-| source-verified: auction gross/noise/fees | `engine/machinery.ts#auctionRealisedGrossCents:1560, #auctionSettlement:1711` |
-| source-verified: auction tools | `tools/registry/machinery-auction.ts#list_machine_auction:28, #settle_machine_auction:114, #relist_machine_auction:369` |
-| source-verified: lien gate | `engine/lender.ts#lienSaleGuard` |
+| source-verified: resale helpers | `engine/machinery.ts#resaleValueAtCondition:400`, `#realisticResaleValueCents:477` |
+| source-verified: auction gross, commission 3%, transport 15,000¢ | `engine/machinery.ts#auctionRealisedGrossCents:1560`, `#auctionSettlement:1711`, `#AUCTION_COMMISSION_RATE:1427`, `#AUCTION_TRANSPORT_CENTS:1429` |
+| source-verified: 4%/yr depreciation to 0.4 floor, ±10% noise | `engine/machinery.ts:1431,1441-1443` |
+| source-verified: 7,500¢ fee posted at failed settlement, relist free | `tools/registry/machinery-auction.ts:221-270,369-465` |
+| source-verified: lien-release gate | `tools/registry/machinery-auction.ts` |
 
 ## Full implementation trace
 
-**Public tool/action.** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`.
+**Public tool/action.** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (`tools/registry/machinery-auction.ts#auctionToolEntries`).
 
-**Schema/registration.** One entry per tool; closed schemas admit reserve aliases and `dry_run`; no caller price field reaches the quote.
+**Registration/availability.** Sale and auction are phase-gated and honour the lien-release gate; no buyer supplies a price.
 
-**Availability.** Leased machines are refused by `machine.leased === true` gates; lien release is required via `lienSaleGuard` with `SALE_REQUIRES_LIEN_RELEASE`.
+**Handler → engine mutation.** `resaleValueAtCondition` uses condition only; `realisticResaleValueCents` adds hours. `auctionRealisedGrossCents` depreciates ~4%/yr to a 0.4 floor and applies ±10% market-day noise from the `machinery.auction` stream; `auctionSettlement` nets 3% commission and 15,000¢ transport. A failed reserve posts the 7,500¢ fee once at `settle_machine_auction`, after which `relist_machine_auction` charges nothing extra (a documented timing nuance, economically equivalent to a per-relist fee).
 
-**Engine mutation.** `auctionRealisedGrossCents` = book × condition × hours × age × market-day noise (registered RNG stream); `auctionSettlement` nets 3% commission + 15,000¢ transport; failed reserve posts 7,500¢ once and relisting adds nothing; `sellMachine` removes the asset and credits proceeds once.
+**Scheduler/Night.** No asynchronous settlement; cash and receivable post synchronously.
 
-**NAV.** `scoreFarmRun` reads the persisted resale basis; NAV debits the true cost once and no buyer label can alter it.
+**Persisted state/invariants.** Integer cents; NAV debits true cost/proceeds once; no compounding from a low resale basis.
 
-**Observation.** Realised hammer, commission, transport and net are returned in tool data; `NEEDS_RELIST` maps to `relist_machine_auction`.
+**Observation/alert.** Tool descriptions disclose the fee timing and lien gate.
+
+**Ledger/NAV/settlement.** Cash and NAV post once per sale event.
 
 ## Conclusion
 
-Sale/auction prices are state-derived, caller-proof and NAV-consistent. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Resale/auction paths are caller-proof and NAV-safe. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

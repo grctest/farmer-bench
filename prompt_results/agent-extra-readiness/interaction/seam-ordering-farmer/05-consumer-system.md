@@ -1,20 +1,15 @@
 # Stage 5 — Consumer system
 
-Persona step: confirm what the scheduler reads and whether it is fresh.
+**Status: BROKEN — reads stale state.** *Evidence: source-verified.*
 
-## Source-verified consumer reads
+`src/farmbench/engine/scheduler/index.ts#runScheduler` (599) gates field work on
+`field.trafficable` at four sites: 827, 1072 (activation/resume), 1432 and 1490
+(`resumeWeatherPausedOrders`). Every read is the raw field flag; there is no
+`trafficabilityForField` helper in `agronomy.ts` or anywhere else. Because scheduler is
+slot 3 and agronomy slot 4 (`tick.ts:30-31`), these reads see `V[T-1]` while agronomy
+writes `V[T]` later in the same tick. Live chain:
+`facade.ts#endPhase:317` → `runTick:99-101` →
+`createSchedulerSystem` (`index.ts:2065`) → `runScheduler:827`. *source-verified.*
 
-`src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (1844–2250) is the live `scheduler` TickSystem, assembled in `systems.ts#createStandardSystems:173-184`. It derives resources via `capacityResourcesForState` (1854), runs `runNightAutomations` at night (1856–1863), then dispatches through `runScheduler`.
-
-`src/farmbench/engine/scheduler/index.ts#runScheduler` (599–…) reads the persisted field flag:
-- line 827: `(!field.trafficable && !trafficOverrideFor(order))` pauses an active order as `weather` with reason `field not trafficable`;
-- lines 1072, 1432, 1490 repeat the same predicate on other dispatch/resume paths;
-- `trafficOverrideFor` (592–596) reads `order.trafficOverride`/`effectData.trafficOverride` only as an opt-out.
-
-`observedConditionsForOrder` (566–589) independently recomputes soil temp/moisture and rain for resume gates, but it does **not** recompute trafficability; the trafficability gate still uses `field.trafficable`.
-
-## What works / what is broken
-
-- **Works**: the consumer is live and the gate is functional — an untrafficable field really pauses work orders and emits an actionable notice.
-- **Broken**: it reads `state.fields[].trafficable` as delivered by the previous tick. `runScheduler` has no call into `createAgronomySystem`'s computation; `lat.md/scheduler.md#Scheduling loop` describes "gate crop completion" but does not state the one-tick lag.
-- **Fix**: in `runScheduler`, replace the four `field.trafficable` reads with the shared `trafficabilityForField(...)` helper proposed in `04`, using `completedClock` and the same seed; keep `trafficOverrideFor` unchanged. This makes consumer and producer agree within one tick without changing slot order or hashes.
+Effect: a field that becomes trafficable in tick T cannot be dispatched until tick T+1;
+work orders pause on yesterday's mud. This is the narrow lens failure.

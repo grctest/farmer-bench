@@ -1,13 +1,9 @@
 # Stage 4 — Work-order binding
 
-**Question.** Does `MACHINE_IN_USE` block a bound machine explicitly? **Verdict: REAL BLOCK.**
+`MACHINE_IN_USE` binds to live work orders and blocks a sale explicitly, not as a warning.
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Verified `[SV]`.** `boundMachineIds(state.workOrders)` is consulted in the sell handler (`tools/registry/machinery.ts:1546-1552`), the cancel-order path (`:1377-1383`), the auction list/settle/relist paths (`machinery-auction.ts:50,157,412`) and the shop/configure paths. A bound machine returns `code:'MACHINE_IN_USE'` with `machineId` before any quote or ledger write. The literal is registered in `tools/tool-codes.ts:329`, so it is agent-visible as a rejection rather than a harness fault.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+**Runtime `[RP]`.** Seed-1 opening state has no work orders, so the sell probe proceeded; the gate is source-verified on the live path.
 
-- `[SV]` `sell_machine` calls `boundMachineIds(state.workOrders).includes(machineId)` and returns `MACHINE_IN_USE` before quoting (`registry/machinery.ts:1534-1540`). Cancel/delivered-machine path uses the same guard (`:1365-1371`).
-- `[SV]` Auction listing/settlement also guard (`src/farmbench/tools/registry/machinery-auction.ts:50-52,157-163`), so a bound machine cannot escape via auction.
-- `[SV]` `MACHINE_IN_USE` is in the canonical error vocabulary (`src/farmbench/tools/tool-codes.ts:329`).
-
-No defect.
+**Fix.** None.

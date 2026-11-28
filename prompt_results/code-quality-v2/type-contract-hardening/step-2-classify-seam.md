@@ -1,17 +1,13 @@
 # Step 2 — Classify the seam
 
-Decide whether each value is an open bag (bracket access + `typeof`/`??`) or a closed key set (named interface fields).
+The surviving assertion sits on a closed lookup seam, not an open bag, so a local `undefined` guard is enough; no interface needs widening.
 
-## Source-verified closed key sets
+## Evidence
 
-- `src/farmbench/engine/tick.ts:49-53` — `TickSystemContext` is `Readonly<Record<string, unknown>>` extended with **named** `completedClock: SimClock` and optional `seed?: string`. `src/farmbench/engine/tick.ts:91-94` constructs it by spreading the caller context and stamping `completedClock` — the sanctioned "closed fields over casts" pattern.
-- `src/farmbench/engine/finance/night-context.ts:18-30` — `FinanceNightContext` has named `clock`, `seed`, `inspectionProbability`, optional `ecosystemPrograms`/`certificationDefinitions` and two mutable night-scratch fields. `resolveInspectionProbability` (`:33-40`) clamps via `Number.isFinite` and `Math.min/Math.max` with `DEFAULT_INSPECTION_PROBABILITY = 0.1` (`:15`) — no cast.
-- `src/farmbench/engine/state/types.ts#FarmState` is the compatibility hub (`lat.md/state-model.md:11-13`), but the files owned by seams are the authority.
+- **source-verified:** `lotFor` in `src/farmbench/tools/registry/quotes.ts` returns a single lot record or `undefined`; `input` is read through `asRecord(args)` (an open bag) but `lotFor` performs the narrowing internally.
+- **source-verified:** `lat.md/design-decisions.md:87` records the rule: open bags use bracket access with `typeof`/`??` guards, never a non-null assertion; closed key sets are named fields on interfaces such as `TickSystemContext` and `FinanceNightContext`.
+- **source-verified:** both closed context interfaces exist — `src/farmbench/engine/tick.ts#TickSystemContext` and `src/farmbench/engine/finance/night-context.ts#FinanceNightContext`.
 
-## Source-verified open bags
+## Proposed work
 
-`src/farmbench/runner/tool-validation.ts:39-71` treats `args: unknown` as an open bag: `asRecord(args)['dry_run']` with bracket access and an explicit `=== true` guard (`:43`), and `validateToolArgs` returns a structured `ToolArgValidation` rather than a boolean or a cast result. `grep -c "input\['"` over `src/farmbench/tools/registry` → **440** bracket accesses, consistent with the documented `noPropertyAccessFromIndexSignature` discipline (`lat.md/design-decisions.md:83-89`).
-
-## Observation
-
-The one non-null assertion found (`quotes.ts:569`) sits on a **closed** value: `lotFor` has a typed return (`{...} | undefined`), so narrowing with a local variable is sufficient — no new interface field is warranted. Classification therefore yields no proposal to widen a public type.
+Replace the assertion with `const lot = lotFor(state, input); const lots = lot === undefined ? state.inventory : [lot];`. This is a closed-seam narrowing, not a schema change; runtime behavior is unchanged (the documented fallback to all inventory rows stays).

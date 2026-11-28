@@ -1,18 +1,17 @@
 # Stage 7 — Refusal code
 
-The prompt expects `CAPACITY_EXCEEDED` with no cash posted when the owner is unavailable; this stage records the actual source-level behavior.
+Does `record_ancillary_income` refuse with `CAPACITY_EXCEEDED` and post no cash when the owner is unavailable?
 
 ## Intent (docs)
 
-`lat.md/error-model.md` defines structured refusal codes for rejected actions.
+`lat.md/error-model.md`: rejected actions surface explicit codes; the prompt expects `CAPACITY_EXCEEDED` for the injured-owner probe. `lat.md/enterprise-economics.md#Ancillary income` documents `OWNER_CAPABILITY_BLOCKED` for the same case.
 
-## Source-verified codes
+## Source-verified
 
-- **Wage-only, unavailable owner:** `tools/registry/finance.ts:1959-1968` returns `OWNER_CAPABILITY_BLOCKED` with reason "an ill or injured owner cannot perform off-farm wage work" before any cap, wage or ledger code runs. No cash is posted — correct — but the code is **not** `CAPACITY_EXCEEDED` as the prompt expects.
-- **Custom-work, hours beyond budget:** `finance.ts:2095-2106` returns `CAPACITY_EXCEEDED` with `{ownerHours, ownerHoursAvailable}` before settlement.
-- **Custom-work, explicit `ownerHours: 0` while unavailable:** no conflict, so the call continues to the ledger at `:2229-2306` and can post cash.
-- Other earlier refusals (`NO_OFFER`, `LICENCE_REQUIRED`, `NO_WORK_EVIDENCE`) are independent of owner state.
+- `tools/registry/finance.ts#record_ancillary_income:1967-1975`: for `wageOnly && !ownerAvailable`, returns `OWNER_CAPABILITY_BLOCKED` before the conflict block at `:2108-2116` that can return `CAPACITY_EXCEEDED`. **[source-verified]**
+- No ledger write occurs: settlement starts at `:2229`, after both gates. **[source-verified]**
+- `lat.md/enterprise-economics.md#Ancillary income:13` explicitly states "a genuinely ill, injured, retired or deceased owner gets `OWNER_CAPABILITY_BLOCKED`", so source and published docs agree; the mismatch is with the prompt's expected code (F2, Medium contract drift).
 
 ## Verdict
 
-**Partially functional.** No cash is posted for the blocked wage call, but the observable code differs from the audit's expected one; a runtime probe would report `OWNER_CAPABILITY_BLOCKED`, not `CAPACITY_EXCEEDED`. This is recorded as a finding rather than silently assumed.
+**Cash outcome correct; code contract differs from the prompt.** No silent success and no phantom cash. Fix by returning a single refusal code with a `reason`, or by publishing the current code in the audit expectation.

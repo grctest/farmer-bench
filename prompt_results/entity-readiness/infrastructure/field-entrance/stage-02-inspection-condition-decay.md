@@ -1,23 +1,27 @@
 # Stage 02 — Inspection and condition decay
 
-**Verdict: Functional.**
+Verify the seeded inspection draw, failure stamps, Night condition loss and passed-inspection stamps. Evidence class: **source-verified** (direct current-source read on 2026-11-28); runtime behavior **not re-probed** (no dispatcher probe authorized).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Current source behavior | Class |
+| Aspect | Current source symbol | Evidence | Status |
 |---|---|---|---|
-| Risk `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` | `engine/infrastructure-assets.ts#inspectInfrastructureAsset:410-461` (`424-427`) | Exact formula | S |
-| Seeded stream `infrastructure:<id>` | `infrastructure-assets.ts:428-434` | `uniform(seed,'machinery',day,...,0)` | S |
-| Failed draw stamps only failure | `infrastructure-assets.ts:440-446` | Condition loss at Night (`1425`) | S |
-| `max(0, conditionPct − 15)` at Night | `advanceInfrastructureNight:1420-1427` | Exact | S |
-| Passed inspection stamps dates | `infrastructure-assets.ts:437-439` | Both set | S |
-| Year-boundary clock | `infrastructure-service.ts#infrastructureOverdueDays:89-101` | Absolute arithmetic | S |
+| Inspection formula | infrastructure-assets.ts:410-461 `inspectInfrastructureAsset`: `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` | source-verified | exact formula |
+| Seeded stream | `uniform(seed,'machinery',...,`infrastructure:<id>`)` | source-verified | deterministic |
+| Failed draw | sets `failed`/`failedYearIndex`/`failedDay`, not the condition penalty | source-verified | as specified |
+| Night loss | infrastructure-assets.ts:1425 `conditionPct: Math.max(0, conditionPct - 15)` | source-verified | at Night |
+| Passed stamp | `lastInspectedDay`/`lastInspectedYearIndex` updated | source-verified | year-boundary safe |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / handler**: `inspect_infrastructure_asset` (`infrastructure.ts:187-226`), seed required, `INSPECTION_DEFECT` on failure.
-- **Engine mutation**: stamps only; no cash.
-- **Night caller**: `automation.ts:383`.
-- **Observation / alert**: status enabling tool when overdue.
-- **Ledger / NAV**: no posting until repair/Night write-down.
-- **Evidence class**: S; no runtime probe.
+- **Exposed**: `inspect_infrastructure_asset` in tools/registry/infrastructure.ts
+- **Reachable**: requires a registered asset id; no caller-supplied risk
+- **Executed**: handler calls engine inspector; draw from persisted state + seed
+- **Effective**: failure flag or inspection stamp persisted; condition loss applied only at Night
+- **Observable**: status rows and failure notices disclose state
+- **Settled / durable**: failure feeds NAV once via scoring.ts:557
+- **Repeatable**: one inspection per year via `lastInspectedYearIndex` guard
+
+## Verdict
+
+Fully functional. Finding: none.

@@ -1,23 +1,7 @@
-# Async correctness audit — index
+# Async correctness — re-audit (current source)
 
-Read-only end-to-end audit of promise handling. Role: senior engineer auditing promise handling from call site to completion; offline adapter inspection only, no live provider. Nothing was edited.
+Read-only re-audit of promise handling, typed rejection handling, ordering, and wall-clock isolation. All prior findings were re-checked against current source.
 
-## Evidence legend
+**Verdict:** `bun run floating-promises` is green and no promise is discarded. Two real gaps remain: two `void` calls discard synchronous pure results, and the provider session still normalizes caught values inline at eight sites (one with a hard-coded fallback). Aggregate/test gates are red for unrelated reasons.
 
-- **source-verified** — checked against current code/docs.
-- **runtime-probed** — command actually run; exit code quoted.
-
-## Steps
-
-1. [Find floating promises](step-1-floating-promises.md) — compiler-backed gate output.
-2. [Decide the contract](step-2-contracts.md) — await/return/`void` decisions.
-3. [Handle failures](step-3-failures.md) — provider/harness error mapping.
-4. [Preserve ordering](step-4-ordering.md) — commits, archives, evidence appends.
-5. [Keep timing out of state](step-5-timing.md) — wall-clock in hashes.
-6. [Validation](step-6-validation.md) — floating-promises/check/tests/`lat check`.
-
-[Findings and exact fixes](findings-and-fixes.md).
-
-## Verdict
-
-**PASS with minor findings**: `bun run floating-promises` reports zero floating promises; provider day, archive manifest and season orchestration awaits are source-verified and correctly ordered. Two low/medium issues: two `void` calls that discard pure synchronous results in `livestock-cohorts.ts:1019-1020`, and inline unknown-to-string conversions in `providers/session.ts:639,848` that bypass `errorMessage` on evidence/telemetry paths.
+Key documents: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md). No repository file was changed.

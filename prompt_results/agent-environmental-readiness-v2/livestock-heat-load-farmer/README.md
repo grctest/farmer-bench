@@ -1,29 +1,32 @@
-# Audit: The livestock-heat-load farmer
+# Livestock-heat-load farmer — audit index
 
-## Verdict
+**Lens:** rising tMax and heat load cutting intake, gains, milk and fertility, with shade/cooling/shelter mitigation. **Verdict: heat mechanics are live and wired into the nightly tick and reproduction; read surfaces are partly regime-blind — 5 current findings (1 high, 3 medium, 1 low); 1 previously reported finding is now resolved.**
 
-**Partially ready.** Heat bands, intake factors, shelter relief and fertility factors are all real and wired into the nightly herd tick and breeding tools. The prompt's suspected dead path (`tMaxC` never reaching conception) is **false** — it is passed on all three live paths. Remaining gaps are read-surface divergence (regime-blind `get_herd_status`), heat affecting gain/milk only through discipline multipliers while the tick's own `heatIntakeFactor` call only scales thermal health, and no live "cooling" asset beyond shelter/airflow seams.
+Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; the resolved item is documented in `findings-and-fixes.md`.
 
-- **Lens:** rising tMax and heat load cutting intake, gains, milk and fertility, mitigated by shade/cooling/shelter.
-- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
-- **Scope:** heat mitigation only; cold-winter, newborn, breeding programmes and marketing excluded.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — direct read of the cited current source symbol.
+- `[runtime-probed]` — not used (no `bun` runner).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (divergent reads) |
-| 2. Thermal band detection | [stage-2-thermal-band-detection.md](stage-2-thermal-band-detection.md) | Works |
-| 3. Intake and ration response | [stage-3-intake-and-ration-response.md](stage-3-intake-and-ration-response.md) | Works (dual path) |
-| 4. Shelter mitigation | [stage-4-shelter-mitigation.md](stage-4-shelter-mitigation.md) | Partial |
-| 5. Fertility | [stage-5-fertility.md](stage-5-fertility.md) | Works |
-| 6. Hazards | [stage-6-hazards.md](stage-6-hazards.md) | Partial |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Broken | `get_herd_status` reads regime-blind `dailyWeather` while the tick is regime-aware (H1) |
+| 2 Thermal band detection | Works | `thermalBandsForDay`/`heatIntakeFactor` thresholds are real and reached |
+| 3 Intake and ration response | Partial | Two separate heat-factor computations with different fallbacks (M4) |
+| 4 Shelter mitigation | Partial | Intake recovery is dairy/sheep-only; health relief is general (M3) |
+| 5 Fertility | Works | `tMaxC` reaches nightly conception; tool AI breeding now regime-aware (M5 resolved) |
+| 6 Hazards | Partial | Heat notices can be truncated by the 3-notice cap (M2) |
+| 7 Profit | Works-with-caveat | Mitigation genuinely changes losses, but read surfaces can mislead |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/livestock-systems#Nutrition and growth` and `#Welfare and husbandry`, `lat.md/nutrient-herd-detail#Body condition and hazards`, `lat.md/weather#Daily weather`, `lat.md/environmental-systems#Worker safety`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/livestock-ration.ts#thermalBandsForDay` (:905), `#heatIntakeFactor` (:795-845), `#shelterThermalRelief` (:963), `#mitigateThermalLoad` (:861), `#heatFertilityFactor` (:768), `#conceptionProbability` (:467); `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (:182); `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (:156); `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (:214).
-- Tools: `manage_livestock` shelter/microclimate actions (`src/farmbench/tools/livestock/livestock.ts:85-90`), `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:112`).
+`lat.md/livestock-systems.md#Nutrition and growth` (29) and `#Advanced reproduction` (95), `lat.md/nutrient-herd-detail.md#Body condition and hazards` (47), `lat.md/weather.md#Daily weather` (7), `lat.md/environmental-systems.md#Worker safety` (31), `lat.md/tool-domains.md`, plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-thermal-band-detection.md`, `stage-3-intake-and-ration-response.md`, `stage-4-shelter-mitigation.md`, `stage-5-fertility.md`, `stage-6-hazards.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings, fixes, and the resolved item.

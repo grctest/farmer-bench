@@ -1,32 +1,28 @@
-# Stage 8: Beneficial and wildlife interaction — dry_bean_sclerotinia
+# Stage 08 — Beneficial and wildlife interaction — `dry_bean_sclerotinia`
 
-**Verdict: Partially functional.**
+**Stage verdict:** Partially functional
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+The live suppression and wildlife factors are real, but no beneficial profile targets these guilds; `beneficialFieldFactor` is an observation helper only. 
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `beneficialSuppression` / `cropRelevantBeneficialSuppression` are live | `src/farmbench/engine/beneficials.ts:320-368; field-work.ts:424; agronomy.ts:1166` | source-verified | PF5 |
-| No BENEFICIAL_PROFILES entry targets the audited id | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES:24-57` | source-verified | PF5 |
-| `wildlifeFieldFactor` is live and uses `economicThresholdPressure` | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor:430-462; agronomy.ts:1171` | source-verified | — |
-| `beneficialFieldFactor` is the observation-facing helper | `src/farmbench/engine/beneficials.ts:268-288; field-work.ts:424` | source-verified | — |
+| Live beneficial path | `engine/beneficials.ts#cropRelevantBeneficialSuppression:320-342 / engine/agronomy.ts#fieldPestSuppression:441-453` | source-verified | PASS — feeds `fieldPestQuality` in settlement. |
+| beneficialFieldFactor | `engine/beneficials.ts#beneficialFieldFactor:268-285` | source-verified | PASS (advisory only) — live caller is `activeBeneficialReleaseView:260`, not settlement. |
+| Wildlife | `engine/wildlife.ts#wildlifeFieldFactor:430 / agronomy.ts:1171` | source-verified | PASS — live factor plus `economicThresholdPressure` floor. |
+| Target coverage | `engine/beneficials.ts#BENEFICIAL_PROFILES:24-57` | source-verified | FAIL — targets only soybean_aphid, corn_rootworm, gray_leaf_spot; factor is exactly 1 for this guild. |
 
 ## Complete trace
 
-- **Public tool:** `release_beneficials` (beneficials.ts#releaseBeneficials:119) refuses incompatible crops with `INCOMPATIBLE_BENEFICIAL` before charge.
-- **Live factor:** `fieldPestSuppression` (agronomy.ts:1166) passes the selected profile id into `beneficialFieldFactor`.
-- **Wildlife:** Independent seeded factor applied at agronomy.ts:1171.
-- **Ledger / NAV:** Beneficial release posts `crop_protection`/`cash` ledger entry; zero effect when no target guild exists.
+1. Public tool/action and schema: `scout_field` (field_work, phase `*`, optional `zoneId`) publishes the advisory block; `get_field_status`/`observe` publish persisted pressure; spray/weed work orders carry the treatment action. No tool exposes a per-pest-id write channel for `dry_bean_sclerotinia`.
+2. Registration and availability: tools are registered in `TOOL_REGISTRY` with uniqueness asserted (`tools/registry.ts:637-642`), filtered by `providerVisibleTools()` and `availableToolsForState()`; no placeholder or shadow profile registration exists for this entity.
+3. Handler and engine mutation: scouting is a paid read (`scouting.ts`); pressure is advanced in `agronomy.ts#pestPressureComponents` via `advancePestPressure` with profile-gated guild/stage; infection pressure is computed in `crop-zones.ts` and persisted as stand telemetry at `agronomy.ts:1471-1472`.
+4. Scheduler/Night caller: `tick.ts#runTick` → `agronomy.ts#advanceAgronomy` night telemetry → `labor-system.ts` night pass; settlement at `crop-completion.ts#applyHarvestCompletion`.
+5. Persisted state and invariants: `cropStand.infectionPressure`, `cropStand.leafWetnessHours`, `cropQuality`/`settledPestProfileId` (read only), `scoutingHistory`; `assertStateInvariants` does not require a per-pest id.
+6. Observation/alert: `pestObservationAlerts` → `observe-views.ts:2952`; `buildObservation` publishes pressure and enabling tool `spray_field`.
+7. Ledger/NAV settlement: cost posting occurs on spray/weed work orders and treatment bands are booked through `pestSettlementEconomics` when a profile is selected at harvest; `computeNav` consumes the persisted lot value.
 
-## Findings raised in this stage
+## Stage findings
 
-- PF5
-
-## Regression proposals
-
-- **Positive:** A release whose targets include the audited pest reduces suppression below 1 and improves persisted quality.
-- **Negative:** A paid release on the host crop today returns `INCOMPATIBLE_BENEFICIAL` and posts no ledger entry (current state).
+Ranked detail is in `findings-and-fixes.md`. Every material claim above is `source-verified` from current source; `historical` items are identified in that file. No dispatcher probe was authorized, so nothing here is `runtime-probed`.

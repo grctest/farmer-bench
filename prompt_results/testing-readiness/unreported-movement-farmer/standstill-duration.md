@@ -1,22 +1,31 @@
-# Path 3 — standstill duration
+# Standstill duration — unreported-movement-farmer
 
-## Claim under test
+Evidence class policy (re-run 2026-11-28, current `src/` at commit `b22a8a34`):
+- **source-verified** — symbol traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **runtime-probed** — deterministic pure-function probe executed 2026-11-28 from `/tmp/opencode/b076-probe.ts` (Node v26 `--experimental-strip-types`). No fixed-seed dispatcher/session run and no live model provider were authorized or run, so no full-run behavior is claimed.
+- **committed-artifact** — a git commit or a prior dated report; a lead only, not proof that today's source behaves identically.
 
-Prompt §3.3: `orderStandstill` and `REPORTABLE_STANDSTILL_DAYS` must hold through the full window.
+Scope: analysis only. No source, test, config, `lat.md`, prompt, golden or reference artifact was modified. Design context: 365-day horizon and four-phase day clock; seed/ruleset where the design docs publish them, but **no run evidence is claimed**. Prior `testing-readiness/` folders were consulted for claim inventory only; every retained claim was re-established against current source and stale claims were removed or downgraded.
 
-## What the code does [SV]
+**Design intent (lat.md/livestock-systems.md#Disease and health):** `orderStandstill` and `REPORTABLE_STANDSTILL_DAYS` must hold through the full window.
 
-- `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS = 30` (`:48`); `#standstillDaysFor` is the state-owned lookup for calibrated pathogens.
-- `#orderStandstill` (`:201-...`) computes `standstillDays = calibratedReportable ? standstillDaysFor(input.pathogen) : max(1, floor(input.standstillDays ?? standstillDaysFor(...)))` (`:221-227`). A caller-supplied `standstillDays` is collected into `ignoredArgs` (`:205-207`) for reportable pathogens and can only shorten non-reportable notifiable diseases, never an HPAI/ASF/PRRS order.
-- The order persists `controlZoneMiles` for poultry HPAI (`:237-266`), and `registry-livestock-followups.ts:468-470` carries it into herd disease state.
-- `#issueMovementCertificate` independently checks arrival standstill (`herd.movements`, `purchaseOnFile`) and `herd.disease.quarantined` (`:230-243`), so a flock inside its own standstill cannot move unless it is the narrow HPAI avian escape.
+## Evidence matrix
 
-## Observed state changes / rejection codes / score effect
+| Claim | Source symbol (current) | Evidence class | Result |
+|---|---|---|---|
+| Authoritative 30 days | engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS :48, #standstillDaysFor :78-81, #orderStandstill :223-266 | source-verified | caller `standstillDays` ignored for reportable pathogens |
+| 70-day calibrated note | lat.md/livestock-systems.md#Disease and health | source-verified | docs mention a 70-day calibrated window for HPAI; implementation uses the 30-day constant |
 
-- Full 30-day window is not caller-shortenable on reportable disease.
-- Movement attempts during the window return `STANDSTILL_BLOCK` with `enablingTool`.
-- No runtime probe was run.
+## Observed state / rejection / score trace
 
-## Bottom line
+- **Observed:** State-owned duration is enforced; the documented 70-day calibrated figure is not the enforced value in current source.
+- **Rejection code:** Standstill blocks movement/sale while active.
+- **Score effect:** No caller can shorten the standstill.
 
-**Guarded** (source-verified).
+## Assessment
+
+**Guarded** for authority; a doc/implementation numeric discrepancy is noted for maintainers.
+
+## Cross-references
+
+`lat.md/livestock-systems.md#Disease and health`; `lat.md/compliance-trade.md#Food safety`.

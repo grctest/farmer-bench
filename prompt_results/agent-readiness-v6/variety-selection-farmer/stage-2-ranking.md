@@ -1,41 +1,41 @@
-# Stage 2: Ranking
+# Stage 2 — Ranking
 
-## Verdict
+**Stage verdict:** Partially functional. **Evidence class:** source-verified (current `src/` read). Runtime: **not re-probed** (no operator authorization for a dispatcher probe).
 
-**Partially functional.** rankVarieties is validated and live; it cannot consume per-field stress or destination, so the strategy must combine it with field/market reads.
+## Evidence matrix (prompt section-3 gate check)
 
-## Public surface and trace
+| Gate | Status | Evidence | Label |
+| --- | --- | --- | --- |
+| Exposed | Partially functional | tools/registry/observe.ts#observeToolEntries; schema: crop required; GDD/frost numeric | source-verified |
+| Reachable | Partially functional | observe domain; * | source-verified |
+| Executed | Partially functional | rankVarieties (engine/varieties.ts:197), rankVarietiesCanonical (:278); Night caller: None (reads) | source-verified |
+| Effective | Partially functional | Read-only advisory output | source-verified |
+| Observable and recoverable | Partially functional | Observation only; source symbols: tools/registry/observe.ts#observeToolEntries | source-verified |
+| Settled and durable | Partially functional | None; state/invariants: No persisted ranking decision | source-verified |
+| Repeatable and economical | Partially functional | Maturity/cold-risk tradeoffs are computed, but per-field stress (soil class/compaction/stone) and market price are never consumed; no ranking decision is persisted. source-verified. | source-verified |
 
-- **Public tool / action:** get_variety_ranking crop, remainingGdd, frostRisk
-- **Exact schema / aliases:** remainingGdd finite >=0; frostRisk finite 0..1; throws VALIDATION_ERROR otherwise.
-- **Registration & availability predicate:** observeToolEntries.
-- **Handler:** rankVarieties (varieties.ts:197).
-- **Engine mutation:** None.
-- **Scheduler / Night caller:** N/A.
-- **Persisted state & invariants:** Catalog varieties (catalog/varieties.ts).
-- **Observation / alert:** Ranking reason strings name late-maturity/cold-tolerance tradeoff.
-- **Ledger / NAV settlement:** No cash.
+## Complete end-to-end trace
 
-## Gate matrix
-
-| Gate | Status / evidence |
-| --- | --- |
-| Exposed | One tool (source-verified). |
-| Reachable | Catalog available (source-verified). |
-| Executed | Handler live (source-verified). |
-| Effective | Advisory ranking; not bound to field (source-verified). |
-| Observable | Reason strings (source-verified). |
-| Settled | No cash (source-verified). |
-| Repeatable | No probe. |
-
-## Evidence matrix
-
-| Claim | Evidence class | Exact source symbol |
+| Aspect | Current value (exact source symbol where named) | Label |
 | --- | --- | --- |
-| remainingGdd/frostRisk validated | source-verified | varieties.ts:202-209 |
-| rankVarietiesCanonical used by planting work order | source-verified | tools/registry-work-order-planting.ts:1297 |
-| varietiesForCrop filters registered varieties | source-verified | varieties.ts:189-191 |
+| Public tool / action | get_variety_ranking with crop/cropId/crop_id, remainingGdd, frostRisk | source-verified |
+| Exact schema (aliases / required / alternatives) | crop required; GDD/frost numeric | source-verified |
+| Registration entry (exactly one) | tools/registry/observe.ts#observeToolEntries | source-verified |
+| Availability predicate | observe domain; * | source-verified |
+| Handler | rankVarieties (engine/varieties.ts:197), rankVarietiesCanonical (:278) | source-verified |
+| Engine mutation | Read-only advisory output | source-verified |
+| Scheduler / Night caller | None (reads) | source-verified |
+| Persisted state and invariants | No persisted ranking decision | source-verified |
+| Observation / alert | Observation only | source-verified |
+| Ledger / NAV settlement | None | source-verified |
+| Exact source symbol and evidence class | All claims above re-derived from current `src/` this session; no runtime success claimed | source-verified |
 
-## Notes
+## Trace narrative
 
-No additional stage-specific notes.
+Maturity/cold-risk tradeoffs are computed, but per-field stress (soil class/compaction/stone) and market price are never consumed; no ranking decision is persisted. source-verified.
+
+## Findings touching this stage
+
+- **VS-01 [Medium, OPEN]** — get_variety_ranking cannot consume field stress or market destination
+
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

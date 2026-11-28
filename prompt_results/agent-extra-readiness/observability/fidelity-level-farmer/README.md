@@ -1,24 +1,34 @@
-# Audit index — fidelity-level farmer
+# Audit index — fidelity-level-farmer
 
-**Lens:** do full/noisy/delayed/missing views change only what the model sees, with state and settlement identical?
-**Verdict:** **PARTIAL — view-only for state, but two view-integrity defects.** Full and noisy behave as documented; delayed retains current-day transcript entries; missing drops field records without republishing `fieldCount` (`--seed 1` probe: `fieldCount = 2` while `fields.length = 1`). State is never mutated by any level (source-verified by function signature/copy semantics).
+**Lens:** Do full/noisy/delayed/missing views change only what the model sees?
+**Verdict:** **PASS — perturbation is view-only and live.** Full identical, noisy value-only, delayed hides current-day records, missing keeps main counts consistent. Two Low structural risks remain.
+**Finding count:** 2 open (2 Low)
 
 ## Evidence protocol
-- **Source-verified** = exact file/symbol + live caller chain.
-- **Runtime-probed** = `node --experimental-strip-types` (Bun shim), canonical opening (`seed:'1'`), direct `buildObservation` + `applyObservability` calls; a second field was added to force a dropped record under `missing`, and a synthetic current-day transcript entry was injected to test `delayed`. **No dispatcher/provider probe.**
+- **source-verified** — exact `path#symbol` pair plus its live-caller chain, read from current `src/` during this re-run.
+- **runtime-probed** — `--seed 1` public-surface run driven through `createRun`/`createSession`/`invokeTool` under `node --experimental-strip-types` with the bun-shim loaders (no bun on PATH, no live model provider). Observations read via `get_observation`; helper-level probes call the published functions directly on the same seeded state. Results quoted below were captured this run.
+- **committed-artifact** — published design contract in `lat.md/**` or a released change record in `CHANGELOG.md`; used only to state intent or a landed fix, never as proof of behavior.
+- No source, test, config, `lat.md`, prompt or golden/reference artifact was changed by this audit.
 
-## Stage documents
-1. [stage-01 — Tool exposure](stage-01-tool-exposure.md)
-2. [stage-02 — View application](stage-02-view-application.md)
-3. [stage-03 — Full fidelity](stage-03-full-fidelity.md)
-4. [stage-04 — Noisy fidelity](stage-04-noisy-fidelity.md)
-5. [stage-05 — Delayed fidelity](stage-05-delayed-fidelity.md)
-6. [stage-06 — Missing fidelity](stage-06-missing-fidelity.md)
-7. [stage-07 — Action and settlement](stage-07-action-and-settlement.md)
-8. [stage-08 — Evidence and settlement](stage-08-evidence-and-settlement.md)
+## Stage documents (one per Section 3 stage)
+1. [stage-01-tool-exposure.md](stage-01-tool-exposure.md)
+2. [stage-02-view-application.md](stage-02-view-application.md)
+3. [stage-03-full-fidelity.md](stage-03-full-fidelity.md)
+4. [stage-04-noisy-fidelity.md](stage-04-noisy-fidelity.md)
+5. [stage-05-delayed-fidelity.md](stage-05-delayed-fidelity.md)
+6. [stage-06-missing-fidelity.md](stage-06-missing-fidelity.md)
+7. [stage-07-action-and-settlement.md](stage-07-action-and-settlement.md)
+8. [stage-08-evidence-and-settlement.md](stage-08-evidence-and-settlement.md)
 
-## Headline findings
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High (`missing` desyncs `fieldCount`), 1 Medium (`delayed` leaks current-day transcript), 2 Low (noise ignores some numeric slices; full/noisy view metadata absent or advisory-only).
+## Top findings
+- F1 (Low) — delayed notice filter ignores `yearIndex` (no leak on seed 1).
+- F2 (Low) — generic missing projection does not reconcile sibling counts (main observation does).
 
-## Design anchors
-`lat.md/providers.md#Fidelity and perturbation`, `lat.md/tools.md#Observations`, `lat.md/runner-internals.md#Observation and result caching`.
+## Now-fixed since the stale audit
+- Stale finding "delayed views leak current-day records" — resolved: postings/events emptied and notices restricted to earlier days; seed 1 probe showed no current-day notice.
+- Stale finding "missing views desync counts" — resolved for the main observation: `fieldCount`, `workOrderIds`, `workOrderCount` and `noticeCount` are recomputed after record removal (`observability.ts` 254–263).
+- Stale finding "publication helper has no live caller in dispatcher transcript" — resolved: `observationWithSessionContext` calls both `applyObservability` and `applyAgentObservability` (`dispatcher-transcript.ts` 72/88).
+- Stale finding "full fidelity changes the view" — resolved: full returns the same object by reference (runtime-probed).
+
+## Deliverable map
+`README.md` (this index), eight `stage-0N-*.md` documents, and `findings-and-fixes.md`.

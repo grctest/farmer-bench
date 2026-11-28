@@ -1,11 +1,27 @@
-# Stage 4 — Secret scan
+# Stage 04: Secret scan — real credential values in a public payload
 
-Does `secretExposureScan` find a real credential value in a public payload?
+Audit lens: the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**Source-verified [S].** `src/farmbench/validity/capabilities.ts#secretExposureScan:108-120` serializes `payloads` and returns the unique supplied `secrets` whose values appear as substrings (`:112-118`). The doc comment at `:227-228` requires real credential *values*, not variable names. `#capabilityEnforcementReport:241-244` calls it with `input.publicPayloads ?? []` and `input.secrets ?? []`.
+## What works
 
-**Runtime probes [R]:** `secretExposureScan([{note:'my key is sk-live-123'}], ['sk-live-123'])` → `['sk-live-123']`; `capabilityEnforcementReport({declaredToolsOnly:true, publicPayloads:[{note:'sk-live-123'}], secrets:['sk-live-123']})` → `exposedSecrets:['sk-live-123']`, `pass:false`. The scan works when given real values.
+`secretExposureScan` (`capabilities.ts:108-120`) scans serialized payloads for real secret values; `capabilityEnforcementReport:241-244` calls it with `secrets`/`publicPayloads` ([S]). `validity-gates.ts#secretScanInputFromArgs:469-483` reads `--secret` and `--public-payload` and passes them in self-check (`:276-285`) and collect (`:562-571`) ([S]). Probe: `secrets:['sk-live-123']` + payload containing it → `exposedSecrets:['sk-live-123']`, `pass:false` ([R]).
 
-**What is broken [S/R].** Caller chain: `collectAutomatedValidityEvidence` (`evidence.ts:114-142`) accepts optional `secrets`/`publicPayloads` but `runSelfCheck:209` and `runCollection:364` call it with **no arguments**, so both default to `[]`. `scripts/validity-gates.ts` has no `--secret`/`--public-payload` flag. Probe: `collectAutomatedValidityEvidence().v9.exposedSecrets` was `[]`. Therefore a real credential leaked into a published artifact cannot fail V9 in any shipped path — the scan runs against an empty secret list.
+## What is broken or missing for an AI agent
 
-**Fix.** Add CLI flags (or read from the operator environment) to supply real secret values and public artifacts to `collectAutomatedValidityEvidence`, and fail closed when a publication path provides none.
+Supplying real secrets is operator-driven; with no flags the default empty list is honored and a credential under a benign key is not detected ([S]). No environment-based secret ingestion exists for the gate ([S]).
+
+## How to fix it
+
+Allow `FARMBENCH_PUBLIC_SECRET_VALUES` (or equivalent) env ingestion for release automation and fail closed when a publication path supplies no secrets to scan ([S]).
+
+## Evidence
+
+Probe with and without secrets ([R]); CLI input source ([S]).
+
+## Design references
+
+- `lat.md/validity.md#Independent verifiers` (43-47) — gates recompute, not trust booleans.
+- `lat.md/design-decisions.md#Gameability resistance` (59-65) — stub evidence must not pass V9.
+- `lat.md/public-api.md#Tool envelopes` (17-23) — declared tool boundary.
+- `lat.md/validity-evidence.md#Capabilities and disclosure` (21-25) — probes, scan, parity.
+- `README.md`.

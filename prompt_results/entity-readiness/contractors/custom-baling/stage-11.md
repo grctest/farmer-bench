@@ -1,15 +1,31 @@
-# Stage 11 — Observation and the next enabling tool
+# Stage 11: Observation and the next enabling tool
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **observation and the next enabling tool** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Observation | `buildObservation` contractor slice `engine/observe-views.ts:3180-3408` (bookings + 8-week quotes for spraying/harvest/till/drill); typed at `engine/observe.ts:2078-2146`; alerts `engine/observe-alerts.ts:1612-1697` cover till/bale/plant only | source-verified |
+| Seed defect | Booking `remainingCapacityPct` uses hardcoded `'farmbench'` (OBSSEED) | source-verified |
+| Alerts | No service-specific alert for this service; `observe-alerts.ts:1612-1697` covers till/bale/plant only, but the compact booking slice partially compensates | source-verified |
+
+## Gate assessment
+
+Gate failure(s): BA-OBSSEED, BA-Q9 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Quotes/share/crew days/week/field/cost/swath conditions/recorded-only/external labour | `machinery.ts:531-581,1982-1999,2455-2458`; `forage.ts:937-943` (`canCut` forecast); `observe.ts:2443` | source-verified | Partial in compact observation |
-| Bale alert names next action | `observe-alerts.ts#contractorBookingAlerts:1636-1657` | source-verified | Present for bookings |
 
-## Trace
-`contractorBookingAlerts` emits a specific alert for each `baling` booking: cost, "curing/moisture risk stays with you", `manage_forage`, `get_contractor_market`, `cancel_contractor_booking` and the penalty (`observe-alerts.ts:1648-1656`). The market reads publish quotes and score (`machinery.ts:546-578`). Forage forecast gates (`canCut`, rain days) exist in `forage.ts:937-943`. Compact `buildObservation` publishes only `allowExternalLabor` and counts (`observe.ts:2443-2455`), so the agent still needs the market/forage reads for the curing window. Tool responses disclose `recordedOnly` for bookings (`machinery.ts:2457-2458,3023-3027`), which is inaccurate for immediate hires that created a lot (BA-02).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Observation | `buildObservation` | source-verified |
+| Seed defect | `remainingCapacityPct` | source-verified |
+| Alerts | `observe-alerts.ts:1612-1697` | source-verified |
 
-## Verdict
-**Partially functional** — a dedicated bale alert exists; the recorded-only disclosure is branch-inconsistent.
+## Findings raised by this stage
+
+BA-OBSSEED, BA-Q9

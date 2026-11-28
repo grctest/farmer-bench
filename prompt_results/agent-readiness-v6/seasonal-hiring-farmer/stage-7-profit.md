@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Crew cost channels | hire_worker, pay_payroll | labor.ts, labor-payroll.ts | Hiring cost, wages, comp, penalties all post to ledger | Night finance/operations | worker pay seam | n/a | balanced postings | postLedgerEntry, accountBalanceCents | source-verified |
-| Capacity effect | get_action_capacity | `capacityResourcesForState` | Hired hands create scheduler slots | `runScheduler` | crew resources | readout | labour charge | capacity.ts:194 | source-verified |
-| Year boundary and invariants | end_day | clock tools | `assertStateInvariants`, `assertFoundationSeams` | fixed system order | payroll state survives year rollover | n/a | scoreFarmRun | invariants.ts:104, invariants-foundation.ts:38 | source-verified |
-| Persona A/B | n/a | No thin-vs-timely crew A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
+| Hiring surge, payroll fines, comp claims reach cash | hire/payroll tools | live | ledger post once | Night | worker + penalty seams | notices | dual-basis NAV | ledger.ts, scoring.ts#scoreFarmRun | source-verified |
+| Thin vs timely crew changes capacity and task quality | `assign_task`, `capacityResourcesForState` | live | scheduler slots | scheduler | crew state | n/a | task quality effect | scheduler/capacity.ts | source-verified |
+| Year-boundary payroll state persists | full season | stamps validated | n/a | Night | invariants | n/a | n/a | assertStateInvariants, invariants-foundation.ts | source-verified |
+| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
 
 ## Complete source trace
 
-All hiring cost channels reach the ledger once and the Night passes age obligations; hired hands bind real scheduler capacity. A second peak/hire cycle is reachable and payroll state is structurally checked at year boundaries. Without a fixed-seed thin-versus-timely A/B, economic viability for this narrow strategy remains unverified.
+Hiring costs, payroll penalties, comp claims and emergency losses all post through the ledger and reach NAV; crew depth changes real scheduler capacity and task quality. Payroll and worker state survive phase and year boundaries under the invariants hub. No fixed-seed persona-pure comparison isolates hiring timing, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial (two High gaps); economic viability is **not verifiable**.
 
 ## Stage findings
 
-- No finding ID: persona profitability unproven.
+- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

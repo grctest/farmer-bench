@@ -1,40 +1,29 @@
-# Stage 3: Batch processing and lot minting — freezing
+# Stage 03 — Batch processing and lot minting — freezing line
 
-**Verdict: Fully functional.**
+**Stage verdict:** Fully functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+`processValueAddedBatch` draws a real valued raw lot, applies 0.97 yield to an integer kg output and mints a `VAL-LOT-*`/`VAL-BATCH-*` pair; caller price/grade keys are ignored.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Batch handler accepts only lineId/lotId/clock — no quantity or price argument | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:578-583; reg-value-added-processing.ts:50-59` | source-verified | — |
-| Integer output kg = max(1, round(consumedKg * yieldRatio)) | `src/farmbench/engine/value-added-processing.ts:687` | source-verified | — |
-| `VAL-LOT-`/`VAL-BATCH-` ids minted | `src/farmbench/engine/value-added-processing.ts:707-709` | source-verified | — |
-| Duplicate batch guard | `src/farmbench/engine/value-added-processing.ts:595-603 (`DUPLICATE_BATCH`)` | source-verified | CF3 |
-| Caller price/grade keys ignored and echoed | `reg-value-added-processing.ts:70-83` | source-verified | — |
+| Yield applied to persisted kg | `engine/value-added-processing.ts#processValueAddedBatch:681` | source-verified | PASS — `Math.round(consumedKg * yieldRatio)`, minimum 1 kg. |
+| Lot/batch ids | `engine/value-added-processing.ts#processValueAddedBatch:701-703` | source-verified | PASS — `VAL-LOT-freezing-…` and `VAL-BATCH-n`. |
+| Caller price/grade ignored | `tools/registry/value-added-processing.ts:70-83` | source-verified | PASS — `grade`, `priceCents`, `priceCentsPerKg`, `valueCents` echoed in `ignoredArgs`. |
+| Provenance, no minted margin | `engine/value-added-processing.ts#processValueAddedBatch:687-694` | source-verified | PASS — `NO_PROVENANCE` when source value invalid; output value = consumed value + posted labour/energy cost. |
+| Duplicate lineage | `engine/value-added-processing.ts#processValueAddedBatch:594-597` | source-verified | PASS — unconditional `DUPLICATE_BATCH` on the source id (tightened 2026-11-28). |
+| Daily capacity | `engine/value-added-processing.ts#processValueAddedBatch:638-654` | source-verified | PASS — `processedDayKey`/`processedTodayKgByLine`, 300 kg/day ceiling. |
 
 ## Complete trace
 
-- **Public tool / schema:** `process_value_added_batch` (reg-value-added-processing.ts:44-87); aliases line_id/lot_id; ignoredKeys grade/priceCents/priceCentsPerKg/valueCents.
-- **Handler:** Looks up owned line by id and raw lot by id; calls `processValueAddedBatch`.
-- **Engine mutation:** Consumes raw units, mints `processed_<kind>` lot, appends batch, posts labour+energy cost, records chain audit.
-- **Persisted state:** `inventory`, `valueAdded.batches`, `processedDayKey`/`processedTodayKgByLine`, ledger/cash.
-- **Observation:** Redirect hint `['sell_direct']`; status shows new lot.
-- **Ledger / NAV:** Only transformation cost crosses the ledger boundary; lot value = raw value + cost.
+1. Public tool/action: `process_value_added_batch` (`domain: field_work`, `phase: 'M/A/E'`), aliases `lineId`/`line_id` and `lotId`/`lot_id`; description advertises ignored grade/price and a `redirect: ['sell_direct']` for produce lines.
+2. Registration: `valueAddedToolEntries` order 145.2; no `prerequisite`; reachable when the farm owns a line and a raw lot.
+3. Handler gates, in order: `UNKNOWN_ID` (line/lot), `INVALID_QUANTITY`, `DUPLICATE_BATCH`, `UNKNOWN_PRODUCT` (input alias), `WITHDRAWAL_BLOCKED` (only the consumed lot's herd), `CAPACITY_EXCEEDED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `NO_PROVENANCE`.
+4. Engine mutation: `consumeInventoryQuantity`, append valued finished lot with `processedFromLotId`, append batch with `producedYearIndex/producedDay/shelfLifeDays`, debit `inventory` / credit `cash` for labour+energy (25¢/minute + 1,500-line energy band), stamp chain audit.
+5. Scheduler/Night: none (synchronous). Persisted state/invariants: integer kg, source lineage, `VALUE_ADDED_CHAIN` audit, cash recomputed from ledger.
+6. Observation/alert: tool returns cost kg and ignored-arg list; `get_value_added_status` shows the finished lot with its register price; ledger/NAV capitalises only cost, not register margin.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- CF3
-
-## Regression proposals
-
-- **Positive:** A valid raw lot produces one integer-kg `processed_*` lot with engine grade and value and one cost entry.
-- **Negative:** A caller-supplied `priceCents`/`grade` is echoed in `ignoredArgs` and never changes the minted lot; a second pass on a live lot returns `DUPLICATE_BATCH`.
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

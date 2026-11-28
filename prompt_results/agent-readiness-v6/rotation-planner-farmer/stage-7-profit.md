@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Work-order costs | plant_field, harvest | createPlantingWorkOrder, harvest work orders | `postWorkOrderCosts` via scheduler | `runScheduler` | ledger postings | n/a | balanced cash | scheduler/index.ts:1691 | source-verified |
-| Quality/yield to lot value | harvest completion | `settledLotPriceCents` | `harvestToInventory` -> graded lots | Completion | lot grade/value | n/a | dual-basis NAV | market-sale-paths.ts:205, scoring.ts:968 | source-verified |
-| Four-season history and year boundary | end_day / year rollover | clock tools | `assertHistoryAndGradedLots`, `assertFarmPlanState` | fixed system order | bounded history | n/a | scoreFarmRun | invariants-extra.ts:1668,1750 | source-verified |
-| Persona A/B | n/a | No diverse-vs-tight rotation A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3, v6-remediation.md:17 | committed-artifact |
+| Rotation quality/yield reaches graded lots | planting, harvest, sale tools | live | quality + yield effects | scheduler/Night | lots, history | n/a | dual-basis NAV | crop-quality.ts, market-sale-paths.ts | source-verified |
+| Work-order costs apply once | `createPlantingWorkOrder`, scheduler | live | costs posted once | scheduler | work-order state | n/a | ledger | scheduler/index.ts | source-verified |
+| Four-season history and plans persist across years | full season | invariants validate | n/a | Night | plan/history seams | n/a | n/a | invariants-extra.ts#assertFarmPlanState, #assertTillageState | source-verified |
+| Persona profitability under fixed seed | full season | no persona-pure A/B exists | n/a | n/a | n/a | n/a | reference seeds 1–3 unprofitable | scripted-year-baseline.json | committed-artifact |
 
 ## Complete source trace
 
-Tight rotations change daily quality and (through field history) graded lot value; a second season is reachable and four-season history bounds are enforced. But diversity has no cash path of its own, the continuous-corn ceiling is unpriced at harvest, and no fixed-seed diverse-versus-tight A/B is published. Profitability for this persona is therefore not verifiable.
+Rotation penalties reach graded lots through daily quality and biological yield; work-order costs post once and plans/histories survive year boundaries under plan/tillage invariants. The continuous-corn ceiling is not applied at harvest (R-02) and diversity has no dedicated settlement credit (R-03), so source support for the persona's economic edge is incomplete. No fixed-seed diverse-versus-tight A/B isolates rotation sequence, and the committed reference reports seeds 1–3 unprofitable. Technical support is partial; economic viability is **not verifiable**.
 
 ## Stage findings
 
-- R-02/R-03: unpriced ceiling and advisory diversity; no persona A/B.
+- No new finding: persona profitability is explicitly not verifiable without a persona-pure fixed-seed A/B.
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+Source rows are **source-verified**; the reference figure is a **committed-artifact**. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,29 +1,49 @@
-# Stage 7 — Growth, monitoring and four-cut stand (cut_flowers)
+# Stage 7 — Growth, monitoring and the four-cut stand
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify cut counter, per-cut GDD and next-enabling-tool observation.
 
-Stand to flowering four times with cut counter observable.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `get_field_status` |
+| Registration + availability predicate | observability registry, phase * |
+| Handler | phenology.ts#flowerCutCycleForYear:292; crop-completion.ts:1386-1419; flower-contract.ts#createFlowerCuttingState:162 |
+| Engine mutation | Stand flowerCutting.cutsThisYear mutates per cut |
+| Scheduler / Night caller | Night tick advances stand; completion resets stage to planted |
+| Persisted state + invariants | Stand state with flowerCutting |
+| Observation / alert | get_field_status publishes stage/cut/GDD outlook |
+| Ledger / NAV settlement | No direct ledger |
+| Exact source symbols | phenology.ts:292-320; crop-completion.ts:1386-1419; observability.ts:441 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Stand and counter | source-verified | crop-completion.ts:994-1042 create FlowerCuttingState; flower-contract.ts#createFlowerCuttingState | stand reset between cuts / cleared after cut 4 | cutsThisYear persisted |
-| Observation | source-verified | observe.ts#buildObservation / observe-views | get_field_status | stage and predicted flowering published |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Cut counter persists and increments | crop-completion.ts:1386,1416 | source-verified | PASS |
+| 2 | Stand regrows after a non-final cut | crop-completion.ts:1401-1418 | source-verified | PASS |
+| 3 | Final cut clears stand and writes history | crop-completion.ts:1389-1400 | source-verified | PASS |
+| 4 | get_field_status publishes cut counter | observability.ts:441 + stand.flowerCutting | source-verified | PARTIAL — field-level status read, not runtime-probed |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PASS | pass |
+| Observable and recoverable | PARTIAL | partial |
+| Settled and durable | PASS | pass |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-No runtime probe of a four-cut season; cut counter logic is source-verified only.
+No finding ID is pinned to this stage's evidence matrix. Entity-level findings are listed in `findings-and-fixes.md`.
+
+## Stage verdict
+
+Stage 7 verdict: four-cut bookkeeping is live in source.

@@ -1,14 +1,19 @@
 # Stage 2 — Baseline snapshot
 
-## Question
+## Contract
 
-At the start of a `--seed 1` season, can the harness snapshot every id set?
+A seed-1 season must permit snapshotting every id set at each validated tick.
+
+## Implementation and live-caller chain
+
+`assertStateInvariants` is now invoked at tool commit (`dispatcher.ts:1513`), tick (`tick.ts:103`), phase (`facade.ts:307`), persisted read (`snapshot-storage.ts:344`) and scheduler (`scheduler/index.ts:1268`), providing tick-visible validation points for a harness.
 
 ## Evidence
 
-- **Runtime-probed:** `createRun({seed:'1'})` opening machine ids were `utility_tractor_75, row_crop_tractor_150, planter_8row, combine_class7, grain_header_20ft, corn_header_8row, grain_truck_25t, sprayer_pull_60ft, chisel_plow_12ft, field_cultivator_15ft`; opening inventory lots `L-001..L-004` with integer quantities.
-- **Source-verified:** all id-bearing collections live on `FarmState` (`state/types.ts`) and are directly snapshottable by a harness; the direct hub call on the baseline state passed in `out-integ.json`.
+- **source-verified:** five hub call sites.
 
 ## Verdict
 
-**Works.** No finding at this stage.
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,13 +1,19 @@
 # Stage 6 — Skip probe
 
-**Verdict: FAIL.** The `--accept-provisional` flag skips registry blockers, allowing one path to publish while the other path alone decides.
+Omitting the artifact one path consumes must not let the other path publish.
 
-**Doc intent.** Prompt: "omit the artifact one path consumes and see whether the other path still publishes."
+## What works
 
-**Source-verified scenario.** Supply a claim with `source:'estimate'` and `confidence:'low'` (the registry path's artifacts missing/invalid); without override, `buildCalibrationReport` yields `publishable:false/status:'blocked'` and `calibrationReleaseGate` returns `ok:false`. With `--accept-provisional`, `buildCalibrationRelease` forwards the flag (`scripts/calibration-report.ts:1081-1083`) and `calibrationReleaseGate` returns `ok:true, status:'provisional-accepted'` (`calibration-registry.ts:238-245`). The band path may still block overall via `acceptanceGate.ok`, but the registry artifact has been skipped — the weaker path has won locally.
+`catalogGate` consumes collected claims (`calibration-report.ts:1076-1083`); `acceptanceGate` consumes `buildDefaultCalibrationObservations(root)` (`:1099`). Because `ok` ANDs both (`:1142-1150`) and adds source-coverage/provisional checks, omitting either input leaves the other unable to publish.
 
-**Runtime-probed.** `registry.gateNoOverride false`; `registry.gateWithOverride {"ok":true,"status":"provisional-accepted"}` for the identical blocked claim. This is a direct Node 26 probe of the real gate function; no repository file changed.
+## What is broken or missing for an AI agent
 
-**Agent impact.** An operator flag can silently waive hard registry blockers (including `out-of-band`) without a review, defeating agreement.
+The probe cannot be completed without modifying catalog/observation inputs, which this audit must not do. `[source-verified]` the AND condition is the structural guarantee; no bypass branch exists.
 
-**Fix.** F-05-01: reject override for `estimate-source` and `out-of-band` blockers; require a named accept review.
+## How to fix it
+
+Add a unit test that calls `buildCalibrationRelease` with a root lacking one input and asserts `ok:false` and the matching blocker id.
+
+## Evidence
+
+[source-verified] `calibration-report.ts:1065-1168`. [runtime-probed] current blocked state is consistent with the guard.

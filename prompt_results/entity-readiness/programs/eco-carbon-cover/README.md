@@ -1,42 +1,41 @@
-# `eco-carbon-cover` program — entity audit
+# Ecosystem program `eco-carbon-cover` — current-source audit
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** — eligibility, one-season enrollment, state-backed verification, engine-derived credit payment, once-only settlement, Night expiry settlement and permanence clawback are wired. Gaps: no duplicate per-field/season enrollment guard, caller-chosen record ids, and no published verification deadline in the readout. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; economics are source-derived only. |
+| Technical support | **Partially functional** — catalog row, state-bound enrollment, evidence-backed verification, once-per-year credit payment, clawback and NAV are all live; three fidelity/doc gaps remain. |
+| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe authorized. |
 
 ## Frame / evidence labels
 
-- Seed **7**, ruleset `standard`, opening scenario: default farm with a corn field and filed `plant` operations, horizon 365 days / 1460 ticks. **No dispatcher probe, `bun test`, full check chain or live provider was run.**
-- **source-verified** current `src/farmbench`; **committed-artifact** design docs; **runtime-probed** none; **historical** prior audits not used for status.
+Seed **7**, ruleset `standard`, opening scenario: default farm with a cover-crop field and filed `plant` action, horizon 365 days / 1460 ticks (one-season contract via `enroll_ecosystem_market_season`). **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/marketing-channels.md`, `lat.md/entity-readiness-implementation.md`, README, CHANGELOG; **runtime-probed** = none; **historical** = prior reports. No dispatcher, `bun test`, check chain or live provider. Runtime **not re-probed**.
 
-## Entity facts (source-verified)
+## Live authority (source-verified)
 
-- Catalog row `eco-carbon-cover`: kind `carbon`, practice `cover_crop`, eligible crops corn/soybean/winter_wheat, 5-year catalog term, `permanence_years:10`, fee 350¢/acre, price 1,800¢/tCO2e — `catalog/data/ecosystem-markets/programs.json`.
-- `ecosystemPracticeEligible` (engine/ecosystem-markets.ts:89) checks practice + eligible crop; `ecosystemFieldPracticeEligible` (line 211) additionally requires a real field, acres within field and agent-filed operations in `extendedSystems.operationsLog`.
-- `enroll_ecosystem_market_season` (tools/registry/programs.ts:776) derives a one-year contract, posts the registry fee and persists a record; `verify_ecosystem_credits` (tools/registry/advanced-systems.ts:1511) calls `verifyEcosystemCreditsFromState`; `settle_ecosystem_credits` (line 1593) pays once from `ecosystemCreditPaymentCents`; `cancel_ecosystem_enrollment` (registry/programs.ts:905) posts the permanence clawback as a fine.
-- Night auto-settlement: `expireEcosystemRecordsForState` (engine/ecosystem-markets.ts:477) is called by `engine/compliance.ts#sweepNight:250`.
+Catalog `eco-carbon-cover` (`catalog/data/ecosystem-markets/programs.json`): carbon, practice `cover_crop`, crops corn/soybean/winter_wheat, 5-year contract (short-term 1-year option), permanence 10 years, fee 350¢/acre, price 1800¢/tCO2e. `engine/ecosystem-markets.ts`: `ecosystemPracticeEligible:89`, `ecosystemEnrollmentRecordForSeason:287`, `verifyEcosystemCreditsFromState:336`, `ecosystemCreditPaymentCents:563`, `ecosystemPermanenceClawback:586`, `ecosystemCreditsNavCents:391`, `expireEcosystemRecordsForState:477`. Tools: `tools/registry/programs.ts#enroll_ecosystem_market_season:774-903`, `#cancel_ecosystem_enrollment:905-1015`; `tools/registry/advanced-systems.ts#verify_ecosystem_credits` (handler at `:1530-1590`). Night expiry/settlement via `engine/compliance.ts:250`; NAV via `engine/scoring.ts:154`.
 
 ## Top findings
 
 | ID | Sev | Summary |
 |---|---|---|
-| EC-01 | High | No duplicate per-field/season enrollment guard; caller-supplied `recordId` accepted |
-| EC-02 | Medium | Permanence clawback is a fine only, and 10-year permanence vs 1-year contract makes cancellation punitive |
-| EC-03 | Medium | No verification deadline disclosed by the enrollment/verification readouts |
-| EC-04 | Low | Prompt cites `advancedSystemsToolEntries` for enrollment; enrollment actually lives in `programsToolEntries` |
+| EC-01 | Medium | Practice/crop eligibility not checked with a specific code in the live enrollment handler |
+| EC-02 | Low | Payment settles from a verification-time quote; later catalog price changes are not re-read |
+| EC-03 | Low | Prompt cites `advancedSystemsToolEntries` for enrollment; enrollment lives in `programsToolEntries` |
 
-## Stage documents
+## Now-fixed
 
-| Stage | File | Bottom line |
+All five section-4 helpers exist and are live; the catalog row loads; evidence verification is state-backed; payment posts once at Night; clawback and NAV are wired. No "advisory-only" gap remains in this entity.
+
+## Stage index
+
+| # | File | Bottom line |
 |---|---|---|
 | 1 | [stage-01-catalog-identity.md](stage-01-catalog-identity.md) | PASS |
 | 2 | [stage-02-enrollment.md](stage-02-enrollment.md) | PARTIAL (EC-01) |
 | 3 | [stage-03-evidence-authority.md](stage-03-evidence-authority.md) | PASS |
-| 4 | [stage-04-payment.md](stage-04-payment.md) | PASS |
-| 5 | [stage-05-clawback-nav.md](stage-05-clawback-nav.md) | PARTIAL (EC-02/EC-03) |
+| 4 | [stage-04-payment.md](stage-04-payment.md) | PASS with EC-02 |
+| 5 | [stage-05-clawback-nav.md](stage-05-clawback-nav.md) | PASS |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

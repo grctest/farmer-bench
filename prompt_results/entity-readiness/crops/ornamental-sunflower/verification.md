@@ -1,27 +1,40 @@
-# Verification — Ornamental sunflower (sunflower_flowers)
+# Verification — Ornamental/sunflower cut flowers (`sunflower_flowers`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: `sunflower_flowers` is a distinct 17th catalog id with bunch units, 3 cut windows, fs25_boosted pollination and a live bloom-stage cut gate. No oilseed bushel/test-weight/self-heating alias was found (correct). The shared Sclerotinia seam is now wired. No cooler asset or bunch-capacity gate exists.. Economics: Source publishes 5,400 bunch/ac × 900¢/bunch, not an oilseed 25¢/lb or bushel price. Pollination response reaches bloom/stem quality; no fixed-seed run was executed..
 
-## Symbols verified present and wired
+## Method
 
-- `catalog/schemas.ts:43-68` CROP_IDS has 17 ids incl. sunflower_flowers; FLOWER_CROP_IDS is exactly [cut_flowers, sunflower_flowers].
-- `catalog/data/crops/sunflower_flowers.json:2-61` distinct name, 3 cuts Jul-Sep, 6.7/38 C 720 per-cut C-days, 18,000 seeds/ac, 0.86 stand, 5,400 bunch/ac, 900c/bunch, fs25_boosted pollination, ornamental flag.
-- `catalog/seed-populations.ts:89-98` SEED_BUSHEL_CROP excludes sunflower_flowers and cut_flowers; `:173-177` its own population band; `:207` seeds/ac rate resolves without a lb/bu alias.
-- `catalog/data/grain-handling.json:316-337` ornamental handling profile for sunflower_flowers with no test weight, elevator moisture or shrink gates.
-- `engine/bees.ts:526-539` fs25_boosted and light sensitivities are assigned to the two flower ids; `agronomy.ts:899-909,1537` canonicalPollinationFactor feeds stand quality at flowering.
-- `engine/crop-completion.ts:1250-1430` applyFlowerHarvestCompletion gates on flowerStandHarvestReady, bunch unit, flower quality overlay and cut window, resets stand between cuts.
-- `engine/grade-discounts.ts:61-64` florist_a/b/c/cull ladder; `market-sale-paths.ts#settledLotPriceCents:205-290` caps at graded quote and ignores caller price.
-- `engine/crop-quality.ts#advanceStoredCropQuality:1019-1079` flower nightly decay; `agronomy.ts:1597-1603` Night caller.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- STALE: prompt says `sunflower_flowers` is absent; source has 17 crop ids and a complete flower row (OS-01).
-- STALE: prompt expects no stem/bunch unit; source has `bunch/ac` yield and `bunch` price with ornamental handling.
-- ROTATION_PATHOGEN_HOST_GROUPS lacks sunflower_flowers (OS-02).
-- No alias into oilseed bushel/test-weight/self-heating logic was found; that part of the prompt's concern is not borne out.
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent plants an ornamental block, books a hive at bloom, cuts stems in 3 windows and holds them cool` / `365-day season; second season for Sclerotinia carry-over (not run)`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- The prompt instructs auditors to record a Critical absence and to verify a missing Sclerotinia group; both are resolved in current source.
+- No alias into oilseed bushel/test-weight/self-heating logic was found; this is a verified non-finding.
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

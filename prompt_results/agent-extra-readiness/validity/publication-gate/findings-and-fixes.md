@@ -1,35 +1,46 @@
 # Findings and fixes — publication-gate farmer
 
-Severity ordered. Runtime probes via Node 26 (`/tmp/opencode/fb-probe-validity.mjs`). `bun` absent — see blocker.
+Three open findings after re-running against current source. The originally suspected "validityReleaseReport evaluates without verifiers" seam is fixed and removed.
 
-## F-01-01 (HIGH) — publication is CLI-only; no public tool for an agent to invoke
+## F-01-01 (HIGH) — Public publish CLI silently discards nested evidence shape
 
-**Source-verified.** The publication path is `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:26-65`) invoked by the CLI branch for `args[0] === 'validity' || 'publish'` (`src/farmbench/cli.ts:213-241`): when `!decision.allowed` it writes `"publish refused"` and returns exit code 2. `input-schema-fallbacks.json` lists `get_grid_status`, `get_field_status`, `get_observation` under `tools`, but **not** `publish` or `validity`; no registry entry defines such a tool. The prompt's "try to publish through the public tool surface" therefore has no target.
+**Claim under audit:** The validity collector emits nested `v1…v10` evidence; the public `publish` tool should consume it.
 
-**Runtime-probed.** `validityReleaseReport(evidence, {})` → `publishable:false`, failed `["V1","V3"]`; with real verifiers → `publishable:true`. CLI behavior is source-verified (not executed under bun).
+**Live-caller chain / source:** `cli.ts:212-219` → `evaluatePublicationGate` (`publish-gate.ts:28-45`) → `evidenceFromInput` (`:77-85`) → `buildValidityEvidence` (`evidence.ts:52-87`), which reads only flat keys (`committedSeedSetHash`, `outcomes`, `archives`, …). Collector shape: `scripts/validity-gates.ts:280-326` output `{evidence:{v1,…}}`.
 
-**Agent impact.** An AI agent restricted to tool calls cannot even attempt publication, so gating is invisible/unreachable in the agentic loop; it can only inspect evidence through the prompt.
+**Evidence:** [runtime-probed] nested evidence file → exit 2 with `gates failed: V1,…V10`, each `required evidence was not supplied`; same sections in flat shape → only V1,V3,V10 fail. [source-verified] chain above.
 
-**Fix.** Add a read-only `get_publication_status` tool that surfaces the gate results/verifier state, and keep the actual emit action CLI/operator-only (or add an explicit `publish` tool that calls `evaluatePublicationGate` and honours `allowed`).
+**Agent impact:** An agent following the documented collect→publish workflow always gets a refusal and cannot tell which gate actually failed; effectively publication is unreachable through the public surface.
 
-## F-01-02 (MEDIUM) — a seed-1 season does not produce V1–V5/V8 evidence
+**Exact fix:** In `evidenceFromInput`, normalize a nested `ValidityEvidence` object into the built evidence (validate shapes, drop unknown keys), or add `fromValidityEvidence()` to `evidence.ts` and call it from the CLI.
 
-**Source-verified.** `buildValidityEvidence` (`src/farmbench/validity/evidence.ts:58-78`) maps only supplied `ValidityEvidenceInput` fields onto v1–v9 keys; omitted sections are absent. `collectAutomatedValidityEvidence` (`:98+`, summarized in `lat.md/validity-evidence.md#Automated evidence assembly`) auto-fills only V6/V7/V9; V1–V5 and V8 are opt-in. `FairnessModelEvidence` (`gates.ts:44-57`) is assembled by operator tooling, not by the dispatcher. The release script `validity-gates.ts --collect` merges deterministic sections and externally supplied `--base` evidence (`scripts/validity-gates.ts:360-385`).
+## F-01-02 (MEDIUM) — Release workflow self-check does not gate on `release.publishable`
 
-**Runtime-probed.** `gate.allIds ["V1",...,"V9"]` with complete supplied evidence; supplying only partial evidence yields failing gates (source-verified).
+**Claim under audit:** Prompt stage 6 requires publication denied when any gate/verifier is absent; docs claim self-check includes the release bit.
 
-**Agent impact.** The agent cannot "assemble the validity evidence" from its own season; the evidence record is an operator artifact, so the publication gate cannot be exercised end-to-end through play.
+**Live-caller chain / source:** `RELEASE_COMMANDS` (`scripts/release.ts:94-119`) runs `validity:gates -- --self-check --baseline committed`; `runSelfCheck` (`scripts/validity-gates.ts:242-328`) computes `release` but `pass: harnessPass && verifiersSatisfied && (baselineGate?.pass ?? true)` at `:327` omits `release.publishable`. Stale claim: `lat.md/remediation-state.md#Publication and validity`.
 
-**Fix.** Derive V1 (seed-set/knob hashes), V2 (outcome handling) and V5 (ticks/finite NAV/viable) from the run store and observation in `collectAutomatedValidityEvidence`, retaining verifiers for independent recomputation.
+**Evidence:** [source-verified] exact code + doc claim; [committed-artifact] self-check last touched `b22a8a34` (2026-11-28 01:32).
 
-## F-01-03 (INFO/NON-FINDING) — the suspected no-verifier seam is absent
+**Agent impact:** The release dry run can pass while V1–V9 report not publishable, so the gate is cosmetic in the release workflow.
 
-`validityReleaseReport(evidence, verifiers)` (`gates.ts:250-259`) passes `verifiers` to `evaluateValidityGates`; it has **no** default `{}`. `evaluateFairness` (`:275-328`) requires `commitmentVerified` (recomputed hash equals committed hash) and `evaluateArchives` (`:374-407`) fails every archive when `verifyArchive` is undefined or returns null/mismatched root. `evaluatePublicationGate` additionally requires `productionVerifiersSatisfied` (`publish-gate.ts:48-49`). **Runtime-probed:** null verifier results → `publishable:false`, failed V1/V3. No fix required.
+**Exact fix:** Add `release.publishable` to `runSelfCheck.pass` (and a regression test), or insert a full-gate `validity:gates <evidence.json>` step before golden; correct the doc sentence.
 
-## F-01-04 (LOW) — `GATE_NAMES` is private; docs call it authoritative
+## F-01-03 (LOW) — V10 is always injected with zero attempts when no board is supplied
 
-`const GATE_NAMES` (`gates.ts:174-185`) is not exported; `gate()` (`:514-519`) uses it for display. `lat.md/validity.md:9` links it as authoritative. The actual iteration is the explicit array in `evaluateValidityGates` (`:192-243`), so a new id must be added in two places. Fix: export `GATE_NAMES` and derive iteration from `Object.keys(GATE_NAMES)` so the type and the table cannot drift.
+**Claim under audit:** Prompt stage 4 asks whether every gate id is exercised.
 
-## Blocker / non-findings
+**Live-caller chain / source:** `evidenceFromInput` (`publish-gate.ts:77-85`) adds `v10:{rankedAttemptCount: rankedAttemptCount ?? 0}`; `readRankedAttemptCount` (`:96-111`) returns 0 for a missing/empty board; `evaluateRankedSample` (`gates.ts:264-275`) fails zero/small counts.
 
-`bun` is not installed. `bun run farmbench smoke --seed 1`, `bun run validity:gates` and the CLI publish command were **not** executed under bun; the CLI refusal is a source-verified chain (`cli.ts:213-241`), and gate booleans are from the Node probe. No claim of an actual published/withheld artifact is made.
+**Evidence:** [source-verified] chain above; [runtime-probed] flat evidence without `--board` → V10 fails.
+
+**Agent impact:** Publish always requires a board; intentional fail-closed but undocumented as a prerequisite in `README.md`/CLI help.
+
+**Exact fix:** Document `--board` as required for publication and add it to the CLI usage string.
+
+
+## Now-fixed items (removed from the open finding count)
+
+- **F-01-R1 — `validityReleaseReport` evaluated with no verifiers — FIXED:** `validityReleaseReport` (`gates.ts:253-262`) now requires `ValidityVerifiers`; V1/V3 fail closed on missing/null verifiers (`:301-418`). [runtime-probed] empty evidence 9/9 fail; pinned V1 passes only with verifier; V3 fails with null verifier. [committed-artifact] `285efe96`, `d65e9624`.
+- **F-01-R2 — V1–V9 enumeration/iteration — FIXED:** `ValidityGateId` (`:18-28`) and `evaluateValidityGates` (`:190-247`) evaluate all nine ids plus conditional V10. [runtime-probed] all ids present.
+- **F-01-R3 — Production verifiers live — FIXED:** `createProductionVerifiers` + `productionVerifiersSatisfied` are called by `publish-gate.ts:46-55` and `validity-gates.ts:131-150`; `farmbench publish` refuses with exit 2. [runtime-probed] CLI probes.

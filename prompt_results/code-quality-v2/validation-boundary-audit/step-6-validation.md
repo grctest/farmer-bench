@@ -1,24 +1,23 @@
-# Step 6 — Validation (evidence attachment)
+# Step 6 — Validation
 
-All commands below were actually run (runtime-probed); no file was changed to make a gate pass.
+Catalog and argument-key suites are green; the parity suite, aggregate check and full test run are red.
 
-```
-$ bun run catalog            EXIT=0   (all catalogs load and validate)
-$ bun run types              EXIT=0
-$ bun run lint               EXIT=0   (478 warnings, 3 infos)
-$ bun run check              EXIT=1   (file-size baseline drift, before cycles)
-$ bun run cycles             EXIT=1   (71-module engine SCC)
-$ ./node_modules/.bin/lat check
-                             EXIT=0   All checks passed in 33.0s
-$ bun test tests/unit/persistence/persisted-json-boundaries.test.ts \
-           tests/unit/runner/invoke-batch-rollback.test.ts \
-           tests/unit/tools/boundary.test.ts
-    31 pass, 0 fail (19.20s)
-$ bun -e 'boundary probes'   (see step 5; output in /tmp/opencode/ev-validation-probes.txt)
-```
+## Commands and results
 
-The full `bun test` attempt was terminated at 600 s with 10 captured failures (missing `plan-prompt/**` fixtures and an `anti-mint` 5 s timeout); no full-suite green result is claimed.
+| Command | Result | Evidence |
+|---|---|---|
+| `bun run catalog` | PASS, EXIT=0 | runtime-probed |
+| `bun test tests/unit/tools/tool-arg-keys.test.ts` | 7 pass, 0 fail | runtime-probed |
+| `bun test tests/unit/tools/schema-handler-parity.test.ts` | 8 pass, 1 fail (`enforcePayback`) | runtime-probed |
+| `bun test tests/unit/core/errors.test.ts` | 4 pass, 0 fail | runtime-probed |
+| `bun run check` | FAIL at `file-size` | runtime-probed |
+| `bun test` | TIMEOUT at 900 s, 23 failures | runtime-probed |
+| `node_modules/.bin/lat check` | PASS, EXIT=0 | runtime-probed |
 
-## Blocker
+## Proposed validation order
 
-`bun run check` and `bun run catalog:lint` were not both made green: `check` fails on unrelated file-size/cycle issues. `catalog` is green and the targeted boundary suites pass, so the validation-boundary contract itself has positive evidence.
+1. Add `enforcePayback` to `ALL_TOOL_ARG_KEYS`; re-run the parity suite.
+2. Reconcile the remaining `VALIDATION_ERROR` fixture mismatches without loosening a schema.
+3. Re-run `bun run catalog`, `bun test`, `bun run check`, and `lat check`.
+
+Do not loosen a schema or accept a previously rejected value to make a test pass; do not change physics, calibrated values or golden fixtures.

@@ -1,13 +1,19 @@
 # Stage 7 — Release attempt
 
-**Verdict: PARTIAL.** `buildCalibrationRelease` is the release artifact builder and does consider both paths, but it is a dry-run CLI step outside `RELEASE_COMMANDS` and outside the `publish` tool.
+`buildCalibrationRelease` under conflict must fail closed.
 
-**Doc intent.** Prompt: "run `scripts/calibration-report.ts#buildCalibrationRelease` under the conflict; does the artifact fail closed, or does the weaker path win?"
+## What works
 
-**Source-verified.** `buildCalibrationRelease` (`scripts/calibration-report.ts:1065-1169`) returns `{ ok, status, reason, blockers, report, sourceCoverage, sourceBandCoverage, acceptance, acceptanceResults, acceptanceGate, deviationReviews, evidence }`. `runCalibrationReport` (`:1172+`) prints JSON and returns an exit code (nonzero when blocked). `scripts/release.ts#RELEASE_COMMANDS` (`:30-55`) does **not** include `calibration:report`; `evaluatePublicationGate` (`publish-gate.ts:26-65`) has no registry field. Under no override, conflicting verdicts fail closed via the AND (`:1142-1150`); under `--accept-provisional`, the registry side is neutralized (stage 6).
+[runtime-probed] `bun run calibration:report -- --report-only` → `gate.ok=false`, `status:"blocked"`, 560 blockers; the report path does not publish anything and `--report-only` only suppresses the nonzero exit. Without that flag, `runCalibrationReport` returns 1 when `!release.ok` (`calibration-report.ts:1226-1229`).
 
-**Runtime-probed.** Gate functions probed directly; `buildCalibrationRelease` itself was not run (it reads the repository root; bun absent).
+## What is broken or missing for an AI agent
 
-**Agent impact.** No agent-facing release action exists, and the operator release workflow skips this report entirely.
+The verdict is not part of `scripts/release.ts#RELEASE_COMMANDS` (`release.ts:94-119`) or `bun run check` (`package.json:15`), so a staged release can proceed without it.
 
-**Fix.** Add `calibration:report` to `RELEASE_COMMANDS` and emit both verdicts into V8 evidence.
+## How to fix it
+
+Add `calibration:report` as a release step (or fold its verdict into V8 evidence) so the fail-closed result gates publication.
+
+## Evidence
+
+[runtime-probed] calibration report + exit behavior. [source-verified] `release.ts:94-119`; `package.json:15`; `calibration-report.ts:1226-1229`.

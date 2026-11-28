@@ -1,45 +1,42 @@
-# Stage 2: Macro pricing — input-bulk-buyer-farmer
+# Stage 2: Macro pricing — input bulk-buyer farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium IB-04.
 
 ## Scope
 
-Catalog base prices, commodity-index coupling, supplier tiers and shocks producing one honest quote shared by reads and mutations.
+Catalog base prices, commodity-index coupling, supplier tiers and shocks produce one honest quote shared by reads and mutations.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Price authority | `macroAdjustedUnitPriceCents(base, priceIndex, commodityMove, energyMovePct=0)` | source-verified |
-| Betas | `MACRO_COUPLING_BETAS` has commodity and energy coefficients per index | source-verified |
-| Order quote | `placeInputOrder` passes a computed `commodityMove` but no energy move | source-verified |
-| Diesel quote | `dieselQuoteCentsPerL` likewise passes commodity only | source-verified |
-| Supplier tiers | `supplierOrderFill` and `bulkDiscountCents` derive discount from catalog policy | source-verified |
-| Shock quote | `supplyShockPriceMultiplier` is consulted only where the shock seam exists | source-verified |
-| Caller price | No handler accepts a unit price; caller stock keys are ignored | source-verified |
-| Ledger / NAV | Quote settles once on the order | source-verified |
+| Exposed | Quotes published by quote tools and observation | source-verified |
+| Reachable | Catalog and market state available | source-verified |
+| Executed | `macroAdjustedUnitPriceCents` uses one catalog-derived base | source-verified |
+| Effective | Commodity beta applied; energy beta dead (no `energyMovePct` passed) | source-verified |
+| Observable | Quote parity between reads and mutations | source-verified |
+| Settled | Quotes feed cash postings | source-verified |
+| Repeatable | Deterministic on state | source-verified |
 
 ## Positive path
 
-A catalog-priced input quote responds to the published commodity beta and supplier tier identically in read and mutation.
+A commodity move shifts the published quote consistently in reads and orders.
 
 ## Negative / guard path
 
-**IB-04:** the energy beta is dead — no production caller supplies `energyMovePct`, so an energy move never changes a quote. **IB-01:** in standard no shock multiplier is ever applied.
+**IB-04:** an energy move cannot shift quotes because callers omit `energyMovePct`; the coupling table's energy column is inert.
 
 ## Exact source citations
 
-- src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents#MACRO_COUPLING_BETAS#placeInputOrder#bulkDiscountCents
-- src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL
-- src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier
+- src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS#macroAdjustedUnitPriceCents#placeInputOrder (lines 698-706)
+- src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL (lines 1152-1180)
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **IB-04 (Medium):** dead energy coupling.
-- **IB-01 (High):** shocks absent in standard.
+- **IB-04 (Medium):** dead energy beta.

@@ -1,28 +1,25 @@
-# Stage 01: Identity and profile
+# Stage 1 — Identity and profile (`lady_beetle`)
 
-Entity: `lady_beetle` (Lady beetle). Verify `BENEFICIAL_PROFILES` loads `lady_beetle`, the cap is 6, the floor is 0.4, and scouting exposes the profile from state.
-
-Overall verdict: **Partially functional** (technical support partial; economics not verifiable). Runtime probes: **none executed**; all claims below are source-verified.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Profile row exists | source-verified | `beneficials.ts#BENEFICIAL_PROFILES` | PASS — id, name, target `soybean_aphid`, efficacy 0.35, 1,800c/acre, 30 days |
-| Cap = 6 | source-verified | `beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` | PASS |
-| Suppression floor = 0.4 | source-verified | `beneficials.ts` line 66 `MIN_SUPPRESSION` | PASS for value; LOW finding B-F03 — not exported |
-| Price unit | source-verified | `costCentsPerAcre` in profile | CORRECTION — 1,800c per acre, not a flat 1,800c (B-F02) |
-| Profile exposed to scouting | source-verified | `observe.ts#buildObservation` line 275, `BENEFICIAL_PROFILES` | PASS — catalogue published from same authority |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| lady_beetle: efficacy 0.35, cost 1800c/acre, 30 days, target soybean_aphid | beneficials.ts#BENEFICIAL_PROFILES | source-verified | pass |
+| MAX_BENEFICIAL_RELEASES_PER_FIELD = 6 | beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD | source-verified | pass |
+| MIN_SUPPRESSION = 0.4 (not exported) | beneficials.ts line 66 | source-verified | gap |
+| scouting exposes profile via activeBeneficialReleaseView | observe-alerts.ts line 2079 | source-verified | pass |
 
 ## Complete trace
 
-- **Public tool/action/schema:** `release_beneficials`, domain `field_work`, phase `M/A/E`, registered once in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` at order 24.6. The entry has no `inputSchema`, so `registry.ts#exportToolSchemas` publishes an empty closed object (B-F01).
-- **Reachability:** `availableToolsForState` applies phase/domain predicates; the field id and beneficial id are validated in the handler, not by a caller-forged price.
-- **Handler & mutation:** `beneficials.ts#releaseBeneficials` gates crop compatibility, active cap, inventory and cash, then posts `crop_protection`/`cash` once and appends a dated release to `field.beneficials`, consuming one matching `beneficial:lady_beetle` lot.
-- **Settlement chain:** `agronomy.ts#fieldPestSuppression` → `cropRelevantBeneficialSuppression` → `beneficialSuppression` → `fieldPestQuality` (`agronomy.ts:1166`).
-- **Observation:** `activeBeneficialReleaseView` via `observe-alerts.ts:2073` and the `beneficialReleases` field in `observe.ts#buildObservation`.
-- **Invariants:** `assertStateInvariants` / field-state validation; no runtime re-check performed.
+- **Profile:** `BENEFICIAL_PROFILES.lady_beetle` = efficacy 0.35, target `soybean_aphid`, 1800c per acre, 30-day persistence. [source-verified]
+- **Cap and floor:** `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`; `MIN_SUPPRESSION = 0.4` is a private const (finding B-F3). [source-verified]
+- **Observation:** `activeBeneficialReleaseView` is called by `observe-alerts.ts` so scouting discloses the profile-derived view. [source-verified]
 
-## Conclusion
+## Evidence accounting
 
-Identity and bounds are source-present; the two drifts are the per-acre price reading and the non-exported floor.
+- Source-verified: direct reads of current `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `observe-alerts.ts`, `tools/registry/field-work.ts`, `tick.ts`, `state/invariants.ts` and `lat.md/precision-agronomy.md`.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` biological-control remediation entry is dated context only.
+- Historical: stale "suppression is read-only / live path dead" claim retained in `verification.md` as resolved.

@@ -1,41 +1,26 @@
-# Stage 11: Failure modes and recovery
+# Stage 11 — Failure modes and recovery (`auto_scraper`)
 
-Entity: `auto_scraper` (Auto scraper). Enumerate scale-not-met, cap-exceeded, insufficient cash, unbound/advisory rule, no power, worn-out, failed Night and duplicate purchase.
-
-Overall verdict for this audit: **Partially functional** (technical support partial; economics not verifiable by source-only audit). Runtime probes: **none executed** — all claims below are source-verified from the current tree.
+**Stage verdict:** pass with documented guardrails. Evidence class for every row below: source-verified unless stated.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Scale-not-met | source-verified | `buyAutomationAsset` line 162 | Specific code, no mutation |
-| Cap-exceeded / insufficient funds | source-verified | `buyAutomationAsset` lines 165-170 | Specific codes, no mutation |
-| Unbound/advisory rule | source-verified | `automation.ts` lines 529-543 | `no_execution_seam` + enabling tool |
-| No power / worn-out | source-verified | `automation.ts` 545-559; `assetForRule` line 304 | `power_unavailable`; worn asset not selected |
-| Duplicate purchase | source-verified | `buyAutomationAsset` lines 154-161 | `ALREADY_INSTALLED` → `PRECONDITION_FAILED` with `enablingTool` |
-| No failed automation mints cash/inventory | source-verified | all early returns precede `postLedgerEntry` | PASS |
+| Claim | Source symbol | Evidence | Status |
+| --- | --- | --- | --- |
+| scale-not-met / cap / funds rejections are specific and non-destructive | automation-assets.ts#buyAutomationAsset | source-verified | pass |
+| duplicate purchase refused | automation-assets.ts#buyAutomationAsset duplicate guard | source-verified | pass |
+| advisory / no power / worn-out paths are specific | automation.ts#runNightAutomations | source-verified | pass |
+| no money mint on rejection | engine handlers return original state on failure | source-verified | pass |
 
-## Complete trace (public surface → persisted truth)
+## Complete trace
 
-- **Public tool / action / schema:** `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, all in the `operations` domain, phase `M/A/E` (reads `*`). Schema status: see F-01 — exported schemas are empty closed objects though handlers read named keys.
-- **Registration & availability:** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles `operationsToolEntries` once; `providerVisibleTools()` includes them (`placeholder` is not set); `availableToolsForState` applies phase, `available`/`prerequisite` and the livestock-only set. No duplicate registration was found for any of these names.
-- **Handler:** `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`buy_automation` at order 76, `service_automation` 77, `get_automation_status` 78, `report_grid_outage` 79, `get_power_status` 80, `set_automation` 59.5).
-- **Scheduler/Night caller:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` calls `src/farmbench/engine/automation.ts#runNightAutomations` at Night, which calls `executeAutomationAsset` → `applyAutomationEffect` and `advancePowerNight`.
-- **Persisted state & invariants:** `ExtendedSystemsState.automationAssets` (`automation-assets.ts#AutomationAssetStateCollection`); `assertLeverageState` in `src/farmbench/engine/state/invariants-extra.ts` caps the collection at `MAX_AUTOMATION_ASSETS = 20` and validates `conditionPct ∈ [0,100]`. `runTick` (`src/farmbench/engine/tick.ts#runTick`) carries the state forward to the next phase/year.
-- **Ledger/NAV settlement:** capital debits `equipment`/credits `cash` once (`buyAutomationAsset`); annual maintenance debits `utilities`/credits `cash` once per year (`chargeAutomationAnnualMaintenance`); service debits `equipment`/credits `cash` (`serviceAutomationAsset`); `src/farmbench/engine/scoring.ts#automationCapitalCents` marks capital to condition in the separate `automationAssets` NAV bucket.
+- **Purchase failures:** `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `ALREADY_INSTALLED` all return the input state unchanged; the tool adds `UNKNOWN_PRODUCT` and `PRECONDITION_FAILED` with a reason. [source-verified]
+- **Night failures:** `no_execution_seam` + advisory, `power_unavailable`, `no_enabled_rule`, `asset_already_executed_tonight`, `power_unavailable` with named enabling tools; no effect mutation on these paths. [source-verified]
+- **Worn out:** `assetForRule` filters condition <= 0 and the alert offers an enabling tool (but names the wrong one — finding A-F2). [source-verified]
+- **Idempotency:** duplicate purchase is stopped before any ledger post; a second execution of the same asset in one night is stopped by `wornAssets`. [source-verified]
 
-## Asset-specific mutation
+## Evidence accounting
 
-multiplies every targeted herd's `manureKg` by 0.6 (floored at 0). Note code: `AUTOMATION_SCRAPING_DONE`. 
-
-## Economics reconciliation
-
-4,000,000c capital + 240,000c/yr service + power vs 1 h/day saved (booked only as 0.25 h/day still-required cost; net 0.75 h/day feeds capacity reserve, not cash) and a 40% manure removal.
-
-## Findings referenced
-
-F-01,F-02,F-03,F-04. See `findings-and-fixes.md` for exact fix and regression scenarios.
-
-## Conclusion
-
-Rejections are specific, non-destructive and carry an actionable next tool; none posts cash or inventory on failure.
+- Source-verified: direct reads of `src/farmbench/**` and `lat.md/**` on the current tree.
+- Runtime-probed: none (no dispatcher probe authorized).
+- Committed-artifact: `CHANGELOG.md` remediation entries are dated context only.
+- Historical: prior audit labels were formed only after this source trace; stale claims are listed in `verification.md`.

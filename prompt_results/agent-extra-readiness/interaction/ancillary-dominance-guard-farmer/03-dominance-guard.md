@@ -1,18 +1,16 @@
 # Stage 3 — Dominance guard
 
-`ancillaryDominanceGuard` must block income from dominating a season at a live boundary.
+Does `ancillaryDominanceGuard` block income from dominating at a live boundary?
 
 ## Intent (docs)
 
-`lat.md/enterprise-economics.md#Ancillary income` says a dominance guard keeps ancillary work a buffer, not a strategy.
+`lat.md/enterprise-economics.md#Ancillary income`: the guard "stops ancillary income from dominating the score".
 
-## Source-verified chain
+## Source-verified
 
-- `engine/ancillary-income.ts#ancillaryDominanceGuard:190-200` returns true when `grossCents >= phaseAncillaryCapCents(phase)` **or** `seasonIncomeCents >= seasonCapCents` (default `SEASON_ANCILLARY_CAP_CENTS = 4_000_000`, `:34`).
-- Live caller: `tools/registry/finance.ts#record_ancillary_income:2124-2127` passes current phase, `seasonIncomeCents` (from the persisted `ancillary` record at `:2121-2123`) and the default season cap.
-- The guard result is used at `:2140-2141` to compute `dominanceBlocked = dominanceTripped && (remainingCap === 0 || remainingSeasonCap === 0)`, and at `:2316-2332` to emit a high-severity `ANCILLARY_DOMINANCE` notice when tripped but not yet blocked and nothing was recorded earlier in the phase.
-- The actual money ceiling is `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)` (`:2143-2147`), so income cannot exceed the phase or season cap even if the guard boolean were false.
+- `src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard:190-200` returns true when `grossCents >= phaseAncillaryCapCents(phase)` or season income ≥ `SEASON_ANCILLARY_CAP_CENTS`. **[source-verified]**
+- Live caller: `tools/registry/finance.ts#record_ancillary_income:2137-2145` computes `dominanceTripped`/`dominanceBlocked`, and `recordedCents` is clipped to `remainingCap` and `remainingSeasonCap` (`:2156-2159`). **[source-verified]**
 
-## Verdict
+## Runtime probe (seed 1) — [runtime-probed]
 
-**Functional but thin.** The guard is live and drives a notice, while the hard ceiling comes from the cap arithmetic; "dominance" is defined purely as hitting a fixed cap (F3).
+`ancillaryDominanceGuard(6000, 'morning') → true` (the morning cap is exactly 6,000¢). The guard is a ceiling check only; there is no dynamic dominance ratio (F3).

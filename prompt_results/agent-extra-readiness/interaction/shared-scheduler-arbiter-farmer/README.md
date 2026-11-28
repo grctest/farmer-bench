@@ -1,29 +1,29 @@
-# Shared-scheduler arbiter farmer — readiness audit index
+# Shared-scheduler arbiter — readiness audit index
 
-Scope: one narrow systems lens — **multi-enterprise work orders are prioritized without starvation.**
+Scope: **multi-enterprise work orders are prioritized without starvation**, through public tools in a fixed-seed `--seed 1` season.
 
-## Evidence convention
+## Evidence convention (re-audit 2026-11-28)
 
-All claims are **source-verified** with exact file/symbol and live-caller chains. **No runtime probe was run** (`bun` unavailable), so no `--seed 1` dispatch trace is claimed.
+- **[source-verified]** — direct read of current `src/`, live-caller chain named.
+- **[runtime-probed]** — none; constructing full `WorkOrderState` values outside the dispatcher would not prove live dispatch.
+- **[committed-artifact]** — not needed; no finding in this folder was closed by a recent commit.
+- No full 365-day dispatcher run (`bun` unavailable); no dispatch transcript claimed.
 
 ## Stage documents
 
-1. [Orientation](01-orientation.md) — queue priorities/enterprise ownership in observation.
-2. [Plan intake](02-plan-intake.md) — whole-farm plan into real queued orders.
+1. [Orientation](01-orientation.md) — queue/priority/enterprise visibility.
+2. [Plan intake](02-plan-intake.md) — whole-farm plan → queued orders.
 3. [Priority sort](03-priority-sort.md) — `sortWorkOrders` comparator and callers.
-4. [Preemption](04-preemption.md) — `preemptForHigherPriority` live dispatch path.
-5. [Selection](05-selection.md) — `selectNextQueuedOrder` aging and enterprise scope.
-6. [Dispatch loop](06-dispatch-loop.md) — `runScheduler` wiring and settlement.
-7. [Starvation check](07-starvation-check.md) — strict priority vs. aging/overdue bump.
+4. [Preemption](04-preemption.md) — `preemptForHigherPriority` reachability.
+5. [Selection](05-selection.md) — `selectNextQueuedOrder` and aging.
+6. [Dispatch loop](06-dispatch-loop.md) — `runScheduler` live wiring.
+7. [Starvation check](07-starvation-check.md) — cross-priority progress.
 8. [Evidence and settlement](08-evidence-and-settlement.md) — final verdict.
+9. [Findings and fixes](findings-and-fixes.md) — severity-ranked.
 
 ## Verdict
 
-**Mostly works.** All three helpers are live in `runScheduler`, enterprise round-robin exists inside each priority class, preemption requeues rather than destroys work, and observation exposes `priority`/`enterpriseId`. The "without starvation" promise is only partially met: aging rotation is scoped to the top-priority enterprise, so a continuously fed higher-priority class can still starve lower-priority work; a capped overdue bump mitigates only dated orders.
-
-## Top findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): F1 Medium (cross-priority starvation), F2 Medium (preemption machine-bound only), F3 Low (enterprise fallback identity is `fieldId`).
+**Priority arbitration is live and deterministic; the "without starvation" promise is only partly true.** All named helpers have live dispatch callers and chosen orders settle. Within a priority class, enterprises round-robin. Across priority classes, strict priority plus same-enterprise-only aging can starve an undated or deeply lower-priority order; preemption is machine-bound, so crew-slot contention cannot displace lower-priority work; and the fairness unit silently falls back to `fieldId`.
 
 ## Design grounding
 

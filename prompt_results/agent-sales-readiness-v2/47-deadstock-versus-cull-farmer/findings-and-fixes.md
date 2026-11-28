@@ -1,20 +1,24 @@
 # Findings and fixes — deadstock-versus-cull farmer
 
-**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
+**Evidence legend.** `[SV]` source-verified. `[RP]` runtime-probed fixed-seed dispatcher (`seed:'1'`). `[CA]` committed reference artifact. No live provider invoked.
 
-**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
+## F-01 — MEDIUM (open): observation disposal hint names the wrong tool
+`[SV]` `observe-views.ts:911` publishes `enablingTool:'manage_livestock'`, while disposal is `husbandry_task task:'dispose'` (`tools/registry/animal-care.ts:301,584`). An agent following the hint cannot complete the disposal duty.
+**Fix:** change the hint to `husbandry_task task:dispose` and include the method options.
 
-## F-01 — MEDIUM: two rejection codes for the same deadstock condition
-`livestockSaleGate` emits `DEADSTOCK_NOT_SALEABLE` (`src/farmbench/engine/livestock-sale-gate.ts:380-397`) while `sellLivestock`'s direct guard emits `DEADSTOCK_REJECTION_CODE` with a `domainCode` alias (`src/farmbench/tools/livestock/registry-livestock.ts:2268-2289`, also `:2102`). **Fix:** standardize on one canonical code and keep the alias only in `data`.
+## F-02 — MEDIUM (open): scoped dead ids silently ignored on herd-level state
+`[RP][SV]` Seed-1 `manage_livestock action=sell animalIds=['DEAD-1']` returned `OK` (114c) with no rejection. `registry-livestock.ts:2256-2267` validates ids only when `herd.individuals` is non-empty; the opening layer herd has no individual table.
+**Fix:** reject unknown ids unconditionally and fall back to death-movement evidence when individuals are absent.
 
-## F-02 — LOW: disposal observation names the wrong tool
-`observe-views.ts:900` advertises `enablingTool:'manage_livestock'`; the registered disposal writer is `husbandry_task task:'dispose'` (`src/farmbench/tools/registry/animal-care.ts:301,584-595`). **Fix:** advertise the registered tool/action.
+## F-03 — LOW (open): compounding is opt-in / realism-only
+`[SV]` `advanceDisposalCompounding` (`livestock-husbandry.ts:1490-1500`) returns unchanged state unless `realism_v1` or `enableDisposalCompounding`; standard runs only get the flat `DISPOSAL_LATE` fine.
+**Fix:** disclose the gate in the disposal observation, or apply a bounded flat compounding charge in standard runs.
 
-## F-03 — LOW: transport mortality echoed but not removed from live head
-`registry-livestock.ts:2421` echoes `transportMortalityHead`; `:2364-2371` removes only sold head, so a poor cull haul can leave dead animals as live inventory. **Fix:** deduct mortality in the same write and route to the disposal path.
-
-## Verified working (not findings)
-`deadStockDeadlineHours`/`deadStockCompliance` have live enforcement callers (fines, health loss, nightly compounding, observation); deadstock is rejected before cash; caller prices are ignored; cull sale posts cash/herd value/reputation.
+## Now fixed (not counted as open)
+- `deadStockDeadlineHours` / `deadStockCompliance` have live callers (`livestock-husbandry.ts:1380,1415,1448-1449`); stale advisory finding resolved.
+- `DEADSTOCK_NOT_SALEABLE` is a registered tool code (`tool-codes.ts:210,695`), so rejection is explicit rather than a generic `VALIDATION_ERROR`.
+- Both sale outlets call the authoritative gate before quoting; deadstock yields no phantom revenue.
+- `husbandry_task dispose` posts real renderer/compost cost and a late fine (seed-1 probe: 5,000c).
 
 ## Runtime status
-`[RP]` No probe executed; see Verification boundary. All findings `[SV]`.
+F-01/F-03 `[SV]`; F-02 `[RP]` executed with local Bun 1.4.5 on `seed:'1'`. `[CA]` lens delta is a proxy transform (stage 8).

@@ -1,29 +1,32 @@
-# Audit: The field-microclimate farmer
+# Field-microclimate farmer — audit index
 
-## Verdict
+**Lens:** per-field frost pockets, elevation, hail exposure and drydown making identical regional weather produce different field outcomes. **Verdict: field profiles are real and applied in weather/phenology, but several harvest/observation surfaces still drop them — 5 current findings (3 medium, 2 low); 1 previously reported high/medium item is now resolved.**
 
-**Partially ready.** Per-field frost, elevation, hail and drydown fields are real, are applied by the live weather/harvest paths, and are exposed by dedicated tools. Two mismatches matter: the prompt-cited `aerationEquilibriumMoisturePct` is not the drydown driver (drydown lives in `harvest-moisture.ts`), and the default opening state has exactly one field with a profile — differential outcomes across fields require the agent to price a `set_field_microclimate` tool call.
+Re-run against current `src/` (working tree `b22a8a34`). Claims re-checked by direct source reads; the resolved item is documented in `findings-and-fixes.md`.
 
-- **Lens:** per-field frost pockets, elevation, hail exposure and drydown making identical regional weather produce different field outcomes.
-- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol in `src/`. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
-- **Scope:** per-field profiles only; regional storm catalogs, irrigation hardware and marketing excluded.
+## Evidence legend
 
-## Stage documents
+- `[source-verified]` — direct read of the cited current source symbol.
+- `[runtime-probed]` — not used (no `bun` runner).
+- `[committed-artifact]` — prior committed deliverable used only for before/after comparison.
 
-| Stage | Doc | Verdict |
+## Stage map
+
+| Stage | Status | One-line current result |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works |
-| 2. Field resolution | [stage-2-field-resolution.md](stage-2-field-resolution.md) | Works |
-| 3. Frost and elevation | [stage-3-frost-and-elevation.md](stage-3-frost-and-elevation.md) | Works |
-| 4. Hail exposure | [stage-4-hail-exposure.md](stage-4-hail-exposure.md) | Works |
-| 5. Drydown | [stage-5-drydown.md](stage-5-drydown.md) | Works (mis-cited symbol) |
-| 6. Differential harvest | [stage-6-differential-harvest.md](stage-6-differential-harvest.md) | Partial |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
+| 1 Orientation | Partial | `get_field_microclimate` publishes resolved profiles; general observation hides implicit ones (M5) |
+| 2 Field resolution | Works | Regional weather resolves to field weather via profile offset/elevation/hail multiplier |
+| 3 Frost and elevation | Works-with-caveat | Offsets change night temperature and stand risk; harvest gate uses regional forecast only (M4 residual) |
+| 4 Hail exposure | Works | `hailDamageForField` applies the field multiplier to a swath |
+| 5 Drydown | Partial | Drydown rate drives harvest moisture, but the cited `drying.ts` symbol is the wrong mechanism (M1, M2) |
+| 6 Differential harvest | Partial | `frostHarvestGate` is now wired into two creation paths (resolved), but settlement reads the raw seam (M2) |
+| 7 Profit | Works-with-caveat | Profiled fields diverge; only one default field is profiled and the grid path ignores profiles (M3, L6) |
 
-## Primary evidence
+## Design docs consulted
 
-- Design: `lat.md/weather#Field weather` and `#Per-field weather and soil settlement`, `lat.md/spatial-realism`, `lat.md/crops`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
-- Engine: `src/farmbench/engine/weather.ts#fieldWeather` (:730), `#fieldWeatherProfileForField` (:789), `#frostPocketOffsetForProfile` (:687), `#hailDamageForField` (:1318); `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (:156); `src/farmbench/engine/harvest-moisture.ts` (:30-174); `src/farmbench/engine/crop-completion.ts:1592-1603`.
-- Tools: `src/farmbench/tools/registry/observability.ts#get_field_microclimate` (:2138), `src/farmbench/tools/registry/quotes.ts#set_field_microclimate` (:929).
+`lat.md/weather.md#Field weather` (19–24), `lat.md/spatial-realism.md#Grid truth` (15), `lat.md/crops.md#Yield and harvest` (27) and `#Crop development` (19), `lat.md/tool-domains.md#Schema fallbacks` (47), plus `README.md`.
 
-Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## File index
+
+- `stage-1-orientation.md`, `stage-2-field-resolution.md`, `stage-3-frost-and-elevation.md`, `stage-4-hail-exposure.md`, `stage-5-drydown.md`, `stage-6-differential-harvest.md`, `stage-7-profit.md`.
+- `findings-and-fixes.md` — severity-ranked findings, fixes, and the resolved item.

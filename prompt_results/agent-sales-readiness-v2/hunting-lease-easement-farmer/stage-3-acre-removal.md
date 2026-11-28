@@ -1,15 +1,11 @@
 # Stage 3 — Acre removal
 
-Intent: `croppingAcresForLandEnterprise` must fully commit fields so agronomy skips crop development (`lat.md/crops#Crop development`, `lat.md/land-water#Reconsidered land enterprises`).
+**Stage verdict: works for easement only.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO`). Source-verified below.
+Intent: `lat.md/crops.md#Crop development`.
 
-**Source symbols inspected:** `croppingAcresForLandEnterprise` (`engine/land-enterprises.ts:24-29`), `cropFullyCommittedForField` (`engine/agronomy.ts:770`), agronomy skip (`:760`), `LAND_ENTERPRISES.restrictsCropping` (`:37,45`), `lat.md/land-water.md:83-85`.
+- Probe command: `bun src/farmbench/cli.ts run --seed 1` enrolling each kind then advancing crop development; fixed seed 1.
+- Observed ledger delta: no fresh probe (Bun absent). Source sets `enrolledAcres`/`enterpriseUse` only when `restrictsCropping` is true (`:206-218`); easement true (`:37`), lease false (`:45`).
+- Source symbols inspected: `engine/land-enterprises.ts#croppingAcresForLandEnterprise` (`:24-29`), `#enrollLandEnterprise` (`:206-218`); `engine/agronomy.ts` skip for fully committed fields (`lat.md/land-water#Reconsidered land enterprises`).
 
-- `croppingAcresForLandEnterprise(field) = max(0, field.acres − field.enrolledAcres)` (`:24-29`); `agronomy.ts:760,770` uses it to skip a fully committed field. Enrollment sets `enrolledAcres` only for `restrictsCropping: true` kinds (`:206-218`).
-- Therefore a **conservation easement** removes acres from cropping (and sets `enterpriseUse: 'conservation_easement'` when all acres are committed), while a **hunting lease** deliberately does not (`restrictsCropping: false` at `:45`). `lat.md/land-water#Reconsidered land enterprises` states this explicitly (`:83-85`): the easement takes acres out of crop development; the lease pays into `other_income` with a day-90 safety duty.
-- Expired enrollments are swept and fields freed (`sweepExpiredLandEnterprises`, `:250-286`).
-
-**Verdict:** `works` for easements; the prompt's acre-removal expectation for hunting leases is a **false premise**, not an engine defect (F-02, Low documentation mismatch).
-
-**Findings:** F-02.
+Easement acre removal is real; hunting lease does not remove acres (F-02), matching the design docs.

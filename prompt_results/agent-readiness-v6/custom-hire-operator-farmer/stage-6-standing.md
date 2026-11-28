@@ -1,29 +1,23 @@
 # Stage 6 — Standing
 
-Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+Audit frame: `--seed 1` (recorded only, not executed) · `standard` · default opening (not probed) · 365 days. Labels: source-verified / committed-artifact / historical; runtime not re-probed.
 
-## Complete trace
+## Trace and evidence matrix
 
-| Gate | Source-verified evidence | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
-| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Effective | `adjustReputation`, `adjustNeighbourStanding`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `applyCustomWorkStandingHit`. | `src/farmbench/engine/reputation.ts#adjustReputation` | source-verified |
-| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
+| Gate | Current-source evidence | Exact source symbol | Class | Verdict |
+|---|---|---|---|---|
+| Exposed | `get_reputation`, `get_community` resolve once; standing reads are phase `*`. | src/farmbench/tools/registry/community.ts#communityToolEntries | source-verified | Pass |
+| Reachable | Standing changes arise from timely, late, failed and cancelled work through the public job tools. | src/farmbench/tools/registry.ts#availableToolsForState | source-verified | Pass |
+| Executed | `acceptCustomJob` applies `customJobStanding` and `recordCustomWorkSale` (V26-02 fixed); cancellation applies its standing effect. | src/farmbench/engine/custom-job-market.ts#acceptCustomJob | source-verified | Pass |
+| Effective | `adjustReputation`, `adjustNeighbourStanding`, `reputationPriceMultiplier` and `reputationTermsMultiplier` feed later quotes/prices. | src/farmbench/engine/reputation.ts#adjustReputation; src/farmbench/engine/community.ts#adjustNeighbourStanding | source-verified | Pass |
+| Observable / recoverable | `get_reputation`/`get_community` expose before/after scores and standing hits. | src/farmbench/engine/observe.ts#buildObservation | source-verified | Pass |
+| Settled / durable | Standing state persists; penalties have matching durable effects; invariants at commit. | src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | Pass |
+| Repeatable / economical | Repeated jobs change standing; profitability not verifiable. | README.md | committed-artifact | Not verifiable |
 
-## Evidence matrix
+## Stage verdict
 
-| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Full loop | `get_reputation`, `get_community`, plus standing effects from job outcomes and cancellations. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `customJobStanding` applies buyer and neighbour deltas; `recordCustomWorkSale` feeds price multipliers. | No Night requirement for standing; booking cancellation penalties post at acceptance. | `reputation.counterparties`, `neighbours[].standing`, `marketSalePaths`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/reputation.ts#adjustReputation`; `src/farmbench/engine/community.ts#adjustNeighbourStanding`; `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit` | source-verified | Fully functional |
+Fully functional.
 
-## Gate assessment
+## Findings touching this stage
 
-Source-verified: timely, late, failed and cancelled work all have durable standing effects and future quotes read them. No path charges a penalty without a standing write was found.
-
-No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
-
-Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).
+None in current source.

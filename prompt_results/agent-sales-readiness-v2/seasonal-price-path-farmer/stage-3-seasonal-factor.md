@@ -1,36 +1,35 @@
-# Stage 3: Seasonal factor
+# Stage 3 — Seasonal factor
 
 ## Claim under audit
 
-Does `seasonalMarketFactor` place pre-harvest and harvest pulses into the quoted close on the documented days?
+Does `seasonalMarketFactor` actually place pre-harvest and harvest pulses into the quoted close on the documented days?
 
 ## Evidence matrix
 
 | Artifact / symbol | Evidence class | Observation |
 |---|---|---|
-| `seasonalMarketFactor` | source-verified | `markets.ts:433-457` — Gaussian pulses at `preHarvestPeakDay`/`harvestPeakDay` with `PRE_HARVEST_PREMIUM=0.04` and `HARVEST_DISCOUNT=0.1`, within-day 1..365 validation. |
-| Live caller | source-verified | `stepMarketPrices:520-526` sets `target = profile.basePriceCents × seasonalMarketFactor(crop, day)`, so the pulse reaches `pricesCents`. |
-| Published peaks | source-verified | corn/soybean day 150/225; wheat 85/130; cut_flowers 45/250; sunflower_flowers 130/215 (`markets.ts:247-356`). |
-| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
+| `markets.ts#seasonalMarketFactor:433-457` | source-verified | Gaussian pulses at `preHarvestPeakDay`/`harvestPeakDay`; `1 + 0.04·pre − 0.10·harvest` |
+| Live caller | source-verified | `stepMarketPrices:520-526` sets `target = basePriceCents × seasonalMarketFactor(...)`; `:498-522` writes `pricesCents` |
+| Published peaks | source-verified | `markets.ts:247-356` — corn/soybean 150/225, wheat 85/130, cut_flowers 45/250, sunflower_flowers 130/215 |
+| Constants | source-verified | `PRE_HARVEST_PREMIUM`, `HARVEST_DISCOUNT` are literals (`:371-372`) — S1-01 |
+| Runtime probe | not re-probed | no dispatcher probe authorized |
 
 ## End-to-end trace
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night / scheduler caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
 |---|---|---|---|---|---|---|---|---|---|
-| Pulse | no caller day override | n/a | `target` includes the seasonal factor | evening close only | `state.market.pricesCents` | `get_market_prices` | sale quote uses the pulsed close | `markets.ts#seasonalMarketFactor`, `#stepMarketPrices` | source-verified |
+| Effective | no caller day override | n/a | target includes pulse | evening close | `state.market.pricesCents` | `get_market_prices` | sale quote uses pulsed close | `markets.ts#seasonalMarketFactor`, `#stepMarketPrices` | source-verified |
+
+The 4% premium and 10% discount reach the close via the mean-reverting target. Catalog provenance is absent for the pulse constants (S1-01) but the pulse effect itself is real.
 
 ## Verdict
 
-**Fully functional (source).** The 4% premium and 10% discount reach the close source-verified. No runtime probe.
-
-## Findings raised by this stage
-
-No new finding at this stage.
+**Fully functional (source)** for pulse effect; S1-01 concerns provenance, not reachability. Runtime not re-probed.
 
 ## Regression scenarios
 
-Positive: day 225 corn close is lower than the smooth trend target. Negative: day 1 out-of-range raises `RangeError` (`markets.ts:440-442`).
+Positive: day-225 corn close is depressed relative to the smooth trend target. Negative: an out-of-range day raises `RangeError` at `markets.ts:440-442`.
 
 ## Audit frame
 
-Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.
+Seed `1` (`--seed 1`), ruleset `standard`, default opening, horizon 365 days / 1460 ticks. No runtime probe.

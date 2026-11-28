@@ -1,9 +1,17 @@
-# 2 — Snapshot
+# Stage 2 — Snapshot
 
-`snapshotFieldGrid` produces a checksummed version-1 record from the field's live grid world.
+`src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid:1068-1081` produces a checksummed record for a field's live grid world. `[SOURCE]`
 
-- `[SOURCE]` `src/farmbench/runner/session-commit.ts#snapshotSessionGrid:28-43` iterates `session.gridWorld.store.values()` and calls `snapshotFieldGrid(entry.seed, entry.field.grid.fieldId, session.gridWorld)` — a live commit caller, not a test-only helper.
-- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid:1068-1081` delegates to `io.ts#snapshotGrid` and appends `thermalUnweighted`/`thermalCount` arrays used by the zero-GDD Night fallback. `io.ts#snapshotGrid:42-77` copies every layer, `tickWeight`, `tickWeightThermal`, `runningDayQ`, `qDay`, dirty bits, soil bounds, and computes `checksum = hashCells(grid, LAYER_NAMES)` over all rasters.
-- `[PROBE]` On a seed-1 realism world (`F-001`, 161,800 cells): record keys = `version,fieldId,widthM,heightM,cellM,rows,cols,layers,tickWeight,tickWeightThermal,runningDayQ,qDay,dirtyBits,fieldCapacityMm,wiltingPointMm,checksum,thermalUnweighted,thermalCount`; `version:1`, checksum `873589a8`, 18 layer arrays, dirty-bit count 1785; two consecutive snapshots had the same checksum (stable).
+## Behavior
 
-**Works:** the record is complete, JSON-safe, and deterministic. **Broken for an agent:** no tool exposes a snapshot action; the checksum reaches the CLI replay output only after a commit. **Fix:** expose a `snapshot_grid` tool that returns `{fieldId, checksum, snapshotId}` after a commit, so an agent can verify its own mid-season action.
+- Looks up the store key `${seed}::${fieldId}` and throws when no live grid exists (`:1073-1074`).
+- Delegates to `src/farmbench/engine/spatial/io.ts#snapshotGrid:42-77`, which copies all 18 `LAYER_NAMES` rasters, `tickWeight`, `tickWeightThermal`, six `runningDayQ` channels, `qDay`, dirty bits and soil bounds, then computes an FNV checksum with `grid.ts#hashCells` over the rasters (`:72-75`). `[SOURCE]`
+- Adds per-cell thermal sums/counts for the zero-GDD Night fallback (`:1078-1079`). `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+On `F-001` (`cellM:10`, 20×81 cells = 1,620 cells, chunkCells 64), after `ensureFieldGrid` + marking all dirty and mutating `moistureMm[0] = 42`, `snapshotFieldGrid` returned a version-1 record with `checksum 'abba862b'`.
+
+## Verdict
+
+PASS — real state mutation is captured with a checksum; `lat.md/spatial-realism.md#Grid snapshots:33-35` holds for the capture half.

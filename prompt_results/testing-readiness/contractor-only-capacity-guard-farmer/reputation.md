@@ -1,10 +1,20 @@
 # Reputation
 
-Contractor standing is now writable and does change quoted capacity, but the effect is priority-only and capped by physical crew-days.
+Checks whether contractor standing changes capacity and whether read tools explain the change.
 
-- **S** `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` (`:483`) applies `0.8 + score/250` (neutral 50 → 1.0), clamped to 0–100; `#contractorAdjustedRemainingPct` (`:424`) combines it with agent bookings; `#bookContractor` (`:372–379`) caps the adjusted headcount at the physically free crew-days so offers or standing cannot create crews.
-- **S** writers exist: `src/farmbench/tools/registry/machinery.ts#hire_contractor` calls `adjustReputation(state, COUNTERPARTY.contractor, +2, 'contractor job honoured')` at `:2997`, and `src/farmbench/engine/coop-system.ts#settleBookingForfeiture` docks −3 at `:553`. `src/farmbench/engine/reputation.ts#adjustReputation`, `#reputationPriceMultiplier`, `#reputationTermsMultiplier` and `src/farmbench/tools/registry/community.ts#get_reputation` supply the published score view.
-- **R** the opening market view reported `contractorScore:50`; `get_reputation` reads the same counterparty score. Direct engine probe of `reputationAdjustedContractorCapacityPct(100, score)` gives 80% at score 0, 100% at 50, 100% at 85 (clamped) — i.e. standing can *reduce* capacity for distrusted farms but never increase it above the physical pool.
-- **STALE** "no public path changes contractor reputation" is fixed: completion and cancellation both write it. Residual concern is disclosure: neither `get_reputation` nor the market view explains *why* the score moved (finding CG-5, Low).
+## Documented intent
+- `lat.md/community-welfare.md` (counterparty reputation / neighbour standing): reputation scales available contractor capacity and is readable via `get_reputation`.
 
-Verdict: reputation affects capacity and is writable; it remains a priority signal by design, not extra headcount.
+## Current source
+- `reputationAdjustedContractorCapacityPct` scales the remaining pool by `getCounterpartyReputation(state,'contractor').score`. `[source-verified]` (`contractor-capacity.ts:483`; `machinery.ts:529–533`).
+- `hire_contractor` writes +2 on fulfilment via `adjustReputation`; `settleBookingForfeiture` writes −3 on cancellation. `[source-verified]` (`machinery.ts:3043,3129`; `engine/reputation.ts#adjustReputation`).
+- `get_reputation` (community registry) and `get_contractor_market` expose the current score. `[source-verified]` (`tools/registry/community.ts:289`; `machinery.ts:2007`).
+
+## Gap
+- **CG-5 (still open, Low):** neither read view explains *why* the score moved (honoured/cancelled job history), so the capacity delta is opaque to the agent. `[source-verified]`.
+
+## Resolved
+- Earlier "no public path writes contractor reputation": **fixed** — both hire-fulfilment and forfeiture write it. `[source-verified]`.
+
+## Verdict
+Capacity adjustment and writes: **pass**. Explanation: **minor gap**.

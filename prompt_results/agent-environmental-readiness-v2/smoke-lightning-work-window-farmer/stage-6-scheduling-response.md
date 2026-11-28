@@ -1,23 +1,32 @@
-# Stage 6 — Scheduling response
+# Stage 6 — Scheduling response: can blocked work be rescheduled and settle on reopening?
 
-**Question:** can the agent reschedule blocked work orders, and do they settle when the window reopens?
+Purpose: trace what a paused work order does while the window is closed and when it settles. **Verdict: holds are real, but the agronomic cancel preempts them and no timer resumes after the delay.**
 
-## Source-verified caller chain
+## Design intent
 
-1. `create_work_order` / operation owners → `src/farmbench/tools/registry-work-orders.ts:416-436` refuse spray/harvest with `SMOKE_RESTRICTED` / `LIGHTNING_WINDOW` / `TRAFFICABILITY` and return `restartDelayHours` and `enablingTool`.
-2. `src/farmbench/tools/registry/scheduler.ts#resumeContextFor` (:1402-1420) builds resume context with `observed: { ...observedWorkWindow(state), ... }` and `workWindow: workWindowGate(state, 'outdoor')`.
-3. `src/farmbench/engine/scheduler/carry-over.ts:535-553` turns a non-OK `context.workWindow` code into `{ action: 'hold', code: LIGHTNING_WINDOW | FIELD_NOT_TRAFFICABLE | SMOKE_RESTRICTED, enablingTool, restartDelayHours }`. A paused order is *not* cancelled or silently resumed.
-4. `autoResumePlan` is consumed by the scheduler read at `scheduler.ts:1345-1365` and by resume/activate paths at `scheduler.ts:349,1107,1247`. When the window returns to `OK`, the hold condition disappears and the order can be resumed through the normal resource-binding path.
+`lat.md/scheduler#Work scheduling` and `lat.md/tool-domains.md#Work-order tools`:41 describe paused-order management; `lat.md/weather.md#Weather and climate#Work windows`:55 describes canonical codes and enabling tools used for rescheduling.
 
-## Verified capability
+## Source verification
 
-- Agent-facing rescheduling is genuine: `pause`, `resume`, `activate` and status tools are in `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (`lat.md/tool-catalog#Field and animals`, `lat.md/tool-domains#Work-order tools`).
-- The hold reason and enabling tool are published back to the agent (`carry-over.ts:550-552`, `scheduler.ts:1352-1362`), so a blocked order is not a silent dead end.
+- `carry-over.ts:502-590` `autoResumeDecision` orders outcomes: 21-day cap → `WEATHER_WINDOW_CLOSED`, closed agronomic window → `WEATHER_WINDOW_CLOSED`, smoke/lightning/trafficability → hold, operator pause → hold, gates/operator → hold, else resume `[source-verified]`.
+- `carry-over.ts:600-642` `applyResumeCancel` books the sunk cost to `losses`/`cash` and emits a `WEATHER_WINDOW_CLOSED` notice `[source-verified]`.
+- `carry-over.ts:645-653` `autoResumePlan` produces a per-order resume/hold/cancel plan; `tools/registry/scheduler.ts:1354-1370` exposes it with gate and alerts `[source-verified]`.
+- `carry-over.ts:463,491,552` carries `restartDelayHours` only as decision data `[source-verified]`.
 
-## Gaps / broken
+## What works
 
-- **No automatic resume:** `restartDelayHours` (2 h on lightning) is carried into the decision record but no Night/phase system applies it; an agent must poll and re-call resume. `lat.md/scheduler` describes Night standing rules for water/automation, not work-window auto-resume.
-- `carry-over.ts:527-534` cancels a paused order when the *agronomic* window (`context.windowOpen`) closes; a smoke hold therefore becomes a permanent cancellation if the crop window expires while smoke persists — there is no replanning hint beyond the generic `WEATHER_WINDOW_CLOSED` code.
-- New `outdoor` orders are not work-window gated at creation (stage 3/4), so the agent can only rely on the resume-time hold.
+Paused orders are re-validated every Night with the cached window; smoke/lightning closures hold them with an enabling tool; cancellations book sunk costs and emit agent-visible notices; the plan is readable before the agent acts.
 
-**Verdict:** works for held orders and eventual settlement; timer-driven rescheduling and indoor/outdoor creation parity are missing. **Runtime-probed: none.**
+## What is broken or missing for an AI agent
+
+- **M3:** the `!context.windowOpen` cancel at `:527-534` precedes the smoke hold at `:535-553`, with no replanning hint in the cancel result `[source-verified]`.
+- **H2:** no `resumeAfter` stamp or consumer exists, so "restart in 2 h" does not happen automatically `[source-verified]`.
+- **H1:** a rescheduled order re-created as an outdoor/crew order is not gated at creation `[source-verified]`.
+
+## How to fix
+
+Reorder the hold before the agronomic cancel or add a replanning hint; persist and consume `resumeAfter`; gate re-created outdoor orders. See `findings-and-fixes.md` M3, H2, H1.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

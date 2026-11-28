@@ -1,19 +1,21 @@
-# Stage 5 — Economics
+# Stage 5 — Economics (nursery)
 
-Verdict: **Not verifiable** from source alone.
+**Verdict:** Mechanically repeatable; plug cost, labor and lost-batch risk are not priced against the established crop's sale, so payback is **Not verifiable** (F102-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `raise_transplants` and `plant_transplants` are single registrations (source-verified) |
-| Reachable | Pass | Cash prerequisite, nursery field and bound work order all enforced (source-verified) |
-| Executed | Pass | Ledger posts the plug cost (`seed` debit / `cash` credit) and the crop sale settles through `sell_spot`/`sell_direct` (source-verified) |
-| Effective | Pass | Per-cell costs 8–15 cents; establishment bonus 1.5–2.5% (`TRANSPLANT_CROPS`) (source-verified) |
-| Observable/recoverable | Pass | `batchId`, `costCents`, `workOrderId` disclosed (source-verified) |
-| Settled/durable | Pass | Bonus spent once, batch consumed once, invariant bounds the bonus (source-verified) |
-| Repeatable/economical | Not verifiable | No fixed-seed 365-day run; plug cost, labour and lost-batch risk were not reconciled to a second sale |
+| Claim | Current symbol / source | Evidence class | Status |
+|---|---|---|---|
+| Plug cost posting | `src/farmbench/engine/transplants.ts#raiseTransplants:169-188` (seed debit / cash credit, `accountBalanceCents`) | source-verified | pass |
+| Crop sale after hand-off | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified | pass |
+| NAV | `src/farmbench/engine/scoring.ts#computeDetailedNav:1484`, `#scoreFarmRun:968` | source-verified | pass |
+| Risk priced into stand | no health/stand consumer of transplant weather | source-verified | **F102-01** |
 
-## Trace
+## Complete trace
 
-`raiseTransplants` books `cells * costPerCellCents` as a `seed` expense and reduces cash (`transplants.ts:169-183`). The hand-off converts cells to `seedUnits` through `createPlantingWorkOrder`, so plug cost is also the seed input — no separate seed charge, but no separate labour charge either. `crop-completion.ts:913` applies the establishment bonus to the crop stand, and the resulting graded lot sells through the normal market tools. Source arithmetic gives a 1.5–2.5% establishment bonus against 8–15 cents/cell, but whether two cycles pay back under a fixed seed cannot be established without a run. No runtime probe was run; no profitability claim is made.
+- **Exposed / reachable / executed:** cost posts once; work order binds resources; sale settles through shared helpers.
+- **Effective:** plug cash cost is real and the resulting crop sells, but the expected quality/stand penalty from a weather-killed plug does not exist (F102-01), so a "careful vs control" weather comparison cannot be trusted.
+- **Observable/recoverable:** status and alerts disclose readiness; enabling-tool friction is F102-02.
+- **Settled/durable:** ledger and state survive ticks/year.
+- **Repeatable/economical:** a second raise→plant→sell cycle works mechanically under schema parity; no payback claim is made.
+- **Finding links:** F102-01, F102-02.

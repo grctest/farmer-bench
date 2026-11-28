@@ -1,28 +1,26 @@
 # Stage 13 — Slot and ticket durability across ticks
 
-**Verdict: Partially functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Persisted settlements with ticketId/year/day | `src/farmbench/tools/registry/logistics.ts:1864-1881` | source-verified |
-| Slots preserve farmBookedUnits across year boundary | `src/farmbench/engine/competitor-arena.ts:123-133,218-223` | source-verified |
-| Duplicate ticket invariant | `src/farmbench/engine/state/invariants.ts:541-572` | source-verified |
-| Buyer profile expiry published | `src/farmbench/tools/registry/advanced-systems-negotiation.ts:24-26` | source-verified |
+| `farmBookedUnits` preserved across refresh | `src/farmbench/engine/competitor-arena.ts:130-133,218-223` | source-verified |
+| Ticket-id replay invariant | `src/farmbench/engine/state/invariants.ts:553-584` | source-verified |
+| `neg-buyer-standard` 4 rounds/1.5%/1%/20%/10%/5d | `src/farmbench/catalog/data/negotiation/profiles.json:20-32` | source-verified |
+| Expiry published, no reopen | `advanced-systems-negotiation.ts:8-43`; `engine/negotiation.ts:380-385` | source-verified |
 
 ## Complete trace
 
-- A booked slot and issued ticket persist in `state.competitors.elevatorSlots`/`state.elevator.settlements` across ticks and year boundary by state shape.
-- `assertStateInvariants` rejects a second payment on the same ticket id.
-- `neg-buyer-standard` boundary (4/1.5/1/20/10/5) is in the catalog and exposed in `get_negotiation_status`.
+- Slots and farm reservations persist across ticks/year boundary via `elevatorSlots` and `state.scheduled`; ticket replay blocked by id and invariant.
+- Buyer negotiation status publishes `expiresYearIndex/expiresDay/maxRounds/relationshipScore/factor`; lapsed sessions cannot be reopened (landlord LD-04 analogue).
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Durability is source-supported; replay protection is confined to the elevator settlement tool (EL-04).
-- A second ticket for the same lot/day is rejected, not silently paid.
+- Slots/tickets durable — yes. Second payment rejected — yes. Negotiation boundary published — yes. Recoverable when missed — only via fresh session.
 
 ## Findings raised here
 
-- EL-02 (Medium)
-- EL-04 (Low)
+- EL-04 (Low), LD-04 analogue (no reopen; recorded in landlord folder).

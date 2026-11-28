@@ -1,19 +1,9 @@
 # Stage 4 — Housing guide
 
-Check: Find live callers of `HOUSING_GUIDE_MATRIX` and `eggPremiumMultiplier`; does guide compliance pay?
+Design intent: guide-compliant housing must pay a premium through a live sale path.
 
-## What works
+Current source: `HOUSING_GUIDE_MATRIX` is defined at `engine/housing.ts:177` with `eggPremiumMultiplier: 1.12` for free-range (`:185`) and `1` for confinement (`:201`); `eggPremiumMultiplierFor` (`:288-289`) is the accessor (the prompt's `eggPremiumMultiplier` name does not exist — F19-03). The live sale uses `eggHousingPremiumMultiplier` (`registry-livestock-sales.ts:240-254`), which resolves persisted `housingId`/`housing` to a housing kind and calls `eggPremiumMultiplierFor`; its result multiplies `baseRevenueCents` at `:981`.
 
-`HOUSING_GUIDE_MATRIX` (`src/farmbench/engine/housing.ts:177-...`) sets `freerange` 1.12 egg premium and 20 welfare points; `eggPremiumMultiplierFor` (`:288-290`) reads it and is called by `eggHousingPremiumMultiplier` (`registry-livestock-sales.ts:240-254`) at `:585-588`, multiplied into cash at `:975-982`. `getHousingGuide` (`:277-285`) publishes the matrix and `foundation.ts:240-316` reads guide rows. [[lat.md/community-welfare#Housing and pasture]]
+Runtime caveat (F19-05, Medium): importing `housing.ts` before `grazing.ts` under Node ESM throws `ReferenceError: Cannot access 'HOUSING_GUIDE_MATRIX' before initialization` — `grazing.ts:100` calls `eggPremiumMultiplierFor` at module-evaluation time while the matrix is still in TDZ. Importing `grazing.ts` first works (`rangePct = 0.12`). Fix: move `HOUSING_GUIDE_MATRIX` above any module-init derived constant, or make the derived premium a literal with a sync assertion. [runtime-probed]
 
-## What is broken or missing for an AI agent
-
-The prompt-cited symbol `eggPremiumMultiplier` does not exist; the live helper is `eggPremiumMultiplierFor`. A doc/search-driven agent using the old name finds nothing.
-
-## How to fix
-
-Update stale citations to `housing.ts#eggPremiumMultiplierFor` and note the 1.12 value is authoritative at sale.
-
-## Evidence
-
-Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.
+Verdict: **premium is live; module-init order is fragile.** [source-verified + runtime-probed]

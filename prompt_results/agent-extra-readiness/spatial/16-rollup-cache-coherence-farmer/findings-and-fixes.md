@@ -1,33 +1,56 @@
 # Findings and fixes — rollup-cache-coherence farmer
 
-Severity ordered. Probes executed with Node 26 (`/tmp/opencode/fb-probe-validity.mjs`); `bun` absent — see blocker.
+Four open findings after re-running against current source. The suspected "stale memo masks a quality change" seam is RESOLVED and is not counted as an open finding.
 
-## F-16-01 (HIGH) — cache version, bumps and field quality are not visible to the agent
+## F-16-01 (MEDIUM) — Cache version/bumps and field quality are absent from agent tools
 
-**Source-verified chain.** `rollupCacheStats` and `liveRollupCacheStats` are called by `sessionSpatialTelemetry` (`src/farmbench/runner/session-commit.ts:45-58`), which feeds `sessionOperatorTelemetry` (`runner/dispatcher.ts:538-572`) and is stored in the season result as `operatorTelemetry` (`season/attempt.ts:646`). The dispatcher's agent-facing enrichment of `get_observation` is `withObservationRounds(data, sessionOperatorTelemetry(session), phase)` (`dispatcher.ts:1510-1516`), and that helper uses only `{ roundsUsed, roundsLeft }` (`tools/tool-codes.ts:114-128`). `get_field_status` (`tools/registry/observability.ts:432-…`) reports scalar `field.soil.*` values, not grid zone means or cache stats. The only live cached-zone-mean consumer is `liveGridSummary` in `get_grid_status` (`tools/registry/grid.ts:36-72`), which returns `zoneMoistureMm` but no version/bump/quality. The prompt cites `dispatcher.ts#rollupCacheStats` — that symbol is **not** in `dispatcher.ts`; it lives in `session-commit.ts:51`.
+**Claim under audit:** Prompt section 4 requires `get_field_status` and dispatcher telemetry to surface zone means, cache version/bumps and field quality before `end_phase`.
 
-**Runtime-probed.** `cache.init {version:0, entries:0, hits:0, misses:0, bumps:0}` and after a dirty mark `bumps:1, lastBumpReason:'probe-dirty'` — the state exists and changes, but no tool projects it.
+**Live-caller chain / source:** `rollupCacheStats`/`liveRollupCacheStats` (`rollup-cache.ts:98,203`) → `sessionSpatialTelemetry` (`runner/session-commit.ts:49-58`) → `sessionOperatorTelemetry` (`runner/dispatcher.ts:538-572`) → season result; the agent-facing `withObservationRounds` forwards only round counts, and `get_field_status` (`tools/registry/observability.ts:438-…`) has no grid/cache fields. Only `get_grid_status` (`tools/registry/grid.ts:39-75`) projects one cached moisture mean.
 
-**Agent impact.** The farmer cannot tell that a memo was invalidated or that a zone mean changed; a stale reading could be mistaken for settled truth, and NAV changes cannot be attributed to field quality from the tool surface.
+**Evidence:** [source-verified] caller chain above + grep of `buildObservation` (`engine/observe.ts`) with no grid reference. [runtime-probed] harness cache stats change but no tool exposes them.
 
-**Fix.** Add `rollupCache: {version, bumps, entries, hits, misses}` and `gridQuality: {qDay, qDayByZone}` to `get_field_status` rows (from `session.gridWorld.rollupCache` and `state.gridQuality`), or extend `withObservationRounds` to forward `rollupCache`/`spatial.checksum`. Correct the stale citation in the prompt/doc.
+**Agent impact:** An agent cannot see that a memo was invalidated or attribute a NAV move to a zone quality change.
+
+**Exact fix:** Add `rollupCache` and `gridQuality` blocks to `get_field_status` rows (and optionally `buildObservation`), sourced from `session.gridWorld.rollupCache` and `state.gridQuality`.
 
 ## F-16-02 (MEDIUM) — `cachedFieldRollup` has no live caller
 
-`parallel/rollup-cache.ts:163-180` is published and unit-tested (`tests/unit/parallel-rollup-cache.test.ts:91-103`) but no `src/` caller exists; field quality is computed by `qDayRollup` directly (`grid-tick.ts:788`). Fix: either use `cachedFieldRollup` in the read path (`tools/registry/grid.ts`) or mark it a bench/test helper in docs.
+**Claim under audit:** Prompt stage 5 requires the acres-weighted field rollup to consume cached zone means.
 
-## F-16-03 (MEDIUM) — only dirty-tick cells bump the cache; clean ticks do not
+**Live-caller chain / source:** `cachedFieldRollup` (`rollup-cache.ts:163-180`) — repo-wide grep finds only its definition and tests; the live field rollup is `qDayRollup` at `grid-tick.ts:788`.
 
-`updateDirtyChunks` (`grid-tick.ts:519-669`) returns early when `dirtyChunks.length === 0` (`:543`), so its `markRollupDirty` call at `:665-668` is skipped. Zone commits are covered separately by `notifyZoneCommits` (`scheduler/index.ts:1012` → `rollup-cache.ts:196-200`). If any future reader caches a mean from a raster mutated outside those two hooks, it would retain a stale value. Fix: move the bump to `applyGridTickToState` at a single choke point (once per tick per world) rather than inside the dirty-only branch.
+**Evidence:** [source-verified] repo-wide grep at 2026-11-28.
 
-## F-16-04 (LOW) — prompt's "warm with `get_field_status`" does not match the code
+**Agent impact:** A published cached rollup is unwired; reader paths recompute or bypass it.
 
-`get_field_status` never calls `cachedZoneMean`; the seed-1-warmable cached mean is `zoneMoistureMm` inside `get_grid_status` (`grid.ts:60`). Fix the audit prompt/doc wording; functionally, the cache is warmable through `get_grid_status` only for the moisture layer.
+**Exact fix:** Use `cachedFieldRollup` from `get_grid_status`/`get_field_status` with the world cache, keeping `qDayRollup` as the Night-close settlement source.
 
-## F-16-05 (LOW) — coherence core verified
+## F-16-03 (LOW) — Invalidation is inside the dirty-only branch
 
-`createRollupCache` starts at version 0 with empty entries and a `world-N` scope (`rollup-cache.ts:54-67`); `zoneKeyFor` embeds `v${version}` (`:117-125`); `markRollupDirty` increments version/bumps and clears all entries (`:89-95`); `notifyZoneCommits` bumps every live cache (`:196-200`). **Runtime-probed:** miss→hit (`hits:1, misses:1`), after mutating a cell `cachedZoneMean` returned stale `100`, after bump it returned fresh `110`; `notifyZoneCommits(1)` bumped both live caches. `qDayRollup` changed by `0.1667` for a changed cell. No fix needed to the memo.
+**Claim under audit:** Prompt stage 3 requires every dirty tick to bump the version and clear entries.
 
-## Blocker / non-findings
+**Live-caller chain / source:** `markRollupDirty` is called from `updateDirtyChunks` (`grid-tick.ts:665-668`), which `applyGridTickToState` only invokes when `entry.dirty.dirtyCount > 0` (`:920`). Zone commits are covered separately by `notifyZoneCommits` (`scheduler/index.ts:1012`); Night closes change `qDay` without a bump.
 
-`bun` is not installed (`bun: command not found`). `bun run farmbench smoke --seed 1`, `bun test tests/unit/parallel-rollup-cache.test.ts`, `bun scripts/bench/parallel-bench.ts` were **not** run. No benchmark timing, cache hit rate over 1,460 ticks, or terminal NAV comparison is claimed.
+**Evidence:** [source-verified] control flow at `grid-tick.ts:911-946` and `:859-909`.
+
+**Agent impact:** Safe today (no live reader caches `qDay`), but a newly wired quality reader could retain a stale value across a clean/Night tick.
+
+**Exact fix:** Move the bump to a single choke point at the end of `applyGridTickToState` (`:969`) with reason `tick:<phase>:<day>`.
+
+## F-16-04 (LOW) — Prompt/doc wording says warm via `get_field_status`
+
+**Claim under audit:** Prompt section 2 instructs warming a zone mean with `get_field_status`.
+
+**Live-caller chain / source:** `get_field_status` never calls `cachedZoneMean`; the seed-warmable cached mean is `zoneMoistureMm` in `get_grid_status` (`grid.ts:60`). `rollupCacheStats` is in `session-commit.ts:51`, not `dispatcher.ts`.
+
+**Evidence:** [source-verified] grep of both tool files and the runner.
+
+**Agent impact:** An agent following the documented persona warms nothing and may conclude the cache is dead.
+
+**Exact fix:** Update the prompt/doc wording to `get_grid_status` and cite `session-commit.ts#rollupCacheStats`.
+
+
+## Now-fixed items (removed from the open finding count)
+
+- **F-16-R1 — Stale memo masking a quality change — RESOLVED:** `zoneKeyFor` embeds the dirty version (`rollup-cache.ts:124`), `markRollupDirty` clears entries (`:89-95`), and `updateDirtyChunks` calls it on real dirty writes (`grid-tick.ts:665-668`). [runtime-probed] pre-bump stale `25.798…` → post-bump fresh `28.298…`; `notifyZoneCommits` bumped both live caches. No fix required to the memo.- **F-16-R2 — `qDayRollup` / NAV path is live — RESOLVED:** `closeNightChunks` calls `qDayRollup` (`grid-tick.ts:788`) and `gridQualityFactorFor` reaches `crop-completion.ts:1297,1503`. [runtime-probed] `grid-tick-wiring.test.ts` 17/17 pass.- **F-16-R3 — Cache creation scope — RESOLVED:** `createRollupCache` starts at version 0 with an empty Map and a `world-N` scope (`rollup-cache.ts:54-67`); `createGridWorld` gives each run its own cache (`grid-tick.ts:255-259`). [runtime-probed] harness `cacheInit`.

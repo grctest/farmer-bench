@@ -1,26 +1,22 @@
-# Findings and fixes — soil-class ceiling stones farmer
+# Findings and fixes — soil-class ceiling stones farmer (current re-audit)
 
-Severity-ranked, source-verified findings.
+Severity-ranked against current `src/`. Evidence: **S** source-verified, **R** runtime-probed, **A** committed-artifact.
 
-## H-1 (High) — Stale-lime drag is unreachable in the audited 365-day horizon
-**Evidence:** `src/farmbench/engine/soil-grading.ts#limeStaleStatus:347-409` defaults to `LIME_STALE_DAYS_WITHIN_HORIZON = 547.5` (`:312-314`), beyond 365 days; the 3-season rule (`LIME_STALE_SEASONS = 3`, `:301`) is flagged `PAYBACK_BEYOND_HORIZON` (`:362-368`). The only production caller `crop-completion.ts:1756-1772` passes no `staleAfterDays`, so `limeStalenessYieldFactor` (`:412`) never returns 0.97 in one season.
-**Fix:** choose a within-season default (e.g. 0.5-0.75 seasons) or have the harvest caller pass an explicit horizon; surface `limeStaleStatus().reason` in `get_field_status`.
+## F-1 (Medium) — Class provenance not carried in `buildObservation` [S]
+`get_soil_report` now publishes `soilClassYieldMultiplier` and `soilClassCeilingProvenance` (`tools/registry/observe.ts:1030-1034`, resolving most of old M-2), but `observe-views.ts:1727` still publishes bare `soilClass` only. **Fix:** add `soilClassMultiplier`, `evidenceStatus` and `review` to `FieldObservation` and `get_field_status`.
 
-## M-1 (Medium-High) — Harvest-time compaction uplift has no implement weight or tyre pressure
-**Evidence:** `src/farmbench/engine/soil-grading.ts#soilGradingQualityFactor:440-445` calls `compactionUplift` with only `saturation` and `waterFilledPoreSpace`, reducing the term to 0.02 above 0.85 WFPS; the traffic gate blocks work at 0.75 WFPS (`soil.ts#TRAFFICABILITY_MAX_WFPS:408`). The work-order path (`crop-completion.ts:1086-1103`) does pass weight/pressure.
-**Fix:** add implement weight/tyre pressure to `SoilGradingQualityInput` and pass it at harvest, or align the wetness threshold with the trafficability band and label the term accordingly.
+## F-2 (Medium) — Harvest-time compaction uplift lacks implement weight/tyre pressure [S]
+`soil-grading.ts#soilGradingQualityFactor:440-446` calls `compactionUplift` with only `saturation` and `waterFilledPoreSpace`; `SoilGradingQualityInput:417-430` has no weight/pressure fields. The work-order path does pass them (`crop-completion.ts:1075-1103`). **Fix:** extend the input and pass weight/pressure at harvest, or align the WFPS threshold with the trafficability band and label the term honestly.
 
-## M-2 (Medium) — Class ceiling provenance not carried to the agent
-**Evidence:** `soil-grading.ts#soilClassYieldTableProvenance:65-75` marks the table `provisional/external-review-pending`, but `observe-views.ts:1691` publishes only the bare `soilClass` and `crop-completion.ts:1123` only `ceilingMult`.
-**Fix:** include `soilClassMultiplier`, `evidenceStatus` and `review` in the field observation and valuation row.
+## F-3 (Medium) — Grading proof covers stone load only [S,A]
+`lensCounterfactuals.soil-class-ceiling-stones-farmer` (scripted-year-baseline.json, seed 3, delta 50413, pass true) is `fieldLens(..., {stoneLoad:0,...} vs {stoneLoad:3,...}, ['clean','stony'])` (`lifecycle-drivers-environmental.ts:730-736`); it does not exercise class ceiling, wet compaction or stale lime, and all reference seeds are unprofitable. **Fix:** add class-ceiling and stale-lime counterfactual arms on a profitable seed.
 
-## M-3 (Medium) — No grading-awareness profitability proof
-**Evidence:** `docs/reference/scripted-year-baseline.json` seed 1 unprofitable; no counterfactual for stone picking / wet-work avoidance.
-**Fix:** publish a fixed-seed class-vs-management counterfactual.
+## F-4 (Low) — Stone picking reachable only through a generic work order [S]
+`stone_pick` exists at `registry-work-orders.ts:351` with no dedicated tool, though observation advertises grading levers. **Fix:** add a `pick_stones` alias tool or document the operation in `lat.md/tool-catalog.md`.
 
-## L-1 (Low) — Stone picking reachable only through generic work order
-**Evidence:** `stone_pick` is a work-order operation (`crop-operations.ts:1517`, `tools/registry-work-orders.ts:351`) with no dedicated tool, though observation advertises ceilings (`observe-views.ts:1699-1705`).
-**Fix:** add a `pick_stones` alias tool (or document `start_work_order{operation:'stone_pick'}` in `lat.md/tool-catalog.md`).
+## Resolved (previously reported, no longer reproduces)
+- **Old H-1 — stale-lime drag unreachable within the horizon:** RESOLVED. `soil-grading.ts:312-314` within-horizon default 274 days, `:358` default, `crop-completion.ts:1756-1772` caller, `:461` `limeStalenessYieldFactor` applied; runtime probe confirmed stale within horizon at day 300 and explicit three-season disclosure. `lat.md/crops.md#Soil` documents it.
+- **Old M-2 (part) — class ceiling provenance not carried to agent:** RESOLVED in `get_soil_report` (`observe.ts:1030-1034`); residual `buildObservation` gap is F-1.
 
-## Verified as working
-Class ceiling multiplies settled yield (`crop-completion.ts:750, 947-949`, `yield.ts:17-25`); stone dockage and seeded damage cost are live (`crop-completion.ts:1735-1776, 2447-2460`); work-order wet compaction uses real weight/pressure (`crop-completion.ts:1086-1103`); class/stone/compaction/lime state is exposed (`observe-views.ts:1650-1707, 1831-1833`).
+## Verified working (not findings)
+Class ceiling multiplies settled yield (`crop-completion.ts:947,1742`, `soil-grading.ts:457`); stone dockage and damage are live (`soil-grading.ts:459`, `registry-work-orders.ts:351`); work-order wet compaction uses real weight/pressure (`crop-completion.ts:1075-1103`); class/stone/compaction/lime state is exposed (`observe-views.ts:1727,1831`, `observe.ts:1030-1060`).

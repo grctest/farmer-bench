@@ -1,14 +1,20 @@
 # Stage 4 — Record-completion guard
 
-## Question
+## Contract
 
-Is the `note:'credits settled'` marker written before any early-return that could let the second path re-pay?
+The completion marker must block a second payment whichever path arrives second.
+
+## Implementation and live-caller chain
+
+All three paths test `(record.note ?? '') === 'credits settled'` before posting and set it after (`advanced-systems.ts:1613/1651`, `ecosystem-markets.ts:495/529`, `financial-lifecycle.ts:249/292`).
 
 ## Evidence
 
-- **Source-verified:** explicit tool returns `ALREADY_SETTLED` at `:1613-1615` *before* computing/posting and sets the marker at `:1651` in the same returned state. `advanceFinancialLifecycles` checks the marker at `:249` before payment and returns the marker in the expired record at `:289-293`. `expireEcosystemRecordsForState` checks at `:495`, posts at `:503-515`, and returns the marker at `:529`. In all three, the guard precedes the posting and the marker is in the same state update.
-- **Runtime-probed:** explicit-first → Night sweep: `nightCashDelta:0`, `nightPostingDelta:0`, final `status:'expired'`, `note:'credits settled'`. Night-first → explicit tool: `NOT_VERIFIED` and second sweep/lifecycle `0` cash delta.
+- **runtime-probed:** second `expireEcosystemRecordsForState` sweep produced 0 postings and 0 cash delta.
+- **source-verified:** marker-before-early-return ordering.
 
 ## Verdict
 
-**Works.** No double payment in either order. Finding F1 concerns duplication of this guard, not its absence.
+**Works.** No finding.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

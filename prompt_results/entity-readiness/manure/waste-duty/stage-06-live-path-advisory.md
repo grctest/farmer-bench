@@ -1,24 +1,27 @@
-# Live path versus advisory — Waste duty (`duty`)
+# Stage 6 — Live path versus advisory — Waste duty
 
-Evidence matrix (stage 6 of 9). All rows are current-source reads; no probe was executed.
+Verdict: **Partially functional**. Entity: `waste duty`. All evidence below is **source-verified** against current `src/` unless noted.
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| Night callers live | finance-system.ts:147; lending-night.ts:166, :124; automation.ts:318 | source-verified | present |
-| Reconciliation/safe have callers | manure-storage.ts:455/:552/:962; :947; registry/manure.ts:595 | source-verified | present (prior claim stale) |
-| Helper only re-exported | public/engine.ts:622; engine-operations.ts:243 | source-verified | re-export plus live internal callers |
+## Complete trace and evidence matrix
 
-- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
-- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
-- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
-- **Engine mutation:** entity Waste duty (`duty`): `WASTE_DUTY_KINDS` has exactly 11 kinds (`waste-system.ts:63-89`); `WASTE_DUTY_REGULATIONS` maps all 11 (`:552-604`); `WASTE_SPILL_BASE_PENALTY_CENTS = 500` (`:30`); `WASTE_COLLECTION_INTERVAL_DAYS = 7` (`:27`), `DEAD_STOCK_DEADLINE_MIN_HOURS = 24` / `_MAX_HOURS = 72` (`:58-60`), `NOTICE_TO_COMPLY_DAYS = 14` (`:33`).
-- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
-- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
-- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
-- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
-- **Evidence class:** source-verified throughout; no runtime probe run.
+| Gate | Current implementation (exact symbol) | Evidence |
+|---|---|---|
+| Live night | `advanceManureStorageNight` is invoked from `finance-system.ts:147`; `advanceWasteNightTick` from `finance/lending-night.ts:166`; `wasteInspectionOutcome` from `automation.ts:320`; `disposalCompoundingNight` from `finance-system.ts:136`. | source-verified |
+| Live handlers | `registerManureFacility`, `haulManure`, `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `fileManureManagementPlan`, `collect_waste` all mutate state synchronously through named registry handlers. | source-verified |
+| Helpers now live | `manureReconciliation` and `manureStorageSafe` have real callers (night sweep, `daysToFull`, `manureAlerts`, registry status, `apply_manure`); the prior 'no callers' premise is resolved. | source-verified |
+| Conditional | Pollution rider has no activation tool (M-09); disposal compounding is realism-gated (M-10); owner-hour gate is absent from compost actions (M-07). | source-verified |
+| Advisory honesty | `mmpCadenceView` and `manureAlerts` are read-only views; `get_perennial_profiles`-style horizon disclosures are not part of this entity. | source-verified |
 
-## Stage-specific trace — live path vs advisory
-- Live: `advanceManureStorageNight` ← `finance-system.ts:147`; `advanceWasteNightTick` ← `finance/lending-night.ts:166`; `sweepMmpDeadlines` ← `finance/lending-night.ts:124`; `wasteInspectionOutcome` ← `automation.ts:318`.
-- Advisory/status-only: `dailyManureKg` is read by `manage_manure action:status` and `daysToFull` only. `manureReconciliation` and `manureStorageSafe` **do** have live callers in current source (`manure-storage.ts:455`, `:552`, `:962`; `:947`; `registry/manure.ts:595`) — the prior "no production callers" claim is **historical/stale**. `mmpCadenceView` is live via `manureAlerts` (`:972`).
-- There is no single registry entry named `waste duty`; the entity is a family of 11 duty kinds. `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` (`:648`) and the only live `wasteInspectionOutcome` caller (`automation.ts:318-325`) passes no `riderActive`/`riderCapCents`, so rider absorption is not exercised in the live path (**source-verified**).
+## Findings touching this stage
+
+- **M-09 (High, open)** — Pollution-rider liability has no live activation path. Fix: Add an activation tool that persists `riderActive`/`riderCapCents` in the waste seam and pass them from `automation.ts`, or delete the rider from published economics until live.
+- **M-10 (Medium, open)** — Expired dead-stock deadline Night poster is realism-gated, not universal. Fix: Either enable disposal compounding in the standard ruleset or document the realism gate in `lat.md/environmental-systems.md` and expose `enableDisposalCompounding` to the agent.
+
+## Source anchors
+
+- `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` (waste duty: 500 (base spill penalty)c fine, per parent facility kindc/kg capacity)
+- `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` / `#haulManure` / `#applyFinishedCompost`
+- `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+- `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState`; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState`
+
+Persona and evidence posture: fixed seed `audit-batch-044`, ruleset `standard`, opening state `standard` (two catalog manure facility instances, optional `manureStorage` seam registered by the agent), horizon one 365-day crop year with a second-year replay for durability. All findings below are **source-verified** against the current working tree (HEAD `b22a8a34`, source mtimes 2026-11-28). Dispatcher paths were **not re-probed**: no fixed-seed public-dispatcher probe was authorized. Prior reports in this folder are dated **committed-artifact** evidence (2026-11-27 18:45) used only to preserve finding IDs and suggest probes; they do not establish current status. Success at runtime is never claimed from source alone.

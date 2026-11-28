@@ -1,13 +1,19 @@
 # Stage 2 — Band evaluation
 
-**Verdict: PASS.** All declared bands are evaluated against observed values on the release path.
+From a `--seed 1` run, all calibration bands must be evaluated against observed values.
 
-**Doc intent.** Prompt: "from a `--seed 1` run, are all calibration bands actually evaluated against observed values?"
+## What works
 
-**Source-verified.** `buildCalibrationRelease` (`scripts/calibration-report.ts:1065-1169`) asserts band validity (`assertCalibrationBands(CALIBRATION_BANDS)`, `:1075`) and calls `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))` (`:1097-1100`). `evaluateCalibrationBands` (`calibration.ts:1281-1287`) maps **every** band to `evaluateCalibrationBand(band, observationsById.get(band.id))`, producing a result with `observed`, `withinBand`, `deviationPct`, `disposition` (`:1215-1280`, result type `:274-288`). `summarizeCalibrationBands` counts pass/documented/incompatible/missing per domain (`:1290-1327`). `runCalibrationReport` exposes the report and exits nonzero on failure (`:1172+`).
+`buildCalibrationRelease` (`scripts/calibration-report.ts:1065-1101`) calls `assertCalibrationBands(CALIBRATION_BANDS)` then `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))`; observations are engine/catalog outputs (`:298-…`).
 
-**Runtime-probed.** `probe.bandEval`: the `corn-gdd-to-maturity` band with observed 1425 → disposition `'documented'` — evaluation reaches the waiver path. No full `--seed 1` report run (bun absent); "all bands" conclusion is source-verified from the unconditional `bands.map`.
+## What is broken or missing for an AI agent
 
-**Agent impact.** No defect at evaluation; the failure is in how a documented deviation is waived.
+[runtime-probed] `bun run calibration:report -- --report-only` evaluated 91 bands: 82 pass, 7 documented, 0 incompatible, 2 missing. The only live caller chain is the CLI script — no `src/` engine or tool evaluates bands during a season.
 
-**Fix.** None here.
+## How to fix it
+
+Wire `evaluateCalibrationBands` into the automated validity evidence path (V8) and expose a tool projection if in-run evaluation is intended.
+
+## Evidence
+
+[runtime-probed] calibration report probe log. [source-verified] `calibration-report.ts:1065-1101`; `calibration.ts:1281-1287`.

@@ -1,44 +1,34 @@
-# Value-added + direct-marketing farmer — agent readiness v6
+# Value-added processing + direct-marketing farmer — agent-readiness v6 audit (re-run)
 
-## Overall verdict: Partially functional
+## Verdict
 
-Technical support is mostly wired: line/batch schemas, raw-lot consumption, integer kg quantities, labour/energy charges, daily capacity, one-time Night spoilage, chain audit and multiple sale outlets all reach live handlers. The main defect is sale-gate parity: the specialty outlet does not reject a spoiled `processed_*` lot, and the shared `finishedGoodSaleGate` itself has no spoilage clause, so spoilage enforcement exists only as duplicated checks in two handlers. Economic viability is not verifiable from source alone; no fixed-seed season was run.
+**Partially functional.** Capital, processing, shelf-life write-down, marketing and receivables are exposed and wired. One sale-outlet parity defect lets a spoiled finished good settle through the specialty channel (F10-01); the spoilage gate is duplicated rather than centralized (F10-02), and shelf-life alerts are post-expiry only (F10-03). **Technical support:** partial (1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed run or payback evidence.
 
-## Scope
+## Audit basis (recorded persona parameters)
 
-Grow or buy raw lots, run wash/pack/cooling and processing lines, manage shelf life, and sell finished goods through direct/CSA/food-hub and specialty channels over one 365-day horizon. Broad-acre grain, deep livestock and land expansion are out of scope.
+- Source-only re-derivation on 2026-11-28, HEAD `b22a8a34`.
+- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)`.
+- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
 
-## Method and evidence
+## Evidence classes
 
-- Source-only audit of current `src/farmbench`, non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`; traced registry → schemas → dispatcher → handlers → engine → Night → observation → ledger/NAV → invariants.
-- No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher probe or live model. Runtime behaviour is **not re-probed**.
-- Evidence labels: **source-verified**, **committed-artifact** (design docs), **historical** (prior audits, not authority). No runtime-probed claim.
+**source-verified** = direct current-source reads (all findings). **committed-artifact** = `lat.md`/CHANGELOG/catalogs, dated. **runtime-probed** = none. **historical** = earlier audit folders (leads only).
 
-## Severity counts
+## Stage summary
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+| Stage | Technical status | Key evidence class | Finding |
 |---|---|---|---|
-| 1 | Orientation | Fully supported by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Raw supply | Fully supported by source | [stage-2-raw-supply.md](stage-2-raw-supply.md) |
-| 3 | Capital | Fully supported by source | [stage-3-capital.md](stage-3-capital.md) |
-| 4 | Processing | Fully supported by source | [stage-4-processing.md](stage-4-processing.md) |
-| 5 | Shelf life | Partially functional | [stage-5-shelf-life.md](stage-5-shelf-life.md) |
-| 6 | Marketing | Partially functional | [stage-6-marketing.md](stage-6-marketing.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| 1. Orientation | Exposed, reachable | source-verified | none |
+| 2. Raw supply | Grow/harvest/collect paths live | source-verified | none |
+| 3. Capital | Lines built with catalog validation, NAV-bearing | source-verified | none |
+| 4. Processing | Draw/yield/capacity/bounded batches live | source-verified | none |
+| 5. Shelf life | One-time Night haircut live; alerts post-expiry | source-verified | F10-03 |
+| 6. Marketing | Spoiled `processed_*` settles via specialty outlet | source-verified | F10-01, F10-02 |
+| 7. Profit | Settlement mechanics live; payback unproven | source-verified | F10-01 |
 
-## Top open issues
+## Now-fixed / resolved since prior audit
 
-1. **F10-01 (High)** — `src/farmbench/tools/registry/markets-specialty.ts` sells `processed_*` lots after only `finishedGoodSaleGate` (traceability/withdrawal) and never checks `batch.spoiled`; `markets.ts:145-148` and `market-channels.ts:661-664` do check it, so a spoiled finished good can bypass the specialty sale gate.
-2. **F10-02 (Medium)** — `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` has no spoilage clause, so every caller must duplicate the check; `engine/market-system.ts:1180` also calls the gate without a spoilage check.
-3. **F10-03 (Low)** — `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts` emits a spoilage notice only after a batch has spoiled, with no pre-expiry deadline and no `enablingTool`, so the shelf-life window is not actionable in advance.
+- `record_isolation` now has a live writer at `src/farmbench/tools/registry/markets-specialty.ts:726` (source-verified); prior "IP isolation no writer" item resolved.
+- `processValueAddedBatch` duplicate guard tightened to one batch per source lineage (commit `d65e9624`, `value-added-processing.ts#processValueAddedBatch:578`) — a recent behavior change, not an open finding.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.

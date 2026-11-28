@@ -1,23 +1,20 @@
 # Stage 5 — Structure entry
 
-Question: does a damaged structure reduce energy capacity, and can the agent order repair?
+Question: does damaged structure reduce energy capacity?
 
 ## Design intent
 
-`lat.md/enterprise-economics.md#Diversified enterprises` records a conversion as a structure so NAV and forced-liquidation haircuts apply; `#Final energy settlement guards` publishes structure condition and settlement due day.
+`lat.md/enterprise-economics.md` defines field-to-energy capacity as a function of structure condition.
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` appends a `StructureState` with `condition: 100` and `resaleValueCents = capital * DIVERSIFIED_RESALE_SHARE` (`:663-673`); its id equals the `EnergySite.id` (`:634`), which is how settlement finds the structure (`settleEnergyContracts`, `:785-796`).
-- Settlement derates generation linearly to zero: `energyCapacityFactor(condition) = clamp(condition/100, 0, 1)` (`diversified-enterprises.ts:120-123`), applied at `:796` and stamped as `lastSettledConditionFactor` at `:871`. `get_enterprise_status` publishes `condition` and `conditionFactor` (`tools/registry/diversification.ts:540-563`).
-- Repair is exposed: `repair_structure` (`tools/registry/machinery-repair.ts:421`) uses the canonical valuation seam; storm notices name `repair_structure` or `repair_infrastructure_asset` (`infrastructure-assets.ts:858`).
+- `convertFieldToEnergy` (`:559-708`) appends a NAV-bearing structure and stores `capacityKw`/`performanceRatio`.
+- Settlement derates by `energyCapacityFactor(condition)` (`:120`, applied `:796-801`), so a damaged site earns less.
 
 ## What is broken / missing for an AI agent
 
-- `EnergySite.capacityKw` is immutable after installation (`diversified-enterprises.ts:643-646`); the effective capacity is computed only inside settlement. No status field shows `effectiveCapacityKw`, so an agent with a 40%-damaged site cannot read the derated kW without reproducing `energyCapacityFactor`.
-- Storm damage sets `floodProtected: false` on every damaged structure (`infrastructure-assets.ts:804`), even for non-flood storms; this is a conservative reset but is undocumented for tool users.
+- Status publishes nameplate `capacityKw` and a bare `conditionFactor` but no `effectiveCapacityKw` or post-damage kWh estimate, so the agent cannot quantify the loss before deciding to repair.
 
 ## How to fix
 
-- Publish `effectiveCapacityKw` and `estimatedSeasonKwhAtCondition` in `energySiteStatus`.
-- Document or narrow the `floodProtected` reset to flood causes only.
+Publish `effectiveCapacityKw = capacityKw * energyCapacityFactor(condition)` and estimated post-damage season kWh in `get_enterprise_status`.

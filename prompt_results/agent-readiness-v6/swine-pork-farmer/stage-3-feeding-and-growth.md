@@ -1,48 +1,48 @@
 # Stage 3 — Feeding and growth
 
-Stage verdict: **Partially functional**.
+Stage verdict: **Partially functional** (F13-01, Low). Evidence: **source-verified**.
 
 ## Scope
 
-`manage_livestock feed/water/reserves/growth_curve`; four-component ration `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix`.
+`manage_livestock action=feed/water/reserves/growth_curve`; four-component swine ration (`cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix`), inventory draw, bunk/transition/heat effects and the season's processor weight; `mix_tmr` is not a swine requirement.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `manage_livestock feed/water/reserves/growth_curve`; four-component ration `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix`. | source-verified |
-| Reachable | `manage_livestock` (livestock.ts:85); `growth_curve`/`reserves` handled in registry-livestock-depth.ts:173/190. | source-verified |
-| Executed | Ration enum published by `SPECIES_RATIONS.swine` (livestock-ration.ts:84-88); `mix_tmr` is not a swine requirement. | source-verified |
-| Effective | `evaluateRation`, `heatIntakeFactor`, `rationSwitchPenalty` and `assessBunkSpace` are live in livestock-husbandry.ts:214-505; `growth_curve` is an advisory read. | source-verified |
-| Observable/recoverable | `get_observation` and `get_herd_status` show ration completeness, bunk and weight. | source-verified |
-| Settled/durable | Feed price comes from catalog/inventory; no caller feed-price authority. | source-verified |
-| Repeatable/economical | Feed the four-component ration through a full grow-out; assert ration completeness, bunk/heat effects and a processor-accepted weight. / Feed `mineral-mix` alone or omit a required component; assert an incomplete-ration rejection and no phantom gain (F13-01 makes the FCR helper advisory). | source-verified |
+| Exposed | `manageLivestock` feed/water/reserves/growth_curve actions registered once. | source-verified |
+| Reachable | Livestock domain and inventory prerequisites; ration quotes catalog-derived. | source-verified |
+| Executed | `manageLivestockHusbandry` consumes `evaluateRation`, `heatIntakeFactor`, `assessBunkSpace`, `rationSwitchPenalty`. | source-verified |
+| Effective | Ration completeness/heat/bunk change feed draw and reserves; cohort growth uses `weightAtAgeKg`. | source-verified |
+| Observable/recoverable | Ration gaps, bunk and heat effects observable with enabling tools. | source-verified |
+| Settled/durable | Feed inventory draw and cost post once; reserves persist across ticks. | source-verified |
+| Repeatable/economical | FCR helper `feedForGainKg` is advisory-only with no live caller (F13-01). | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and schema:** `manage_livestock feed/water/reserves/growth_curve`; four-component ration `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix`.
-- **Registration and availability predicate:** `manage_livestock` (livestock.ts:85); `growth_curve`/`reserves` handled in registry-livestock-depth.ts:173/190.
-- **Handler:** Ration enum published by `SPECIES_RATIONS.swine` (livestock-ration.ts:84-88); `mix_tmr` is not a swine requirement.
-- **Engine mutation:** `evaluateRation`, `heatIntakeFactor`, `rationSwitchPenalty` and `assessBunkSpace` are live in livestock-husbandry.ts:214-505; `growth_curve` is an advisory read.
-- **Scheduler / Night caller:** Cohort/detail ticks consume `weightAtAgeKg` and feed inventory; no live caller uses `feedForGainKg`.
-- **Persisted state and invariants:** Feed inventory draw and cohort weights persist; safe-integer quantities enforced.
-- **Observation / alert:** `get_observation` and `get_herd_status` show ration completeness, bunk and weight.
-- **Ledger / NAV / settlement:** Feed price comes from catalog/inventory; no caller feed-price authority.
+- **Public tool / action and schema:** `manage_livestock action=feed`, `water`/`manage_water`, `reserves`, `growth_curve`.
+- **Registration and availability predicate:** `manageLivestock` action table; ration prices from `SPECIES_RATIONS` catalog.
+- **Handler:** `manageLivestockHusbandry` evaluates ration and heat/bunk effects; inventory draw is integer.
+- **Engine mutation:** Feed/water reserves and cohort weight change live herd state on each tick.
+- **Scheduler / Night caller:** `createLivestockSystem` (livestock.ts:351) runs in canonical system order; drought now routed via `droughtActiveForState`.
+- **Persisted state and invariants:** `weightAtAgeKg`/cohort math drives growth; `assertLivestock` bounds records.
+- **Observation / alert:** Ration gap and heat stress notices carry enabling tools.
+- **Ledger / NAV / settlement:** Feed cost posts once; herd value in NAV.
 
-Exact source symbols: src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS; src/farmbench/engine/livestock-ration.ts#evaluateRation; src/farmbench/engine/livestock-growth.ts#weightAtAgeKg; src/farmbench/engine/calibrated-livestock.ts#feedForGainKg; src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth.
+Exact source symbols: src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS / #evaluateRation / #rationSwitchPenalty / #heatIntakeFactor / #assessBunkSpace; src/farmbench/engine/livestock-growth.ts#weightAtAgeKg; src/farmbench/engine/calibrated-livestock.ts#feedForGainKg:96; src/farmbench/engine/livestock.ts#createLivestockSystem:351.
 
 ## Positive path
 
-Feed the four-component ration through a full grow-out; assert ration completeness, bunk/heat effects and a processor-accepted weight.
+Feed a growing swine cohort a complete four-component ration to market weight; assert ration completeness, heat/bunk effects and feed draw persist.
 
 ## Negative / guard path
 
-Feed `mineral-mix` alone or omit a required component; assert an incomplete-ration rejection and no phantom gain (F13-01 makes the FCR helper advisory).
+Pass caller-supplied gain or omit a ration component; assert state-derived intake applies and no caller label changes feed draw (F13-01 bounds the advertised FCR).
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+F13-01. See `findings-and-fixes.md` for the ranked fix and proposed regressions.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; no fixed-seed grow-out margin measured. Runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

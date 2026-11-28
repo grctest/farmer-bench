@@ -1,40 +1,33 @@
 # Stage 5 — Operation and capacity
 
-**Entity:** `grain_header_20ft` · **Verdict: Mostly functional**
+**Entity:** `grain_header_20ft` · **Verdict: Functional** (capacity uses catalog width; speed via constant — GH-02)
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence is **source-verified**.
 
 ## Full trace
 
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
-| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
-| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `harvest_field` work order with header/machine/operator bindings | source-verified |
+| Handler / binding | `registry-work-order-harvest.ts:219-404`; `registry-work-order-activation.ts:1442`; scheduler `machine-capability.ts` | source-verified |
+| Queue / activation | `scheduler/index.ts`, `capacity.ts` (`machineGrounded` gate at `:149,216,257`) | source-verified |
+| Capacity math | `registry-work-orders.ts:728-740` (6.1 m catalog width; `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph` fallback) | source-verified |
+| Switch cost | `HEADER_SWITCH_HOURS:636,777` consumed by configure/activation | source-verified |
+| Idempotency / rollback | work-order completion stamps; rejected orders do not credit grain | source-verified |
+| Persisted / invariant / ledger | `tick.ts:103`; `ledger.ts#postLedgerEntry:141`; `scoring.ts#scoreFarmRun:968` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Binds operator + configured combine | `scheduler/machine-capability.ts:68-220` | source-verified | Executed | PASS |
-| Queues with actionable activation | `maybeActivateCropWorkOrder` → `enablingTool: activate_work_order` | source-verified | Observable | PASS |
-| Integer bushels / idempotent completion | `harvest.ts:582-588`; `machinery-system.ts:1236` | source-verified | Settled | PASS |
-| Header width/speed drive capacity | `registry-work-orders.ts:705-749` | source-verified | Effective | PARTIAL |
+| Qualified operator + configured combine bound | scheduler `machine-capability.ts`, `capacity.ts` | source-verified | Executed | PASS |
+| Busy resources queue with activation path | `scheduler/index.ts` | source-verified | Executed | PASS |
+| Switch hour consumed | `machinery.ts:777` | source-verified | Effective | PASS |
+| Integer bushel accounting / idempotent completion | `crop-completion.ts` harvest path | source-verified | Settled | PASS |
+| Rejected order rolls back | harvest handler rejection paths | source-verified | Recoverable | PASS |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (GH-02) · Observable PASS · Settled PASS · Repeatable PASS.
+**Gates:** Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
 
-## Findings
+**Findings:** none unique to this stage (GH-02 speed constant carries from stage 2).
 
-- **GH-02 (Low)** — `grain_header_20ft` 8 kph rating is inferred, not catalog-published. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

@@ -1,17 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation: freeze forecast, stock-water status, drinkable share, reserves and paddock share
 
-**Question:** does the agent see freeze forecast, stock-water status, drinkable share, reserve cover and paddock water share?
+Purpose: the agent must see the freeze threat before Night. **Verdict: reads exist, but the check tool uses raw weather and alerts lack detail.**
 
-## Source-verified reads
+## Design intent
 
-- `get_observation` publishes per-herd `frozenFraction`, `drinkableWaterL`, `drinkableSharePct` and `heaterEffective` (`src/farmbench/engine/observe-views.ts:2127-2147`), plus `weather.tMinC` from regime-aware `weatherForRunDay` (`observe-views.ts:1450-1459`).
-- `get_herd_status` publishes `water: { frozenFraction, drinkableWaterL, drinkableSharePct, heaterEffective }` (`src/farmbench/tools/registry/foundation.ts:418-440`) and reserve cover through `reserveQualityReport` (`:227-238`).
-- `manage_water_ops action=status` returns `frostArms`, last three `troughChecks`, `heatedTroughs`, pivots, outlets and `waterOpsAlerts` ids (`src/farmbench/tools/registry/water-operations.ts:204-243`).
-- Paddock water share is published by `move_herd`-related reads via `paddockWaterShare` (`src/farmbench/tools/registry/housing.ts:535,566`).
+`lat.md/land-water.md#Water operations`:87; `lat.md/nutrient-herd-detail.md#Reserves and mortality`:57; `lat.md/tool-domains.md#Schema fallbacks`:47.
 
-## Gaps / broken
+## Source verification
 
-- `checkStockWater` derives its freeze fraction from raw `dailyWeather(seed, clock.day)` (`src/farmbench/engine/water-operations.ts:441`), not `weatherForRunDay`, so under a cold regime the dedicated water tool can under-report freezing relative to the tick and the general observation.
-- Frozen share is reported on `herd.waterQuality.frozenFraction`, which only exists when the seam is present; a herd without it shows no frozen share even on a −20 °C night (the tick's water-availability helper still applies the freeze).
+- `water-operations.ts:441` `checkStockWater` uses `dailyWeather(seed, clock.day)` (M4) `[source-verified]`.
+- `tools/registry/water-operations.ts:85` exposes the check; `foundation.ts:439` and `observe-views.ts:2144-2146` publish heater/frozen share `[source-verified]`.
+- `waterOpsAlerts` is exposed via `manage_water_ops` but returns only ids (H2, L6) `[source-verified]`.
 
-**Verdict:** works through observation, with a regime-blind dedicated tool. **Runtime-probed: none.**
+## What works
+
+The agent can read frozen fraction, drinkable share, water reserve cover and paddock water share through registered tools and `get_observation`.
+
+## What is broken or missing for an AI agent
+
+- **M4:** the check's freeze fraction is regime-blind `[source-verified]`.
+- **H2/L6:** no proactive forecast alert for unchecked herds, and alert payloads are ids only `[source-verified]`.
+
+## How to fix
+
+Use `weatherForRunDay` in `checkStockWater`, add forecast alerts and full alert objects. See `findings-and-fixes.md` M4, H2, L6.
+
+## Evidence
+
+All statements `[source-verified]` from current source. No `[runtime-probed]` evidence.

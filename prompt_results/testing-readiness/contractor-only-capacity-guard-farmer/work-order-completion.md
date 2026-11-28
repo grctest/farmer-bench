@@ -1,10 +1,20 @@
 # Work-order completion
 
-Future bookings now settle through Night into real crop state; immediate contractor hires post real field effects even on a zero-machine farm.
+Checks that custom-hire work settles into crop state through the same handler as owned-machine work.
 
-- **S** `src/farmbench/tools/registry/machinery.ts#hire_contractor` immediate path maps services to operations (`combine_harvest→harvest`, `spraying→spray`, `till→till`, `plant/drill→plant`) and settles harvest/spray/till through the shared handlers; `plant/drill` immediate use is refused with `ENABLING_TOOL_REQUIRED` (`:2066–2087`) and `ENABLING_TOOL_REQUIRED` is now a registered canonical code (`src/farmbench/tools/tool-codes.ts:288,701`). Hauling/trucking require a booked lot (`ENABLING_TOOL_REQUIRED` → `schedule_delivery`, `:2551`).
-- **S** `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` (`:886`) is called on Night from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (`:702`): it charges due bookings once (dedupe notice id), defers up to 3 days for cash/soil, expires stale windows with a 25% forfeiture, applies harvest field effects through `contractorBookingFieldEffect`, and for sprays requires a matching `spray_field` application. Plant/drill bookings are consumed by `plant_field` via `contractorBookingId` (`src/farmbench/tools/registry-work-order-planting.ts:119–173`), with `BOOKING_ALREADY_USED` and `BOOKING_WINDOW_CLOSED` guards.
-- **S** `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` settles the same work-order shape used by owned machines; contractor hire appends a completed order with `machineId:'CONTRACTOR'` in the immediate path (machinery.ts `:2997`).
-- **STALE** "future bookings never become work orders" is fixed by the Night seam above. Residual gap: `contractor_booking` is booked in *start* week only, so an overlapping later booking's crew-days are not consumed in the overlapped week (see `cancellation.md`).
+## Documented intent
+- `lat.md/scheduler.md#Work orders` / `#Carry-over`: contractor orders settle at Night and a booked id can drive `plant_field`.
 
-Verdict: booking → crop-state settlement is wired; capacity accounting for multi-week windows is the remaining hole.
+## Current source
+- `settleDueContractorBookings` is wired into the Night labour system. `[source-verified]` (`coop-system.ts:886`; `labor-system.ts:9,702`).
+- `plant_field` accepts `contractorBookingId`/`contractor_booking_id` and routes through the shared work-order completion path (`applyCropWorkOrderCompletion`). `[source-verified]` (`tools/registry-work-order-planting.ts:122,1519`).
+- Contractor harvest/spray/till bookings are recorded as completed contractor orders with real field effect. `[source-verified]` (`machinery.ts:2023` description and handler).
+
+## Gap
+None reproduced in the current tree. `[source-verified]`.
+
+## Resolved
+- Earlier "future bookings never become work orders": **fixed** — Night settlement wired and `plant_field` consumes the booking id. `[source-verified]`.
+
+## Verdict
+**Pass.**

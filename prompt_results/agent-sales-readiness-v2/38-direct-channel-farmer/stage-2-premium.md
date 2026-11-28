@@ -1,23 +1,11 @@
-# Stage 2: Premium
+# Stage 2 — Premium
 
-Do `directPremiumPct` and `directSalePriceCents` set an engine-derived price the sale settles from?
+**Works (source-verified).** `directPremiumPct(headlinePremiumPct, standing)` (`src/farmbench/engine/direct-channels.ts:92`) scales the headline premium by standing/100; `directSalePriceCents(basePriceCents, headlinePremiumPct, standing)` (`:101-112`) computes `base * (1 + premium/100)` with positive-whole-cent validation. The live sale calls it with the catalog `price_premium_pct` and `getBuyerStanding(state, channelId).score` (`src/farmbench/tools/registry/market-channels.ts:728-729,928-932`), then `settledLotPriceCents` (`:933-944`) grades the lot before `sellSpotLot` posts cash (`:958-970`). So the engine-derived quote, not a caller number, is what settles.
 
-## Design intent
+**Caller price rejected (source-verified).** `FINISHED_GOOD_PRICE_ARGS` and `IGNORED_SALE_PRICE_ARGS` plus `grade`/`gradeId` are collected into `ignoredArgs` at `market-channels.ts:691-699`; any `priceCents`-style argument is therefore reported ignored and never used in `price`.
 
-lat.md/marketing-channels#Direct channels: premium = headline pct scaled by standing/100; caller price marks are ignored.
+**Broken / missing.** No premium-stage defect. The suspected "advisory helper never called by the sale tool" seam is **resolved**: `directPremiumPct` has a live caller inside `directSalePriceCents`, which the tool calls.
 
-## Source-verified evidence
+**Fix.** None. Keep the single pricing chain so certification premia (`:945-947`) remain layered on an engine price.
 
-- `directPremiumPct` (`src/farmbench/engine/direct-channels.ts:92-98`) and `directSalePriceCents` (`:101-112`) implement the standing-scaled price; live caller `market-channels.ts:928-932` passes `channelPremiumPct(channel.price_premium_pct)` and `getBuyerStanding(state, channelId).score` (`:728-729`).
-- The resulting `channelPrice` feeds `settledLotPriceCents` (`:933-944`) and the final cash price (`:945-947`, `:958-970`); the livestock-product branch applies the premium as a posted cash adjustment (`:769-801`).
-- Caller price/premium keys are filtered into `ignoredArgs` via `FINISHED_GOOD_PRICE_ARGS` + `IGNORED_SALE_PRICE_ARGS` (`:691-699`, reported at `:878`, `:1062`).
-
-## Verdict
-
-WORKS — the engine quote settles cash; caller-supplied prices are rejected.
-
-No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
-
----
-
-Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)
+Grounding: `lat.md/marketing-channels.md#Direct channels` (premium = headline × standing/100), `lat.md/community-welfare.md#Counterparty reputation`.

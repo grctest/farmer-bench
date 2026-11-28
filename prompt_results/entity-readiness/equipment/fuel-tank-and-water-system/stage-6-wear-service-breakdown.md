@@ -1,39 +1,29 @@
 # Stage 6 — Wear, service and breakdown
 
-**Entity:** `fuel_tank / water_system` · **Verdict: Mostly functional**
+**Entity:** `fuel_tank` / `water_system` · **Verdict: Functional**
 
-## Persona basis
-
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
+**Persona basis:** seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Evidence **source-verified**.
 
 ## Full trace
-
-| Trace element | Source symbol / location | Evidence class |
+| Trace element | Source symbol / location | Class |
 |---|---|---|
-| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
-| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
-| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
-| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
-| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
-| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
-| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
-| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
+| Public tool / action | `service_automation`, `repair_structure`, structure status | source-verified |
+| Handler / Night | `infrastructure-assets.ts#applyStructureWeatherDamage:751`; `events.ts:623` | source-verified |
+| Engine mutation | `infrastructure-assets.ts:822` condition decay; failed water gates supply (`water-operations.ts:201`) | source-verified |
+| Observation | `observe-alerts.ts` failure codes; `observe.ts:2377` | source-verified |
+| Ledger / invariant | `ledger.ts:141`; `tick.ts:103` | source-verified |
 
 ## Evidence matrix
-
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition/weather decay | `machinery.ts:433`; `events.ts:611` | source-verified | Effective | PASS |
-| Failed water system stops supply | `waterSystemStatus` via `livestock-tick.ts:373` | source-verified | Effective | PASS |
-| Failure observable with code | `observe-views.ts` structure readouts | source-verified | Observable | PASS |
+| Condition decays from weather/use | `infrastructure-assets.ts:822`; `events.ts:623` | source-verified | Effective | PASS |
+| Storm damage reaches tank/water system | `infrastructure-assets.ts:751` | source-verified | Effective | PASS |
+| Failed water stops stock water | `water-operations.ts:201` + livestock gates | source-verified | Effective | PASS |
+| Service actions reachable with cost/time | `repair_structure`, `service_automation` | source-verified | Executed | PASS |
+| Failed utility observable with code | `observe-alerts.ts` | source-verified | Observable | PARTIAL (FW-02) |
 
-## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (FW-04).
+**Gates:** Exposed/Reachable/Executed/Effective PASS · Observable PARTIAL · Settled/Repeatable PASS.
 
-## Findings
+**Findings:** FW-02 (carries).
 
-- **FW-04 (Low)** — `repairStructureToolEntries` is a filter alias, not a separate registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
-
-## Scope
-Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+**Scope:** no source/test/catalog/config/`lat.md/` file modified; no sibling folder touched.

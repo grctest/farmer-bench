@@ -1,46 +1,40 @@
-# Stage 4: Holding — bin/silo steward farmer
+# Stage 4 — Holding
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`manage_storage action=aerate` and `get_storage_status`; airflow caps, equilibrium moisture, fan cost, quantity/value changes, wet-holding advancement, heating notices and repeated calls.
+`manage_storage action=aerate` and `get_storage_status`; airflow caps, equilibrium moisture, fan cost, dry-matter quantity/value conservation, wet-holding advancement, heating notices, repeated-call behavior.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `manage_storage action=aerate` (`tools/registry/storage.ts`) | source-verified |
-| Provider schema / fallback | `lotId`, `airTemperatureC`, `airflowHours`, `exchangeRatePerHour`, `relativeHumidityPct`, `fanCostCentsPerHour` keys registered | source-verified |
-| Dispatcher validation | `drying.ts#aerateGrainLot:1247-1266` bounds temperature [-40,60], airflow >0 capped at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL`, exchange rate [0,1], humidity [0,100] | source-verified |
-| Handler | `aerationEquilibriumMoisturePct` (1268) and `aeratedMoisturePct` (1272-1280) compute moisture; `grainGradeAfterDrying` reprices grade | source-verified |
-| Engine mutation | Moisture/grade change persisted; fan cost posted once through `utilities`/`cash` (1285-1293) | source-verified |
-| Scheduler / Night caller | `market-system.ts:405` advances wet-holding clocks; heating flag computed at `:411` | source-verified |
-| Persisted state / invariants | Lot quantity conserved (moisture change only); `assertStateInvariants` | source-verified |
-| Observation / alert | `siloHeatingRisk` notice with enabling tool; `get_storage_status` shows wet hours | source-verified |
-| Ledger / NAV / scoring | Fan debit once; grade revaluation affects lot value | source-verified |
+| Exposed | aerate action present once; aliases admitted. | source-verified |
+| Reachable | cash gate + bounded airflow. | source-verified |
+| Executed | `aerateGrainLot` mutates moisture/quantity/value. | source-verified |
+| Effective | fan cost from published constant; heating priced at Night. | source-verified — H-42-1/M-42-2 fixed |
+| Observable/recoverable | `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR`. | source-verified |
+| Settled/durable | balanced posting; quantity/value conserved. | source-verified |
+| Repeatable/economical | repeated aeration converges to equilibrium. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `manage_storage action=aerate`.
+- **Handler:** `tools/registry/storage.ts#aerateStorage:977` (passes `AERATION_FAN_COST_CENTS_PER_HOUR`).
+- **Engine mutation:** `drying.ts#aerateGrainLot:1228` / `#aerationEquilibriumMoisturePct:642`; `storage-logistics.ts#advanceWetHoldingClocks`.
+- **Scheduler/Night caller:** `market-system.ts:411-435` prices heating shrink.
+- **Persisted state/invariants:** dry-matter conservation; unique lot ids.
+- **Observation/alert:** heating notices; `get_storage_status`.
+- **Ledger/NAV:** `utilities` debit / `cash` credit once.
+- Exact symbols: src/farmbench/engine/drying.ts#aerateGrainLot:1228; src/farmbench/tools/registry/storage.ts#aerateStorage:977; src/farmbench/engine/market-system.ts:411,419,431.
 
 ## Positive path
-
-Aerating toward equilibrium lowers moisture, upgrades grade where warranted and charges a bounded fan cost; wet-holding clocks advance at Night.
+Aerate a wet lot; assert moisture falls, quantity/value conserved and one fan-cost posting.
 
 ## Negative / guard path
+Supply a zero caller fan rate; assert it is ignored in favor of the published constant (H-42-1 fixed).
 
-Out-of-range air/humidity or insufficient cash returns `VALIDATION_ERROR` / `INSUFFICIENT_FUNDS` with pristine state.
+## Findings raised in this stage
+None. H-42-1 and M-42-2 fixed.
 
-## Exact source citations
-
-- `src/farmbench/engine/drying.ts#aerateGrainLot`, `#aerationEquilibriumMoisturePct`
-- `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#siloHeatingRisk`
-- `src/farmbench/engine/market-system.ts:405-415`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-- **H-42-1 (High):** `aerateGrainLot` computes `fanCostCents = Math.round(airflowHours * input.fanCostCentsPerHour)` (`drying.ts:1281`) from a caller-supplied rate that is not validated in `:1247-1266` and has no catalog authority. A caller can aerate for free or burn arbitrary cash. Fix: derive the rate from the catalog/equipment profile and echo caller values in `ignoredArgs`.
-- **M-42-2 (Medium):** `siloHeatingRisk` is evaluated at `market-system.ts:411` only for notices/readouts (`observe-views.ts:433,490`) and is not an input to `grainNightShrinkLoss` (`:419-425`). A flagged heating lot therefore suffers only the ordinary moisture/spread shrink, so mitigation has no extra scoring reward beyond grade.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

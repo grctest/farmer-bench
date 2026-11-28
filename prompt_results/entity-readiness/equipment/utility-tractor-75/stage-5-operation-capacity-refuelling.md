@@ -1,35 +1,33 @@
-# Stage 5 — Operation, capacity and refuelling — Utility tractor (75 hp) (`utility_tractor_75`)
+# Stage 5 — Operation, capacity and refuelling — Utility tractor (75 hp)
 
-Gate classification: **Fully functional**.
+Gate classification: **Fully functional** (F-EQ-01 documented here).
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: 7 L/h burn and 70 L tank | `catalog/data/equipment.json#utility_tractor_75` |
-| source-verified: 5 L reserve and tank helper | `engine/machinery.ts#FUEL_TANK_RESERVE_L:1120, #refuelTank:495` |
-| source-verified: 120¢/L + 15¢/L, bulk 2%/5% | `engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L:10, #FUEL_DELIVERY_FEE_CENTS_PER_L:12, #FUEL_BULK_DISCOUNT_TIERS:4` |
-| source-verified: catalog/shock/macro quote and elevator 20¢/L | `engine/machinery.ts#dieselQuoteCentsPerL:1152, #ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:1118` |
-| source-verified: refuel tool once | `tools/registry/machinery-logistics.ts#refuelToolEntry:484` |
+| source-verified: 7 L/h, 70 L tank, 30 kph catalog ratings | `catalog/data/equipment.json` |
+| source-verified: refuel quotes via `dieselQuoteCentsPerL` at `machinery.ts:1152` | `tools/registry/machinery-logistics.ts:519`; `engine/observe.ts:214` |
+| source-verified: no such export in `fuel-pricing.ts` | `engine/fuel-pricing.ts:4,10,12,15,31` |
+| source-verified: bulk 2%/5% and delivery fee helpers | `engine/fuel-pricing.ts#fuelBulkDiscountRate:15`, `#fuelDeliveryCostCents:31` |
+| source-verified: mid-job fuel-outage gate with `refuel` path | `engine/machinery.ts#machineFuelBurnL:1280`; alerts |
 
 ## Full implementation trace
 
-**Public tool/action.** `refuel` (`machinery-logistics.ts#refuelToolEntry:484`), `order_yard_fuel` path (:535), `unload_grain` where applicable.
+**Public tool/action.** `refuel` (`tools/registry/machinery-logistics.ts#refuelToolEntry`) with `source: yard|pump` and `grade: summer|winter`; yard restock orders next-morning delivery.
 
-**Schema/registration.** One refuel entry; closed schema admits `machineId`/`machine_id`, litres, grade and `dry_run`.
+**Registration/availability.** Refuel is phase-gated; validates source, grade, litres and machine ID before mutation.
 
-**Availability.** Yard-tank stock, cash, grade and machine identity gates are handler-side; price is never taken from the caller.
+**Handler → engine mutation.** One shared quote is computed by `dieselQuoteCentsPerL` (catalog base, 120¢ fallback, supply-shock multiplier and macro coupling); bulk discounts and delivery fee come from `fuel-pricing.ts` helpers. Litres drawn respect the 5 L reserve and the 70 L tank; winter-grade can swap the load. No caller price reaches the ledger. F-EQ-01: the symbol lives in `machinery.ts:1152`, not the cited `fuel-pricing.ts`.
 
-**Engine mutation.** Burn is `machineFuelBurnL(hours, 7)` with uplift; `fuelBurnAgainstReserve` enforces the 5 L reserve and `refuelTank` caps at 70 L. `dieselQuoteCentsPerL` derives base from catalog with shock/macro adjustment; delivery adds 15¢/L, bulk 2%/5% at 500/1000 L, elevator pumping +20¢/L.
+**Scheduler/Night.** A tank at reserve blocks work with an actionable `refuel` path; Night publishes low-reserve notices.
 
-**Scheduler/Night.** Tank-dry orders pause with `MACHINE_REFUELED`/`refuel` enabling tool; next-morning yard deliveries are handled in `orderYardFuel`.
+**Persisted state/invariants.** Integer litres and cents; tank bounded by catalog capacity.
 
-**Observation.** `FUEL_RESERVE_LOW` and `FUEL_GELLING_RISK` notices name `refuel`; status publishes tank litres and grade.
+**Observation/alert.** Status and alerts publish tank, reserve and quote basis.
 
-**Ledger/NAV/invariants.** Fuel purchases post cash↔fuel_expense once; tank bounded by capacity invariant.
+**Ledger/NAV/settlement.** Fuel cash posts once at the quoted rate.
 
 ## Conclusion
 
-Capacity, reserve, integer litres/cents and state-derived pricing are live. Fully functional; see citation-drift finding F-EQ-01.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Operation, buffers and refuelling are caller-proof and integer. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

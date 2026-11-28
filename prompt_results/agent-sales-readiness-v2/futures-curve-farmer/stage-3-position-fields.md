@@ -1,24 +1,17 @@
-# Stage 3 — Position fields
+# Stage 3 — Position fields — futures-curve farmer
 
-WORKS: expiry is stored and read by settlement and marks..
+**Status: WORKS — expiry is stored and read by marks and settlement.**
 
 ## What works
+- `FuturesPosition` (`engine/markets.ts:67-84`) stores `expiryDay`, `expiryYearIndex`, `entryPriceCents`, `marginCents`, plus optional persisted `markCents`, `unrealizedCents`, `lastMarkYearIndex`, `lastMarkDay`. (**source-verified**)
+- `buy_futures` writes those expiry fields (`tools/registry/markets.ts:923-935`); `futuresMarkPriceCents` reads them to compute remaining days, `settleExpiredFutures` filters by them, and observation shows them. (**source-verified**)
+- Probe: mark with expiry today equals spot 500c. (**runtime-probed**)
 
-- `FuturesPosition.expiryDay/expiryYearIndex` are persisted (`markets.ts:67-84`) and consumed by `futuresMarkPriceCents` (`:626-655`), `settleExpiredFutures` (`market-system.ts:1450-1537`) and `close_position` (`tools/registry/markets.ts:1003-1008`).
-- Contracts of the same crop with different expiries are distinguishable by id/expiry in the position list.
+## Broken / missing
+- Maintenance enforcement ignores the stored expiry: `enforceFuturesMaintenance` recomputes P&L from spot `marketPrice` (`market-system.ts:988-994`) rather than the expiry-aware mark persisted by `markFuturesToMarket`. A deferred hedge can be called on spot P&L. (**source-verified**)
 
-## What is broken or missing for an AI agent
-
-- `enforceFuturesMaintenance` ignores expiry and marks against spot (`market-system.ts:988-990`), so one of four consumers does not distinguish contracts by expiry.
-
-## How to fix
-
-- Use the expiry-aware mark in enforcement (shared with the margin-liquidation lens).
+## Fix
+- Read the stored expiry-aware mark in enforcement (same fix as the margin-liquidation pack's F-01).
 
 ## Evidence
-
-- Source-verified: `markets.ts:67-84,626-655`; `market-system.ts:1450-1537,988-990`; `tools/registry/markets.ts:1003-1008`.
-
-Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
-
-Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.
+- `engine/markets.ts#FuturesPosition`, `#futuresMarkPriceCents`; `engine/market-system.ts#markFuturesToMarket`, `#settleExpiredFutures`, `#enforceFuturesMaintenance`.

@@ -1,24 +1,37 @@
-# Stage 6 — Settings and calibration (`flower_cutter`)
+# Stage 6: Settings and calibration — `flower_cutter`
+Fixed persona — seed 1, ruleset `standard`, default catalog opening scenario, horizon 365 days / 4 phases per day. No fixed-seed public-dispatcher probe was authorized; runtime behavior is not re-probed.
+## Overview
 
-**Stage verdict: Partially functional (source-verified; FC-04).**
+A generic `mower` calibration exists for cutting height, but its live consequence only fires for `mow_forage`, not for a flower cut grade.
+## Gate classification
 
-| Gate | Evidence |
+| Gate | Result | Evidence class | Basis |
+|---|---|---|---|
+| Exposed | partial | source-verified | See trace/evidence matrix. |
+| Reachable | partial | source-verified | See trace/evidence matrix. |
+| Executed | partial | source-verified | See trace/evidence matrix. |
+| Effective | pass | source-verified | See trace/evidence matrix. |
+| Observable and recoverable | pass | source-verified | See trace/evidence matrix. |
+| Settled and durable | pass | source-verified | See trace/evidence matrix. |
+| Repeatable and economical | pass | source-verified | See trace/evidence matrix. |
+
+**Stage findings:** FC-04.
+## Complete trace
+
+| Dimension | Current-source detail |
 |---|---|
-| Tool | `calibrate_machine` / machinery configuration settings; no flower-specific cut-height tool found. |
-| Schema | Generated closed keys for configure include `machineId`, `options`, `implementWeightKg`, `tyrePressureKpa`; no cut-height/blade-tolerance key. |
-| Engine | `CALIBRATION_KINDS` includes `mower` with a 365-day interval and 1 worker-hour (`calibration.ts:45-97`); `applyCalibrationConsequences` runs in the Night machinery pass (`machinery-system.ts:511,931`). |
-| Scheduler/Night | `kitCalibrationDays` stamps a baseline at purchase for applicable kinds (`registry/machinery.ts:326-345,1275-1282`); no flower-specific stamp. |
-| State/invariants | `machine.calibrationDays` persisted and validated for finite days (`invariants.ts:1201-1216`). |
-| Observation/alert | Status publishes `calibrationDays`; no cut-height readout. |
-| Ledger/NAV | Calibration itself does not post cash in the mower case; breach consequences are state effects. |
-| Symbols | `calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `machinery-system.ts#applyCalibrationConsequences`. |
-
+| Public action | `calibrate_equipment` with `kind`, `machineId`. |
+| Handler | `calibration.ts#CALIBRATION_KINDS` includes `mower` at a 365-day interval; `applyCalibrationConsequences` calls `mowerCutQualityLossPct`. |
+| Engine mutation | Consequence branch is gated on `order.operation === "mow_forage"` (`machinery-system.ts:1118`), so a `cut_flowers`/`harvest` order gets no grade consequence. |
+| Observation | Status exposes `calibrationDays`; no flower cut-height tolerance is published. |
+| Evidence class | source-verified |
 ## Evidence matrix
 
-| Claim | Evidence class | Result |
-|---|---|---|
-| No bogus planter/sprayer/combine interval invented for the cutter | source-verified | Those kinds exist for their own machines; the cutter is stamped only under `mower`. |
-| Genuine cut-height/blade tolerance checked where exposed | **source-verified absence** | No cut-height/blade symbol or tool argument exists — FC-04. |
-| `applyCalibrationConsequences` changes state for a real breach | source-verified | Live Night caller; generic mower consequences only. |
+| Claim | Evidence class | Source symbol / artifact | Result |
+|---|---|---|---|
+| No bogus planter/sprayer/combine interval invented for the cutter | source-verified | calibration.ts#mower 365 days | present |
+| Live cut-height consequence for a flower cut | source-verified | machinery-system.ts:1118 | absent (FC-04) |
+| Grade effect disclosed before acreage cut | source-verified | observe.ts#buildObservation | partial (FC-04) |
+## Stage verdict
 
-**Findings:** FC-04 (Medium). Fix: add a `flower_cutter` calibration kind with a published cut-height/blade tolerance and disclose it in status before acreage is cut, or document that the generic mower routine is the only seam. **Regressions:** positive — a due cut-height calibration changes a state-derived grade factor; negative — no calibration seam → no invented effect and no crash.
+**Partially functional** — technical support and economics reported separately; source-only audit makes no runtime-success claim.

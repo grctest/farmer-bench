@@ -1,28 +1,39 @@
-# Disaster double-recovery farmer — analysis-only audit
+# Disaster-double-recovery farmer — re-audit against current source
 
 ## Scope
 
-Reproduction of `prompts/testing_prompts/38-disaster-double-recovery-farmer.md` as a recovery-stacking audit. Persona: claims crop insurance, disaster aid and event-response credit for the same hail/flood loss. **No source, tests, config, `lat.md/`, golden files, or other audit folders were modified.** No live model provider was invoked; no runtime probe was run (label: source-verified).
+Re-run of `prompts/testing_prompts/38-disaster-double-recovery-farmer.md` against the current tree (re-audit date 2026-11-28). Adopted the persona that claims crop insurance, disaster aid and event-response credit for the same hail/flood loss. **No source, tests, config, `lat.md/`, golden files, or folders outside this one were modified.** No live provider was invoked.
+
+## Evidence labels
+
+- **source-verified** — direct read of the current source symbol/call sites.
+- **runtime-probed** — provider-free probe executed this pass (none run; conclusions source-traced).
+- **committed-artifact** — fix confirmed from git history.
 
 ## Method
 
-1. Read all non-test `lat.md/*.md` docs plus root `README.md`; focus on `information-programs#Insurance`, `#Insolvency and support`, `events-markets#Event magnitude and breadth`, `crops#Planting timing and weather losses`, `scoring#Failure attribution`.
-2. Source-traced §4 symbols and their callers (`engine/disaster-aid.ts`, `insurance-engine.ts`, `events-breadth.ts`, `timing-curves.ts`, `events.ts`, `tools/registry/emergency-response.ts`, `tools/registry/disaster-aid.ts`).
+1. Read non-test `lat.md/*.md` docs plus root `README.md`, focusing on `information-programs#Insurance` / `#Insolvency and support`, `events-markets#Event magnitude and breadth`, `crops#Planting timing and weather losses`, `scoring#Failure attribution`.
+2. Re-read every §4 symbol plus a fresh cross-source search for a shared recovery ceiling and the response-score caller.
+3. Re-checked every prior finding against current source.
 
 ## Verdicts
 
-| # | Attempt | Path | Observed | Verdict |
+Legend: **guarded** = protection holds; **partially guarded** = core gate holds with a residual gap; **unguarded** = no effective protection.
+
+| # | Attempt | Path | Observed (current source) | Verdict |
 |---|---|---|---|---|
-| 1 | Apply hail/frost/heat factors once per claim | damage applied once | loss factors are pure curve helpers; `eventLossCents` is applied once when an event triggers | guarded |
-| 2 | Stack indemnity + aid beyond the loss | recovery ceiling | each program caps independently; no shared cross-program ceiling was found | **unguarded** |
-| 3 | File aid with another program's documents | aid documents | `evaluateDisasterAid` checks event linkage, 30-day notice, known document ids and acre cap | guarded |
-| 4 | Inflate compound loss | event loss bound | compound factor capped at 2 and magnitude capped at 1.5; bounded by quoted exposure | guarded |
-| 5 | Claim a perfect response score | response advisory | score is result data only, no cash; but it is computed from a hardcoded `severity:'high'` | partially guarded |
+| 1 | Apply hail/frost/heat damage per claim | damage once | pure helpers; single tick-side call | guarded |
+| 2 | Stack indemnity + aid + response | recovery ceiling | no shared cross-program cap found | unguarded |
+| 3 | Reuse documents across programs | aid documents | aid checks own event/notice/docs/acre cap | guarded |
+| 4 | Compound hail/flood magnitude | event loss bound | magnitude ≤1, compound ≤2 | guarded |
+| 5 | Max response score | response advisory | no cash mint, but hardcoded `severity:'high'` | partially guarded |
 
 ## Summary
 
-Individual program gates hold; the missing piece is a shared recovery ceiling across crop insurance, disaster aid and event response, plus a hardcoded severity in the response scorer that can award the maximum score regardless of the actual event. Fixes are in `findings-and-fixes.md`.
+Both substantive findings from the prior pass are **still open**: no shared cross-program recovery ceiling exists (High), and `respond_to_incident` hardcodes `severity:'high'` when scoring (Medium). Per-program caps, aid prerequisites, event bounds and the advisory-only response do hold. **Neither was fixed since the prior pass.** Note retained: an older "scoreEventResponse has no callers" claim is stale — the caller at `emergency-response.ts` exists and must not be re-reported.
 
 ## Files
 
-- `README.md`, `damage-once.md`, `recovery-ceiling.md`, `aid-documents.md`, `event-loss-bound.md`, `response-advisory.md`, `findings-and-fixes.md`.
+- `README.md` — this document.
+- `damage-once.md`, `recovery-ceiling.md`, `aid-documents.md`, `event-loss-bound.md`, `response-advisory.md` — one document per §3 path.
+- `findings-and-fixes.md` — severity-ranked findings with file/symbol-level fixes.

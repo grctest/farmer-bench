@@ -1,11 +1,12 @@
 # Stage 3 — Water and neighbours (hive-siting hazards)
 
-**Intent.** Does proximity to water points or sensitive neighbours change site risk?
+**Intent.** Proximity to water points or sensitive neighbours should change site risk (`lat.md/community-welfare.md`).
 
-**Source-verified.** `assessHiveSiting('water_point')` returns `SITING_WATER_HAZARD` with 1.5 colony health/day, 0.6 herd health/day and 0.2 hazard (`apiary-quality.ts:694-703`); `HIVE_SITE_CONSTRAINTS:615` includes `water_point`. `nearestSensitiveNeighbour` (`community.ts:612-628`) selects the closest beekeeper/water_body/sensitiveCrop/town neighbour and is passed as `neighbourDistanceKm` into siting at `bees.ts:979-987`. In `assessHiveSiting`, proximity `1 - distance/5` clamped [0.2,1] (`:679-682`) scales **only** the sprayer-route hazard and drift exposure (`:711-712`); stock and water hazards are fixed.
+**Source-verified [S].** `assessHiveSiting('water_point')` returns `SITING_WATER_HAZARD` (hazard 0.2, `herdHealthPerDay 0.6`) at `:694-703` — water-point hazard **is** represented. `nearestSensitiveNeighbour` (`community.ts:612`) supplies `neighbourDistanceKm`; `assessHiveSiting:679-682` converts it to `proximity = clamp(1 - distanceKm/5, 0.2, 1)`.
 
-**Runtime probe:** water hazard 0.2 regardless of distance; sprayer hazard 0.15 at 0 km vs 0.12 at 1 km.
+**Runtime probe [R].** water → hazard 0.2 flat regardless of `neighbourDistanceKm`; spray scales from 0.135 (0.5 km) to 0.03 (5 km).
 
-**Finding (Medium).** A water point five minutes away and one adjacent to the hives carry identical risk; likewise stock-route hazard ignores proximity. **Fix:** apply the same `proximity` multiplier to `SITING_STOCK_HAZARD` and `SITING_WATER_HAZARD` hazard factors.
+**Findings.**
+- **Medium (F41-03) [S]/[R]** — `proximity` is computed but only applied to `spray_adjacent`; water-point (and stock) hazards ignore neighbour distance. **Fix:** apply proximity to all three hazard factors.
 
-**Verdict:** water hazards are represented (the older "water not represented at all" claim is stale), but not graded by distance.
+**Resolved:** water-point hazard is represented and sensitive neighbours are consulted — the older "no water hazard" concern no longer reproduces.

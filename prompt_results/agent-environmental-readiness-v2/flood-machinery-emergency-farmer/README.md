@@ -1,52 +1,49 @@
-# Flood-machinery emergency farmer — agentic readiness audit (v2)
+# Flood-machinery emergency farmer — agentic readiness audit (v2, re-run)
 
 ## Verdict
 
-**Incident loop is live; cold-store protection is a dead seam and the profit lens is a proxy.** Flood events auto-open `flood` incidents, playbook responses post real costs and set protection flags, overdue incidents post 22,000c/day losses, and active floods damage unprotected assets with canonical condition/resale writes. Two gaps: `coldStore` is written but never read by any damage/scoring path, and the committed profit lens is a 1-day machine-condition proxy.
+**Incident open, response costs, nightly loss posting and asset damage are live; four gaps remain, and the profit lens is still a 1-day proxy.** A triggered flood auto-opens a deduped incident with an enabling tool, responses post real costs and state flags, unmitigated incidents post a loss, and flood exposure damages machines/structures with canonical resale writes. Still broken: `coldStore` is a declared-and-stamped-but-never-read seam; nightly incident loss is one-shot despite `lossPerDayCents`; protection is cleared after one exposure night (partial mitigation this pass: a `floodProtectedThroughDay` stamp and `lastFloodDamageEventId` dedupe were added but the damage path ignores the through-day and still damages a once-protected asset on the next night); playbook mitigation is blanket and `pump` has no effect.
 
-Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. No runtime probe was run for this lens; all claims are **source-verified**. No live provider was invoked; nothing outside this folder was modified.
+Evidence labels: **source-verified**, **runtime-probed**, **committed-artifact** (committed catalog/config values). No live provider; nothing outside this folder modified.
 
 ## Lens
 
-Floodwater threatening equipment and cold stores only: do incidents open, mitigation mutate state, and nightly damage reach NAV, or is it notice-only? Out of scope: crop yields, herd health, marketing.
+Floodwater threatening equipment and cold stores only: does weather auto-trigger real damage or only notices? Out of scope: crop yields, herd health, marketing except where a flood decision changes them.
 
-## Key design docs
+## Key design docs (read first)
 
-- `lat.md/weather.md#Climate regimes` / `#Events` — extremes, flood probability.
-- `lat.md/environmental-systems.md` — environmental assets at risk.
-- `lat.md/compliance-trade.md` — incident/reporting consequences.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — emergency/incident groups and fallback schemas.
+`lat.md/weather.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
 
-## Key source symbols (verified present)
+## Key source symbols (source-verified)
 
-- `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` (`major_flood`, `:296-304`), `src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDES` (`flood: 0.65–1.25`, `:26`).
-- `src/farmbench/engine/events.ts#createEventSystem` (`:290`; auto-open `:552-581`; flood asset exposure `:624-645`).
-- `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` (`:29`; `flood` `:40-53`, 22,000c/day, 2-day deadline), `#openIncident` (`:265`), `#respondToIncident` (`:318`), `#applyPlaybookAssetEffect` (`:170-205`), `#advanceIncidentsNight` (`:412`).
-- `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` (`:1142-1234`), `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (`:104`, 15).
-- `src/farmbench/tools/registry/emergency-response.ts` — `open_incident` (`:22`), `respond_to_incident` (`:46`), `get_incident_status` (`:84`); `src/farmbench/tools/registry/infrastructure.ts#protect_flood_assets` (`:729`).
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `incidents`, `floodProtected`, `structures[].floodProtected` (`:2032-2044`).
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineLens` (`:457`), lens entry (`:954-960`).
+- `emergency-response.ts#INCIDENT_PLAYBOOKS` (flood `lossPerDayCents: 22_000` at `:42`), `#openIncident` (`:265-315`), `#respondToIncident` (`:318-409`, duplicate-action rejection `:336-338`), `#advanceIncidentsNight` (`:412-467`, early return `:425`, one-shot `:450-455`), `#applyPlaybookAssetEffect` (`:171-206`, blanket flags `:176-195`), `coldStore` stamp (`:196-205`).
+- `infrastructure-assets.ts#applyFloodAssetExposure` (`:1142-1244`), clears protection flags after one night (`:1157-1170,1186-1200`), dedupe by `lastFloodDamageEventId` (`:1171,1201`), stamps `floodProtectedThroughDay` (`:1091,1102,1113`) but never reads it in the damage path.
+- `events.ts#applyFloodAssetExposure` call gated on active flood + open incident (`:636-656`).
+- `events-breadth.ts#EVENT_MAGNITUDES.flood` (`:26`); `calibrated-weather.ts#CALIBRATED_EXTREMES` major_flood (`:296-304`).
+- `observe.ts` incident/flood views (`:2032-2044`).
+- `runner/lifecycle-drivers-environmental.ts#machineLens` (`:457-471`), id (`:954-960`); `scenario-library.ts:791` (`days = 1`).
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md)
-2. [Flood trigger](stage-2-flood-trigger.md)
-3. [Incident open](stage-3-incident-open.md)
-4. [Mitigation](stage-4-mitigation.md)
-5. [Nightly progression](stage-5-nightly-progression.md)
-6. [Damage settlement](stage-6-damage-settlement.md)
-7. [Profit](stage-7-profit.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Flood trigger](stage-2-flood-trigger.md) · 3. [Incident open](stage-3-incident-open.md) · 4. [Mitigation](stage-4-mitigation.md) · 5. [Nightly progression](stage-5-nightly-progression.md) · 6. [Damage settlement](stage-6-damage-settlement.md) · 7. [Profit](stage-7-profit.md)
 
-## What works
+## What works (source-verified)
 
-- `flood` catalog probability 0.08, calibrated `major_flood` band and `EVENT_MAGNITUDES.flood` bound the trigger.
-- Triggered floods auto-open incidents with notices and an `respond_to_incident` enabling tool.
-- Response actions charge real costs and set `floodSafe`/`floodProtected`; unmitigated incidents post nightly losses; active floods damage unprotected assets through canonical condition/resale writes; observation exposes incidents and protection counts.
+- Trigger calibration: major_flood 10–15 y (`calibrated-weather.ts:296-304`), catalog flood 0.08, `EVENT_MAGNITUDES.flood` 0.65–1.25.
+- Auto incident open on triggered flood with dedupe and enabling tool; real response costs and state flags.
+- Nightly loss posting through the shared Night pass; asset damage with canonical resale writes and NAV haircut.
+- Observation publishes incidents, flood-protected counts and structure cause/damage.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- **Medium:** `coldStore` is a declared/stamped seam (`emergency-response.ts:23,196-205`) but is never read by `applyFloodAssetExposure`, scoring or any observation block — cold stores get no special damage or protection behavior.
-- **Medium:** playbook `move_machinery`/`sandbag` protect **all** machines/structures (`emergency-response.ts:176-194`), ignoring the targeted `protect_flood_assets` tool; a cheap blanket mitigation may dominate the intended triage decision.
-- **High:** profit lens is a 1-day machine-condition proxy (`lifecycle-drivers-environmental.ts:954-960`).
+1. **High** — profit lens is a 1-day machine-condition proxy (`lifecycle-drivers-environmental.ts:954-960`; `scenario-library.ts:791`).
+2. **High** — `coldStore` is a dead seam (declared/stamped, never read).
+3. **Medium-High** — nightly incident loss is one-shot despite `lossPerDayCents`.
+4. **Medium-High** — flood protection lasts one night and the damage path ignores `floodProtectedThroughDay`; multi-day floods damage once-protected assets.
+5. **Medium** — playbook mitigation is blanket; `pump` has no modeled effect.
 
-Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Previously-reported items that no longer reproduce / are partially mitigated
+
+- No prior finding is fully fixed. **Partial mitigation:** `lastFloodDamageEventId` dedupe and a `floodProtectedThroughDay` stamp are new since the prior audit, but the core one-night-protection finding still reproduces (see F-04 note in findings-and-fixes.md).
+
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

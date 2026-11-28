@@ -1,13 +1,9 @@
-# Stage 7 — Domain-validity gap
+# Stage 7 — Domain-validity gap — **closed**
 
-**Design claim.** `lat.md/validity.md`: verification failures surface explicitly; the prompt's suspected seam is that a hash-valid but domain-invalid state may still pass verification.
+Can a hash-valid but domain-invalid state still pass verification?
 
-**Source-verified finding.** `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` (`:76-120`) verifies shape (`isRunManifest`, `:29-48`), `runId`, `stateHash === canonicalHash(state)` (`:102`), `catalogHash` (`:103`), and provenance fields (`:91-99`). It does **not** call `assertStateInvariants`, `assertDomainCapabilities` or `parsePersistedState`. A state object that violates domain invariants (e.g. duplicate field ids, negative cash, broken reconciliation) but whose bytes match the manifest hash would be accepted by this helper.
+**Now-fixed (`source-verified`).** `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` calls `assertStateInvariants(state)` at `:83-90` before any hash comparison (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`). A domain-invalid state therefore returns `false` even if its hash matches the manifest. The prior audit's F1 is resolved by commit `b22a8a34`.
 
-**Why the shipped path is still safe.** The only live caller, `cli/commands/verify-run.ts`, calls `assertStateInvariants(run.state)` at `:28` **before** `verifyRunManifest` at `:37`, and the state came from `store.readRun` → `readLatestSnapshotImpl` → `parseSnapshotRow`, which itself calls `assertStateInvariants` (`snapshot-storage.ts:343-348`). So a domain-invalid state cannot reach the helper through the CLI. `tests/unit/persistence/integrity.test.ts:97-150` source-specifies the invariant-on-read rejection.
+**Residual (`source-verified`, Low).** The check is in `verifyRunManifest` only; `parseSnapshotRow` (`snapshot-storage.ts:328-350`) independently calls `assertStateInvariants` too, so replay reads are consistent — but a caller that computes `canonicalHash` alone still has no domain gate. `canonicalHash` is a pure serializer by design (`lat.md/provenance-integrity.md#Canonical hashing`), so this is a documented precondition, not a defect on a live path.
 
-**Residual risk.** `verifyRunManifest` is re-exported through `src/farmbench/public/persistence.ts:37`, so an external caller can invoke it directly with a hand-built state and skip the invariant gate. The helper's contract says "verifies the manifest matches the current state" — not "and that the state is valid" — so this is an API-level gap rather than a live benchmark exploit.
-
-**Fix.** Add `assertStateInvariants(state)` at the top of `verifyRunManifest` (catch and return `false` on `TypeError`/`PersistedDataError`, rethrow I/O errors as today), or rename the helper to `verifyManifestHashes` and require callers to validate state first.
-
-**Evidence class:** source-verified. No runtime probe run.
+**Fix.** None required for the resolved finding; if an explicit contract is wanted, rename the API to `verifyManifestHashes` and document the invariant precondition separately.

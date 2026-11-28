@@ -1,45 +1,42 @@
-# Stage 4: Shortage tiers — body-condition-reserve-farmer
+# Stage 4: Shortage tiers — body-condition and reserve farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium BC-02.
 
 ## Scope
 
 Sequential allocation, hunger/thirst tiers, cohort/individual attribution, condition drift and production loss from real shortfalls.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Tier functions | `hungerTierForShare`, `thirstTierForShare` map 0..1 shares to tiers | source-verified |
-| Allocation | `allocateSequentialShares` feeds those tiers per head/cohort | source-verified |
-| Sufficiency | `herdSufficiency` derives feed/water shares for the Night tick | source-verified |
-| Condition drift | `conditionDrift` moves condition based on sufficiency | source-verified |
-| Production loss | Shortfalls reduce production through the herd tick | source-verified |
-| Detail split | Tier computation is used by realism per-head allocation, not by standard herd status | source-verified |
-| Ledger / NAV | Production loss reaches herd value at settlement | source-verified |
-| Invariants | Livestock invariants bound shares/health | source-verified |
+| Exposed | Reserve alerts published | source-verified |
+| Reachable | Shortfall seam in herd state | source-verified |
+| Executed | `allocateSequentialShares` distributes deterministically | source-verified |
+| Effective | `hungerTierForShare`/`thirstTierForShare` drive condition drift in realism detail | source-verified |
+| Observable | Standard status omits worst tier/affected heads | source-verified |
+| Settled | Production loss settled at Night | source-verified |
+| Repeatable | Deterministic allocation | source-verified |
 
 ## Positive path
 
-A short herd is allocated sequentially, a hunger tier is computed and condition drifts down on the next Night tick.
+A short herd's per-head shares produce the correct hunger/thirst tier and condition drift.
 
 ## Negative / guard path
 
-**BC-02:** in `standard` detail the agent cannot see worst tier or affected heads in herd status, so early warning is weaker than advertised.
+**BC-02:** in `standard` detail the agent cannot see the tier that drives mortality; only cohort/individual detail exposes it.
 
 ## Exact source citations
 
-- src/farmbench/engine/livestock-reserves.ts#hungerTierForShare#thirstTierForShare#allocateSequentialShares#conditionDrift
-- src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
-- src/farmbench/tools/registry/foundation.ts#herdStatus
+- src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares#hungerTierForShare#thirstTierForShare#conditionDrift
+- src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency#settleMortality
 
 ## Evidence labels
 
-**source-verified** for all rows; prior BC-02 lead **historical**. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **BC-02 (Medium):** standard detail lacks tier/head projection.
+- **BC-02 (Medium):** standard-detail tier blindness.

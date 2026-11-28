@@ -1,46 +1,40 @@
-# Stage 5: Verification — records-logbook farmer
+# Stage 5 — Verification
 
-## Stage verdict
-
-Partially functional (source-verified; runtime not re-probed).
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
-
-`verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status`; checks consuming persisted work/log evidence, priced rework, registry-validated duties and real audit credit.
+`verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status`; checks consume persisted work/log evidence, missing-record rework priced, duties validated against registry, clean-audit credit reaches a result.
 
 ## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `schedulerToolEntries` (`verify_field`), `foundationToolEntries` (`record_chain_audit`, `get_chain_audit`) | source-verified |
-| Provider schema / fallback | Duty/field ids registered | source-verified |
-| Dispatcher validation | Duties validated against `engine/lifecycle-chains.ts#allDuties` | source-verified |
-| Handler | `engine/verification.ts#evaluateVerificationCheck`, `#recordVerificationOutcome`, `#verificationFieldsFor`; `engine/chain-audit.ts#recordChainAudit` | source-verified |
-| Engine mutation | `loggedActionsFor` and `operationsLogCoverage` feed findings; `missingRecordCostCents` caps rework at 5,000 cents | source-verified |
-| Scheduler / Night caller | `verify_field` invoked through the scheduler tool; Night does not re-verify | source-verified |
-| Persisted state / invariants | Verification outcomes retained; `assertOperationsLogState` | source-verified |
-| Observation / alert | `get_records_status` and chain-audit reads expose evidence status | source-verified |
-| Ledger / NAV / scoring | `engine/verification.ts#cleanAuditCreditCents` reaches `scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | verification/audit tools registered once. | source-verified |
+| Reachable | requires duties/completed work. | source-verified |
+| Executed | `evaluateVerificationCheck` consumes persisted evidence. | source-verified |
+| Effective | rework priced; `cleanAuditCreditCents` affects scoring. | source-verified |
+| Observable/recoverable | findings surfaced by check. | source-verified |
+| Settled/durable | outcomes persist; invariants hold. | source-verified |
+| Repeatable/economical | repeat check reads same evidence. | source-verified |
+
+## Complete trace
+- **Tool/action and schema:** `verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status`.
+- **Handler:** `verification.ts#evaluateVerificationCheck` / `#recordVerificationOutcome`.
+- **Engine mutation:** writes verification/audit outcome.
+- **Scheduler/Night caller:** scheduler verification variants.
+- **Persisted state/invariants:** `assertOperationsLogState`.
+- **Observation/alert:** missing-evidence findings.
+- **Ledger/NAV:** credit via `cleanAuditCreditCents`.
+- Exact symbols: src/farmbench/engine/verification.ts#evaluateVerificationCheck / #recordVerificationOutcome / #verificationFieldsFor / #cleanAuditCreditCents; src/farmbench/engine/chain-audit.ts#recordChainAudit; src/farmbench/engine/lifecycle-chains.ts#allDuties / #chainTimeCostMinutes.
 
 ## Positive path
-
-A completed, logged duty verifies cleanly and audit credit reaches NAV.
+Complete a duty and verify; assert clean credit reaches scoring.
 
 ## Negative / guard path
+Verify with missing log evidence; assert priced rework and no credit.
 
-Missing evidence yields a priced rework finding; invalid duty names are rejected; coverage false gaps (M-38-2) can misreport readiness.
+## Findings raised in this stage
+None.
 
-## Exact source citations
-
-- `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `#recordVerificationOutcome`, `#verificationFieldsFor`, `#cleanAuditCreditCents`
-- `src/farmbench/engine/chain-audit.ts#recordChainAudit`
-- `src/farmbench/engine/lifecycle-chains.ts#allDuties`, `#chainTimeCostMinutes`
-- `src/farmbench/engine/operations-log.ts#loggedActionsFor`, `#operationsLogCoverage`
-
-## Evidence labels
-
-**source-verified**; no runtime probe.
-
-## Stage-specific findings
-
-No new defect; audit credit reaches a real scoring outcome. Coverage truth limitations from stages 1 and 3 propagate here.
+## Evidence caveat
+Source-only at commit `b22a8a34`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard` rulesetId, default opening, 365 days (1460 ticks).

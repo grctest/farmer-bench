@@ -1,22 +1,33 @@
 # Stage 8 — Winter lay-up and cold start (bulk milk tank)
 
-Lay-up and cold exposure consume persisted state at Night; the irrigation pivot has an additional field-level winterisation path that diverges from the advertised machine seam.
+All applicable gates were located in current source for this stage.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Lay-up cost | source-verified | `engine/machinery-system.ts:1455` `MACHINE_LAY_UP_COST_CENTS=8500`; Night pass (`:1541-1639`) and tool path (`tools/registry/machinery-logistics.ts:1117-1360`) post one `repairs`/`cash` pair and stamp `laidUp`/`layUpYearIndex`. |
-| Cold start | source-verified | `engine/machinery.ts:1307-1348` summer diesel in a freeze → `coldStartFailureRisk=0.25`; overnight loss ≤8% and ≤6 exposures/year (`machinery-system.ts:1687-1703`). |
-| Freeze deadline | source-verified | `engine/machinery.ts:1248-1259` `isFreezingSeason`/`daysUntilFreezingSeason` drive notices; `calibrate_equipment` refuses a laid-up or freezing day (`machinery-logistics.ts:148-175`). |
+| Lay-up/cold | source-verified | `MACHINE_LAY_UP_COST_CENTS=8500`, `coldStartFailureRisk` 0.25, `machineColdExposureLossPct` 8%; winter ambient handled by the cooler failure path. |
 
 ## Complete trace
 
-- **Executed** — Night machinery system runs lay-up then cold exposure (`machinery-system.ts:519-523`).
-- **Effective** — laid-up units lose no condition in a freeze; unstored units lose up to 8%.
-- **Observable** — deadline and risk shown in `get_machinery_status` (`machinery.ts:796-806`) and alerts.
-- **Recoverable** — `lay_up_machine` is the enabling tool on cold-exposure notices.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Fully functional**
+## Stage-specific symbols
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
+
+## Findings carried by this stage
+
+None.
+
+## Stage verdict
+
+**Fully functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

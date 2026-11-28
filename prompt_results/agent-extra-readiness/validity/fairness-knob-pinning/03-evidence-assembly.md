@@ -1,13 +1,19 @@
 # Stage 3 — Evidence assembly
 
-**Verdict: FAIL.** The fairness evidence record is supplied by an operator; the automated collector does not derive it from a season.
+Each fairness-relevant knob must be backed by a pinned evidence section.
 
-**Doc intent.** `lat.md/validity-evidence.md#Automated evidence assembly`: "auto-fills the deterministic V6/V7/V9 sections … externally derived V1–V5 and V8 remain opt-in so missing evidence still fails closed."
+## What works
 
-**Source-verified.** `buildValidityEvidence` (`src/farmbench/validity/evidence.ts:58-78`) maps only supplied inputs; `collectAutomatedValidityEvidence` (`:98+`) omits V1. The CLI `--collect` path merges a `--base` evidence file (`scripts/validity-gates.ts:360-385`). `evaluatePublicationGate` builds evidence from an `--evidence` JSON file (`publish-gate.ts:30-43`). `assertFairnessSettings` (`disclosure.ts:122`) would pin the settings but has no live caller (F-02-02).
+`buildValidityEvidence` (`evidence.ts:52-87`) maps `committedSeedSetHash` + `models` to `v1`; `collectAutomatedValidityEvidence` (`:123-151`) auto-fills only V6/V7/V9 and leaves V1–V5/V8 opt-in by design, so a missing fairness section fails closed rather than being invented. `scripts/validity-gates.ts:280-326` emits nested `evidence.v1`.
 
-**Runtime-probed.** A complete evidence object was hand-built for the probe; no run artifact produced it. This is a source-verified absence, not a timing issue.
+## What is broken or missing for an AI agent
 
-**Agent impact.** Stage 3 of the user loop ("is each fairness-relevant knob backed by a pinned evidence section?") returns "no" for an agent playing the season — none are backed automatically.
+No module in `src/` or `scripts/` constructs a `FairnessModelEvidence` record from a `--seed 1` run — grep finds only type declarations and gate comparisons. The agent must hand-author the fairness evidence to publish, which the persona explicitly forbids.
 
-**Fix.** Derive the record in the collector (F-02-01) and call `assertFairnessSettings` there (F-02-02).
+## How to fix it
+
+Add a `collectFairnessEvidence(seed, models)` producer that derives the twelve fields from `buildSeedDisclosure`, `assertFairnessSettings` and the run manifest, and wire it into `collectAutomatedValidityEvidence`.
+
+## Evidence
+
+[source-verified] repo-wide grep for `FairnessModelEvidence` construction; `evidence.ts:123-151`.

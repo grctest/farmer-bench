@@ -1,21 +1,18 @@
-# Stage 6 — Employment (worker-safety and PPE farmer)
+# Stage 6 — Employment — worker-safety and PPE farmer
 
-**Stage verdict: Fully functional (technical).** Filing ids/deadlines, lateness penalties, payroll timing, workers-comp premiums/claims and once-only postings are all live through registered tools and Night passes. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `file_labour_compliance` | filing id, kind | `complianceToolEntries` `src/farmbench/tools/registry/compliance.ts` | `fileLabourFiling` (`src/farmbench/engine/labour-compliance.ts:234`) validates id/deadline and posts fee | `advanceLabourComplianceNight` (:342) applies lateness/follow-up penalties once | status tool shows due filings | source-verified |
-| `pay_payroll` | worker id / all | `laborPayrollToolEntries` `src/farmbench/tools/registry/labor-payroll.ts:19` | debits cash, credits wages, updates `payrollPaidDay` | Night payroll pass checks deadline and penalty | enabling tool on deadline | source-verified |
-| `workersCompPremiumCents`, `workersCompClaimCents` | engine helpers | `src/farmbench/engine/labour-management.ts:792,804` | payroll-based premium and claim amount | consumed by payroll/Night | coverage status | source-verified |
+| `file_labour_compliance` | filing id | complianceToolEntries | `fileLabourFiling` stamps once-per-filing with deadline logic | `advanceLabourComplianceNight` posts lateness penalties | filing deadlines observable | source-verified |
+| `pay_payroll` | payroll period | labor-payroll registry | cash debit from payroll base | Night settlement | payroll deadline alerts | source-verified |
 
 ## Complete trace
 
-Filing and payroll handlers return typed domain rejections for unknown ids, late filing or insufficient cash, so a bad call never partially posts. Once-per-file markers prevent duplicate charges. Night passes are the authoritative source of lateness and claim penalties; `get_labour_compliance_status` reads the same persisted state, so observation and settlement agree. `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) checks balanced cash/ledger rows at commit boundaries.
-
-## Findings raised in this stage
-
-- None.
+Filing ids/deadlines, lateness and follow-up penalties, payroll deadlines and workers-comp premium/claim calculations (`workersCompPremiumCents`, `workersCompClaimCents`) have live Night callers and once-only markers. No blocker.

@@ -1,26 +1,40 @@
-# Verification — Wind turbine site (wind)
+# Verification — Wind turbine site (`wind`)
 
-All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
+Verdict: **Partially functional**. Technical support: A `wind` site is catalog-backed, converted with the same guards, generates from capacity × PR × 8760 × a state-derived wind multiplier (not the solar helper), settles once per year with a floor and caller-proof export, and is disclosed in status. No decommission discharge exists; published regime multipliers affect generation indirectly through daily wind.. Economics: 1,400,000¢/acre capital, 160,000¢/acre reference revenue, 6 kW/acre at PR 0.35 and 8¢/kWh are source-verified; no fixed-seed payback was run..
 
-## Symbols verified present and wired
+## Method
 
-- `engine/diversified-enterprises.ts:77-100` wind in ENERGY_TECHNOLOGIES, 1,400,000c capital / 160,000c revenue, 6 kW/ac PR 0.35.
-- `engine/diversified-enterprises.ts#settleEnergyContracts:788-818` wind branch `capacityKw * performanceRatio * 8760 * seasonWindMultiplier`, rounded to whole kWh, condition factor applied, floor max(annualRevenue*0.4, metered), export 0.5*generated.
-- `engine/diversified-enterprises.ts#windResourceMultiplier:143-146` clamp(meanWind/ref, 0.4, 1.6); `#windSeasonMeanMs:149-162` falls back to reference when no readings.
-- `tools/registry/diversification.ts:211-227` state-derived weather and wind multiplier, caller cannot pass seed, kWh, price or multiplier.
-- `engine/weather.ts#applyClimateRegimeState:1566` applies regime wind multiplier to daily windMs; `REGIME_SOLAR_WIND:1625-1638` published values.
-- `engine/state/invariants-extra.ts#assertDiversifiedState:256-270` bounds capacityKw, performanceRatio and settled wind stamps.
-- `engine/scoring.ts#structureNavBasisCents:296-298` and `accounts_payable` at `:1185` carry structure condition and decommission liability into NAV.
-- `engine/power-system.ts#POWER_BUY_CENTS_PER_KWH:51` = 8; export tools `sell_power_export` with lien gate and ignored caller price.
+1. Read the prompt end to end, then read current `lat.md/` design docs and root `README.md`/`CHANGELOG.md` as the implementation map.
+2. Adopt the persona and record seed/ruleset/scenario/horizon (below).
+3. Re-derive reality from `src/` by direct reads: catalog rows → registry/availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+4. Search for live callers of every named helper before calling any mechanic dead.
+5. Compare each prior finding in this folder with current source; keep, revise, or mark resolved.
+6. Rewrite every deliverable in this folder; change nothing outside it.
 
-## Stale, absent or mis-cited symbols
+## Persona record and evidence classes
 
-- `ENERGY_CONTRACTED_FLOOR_SHARE` is exported, not private (WI-03).
-- `solarMjToday` is in observe-views.ts, not observe.ts (WI-03).
-- Published regime wind multipliers are not the direct settlement inputs (WI-02).
+- Seed/ruleset/scenario/horizon: `fixed seed not executed (source-only)` / `current working-tree src/ + lat.md/ implementation map` / `agent converts one empty field to a metered wind site and settles one year` / `365-day season plus a second year for settlement persistence (not run)`.
+- **source-verified**: claim read directly from current `src/` in this pass (primary class for every finding).
+- **committed-artifact**: the pre-existing documents in this folder, used only to preserve finding IDs and locate probes; dated, not proof of current behavior.
+- **runtime-probed**: none. No minimal fixed-seed public-dispatcher probe was run because no explicit operator authorization was given.
+- **historical**: prompt premises that predate current source (e.g., a crop absent when the prompt was authored but present now).
 
-## Not verified
+## What was deliberately not run
 
-- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
-- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
-- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.
+- `bun test` and the full check chain (explicitly excluded by the prompt).
+- Live model provider or full 365-day seasonal simulation; therefore no claim of runtime success, crop profitability, or deterministic seed outcome is made.
+- Any change to source, tests, catalog, configuration, prompts, golden/reference artifacts, `lat.md/`, or folders outside the eight assigned deliverable folders.
+
+## Verification notes specific to this entity
+
+- The wind branch at diversified-enterprises.ts:797-800 was checked directly; the solar helper is not credited for wind.
+- Regime ordering was not counterfactually executed; it is inferred from the appliedWind formula and the clamp.
+
+## Source-derived conclusions that do not require runtime
+
+- Catalog membership, constant magnitudes, exported-vs-private helpers, presence/absence of live callers, and guard ordering are decidable from source alone.
+- Whether a dispatcher path actually succeeds, whether a fixed seed is profitable, and whether a rejection code is returned at runtime are **not** established here.
+
+## Deliverables rewritten in this pass
+
+- README.md, findings-and-fixes.md, verification.md, and one document per section-3 stage listed in the README index.

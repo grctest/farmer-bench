@@ -1,15 +1,11 @@
 # Stage 3 — Published haircut table
 
-Intent: `GRADE_DISCOUNTS`/`CANONICAL_GRADE_DISCOUNTS` must contain real florist haircuts rather than silently defaulting all four grades to 5% (`lat.md/catalog-domains#Products, markets, and finance`, `lat.md/flowers#Quality, storage, and postharvest`).
+**Stage verdict: works; stale comment.** **Evidence: source-verified.**
 
-**Probe:** `bun src/farmbench/cli.ts run --seed 1`, five attempts, seed 1. **Observed ledger delta:** none observable (injected `EIO`). **Runtime-probed pure helper (succeeded, no ledger):** direct bun execution of `grade-discounts.ts` printed `{"sameObject":true,"florist":[["florist_a",0],["florist_b",0.08],["florist_c",0.22],["cull",0.65]],"default":0.05}`. This is not a dispatcher probe.
+Intent: `lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance`.
 
-**Source symbols inspected:** `GRADE_DISCOUNTS` (`engine/grade-discounts.ts:21-65`), `DEFAULT_GRADE_DISCOUNT` (`:73`), `CANONICAL_GRADE_DISCOUNTS` (`:82-83`), alias in `engine/market-sale-paths.ts:128-137`, `gradeDiscountRate` (`:139-142`), runtime probe above.
+- Probe command: `bun src/farmbench/cli.ts run --seed 1`; fixed seed 1.
+- Observed ledger delta: none obtained (Bun absent); committed proxy delta 8,947c seed 3 is **committed-artifact** and not a per-grade comparison.
+- Source symbols inspected: `engine/grade-discounts.ts#GRADE_DISCOUNTS` (`:61-64`, 0/0.08/0.22/0.65), `#DEFAULT_GRADE_DISCOUNT` (`:73`, 0.05), `#CANONICAL_GRADE_DISCOUNTS` (`:82-83`, same object); `engine/market-sale-paths.ts#GRADE_DISCOUNTS` (`:128-129`, forwarded alias), `#gradeDiscountFromPriceCents` (`:145-151`), `#qualityAdjustedPriceCents` (`:158-166`).
 
-- The suspected "all four florist grades fall to 5%" seam is **false**. Keys are present with a strict ladder 0 / 0.08 / 0.22 / 0.65; the runtime probe also confirmed the canonical alias is the identical object.
-- `gradeDiscountRate` only uses `DEFAULT_GRADE_DISCOUNT` for genuinely unknown grades (e.g. `*_downgraded`, `marketing-channels#Specialty contracts`), which is the intended defensive floor.
-- `GRADE_MULTIPLIERS` is derived from the same table (`market-sale-paths.ts:305-313`), so no parallel copy can drift.
-
-**Verdict:** `works` — haircut ladder is live and verified at runtime.
-
-**Findings:** F-01 (stale comment claiming the forwarded table omits ornamentals).
+The "all florist grades fall to 5%" premise is **fixed**. The remaining issue is the stale comment at `market-sale-paths.ts:119-122` (F-01).

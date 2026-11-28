@@ -1,23 +1,34 @@
 # Stage 11 — Failure modes and recovery (bulk milk tank)
 
-Rejections are specific and state-preserving; the listed gaps are the remaining soft spots in the recovery story.
+At least one applicable gate is incomplete; see the findings below.
 
 ## Evidence matrix
 
 | Claim | Evidence class | Evidence |
 |---|---|---|
-| Rejection codes | source-verified | Specific codes are returned before mutation: `NO_CAPABLE_EQUIPMENT`, `PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT` (`crop-haul.ts:36-41`), `FUEL_RESERVE_LOW`, `MACHINE_GROUNDED`, `SALE_REQUIRES_LIEN_RELEASE`, `TANK_FULL`, `PARLOR_OVER_CAPACITY`, `WITHDRAWAL_BLOCKED`. |
-| Rollback | source-verified | `tools/registry/logistics.ts:1000-1035` consumes the delivery booking only after `createOperationWorkOrder` succeeds; `engine/scheduler/index.ts#reverseWorkOrderCosts` flips every posting of an unsettleable order exactly once. |
-| Observation | source-verified | `engine/observe.ts:185-203` and `engine/observe-alerts.ts` publish reserve, service, cold-exposure and deadline alerts with enabling tools. |
+| Rejections | source-verified | Full-tank, cooler-failure, dump, pickup, grounded, cold-start, parts and lien codes name `enablingTool`; failed cooling leaves milk ungraded. |
+| Applies to | source-verified | `dairy-obs`, `auction-fee`. |
 
 ## Complete trace
 
-- **Recoverable** — each rejection names the next tool (`refuel`, `repair_machine`, `configure_machine`, `lay_up_machine`, `release_lien`).
-- **Non-destructive** — no source path found that mints cash/inventory on a rejected action.
-- **Harness** — guard paths return codes rather than throwing; no dispatcher probe was run.
+- **Exposed** — Exactly one registry entry; correct domain/phase; provider-visible schema; no shadow registration was found in `src/farmbench/tools/registry/**`.
+- **Reachable** — `availableToolsForState` + active-domain/opening-state gates admit a correctly configured agent; prerequisites are state/catalog-derived, not caller-supplied.
+- **Executed** — `TOOL_REGISTRY` → `invokeTool` → handler → engine mutation → scheduler/Night system was located in source; no dispatcher run was probed.
+- **Effective** — Dependent reads and ledger/scoring consume the persisted seam, not a caller label.
+- **Observable** — Status/observation/rejection codes disclose the seam and name the next enabling tool where the source does so.
+- **Settled** — `postLedgerEntry` / NAV / `assertStateInvariants` / `scoreFarmRun` consume the same persisted state; no double-post path found in source.
+- **Repeatable** — A second cycle is supported by the persisted clocks; guard paths fail non-destructively in source. Economic repeatability is not probed.
 
-## Stage verdict: **Partially functional**
+## Stage-specific symbols
 
-Applicable findings: dairy-obs.
+Exact symbols for this stage are named in the evidence matrix above; each was read directly from current `src/farmbench/**`.
 
-No dispatcher or engine run was executed for this audit; every row above is a direct read of current `src/` (source-verified) or a dated design document (committed-artifact). Runtime success for this entity is **not re-probed**.
+## Findings carried by this stage
+
+- **dairy-obs** (Medium) — Dairy-machine state is persisted but absent from `get_machinery_status`. Full fix and regressions in `findings-and-fixes.md`.
+
+## Stage verdict
+
+**Partially functional**.
+
+No dispatcher, engine run, `bun test`, full check chain or live model provider was executed for this re-audit. Evidence classes: **source-verified** (direct read of current `src/farmbench/**` on 2026-11-28), **committed-artifact** (dated `lat.md/` design doc read directly), **historical** (prior stale audit claim, retained only where re-verified). **runtime-probed: none.**

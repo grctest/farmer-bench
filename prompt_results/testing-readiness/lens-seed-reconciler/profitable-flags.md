@@ -1,38 +1,34 @@
-# Check 1 — Profitable flags
+# Profitable flags — lens-seed reconciler
 
-**Verdict: CONTRADICTION. The artifact marks all three attempts `profitable: false`, and the flags agree with recomputed profit from the recorded NAVs.**
+审计路径 1: each lens's recorded `profitable` flag must match a recomputed season on that seed.
 
-## Intent
+## Intent (lat.md)
 
-`lat.md/validity-evidence.md#Counterfactual lens harness:15-17` asserts that lens selection uses "a profitable-seed floor so no lens is graded on a losing seed" and that "seed 3 is profitable". `lat.md/agent-readiness.md#V4 scenario sweep:89` cites a seed-3 figure of "+1,315,119 cents". `lat.md/README.md` (root, lines 3-5) states all three seeds are unprofitable with exact figures.
+`lat.md/scoring.md#NAV and outcomes` defines profit as terminal minus opening NAV, `profitable = profitCents > 0`. `lat.md/validity.md#Publication gates` requires published flags to be verified rather than asserted. `lat.md/validity-evidence.md#Counterfactual lens harness` now states that no published seed is profitable.
 
-## Artifact evidence (parsed, not replayed)
+## Current source / artifact
 
-`docs/reference/scripted-year-baseline.json`:
+- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `attempts` array:
+  - seed `1`: `profitCents −20,105,289`, `profitable: false`, `finalHash 6049230f…`
+  - seed `2`: `profitCents −26,548,381`, `profitable: false`
+  - seed `3`: `profitCents −13,077,812`, `profitable: false`
+- `src/farmbench/engine/scoring.ts:997-1003` — `profitCents = terminal.total - opening.total`, `profitable = profitCents > 0`. Every negative profit correctly yields `false`.
+- `scripts/check-reference-year.ts` — `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1`; the check verifies flags bidirectionally against recomputed profit rather than requiring every seed to clear the floor.
+- `src/farmbench/runner/scenario-library.ts:748-756` — `lensSeedProfitable` recomputes `runScriptedFarmYears(seed,1,'dispatcher',...)` and returns `profitCents > 0`; all three resolve false.
 
-| Seed | openingNavCents | terminalNavCents | profitCents | profitable | finalHash (prefix) |
-|---|---|---|---|---|---|
-| `1` (lines 16-24) | 35,181,000 | 15,075,711 | −20,105,289 | `false` | `6049230ff66f` |
-| `2` (lines 26-34) | 35,181,000 | 8,632,619 | −26,548,381 | `false` | `5d97fa920e95` |
-| `3` (lines 36-44) | 35,181,000 | 22,103,188 | −13,077,812 | `false` | `741621ebbbcd` |
+## Observed state / rejection codes / score effect
 
-`terminalNavCents - openingNavCents == profitCents` for all three rows, and `profitable == false` is consistent with `profitCents < 0`. No attempt in the artifact has a positive profit flag.
+- **committed-artifact:** all three flags are `false` and agree with their negative `profitCents` under the scoring definition. No flag contradicts its score components.
+- **source-verified:** the prior doc claim "seed 3 profitable (+1,315,119 cents)" is gone from all audited docs; no code path forces a profitable flag.
+- **runtime-probed:** full season replay unavailable (transitive `bun:` imports; no Bun binary). Flags are artifact-parsed + source-verified, not runtime-probed.
+- Rejection codes: none; a false flag is the expected, successful outcome here.
 
-## Source verification
+## Verdict
 
-- `src/farmbench/engine/scoring.ts:997-1003` defines `profitCents = terminal.total - opening.total` and `profitable: profitCents > 0`. The artifact's flags agree with this definition.
-- `scripts/check-reference-year.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS` is 1 (per `lat.md/validity-evidence.md#Baselines:11`): a `profitable: true` below one cent fails closed, and a profit at or above one cent published as false also fails. With negative profits, `false` is the only consistent flag.
+**RECONCILED / PASS.** Artifact flags are internally consistent with `scoreFarmRun` and with the corrected docs. No finding on this path.
 
-## Observed effect
+## Fix (proposal only)
 
-The prompt's check 1 fails as a *documentation* claim, not as an artifact defect: the derived flags are correct, the prose that calls seed 3 profitable is wrong. This is the successful "divergence" outcome. **No replay was executed**, so the recomputation here is arithmetic on recorded NAVs, not a fresh season run.
+None required. If a future artifact regeneration occurs, keep the bidirectional flag check in `scripts/check-reference-year.ts` and do not hand-edit `profitable` flags.
 
-## Classification
-
-| Check | Class |
-|---|---|
-| Artifact flags agree with recorded profit | guarded (arithmetic, artifact-parsed) |
-| Prose claim "seed 3 profitable" | contradicted by artifact |
-| Prose figure "+1,315,119 cents" | absent from artifact (recorded profit is −13,077,812) |
-
-**Runtime probe:** not run.
+**Evidence:** committed-artifact + source-verified.

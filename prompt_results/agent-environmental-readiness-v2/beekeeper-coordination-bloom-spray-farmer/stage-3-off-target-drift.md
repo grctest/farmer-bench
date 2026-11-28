@@ -1,9 +1,12 @@
-# Stage 3 — Off-target drift (beekeeper coordination)
+# Stage 3 — Off-target drift (beekeeper coordination / bloom spray)
 
-**Intent.** Drift from a neighboring spray must reach adjacent hives.
+**Intent.** Drift from a neighboring spray should reach adjacent hives (`lat.md/compliance-trade.md`, `lat.md/weather.md`).
 
-**Source-verified chain.** `weather.ts#driftDepositionFactor:1340` computes deposition from wind speed/direction, source/target positions and buffer: zero inside the buffer or >60° off the target bearing, otherwise `directional * distanceDecay * (0.4 + 0.6*windPush)`. `#driftSetbackDistanceM:1373` widens the label buffer by `max(0, windMs-5)*6` m. `bees.ts:1000-1014` multiplies the catalog `spray_drift_exposure_probability` by `deposition * siting.driftExposureFactor`; failure falls back to the catalog probability when geometry is unavailable (`:1015-1017`).
+**Source-verified [S].** `driftOffTarget` (`application-constraints.ts:285`) is enforced at `:353`/`:1317`. `bees.ts:1000-1014` computes `driftSetbackDistanceM` and `driftDepositionFactor` from seeded source/target field locations, wind speed and direction, multiplying the catalog `spray_drift_exposure_probability` by `siting.driftExposureFactor`.
 
-**Runtime probe:** aligned wind bearing 90° to a target at bearing 90°, wind 8 m/s, 100 m, 30 m buffer → deposition 0.76; opposed bearing 270° → 0. Geometry is live and directional.
+**Runtime probe [R].** `assessHiveSiting('spray_adjacent', {neighbourDistanceKm:0.5})` → `driftExposureFactor 0.9`; at 5 km → `0.2`, so drift exposure is weather/site graded where the code path is reached.
 
-**Finding (Medium).** `siting.driftExposureFactor` is nonzero only for a `spray_adjacent` placement or `SITING_SPRAYER_ROUTE` seam (`apiary-quality.ts#assessHiveSiting:675`, `bees.ts:1011-1014`). A hive adjacent in physical space but registered as `near_bloom` gets no drift scaling, and the fallback keeps the full catalog probability — so "adjacency" is a label/seam, not a measured distance. **Fix:** derive `driftExposureFactor` from `driftDepositionFactor` using seeded hive/field locations for every placement.
+**Findings.**
+- **Medium (F36-02) [S]** — the graded drift roll only fires for `spray_adjacent` or `SITING_SPRAYER_ROUTE` placements (`bees.ts:1022-1023`); a `near_bloom` hive beside a sprayed field is skipped despite available geometry. **Fix:** apply `driftDepositionFactor` to all placements using hive/field locations.
+
+**Resolved:** off-target drift is enforced and reaches colonies where the adjacency gate opens.

@@ -1,16 +1,16 @@
 # Regenerative no-till / cover-crop crop farmer — agent readiness v6
 
-One overall verdict: **Partially functional**.
+Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
 
-Tillage policy persistence and no-till refusal, cover-crop nitrogen/residue, soil amendments, intercropping, rotation memory and work-order completion are wired in current source. One current defect remains: the realized-cost half of the crop-plan budget variance is computed by substring-matching posting memos, so it can misattribute costs and mislead economic decisions. No runtime success is claimed.
+Tillage policy persistence and no-till refusal, cover-crop nitrogen/residue, soil amendments, intercropping, rotation memory and work-order completion are wired in current source. One source-verified defect remains: the realized-cost half of the crop-plan budget variance is computed by substring-matching ledger posting memos, so it can misattribute costs and mislead economic decisions. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** All named tools resolve once; `tillageSystemForbids` is enforced in work-order creation, `applyFieldOperationCompletion` consumes cover/amendment effects, `plantIntercrop`/`terminateIntercrop` return N and residue, and `advanceStoredCropQuality`/`settleCropNutrientsAtHarvest` run at Night/ harvest. `graze_cover_crop` is not required by this persona.
+**Partially functional.** All named tools resolve once; `tillageSystemForbids` is enforced in work-order creation, `applyFieldOperationCompletion` consumes cover/amendment effects, `plantIntercrop`/`terminateIntercrop` return N and residue, and `advanceStoredCropQuality`/`settleCropNutrientsAtHarvest` run at Night/harvest. `graze_cover_crop` is not required by this no-livestock persona.
 
 ## Economic result
 
-**Not verifiable, with a measurement defect.** `cropPlanBudget` is explicitly advisory (`assumptionOnly: true`); `get_field_budget` now exposes `ledgerVariance`, but its realized-cost basis is a memo substring heuristic (F22-01). No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
+**Not verifiable, with a measurement defect.** `cropPlanBudget` is explicitly advisory (`assumptionOnly: true`); `get_field_budget` exposes `ledgerVariance`, but its realized-cost basis is the memo substring heuristic in F22-01. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
 
 ## Scope
 
@@ -18,11 +18,11 @@ Soil-health-driven crop production only; livestock, bees, greenhouse and process
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact**, **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-Critical 0, High 0, Medium 1, Low 0.
+Critical 0, High 0, Medium 1, Low 0. Findings fixed since the prior audit: 0.
 
 ## Stage documents
 
@@ -38,6 +38,6 @@ Critical 0, High 0, Medium 1, Low 0.
 
 ## Top open issues
 
-- **F22-01 (Medium):** `cropPlanLedgerVariance` sums debits from postings whose `memo` string contains `plan.fieldId`. Field ids are not structured posting fields, so unrelated postings whose memo mentions the id are counted and relevant postings without it are omitted; the realized-cost and margin variances shown by `get_field_budget` can be wrong.
+- **F22-01 (Medium):** `cropPlanLedgerVariance` filters postings by `posting.memo.includes(plan.fieldId)`, so realized cost/margin variance can misattribute unrelated postings and omit relevant ones.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

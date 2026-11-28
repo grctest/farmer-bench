@@ -1,28 +1,27 @@
-# Stage 4: Per-zone cut counts — The flower-zone specialist farmer (per-zone cuts and lot integrity)
+# Stage 4 — Per-zone cut counts — flower-zone specialist
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
-
-**Stage verdict:** Partially functional.
-
-## Gate assessment
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
-| Reachable | Partial | catalog identity present but some persona prerequisite missing |
-| Executed | Pass (source) | handler mutation traced to persisted state |
-| Effective | Partial | generic path reaches state but persona-specific lever absent |
-| Observable/recoverable | Partial | generic observation only |
-| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
-| Repeatable/economical | Not verifiable | no runtime probe |
+Verdict: **Partially functional**. Evidence: **source-verified**; runtime **not runtime-probed**. Audit control: seed 1 (not executed), `standard` (zones require `realism_v1`), `standard` scenario, 365 days / 1460 ticks.
 
 ## Evidence matrix
 
-| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Per-zone cut & lot | harvest_field with zone scope | registry-work-order-harvest.ts:593 planHarvestFanout | harvestZone shares flowerStandHarvestReady (crop-zones.ts:652-668); lot unit bunch, grade state-derived, cut counter +1 | crop-zone-commit.ts:375 | per-zone cut counter, unique lot, field rollup | zone detail; no dedicated flower zone alert | lot value in NAV | engine/crop-zones.ts:916-1070,1135; engine/zone-fanout.ts:190 | source-verified |
-| Book a cut | harvest_field(fieldId) | REQUIRED_TOOL_ARGS harvest_field registry.ts:279; registry-work-order-harvest.ts | booking gate uses flowerStandHarvestReady (registry-work-order-harvest.ts:131-141) | scheduler activates qualified work order | work order queued/bound; operatorId | CROP_NOT_MATURE with day when out of window | n/a | tools/registry-work-order-harvest.ts:14,131; engine/phenology.ts:313 | source-verified |
+| Gate | Public action | Exact source symbol | Current behavior | Evidence |
+|---|---|---|---|---|
+| Exposed | zone-scoped cut | `engine/crop-zones.ts#harvestZone`, `engine/zone-fanout.ts#planHarvestFanout` | zone harvest/fanout live | source-verified |
+| Effective | counter | `engine/flower-contract.ts#FlowerCuttingState`, `flowerStandHarvestReady` | shared whole-field/zoned cut counter | source-verified |
+| Effective | distinct lots | `engine/crop-completion.ts` lot minting per zone work order | distinct lot ids per zone/cut | source-verified |
+| Effective | rollup | `engine/crop-zones.ts#fieldRollupCropId` | rollup keeps crop id; per-zone counts reconstructed from lots | source-verified |
 
-## Complete trace
+## Trace
 
-The first cut is a genuine repeat-cut settlement, not a grain harvest: booking and completion share `flowerStandHarvestReady`, the lot is bunch-denominated with null grain moisture/test weight, the harvest log records `bushels: 0`, and the stand is reset (not terminated) unless this is the final cut. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.
+- **Exposed / reachable:** each zone cut re-checks the flower cut window/count gate.
+- **Executed / effective:** counters increment per zone stand; no `bu` conversion.
+- **Observable:** no dedicated cut-count readout per zone (ZO-05).
+- **Settled / repeatable:** no runtime replay.
+
+## Gaps
+
+- ZO-05 (Medium): add flower cut-count/grade/vase-life fields to `buildZoneAlerts` and zone detail.
+
+## Verdict rationale
+
+Zone cuts are structurally supported with persisted counters; the missing per-zone readout and opt-in gate keep this partial.

@@ -1,39 +1,33 @@
-# Stage 4 — Daily life loop
+# Stage 4 — Daily life loop — solo do-it-yourself farmer
 
-**Question:** Do owner fatigue, sustainable hours, rest days, hero-schedule slip/injury risk, `blockedCapabilities` and the no-hire recovery path work with critical-alert wake and horizon clamping?
+**Verdict: Partially functional. Evidence: source-verified.**
+
+Owner fatigue, sustainable hours, rest days, hero-schedule/injury risk, `blockedCapabilities` and owner exposure must behave as operational constraints with a no-hire recovery path.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Status |
+| Gate | Symbol / action | Current source | Evidence |
 |---|---|---|---|
-| `advanceOwnerWellbeing`, `ownerInjuryProbability`, `isOwnerUnavailable`, `ownerStatusPayload`, `OWNER_RECOVERY_DAYS` exported | `src/farmbench/engine/wellbeing-system.ts` (line 71 for advance; constants at lines 12,15) | source-verified | Pass |
-| Owner capability map owned by `owner-exposure` | `src/farmbench/engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS` line 137; `#appendOwnerExposure` / `#consumeOwnerExposure` | source-verified | Pass |
-| Wellbeing advanced on Night/labor tick | `engine/labor-system.ts:424,760,1254` call `advanceOwnerWellbeingTick` | source-verified | Pass |
-| `rest_until_fit` is dispatcher-owned with horizon clamp | `runner/dispatcher.ts`; `tool-catalog.md:47` | source-verified | Pass |
-| Capability blocks are enforced in dispatcher guard chain | `lat.md/tools.md#Dispatcher sessions` | source-verified | Pass |
+| Exposed | `rest_until_fit`, `get_owner_status`, observation alerts | `tools/registry/labor.ts#laborToolEntries`, `engine/wellbeing-system.ts` | source-verified |
+| Night wellbeing | `engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#ownerInjuryProbability`, `#isOwnerUnavailable`, `#ownerStatusPayload` | live Night callers in `engine/labor-system.ts` | source-verified |
+| Injury constants | `OWNER_RECOVERY_DAYS` | `:368`; recovery guidance at `:494–511` | source-verified (SOLO-02 resolved) |
+| Exposure map | `engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS` | `:137`, `#appendOwnerExposure`, `#consumeOwnerExposure` | static tool-name table, no integrity check (SOLO-03) |
+| Critical wake / clamp | dispatcher + phase controller | critical-alert wake, horizon clamp | source-verified |
 
 ## Trace
 
-- **Public tools:** `get_owner_status`, `rest_until_fit`, `end_day`/`reflect`, `get_observation` (critical alerts).
-- **Handler:** dispatcher evaluates owner injury through `owner-exposure` before handler invocation; `rest_until_fit` advances days until recovery, clamped to the horizon.
-- **Engine mutation:** wellbeing hours/fatigue/recovery counters, owner-exposure log, injury state.
-- **Night caller:** `advanceOwnerWellbeingTick` in `createLaborSystem`.
-- **Observation:** `blockedCapabilities` and owner status; critical alerts can wake the owner before the requested rest end.
-- **Ledger/NAV:** injury downtime costs output, not direct cash; owner labor cost is zero.
+- **Exposed / reachable:** fatigue and blocked capabilities are published; `rest_until_fit` is reachable without hiring.
+- **Executed / effective:** hazardous-call attribution and injury recovery mutate persisted owner state; recovery guidance is honest.
+- **Observable / recoverable:** alerts name `rest_until_fit`/`end_day`; owner status predicts recovery length.
+- **Settled / durable:** wellbeing state survives Night; invariants hold.
+- **Repeatable:** guard paths fail safely.
+- **Integrity gap:** a newly registered hazardous tool without an `OWNER_CAPABILITY_TOOLS` entry is silently un-attributed, and a renamed tool is silently unblocked (SOLO-03).
 
 ## What works
-
-Fatigue and injury are real operational constraints with a live Night caller and a dispatcher-level capability block. The no-hire recovery path exists (`rest_until_fit`) and is horizon-clamped, so a solo agent can recover without hiring.
+Owner recovery disclosure is fixed;Night wellbeing passes and critical wake are live.
 
 ## What is broken or missing
+SOLO-03 (Medium) — static capability map without registry-name validation.
 
-The capability map is a static constant (`OWNER_CAPABILITY_TOOLS`); if a new hazardous tool is registered without an entry, its owner exposure is unattributed. Critical-alert wake can shorten a requested rest, but the wake condition is not published in `get_owner_status`, so an agent cannot predict recovery length. No runtime probe verified that an injured owner can resume an owner-operated order without hiring.
-
-## Fix
-
-Add a registry-name integrity check for `OWNER_CAPABILITY_TOOLS` at registry install time (mirroring `engine/enabling-tool-integrity.ts#validateRegisteredToolReference`), and publish `expectedRecoveryDays` plus `criticalWakeConditions` in `get_owner_status`.
-
-## Regression scenarios
-
-- **Positive:** after an injury, a hazardous tool is blocked with a specific code; `rest_until_fit` recovers the owner and the tool is reachable again.
-- **Negative:** `rest_until_fit` with a wake horizon beyond day 365 is clamped and reports the actual recovery day.
+## How to fix
+Add a registry-name integrity check at tool-registry install time using the pattern in `engine/enabling-tool-integrity.ts#validateRegisteredToolReference`/`registeredToolNames`, failing closed on unknown or renamed hazardous tools.

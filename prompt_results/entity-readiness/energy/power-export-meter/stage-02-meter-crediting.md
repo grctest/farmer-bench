@@ -6,22 +6,27 @@ Gate classification: **Fully functional**.
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: credit from settlement | `engine/diversified-enterprises.ts#settleEnergyContracts:882` |
-| source-verified: sequence-stamped credit | `engine/power-system.ts#creditPowerExportMeter:369` |
-| source-verified: once-per-year site guard | `engine/diversified-enterprises.ts#settleEnergyContracts:762` |
+| source-verified: `settleEnergyContracts` credits metered export share | `engine/diversified-enterprises.ts:795-883` |
+| source-verified: 50% share from persisted settlement, no caller share | `engine/diversified-enterprises.ts:816,838-842` |
+| source-verified: `creditPowerExportMeter` rounds kWh and increments sequence | `engine/power-system.ts:369-410` |
+| source-verified: no kWh argument on settlement tools | `tools/registry/diversification.ts:251,316` |
 
 ## Full implementation trace
 
-**Public tool.** `settle_energy_contracts` takes no kWh or share argument.
+**Public tool/action.** `settle_energy_contracts` is the enabling tool (`diversification.ts` settlement entries near `:220`); it is the only producer of metered kWh for export.
 
-**Engine mutation.** `settleEnergyContracts` computes `exportKwh = generated × 0.5` and calls `creditPowerExportMeter` on the settled state (`:882`); the meter increments integer kWh and `exportCreditSequence`, not a caller label.
+**Registration/availability.** Reachable when an energy site exists and a full 365-day weather horizon is supplied; the tool layer sums the same number of days.
 
-**Duplicate.** Site `lastSettledYearIndex` is stamped, so a second settlement in the year returns `ALREADY_SETTLED` and cannot re-credit.
+**Handler → engine mutation.** `settleEnergyContracts` derives `kwhGenerated` from solar radiation or wind multiplier times capacity and condition, computes `exportKwh = round(kwhGenerated × 0.5)`, posts site revenue, and calls `creditPowerExportMeter(settledState, exportKwh)`. The meter helper rounds kWh, adds to `exportMeterKwh`, and increments `exportCreditSequence`; it rejects non-finite/non-positive values by returning state unchanged.
 
-**Upstream truth.** Generation comes from catalog capacity, performance ratio, condition factor and state-derived season weather (`ENERGY_SETTLEMENT_DAYS = 365`).
+**Scheduler/Night.** Settlement is synchronous; no separate Night credit path claims the same kWh.
+
+**Persisted state/invariants.** Meter balance and sequence persist; the same settlement cannot be credited twice through a different outlet because no tool accepts a kWh label.
+
+**Observation/alert.** `energySiteStatus` publishes `contractedFloorShare`, `gridExportShare`, `lastSettledSolarMjTotal`/wind multiplier and `settlementDueDay` (`diversification.ts:558-562`).
+
+**Ledger/NAV/settlement.** Site revenue posts once; meter credit is a state field, not cash, until export settlement.
 
 ## Conclusion
 
-Meter kWh come from persisted site settlement and cannot be caller-supplied or double-credited. Fully functional.
-
-Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.
+Meter crediting is state-derived from a real site settlement with no caller kWh/share authority. Fully functional. Evidence class: **source-verified**; no dispatcher probe.

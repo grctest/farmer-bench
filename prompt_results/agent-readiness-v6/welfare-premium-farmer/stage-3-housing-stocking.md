@@ -1,21 +1,22 @@
-# Stage 3 — Housing and stocking (welfare-premium farmer)
+# Stage 3 — Housing and stocking — welfare-premium farmer
 
-**Stage verdict: Fully functional (technical).** Housing guide, capacity, pasture stocking density, 21-day rest, residual limits and overstocking penalties are live through tools and the herd tick. A stale header comment misstates caller coverage. No runtime probe; source-verified.
+**Stage verdict: Fully functional by source.**
 
-**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
+Recorded persona parameters (not probed): fixed seed example `--seed 1`, ruleset `standard` (`realism_v1` differences noted separately), default opening scenario, 365-day horizon / 1,460 ticks.
+
+Every row below is labelled **source-verified** or **committed-artifact**; runtime behavior is **not re-probed** in this audit.
 
 ## Evidence matrix
 
-| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+| Public tool / action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Scheduler / Night / settlement | Observation / recovery | Evidence class & source |
 |---|---|---|---|---|---|---|
-| `get_herd_guide` | read | `housingToolEntries` `src/farmbench/tools/registry/housing.ts` | `HOUSING_GUIDE_MATRIX` | — | — | source-verified |
-| `create_housing`, `move_herd`, `assign_pasture`, `check_rotation`, `rotate_pasture`, `graze_paddock` | action schemas | `housingToolEntries` | capacity and pasture seams | Night | fence/water gates | source-verified |
-| `stockingDensityAuHa`, `overstockingConditionPenalty`, `overstockingMortalityUplift` | engine helpers | `housing-grazing.ts` | consumers at `livestock-tick.ts:958-970` and `livestock-reserves.ts:361` | Night condition/mortality | — | source-verified |
+| `get_herd_guide` | phase `*`, read | housingToolEntries | reads `HOUSING_GUIDE_MATRIX` | none | capacity and fence/water requirements | source-verified |
+| `create_housing`, `move_herd`, `assign_pasture`, `check_rotation`, `rotate_pasture`, `graze_paddock` | M/A/E, ids and acres | housingToolEntries | `checkHousingCapacity`, `stockingDensityAuHa`, `grazingDaysAvailable` persisted | Night pasture/rest and condition/mortality effects | 21-day rest and residual limits observable | source-verified |
 
 ## Complete trace
 
-`AU_PER_HEAD_BY_SPECIES`, `stockingDensityAuHa` and `grazingDaysAvailable` are consumed by live tick/reserve paths, so the housing/stocking inputs to `herdWelfare` are real. WP-05: despite this, the file header at `housing-grazing.ts:2-7` still claims these helpers have "no tick/tool callers" and that "no parcel carries pasture acres" — a documentation defect that could mislead a future auditor into treating a live seam as dead.
+Capacity, failed-barn headroom, fence/water gates, 21-day paddock rest, residual limits and stocking-density pressure feed `herdWelfare` through live tick callers. The stale 'dead helpers' header comment (WP-05) is documentation drift only.
 
 ## Findings raised in this stage
 
-- **WP-05 (Low):** stale header comment contradicting live callers.
+- **WP-05 (Low) — stale header comment.**

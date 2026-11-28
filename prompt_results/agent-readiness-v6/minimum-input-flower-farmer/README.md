@@ -1,21 +1,17 @@
-# The minimum-input flower farmer (low-cost cut-stem min/max) — agentic-readiness audit (v6, current source)
+# The minimum-input flower farmer — agentic-readiness audit (v6 re-run)
+
+Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No fixed-seed probe or live provider (no authorization) — runtime **not runtime-probed**. All evidence **source-verified**, **committed-artifact** or **historical**.
 
 ## Overall verdict
 
-**Partially functional.**
+- **Technical support: Partially functional.** Cheap seed SKUs, direct seeding, transplant plugs (now available), flowering-stage cut windows, hand-cut settlement with `workerSkillFactor`, flower grade plus default Night decay, and `florist_direct` sale are present in source. Missing: per-cut hand-labour charge, explicit no-cooler mode, flower heat rule, and a cull outlet.
+- **Economic viability: Not verifiable.** No fixed-seed run; a low-input-vs-high-input margin comparison cannot be computed from source alone. Note the source prices are provisional `estimate`/`low` (committed-artifact), so even a runtime result would not be calibrated.
 
-- **Technical support:** Partially functional — cheap flower seed, direct seeding, input withholding, hand cutting, grading, holding and direct sale are all reachable through the public surface, and input omission feeds the state-derived quality ladder. There is no explicit no-cooler/lean preset, the cut posts no labor cost, and nothing was run.
-- **Economic viability:** Not verifiable — a paired low-input vs high-input margin at the same seed was not executed; generic reference profit is not persona evidence.
+## Premise correction (source-verified)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
+Flowers are implemented; the prompt's "no flower crop/unit/channel" premise is stale. `lat.md/flowers.md` is the design map, `CHANGELOG.md:7` records the addition.
 
-## Method and evidence
-
-`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`).
-
-Source-first: current `src/` was traced before consulting prior `agent-readiness*/` reports; those reports are **historical** leads only. No `bun test`, full check chain, CLI command, script, dispatcher probe or live model provider was run.
-
-## Severity counts — Critical 0, High 1, Medium 4, Low 0
+## Severity counts — Critical 0, High 2, Medium 3, Low 0
 
 ## Stage documents
 
@@ -27,13 +23,15 @@ Source-first: current `src/` was traced before consulting prior `agent-readiness
 | 4 Hand cutting | Partially functional | [stage-4-hand-cutting.md](stage-4-hand-cutting.md) |
 | 5 Lean grading | Partially functional | [stage-5-lean-grading.md](stage-5-lean-grading.md) |
 | 6 Frugal holding | Partially functional | [stage-6-frugal-holding.md](stage-6-frugal-holding.md) |
-| 7 Low-price direct sale and margin comparison | Partially functional | [stage-7-low-price-direct-sale-and-margin.md](stage-7-low-price-direct-sale-and-margin.md) |
+| 7 Low-price direct sale and margin | Partially functional | [stage-7-low-price-direct-sale-and-margin.md](stage-7-low-price-direct-sale-and-margin.md) |
 | 8 Profit and repeatability | Not verifiable | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
 
 ## Top open issues
 
-1. **AUD-01 (High):** stale premise denies the implemented flower enterprise
-2. **MI-04 (Medium):** hand-cut labour cost not charged at the cut
-3. **MI-05 (Medium):** no explicit no-cooler/lean holding mode
+1. **AUD-01 (High):** prompt premise denies the implemented enterprise.
+2. **MI-06 (High):** no cull outlet for low-grade bunches.
+3. **MI-04 / MI-05 (Medium):** no per-cut hand-labour charge; no explicit no-cooler mode.
+
+Now-fixed: **AUD-03** (`sell_direct` now calls `buyerStandingBlock`), **HI-04** (flowers in `TRANSPLANT_CROPS`).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

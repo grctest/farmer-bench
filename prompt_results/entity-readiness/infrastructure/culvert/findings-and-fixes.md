@@ -1,47 +1,60 @@
 # Findings and fixes — culvert
 
-## CUL-01 — Live storm damage never reaches infrastructure assets
+Severity: **Critical** (core-loop blocker / state corruption / mint / harness crash), **High** (advertised capability dead, materially misleading, exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-**Severity: High. Class: source-verified.**
+All 5 findings were re-derived from current source on 2026-11-28. None were resolved by the recent commits; see verification.md.
 
-`applyStructureWeatherDamage` (`engine/infrastructure-assets.ts:751-866`) supports asset damage only when `input.assetIds` is set; its live caller `engine/events.ts:609-623` passes no `assetIds` or `fieldId`, so `infrastructure-assets.ts:811-818` returns each asset unchanged. A culvert never loses condition, never records `lastStormDamageEventId`, and never takes a storm-driven NAV write-down. The published `STRUCTURE_DAMAGE_EVENT_IDS` (`infrastructure-assets.ts:92-98`) is unused; the live private set `events.ts:74-77` differs.
+| ID | Severity | Class | Status | Summary |
+|---|---|---|---|---|
+| CUL-01 | High | source-verified | open | Live storm events never damage infrastructure assets |
+| CUL-02 | Medium | source-verified | open | `protect_flood_assets` rejects asset ids |
+| CUL-03 | Medium | source-verified | open | Drainage consequence only on tiled fields |
+| CUL-04 | Medium | source-verified | open | Due-inspection notice repeats nightly |
+| CUL-05 | Low | source-verified | open | Two divergent infrastructure NAV pricers |
 
-- **Exact fix**: pass exposed infrastructure asset ids into `applyStructureWeatherDamage` at `events.ts:611-616` and import `STRUCTURE_DAMAGE_EVENT_IDS` as the event authority.
-- **Positive regression**: a seeded hail/deregetto on a field with a culvert lowers `conditionPct` by the 40%-capped damage, writes the storm stamp and lowers the NAV bucket once.
-- **Negative regression**: an unrelated field's asset is unchanged with `fieldId` scoping; a repeated event id cannot double-charge (`infrastructure-assets.ts:821`).
+## Finding detail
+### CUL-01 — Live storm damage never reaches infrastructure assets
 
-## CUL-02 — Flood protection tool rejects culvert ids
+**Severity: High. Status: open. Class: source-verified.**
 
-**Severity: Medium. Class: source-verified.**
+`applyStructureWeatherDamage` (`infrastructure-assets.ts:751-866`) damages infrastructure assets only when `input.assetIds` (or a matching `fieldId`) is supplied — at `:811-818` an undefined `assetIds` with undefined `fieldId` returns each asset unchanged. Its only live caller, `events.ts:623`, passes `eventId, severity, clock, seed` and nothing else. The published `STRUCTURE_DAMAGE_EVENT_IDS` (`:92`) has no caller; the live private `STORM_DAMAGE_EVENT_IDS` (`events.ts:75`) differs. A `culvert` therefore never loses condition, records no `lastStormDamageEventId`, and takes no storm NAV write-down.
 
-`protect_flood_assets` (`tools/registry/infrastructure.ts:745-756`) validates ids only against `state.structures` and `state.machinery.machines`; `protectAssetsFromFlood` (`infrastructure-assets.ts:1070-1135`) can stamp culverts but is called only after validation (`infrastructure.ts:802`). A culvert id returns `UNKNOWN_ASSET`.
+- **Exact fix**: at `events.ts:623`, pass `assetIds` (all `culvert` ids when unscoped, or field-matching ids) into `applyStructureWeatherDamage`, and import `STRUCTURE_DAMAGE_EVENT_IDS` as the event authority.
+- **Positive regression**: a seeded storm lowers `culvert` `conditionPct` by the 40%-capped damage, stamps `lastStormDamageEventId`, and reduces the infrastructure NAV bucket once.
+- **Negative regression**: an unrelated-field asset is unchanged with `fieldId` scoping; a repeated event id cannot double-charge (`:821`).
+### CUL-02 — Flood protection tool rejects culvert ids
 
-- **Exact fix**: add `...((state.extendedSystems?.infrastructure?.assets ?? []).map(a => a.id))` to `knownIds` and echo `protectedInfrastructureAssetIds`.
-- **Positive regression**: with an active flood, protecting `culvert-1` leaves its condition unchanged on exposure night.
-- **Negative regression**: unknown ids still rejected; protection consumed once.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-## CUL-03 — Drainage consequence limited to tiled fields
+`tools/registry/infrastructure.ts:745-748` builds `knownIds` from `state.structures` and `state.machinery.machines` only. `protectAssetsFromFlood` (`infrastructure-assets.ts:1070-1135`) can stamp `culvert` assets, but the tool rejects the id with `UNKNOWN_ASSET` at `:749-756` before that function is called (`:802`).
 
-**Severity: Medium. Class: source-verified.**
+- **Exact fix**: extend `knownIds` with `...((state.extendedSystems?.infrastructure?.assets ?? []).map(a => a.id))` and echo `protectedInfrastructureAssetIds` in the result.
+- **Positive regression**: with an active flood, `protect_flood_assets {assetId:'culvert-1'}` stamps `floodProtected:true` and exposure night leaves condition unchanged.
+- **Negative regression**: an unknown id still returns `UNKNOWN_ASSET`; the protection stamp is consumed by one exposure night.
+### CUL-03 — Drainage service consequence exists only on tiled fields
 
-`applyInfrastructureServiceDerates` (`infrastructure-service.ts:219-235`) writes only `field.drainage.assetServiceFactor` and skips fields with no drainage seam (`224-226`). A failed culvert on an untitled field has no persisted service read; the 0.55 derate (`infrastructure-service.ts:151`) is otherwise consumed by `tile-drainage.ts:178-196`.
+**Severity: Medium. Status: open. Class: source-verified.**
 
-- **Exact fix**: persist a general `field.infrastructureServiceFactor` consumed by field-access/trafficability reads, or require a tiled field at registration.
-- **Positive regression**: failed culvert on tiled field → 55% drainage coefficient; repair restores it.
-- **Negative regression**: other fields unchanged.
+`applyInfrastructureServiceDerates` (`infrastructure-service.ts:219-235`) writes `field.drainage.assetServiceFactor` only when `field.drainage !== undefined` (`:225`). A `culvert` registered against a field with no tile drainage has no persisted service effect. No general `field.infrastructureServiceFactor` seam exists. The `0.55` derate is otherwise consumed by `tile-drainage.ts:178-196`.
 
-## CUL-04 — Due-inspection notice repeats nightly
+- **Exact fix**: add a general `field.infrastructureServiceFactor` written by `applyInfrastructureServiceDerates` and consumed by field-access/trafficability reads, or require a tiled field at `register_infrastructure_asset`.
+- **Positive regression**: a failed `culvert` on a tiled field derates drainage to 0.55; repair restores 1.
+- **Negative regression**: no matching asset leaves every field factor at 1.
+### CUL-04 — Due-inspection notice repeats nightly
 
-**Severity: Medium. Class: source-verified.**
+**Severity: Medium. Status: open. Class: source-verified.**
 
-`advanceInfrastructureNight` (`infrastructure-assets.ts:1431-1436`) reflags due-but-uninspected assets every night, with a new `uniqueNoticeId` each day (`1459-1462`). Fix: per-year `lastDueNoticeYearIndex` stamp; positive: one notice at day 120; negative: failure notices unaffected.
+`advanceInfrastructureNight` reflags due-but-uninspected assets every night (`infrastructure-assets.ts:1431-1436`) and `uniqueNoticeId` (`:1460`) gives each emission a fresh day-based id. An agent sees a daily `INFRASTRUCTURE_INSPECTION_DUE` notice from day 120 until inspection.
 
-## CUL-05 — Two divergent infrastructure NAV pricers
+- **Exact fix**: add `lastDueNoticeYearIndex?: number` to `InfrastructureAssetState`, suppress the due-only notice when it equals `clock.yearIndex`, and clear it on inspection.
+- **Positive regression**: one due notice per year per asset; failure notices still fire.
+- **Negative regression**: an asset inspected on day 120 is never re-notified that year.
+### CUL-05 — Two divergent infrastructure NAV pricers
 
-**Severity: Low. Class: source-verified.**
+**Severity: Low. Status: open. Class: source-verified.**
 
-`infrastructure-service.ts#infrastructureAssetNavCents:299-305` (failed → 0 condition) differs from `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` (condition × basis − repair cost); only the latter is called by `scoring.ts:557`. Fix: delegate/delete the former. Positive: equal outputs; negative: absent seam → zero.
+`infrastructure-service.ts:299-305` `infrastructureAssetNavCents` sets condition to 0 when failed; `scoring-nav-helpers.ts:35-48` `infrastructureAssetNavValueCents` prices condition x basis minus `repairCostCents`. Only the latter is called by `scoring.ts:557`; the former is re-exported with no live consumer.
 
-## Verified capabilities (no finding)
-
-`culvert` kind due 120 (`infrastructure-service.ts:36-45`), engine-only registration/cost (`infrastructure.ts:124-171`), bounded assets (`infrastructure-assets.ts:1293-1352`), exact inspection formula and night risk/condition loss, four scheduler block sites, cash/construct repair, full status rows, single NAV bucket. All **source-verified**, not runtime-probed.
+- **Exact fix**: make `infrastructureAssetNavCents` delegate to `infrastructureAssetNavValueCents` for one asset, or delete it and update re-exports.
+- **Positive regression**: both helpers return the same value for healthy, worn and failed assets.
+- **Negative regression**: an absent seam contributes zero in both NAV bases.

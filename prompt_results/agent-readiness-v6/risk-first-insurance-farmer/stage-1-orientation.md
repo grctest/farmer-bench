@@ -1,48 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional by source**.
+Stage verdict: **Fully functional by source**. Evidence: **source-verified**.
 
 ## Scope
 
-`get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`.
+`get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`; deadlines, payable horizons, event stages and named enabling tools.
 
 ## Evidence matrix
 
 | Gate | Evidence in current source | Class |
 |---|---|---|
-| Exposed | `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`. | source-verified |
-| Reachable | `get_insurance_status` (observe.ts:1133), `get_upcoming_obligations` (finance.ts:805), `project_cash_flow` (finance.ts:859), `get_events` (events.ts:42). | source-verified |
-| Executed | Registered once each; obligations use `upcomingObligationItems`, deadlines are named and enabling-tool checked. | source-verified |
-| Effective | Views derive from policy, payable and event state; no caller-supplied deadline. | source-verified |
-| Observable/recoverable | Named deadlines and notices carry enabling tools validated by `validateRegisteredToolReference`. | source-verified |
-| Settled/durable | No ledger write from reads. | source-verified |
-| Repeatable/economical | Read policy status, a 14-day payable wall and an extreme-weather forecast before buying coverage. / A stale enabling tool reference is rejected at registry install by `enabling-tool-integrity.ts`. | source-verified |
+| Exposed | named tools registered once in their groups. | source-verified |
+| Reachable | phase prerequisites and policy/obligation state. | source-verified |
+| Executed | `buildObservation` projects persisted deadlines and obligations. | source-verified |
+| Effective | `upcomingObligationItems` and alerts derive from ledger/clock. | source-verified |
+| Observable/recoverable | named deadlines and enabling tools. | source-verified |
+| Settled/durable | read-only; no cash effect. | source-verified |
+| Repeatable/economical | read-only and repeatable. | source-verified |
 
 ## Complete trace
 
 - **Public tool / action and schema:** `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`.
-- **Registration and availability predicate:** `get_insurance_status` (observe.ts:1133), `get_upcoming_obligations` (finance.ts:805), `project_cash_flow` (finance.ts:859), `get_events` (events.ts:42).
-- **Handler:** Registered once each; obligations use `upcomingObligationItems`, deadlines are named and enabling-tool checked.
-- **Engine mutation:** Views derive from policy, payable and event state; no caller-supplied deadline.
-- **Scheduler / Night caller:** No mutation; insurers/obligations settle at Night through wired systems.
-- **Persisted state and invariants:** Policies, notices and obligations persist; `assertInsuranceState` bounds records.
-- **Observation / alert:** Named deadlines and notices carry enabling tools validated by `validateRegisteredToolReference`.
-- **Ledger / NAV / settlement:** No ledger write from reads.
+- **Registration and availability predicate:** Insurance/finance/info domains; reads phase `'*'`.
+- **Handler:** Handlers project current state; `noticeEnablingTool` attaches enabling tools.
+- **Engine mutation:** None.
+- **Scheduler / Night caller:** Read-only; Night systems post obligations.
+- **Persisted state and invariants:** Observations rebuilt per round.
+- **Observation / alert:** Deadlines, payable horizon and event stages with enabling tools.
+- **Ledger / NAV / settlement:** Read-only.
 
-Exact source symbols: src/farmbench/tools/registry/observe.ts; src/farmbench/tools/registry/finance.ts#financeToolEntries; src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool; src/farmbench/engine/state/invariants-insurance.ts.
+Exact source symbols: src/farmbench/tools/registry/insurance.ts#insuranceToolEntries; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool.
 
 ## Positive path
 
-Read policy status, a 14-day payable wall and an extreme-weather forecast before buying coverage.
+Read insurance status, upcoming obligations and weather triggers before committing to coverage.
 
 ## Negative / guard path
 
-A stale enabling tool reference is rejected at registry install by `enabling-tool-integrity.ts`.
+Confirm notices reference only registered enabling tools; no onset-only visibility.
 
 ## Findings raised in this stage
 
-none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+None. See `findings-and-fixes.md`.
 
 ## Evidence caveat
 
-Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).
+Source-only audit at commit `b22a8a34` (re-verified after `d65e9624`). No dispatcher, `bun test`, CLI or live provider run; runtime **not re-probed**. Persona: `--seed 1` (recorded, not executed); `standard` ruleset; `herd` detail; default opening; 365 days (1460 ticks).

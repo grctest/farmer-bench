@@ -1,28 +1,48 @@
-# Stage 2 — Field conversion and structure (wind)
+# Stage 2 — Field conversion and structure
 
-**Stage verdict:** Fully functional (source)  
-**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+## Claim under audit
 
-## Intent
+Verify rejection codes, posting and discharge.
 
-Same conversion gates and structure seam as solar.
+## End-to-end trace (direct source read; runtime not re-probed)
+
+| Trace field | Current-source finding |
+| --- | --- |
+| Public tool / action + schema | `convert_field_to_energy` |
+| Registration + availability predicate | diversification.ts registry |
+| Handler | diversified-enterprises.ts#convertFieldToEnergy:559-648 |
+| Engine mutation | Field energyUse, structure, site record, ledger mutate |
+| Scheduler / Night caller | Work-order/tick caller |
+| Persisted state + invariants | Structure + decommissionLiabilityCents |
+| Observation / alert | Status exposes structure |
+| Ledger / NAV settlement | Capital debit + payable posted |
+| Exact source symbols | diversified-enterprises.ts:571-647; invariants-extra.ts:238,261 |
+| Evidence class | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
-|---|---|---|---|---|
-| Conversion | source-verified | diversified-enterprises.ts#convertFieldToEnergy:559-703 | convert_field_to_energy tool | rejection codes and two ledger postings |
+| # | Claim checked against current source | Exact symbol / location | Evidence class | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Standing crop / duplicate / cap / funds guards | diversified-enterprises.ts:571-602 | source-verified | PASS |
+| 2 | Capital and liability posted | diversified-enterprises.ts:603-632 | source-verified | PASS |
+| 3 | Discharge seam exists | no consumer found | source-verified | GAP — WI-01 |
 
-## Complete trace
+## Gate assessment
 
-- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
-- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
-- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
-- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
-- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
-- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
-- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
+| Gate | Assessment | Note |
+| --- | --- | --- |
+| Exposed | PASS | pass |
+| Reachable | PASS | pass |
+| Executed | PASS | pass |
+| Effective | PARTIAL | partial |
+| Observable and recoverable | PASS | pass |
+| Settled and durable | PARTIAL | WI-01 |
+| Repeatable and economical | NOT VERIFIED | No runtime probe or complete source trace in this pass |
 
-## Gaps and findings
+## Findings pinned to this stage
 
-WI-01 liability has no discharge.
+- **WI-01 (Medium, open)** — Decommission liability has no discharge seam (shared with solar)
+
+## Stage verdict
+
+Stage 2 verdict: conversion live; liability permanent (WI-01).

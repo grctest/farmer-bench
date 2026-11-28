@@ -6,21 +6,21 @@
 
 | Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
 |---|---|---|---|---|---|---|---|---|---|
-| Normalized program keys | apply_grant | `normalizeProgramId` (programs.ts:50) | `programStackingConflict`/`programStackingAllowed` | n/a | applications seam unchanged on rejection | `PROGRAM_CONFLICT` | n/a | programs.ts:74,104, registry/programs.ts | source-verified |
-| ARC vs PLC | apply_grant arc_plc | Election enum ARC\|PLC | Conflict helper symmetry | n/a | no duplicate election | specific code | no cash | programs.ts:590-618 | source-verified |
-| Bookkeeping keys excluded | apply_grant | Normalization filters bookkeeping prefixes | Live handler uses the same helper | n/a | n/a | n/a | n/a | programs.ts:50,74 | source-verified |
-| Partial mutation on rejection | apply_grant | Validation before ledger/posting | No write on conflict | n/a | unchanged state | code + reason | no charge | registry/programs.ts | source-verified |
+| Conflicts enforced on normalized program keys | `apply_grant` | `programStackingConflict`/`programStackingAllowed` live | rejects conflict | n/a | applications seam | conflict reason | n/a | programs.ts | source-verified |
+| Bookkeeping keys excluded | `apply_grant` | `normalizeProgramId` filters prefixes | guarded | n/a | n/a | n/a | n/a | programs.ts#normalizeProgramId | source-verified |
+| ARC vs PLC and CRP/EQIP conflicts | `apply_grant` | conflict set live | partial mutation guarded | n/a | n/a | n/a | n/a | programs.ts#programStackingConflict | source-verified |
+| Duplicate elections rejected without funds change | `apply_grant` | dedup by key | no mutation on reject | n/a | no program invariant | n/a | n/a | A-02 | source-verified |
 
 ## Complete source trace
 
-`programStackingConflict` and `programStackingAllowed` are live in programs.ts and re-exported to `leases.ts`/public barrels; `normalizeProgramId` feeds both. `PROGRAM_CONFLICT` is a registered domain-rejection code (`lat.md/tool-domains.md:37`), so a rejection is reported as `rejected` rather than a harness fault, and state is unchanged on the refusal.
+`apply_grant` normalizes program ids, filters bookkeeping prefixes and enforces `programStackingConflict`/`programStackingAllowed` across ARC/PLC and CRP/EQIP keys; duplicate elections are rejected without mutating applications or funds. The conflict gate is live and symmetric. The only structural caveat is the missing program-state invariant (A-02) that would catch a corrupt key at a phase boundary.
 
 ## Stage findings
 
-- No additional stage-specific finding beyond the ranked list.
+- A-02: no dedicated program-state invariant (recorded here and at stage 2).
 
 ## Evidence class note
 
-All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+All rows are **source-verified** against current `src/farmbench`. No dispatcher probe was run (**runtime behavior not re-probed**).
 
 Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

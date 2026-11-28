@@ -1,29 +1,30 @@
 # Stage 5 — Task assignment, review and delegation
 
-**Verdict: Fully functional.** Runtime not re-probed.
+**Verdict: Partially functional.** Evidence: source-verified; runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| Owner-only `hasLeaseBindingAuthority` | `src/farmbench/tools/registry/community.ts:1439-1452` | source-verified |
-| `decide_rent_renegotiation` tool | `src/farmbench/tools/registry/land-auctions.ts:688` | source-verified |
-| Request/lease/expiry guards | `src/farmbench/engine/lease-engine.ts:1453-1486` | source-verified |
-| Alias normalisation | `src/farmbench/tools/registry-types.ts:325` | source-verified |
+| `negotiate_lease` owner-only binding | `src/farmbench/tools/registry/community.ts:1439-1452` | source-verified |
+| Lease + standing validation before mutation | `src/farmbench/tools/registry/community.ts:1453-1491` | source-verified |
+| Alias normalization `leaseId/lease_id` | `src/farmbench/tools/registry.ts:310-316` | source-verified |
+| Renewal decision reads persisted standing | `src/farmbench/engine/lease-engine.ts:900-975` | source-verified |
+| Attorney decision tool | `src/farmbench/tools/registry/leases.ts:1413+` | source-verified |
 
 ## Complete trace
 
-- `negotiate_lease` creates a pending request with `decisionDue*`; `decide_rent_renegotiation` accepts/refuses.
-- Rejected/unacceptable decisions return before any rent mutation (`lease-engine.ts:1484-1487`).
-- Accepted decision recomputes rent via `renegotiateLeaseRent` from persisted landlord score and adjusts standing once (`:1477-1500`).
-- Caller-supplied rent/premium never overrides the engine-derived proposal.
+- `negotiate_lease` verifies `hasLeaseBindingAuthority`, resolves lease by id, reads `landlordReputationKey(state, leaseId)`, computes bounded discount, writes a pending `RentRenegotiationState` with decision deadline; no cash/NAV mutation at request time (`:1492-1510`).
+- Decision path `decide_rent_renegotiation` mutates rent only on landlord decision; expiry sweep closes pending requests (`lease-engine.ts:1358+`).
+- Aliases normalized in `registry.ts`; caller rent/standing ignored.
+- Evidence: source-verified; no dispatcher probe.
 
 ## §3 specific checks
 
-- Rejected offers leave cash, NAV and lease record unchanged.
-- Only `ORG_OWNER_ID` (or authorised delegate) may bind the farm.
-- Alias keys normalise through `normalizeToolArgKeys`.
+- Rejected offer rolls back cash/NAV/lease — request path writes no rent until decision.
+- `ORG_OWNER_ID` governs binding — yes. Alias keys normalize — yes.
+- No caller-supplied rent overrides negotiated value — `discountPct` derived from persisted score.
 
 ## Findings raised here
 
-- None beyond those in `findings-and-fixes.md`.
+- LD-01 (High) (standing source), LD-04 (Medium) (expiry recovery analogue).

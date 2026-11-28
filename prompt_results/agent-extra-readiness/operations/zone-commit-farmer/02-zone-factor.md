@@ -4,18 +4,15 @@
 Does `zoneFactor` reflect the real per-zone effect on the multiplier?
 
 ## Documented intent
-Docs: `zoneFactor(legacyFactor, fraction)` computes `factor^(zoneAcres/orderAcres)` (`scheduler.md#Coverage encoding and zone commits`).
+`lat.md/scheduler.md#Coverage encoding and zone commits`: `zoneFactor(legacyFactor, fraction) = factor^(zoneAcres/orderAcres)`.
 
 ## Source-verified trace
-`zone-commit.ts#zoneFactor`:43-46 returns `legacyFactor ** fraction` (guarded `<=0`). Its six live callers are all inside `applyProportionalFieldEffect` (`zone-commit.ts`:112,113,115,127,136,145) for till/mulch/roll/weed; `crop-zones.ts`:461 uses a different local `zoneFactor` variable, not this helper.
-
-## Runtime probe
-Runtime-probed with `bun` importing `zone-commit.ts` and a synthetic 4×25-acre order: `zoneFactor(1,0.25)^4 = 1`; field residue `1000 → 840.896 → 707.107 → 594.604 → 500.000` i.e. exactly `1000 × zoneFactor(0.5,1)`. This was a **local synthetic probe**, not a dispatcher probe.
+`src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor` (43-46) returns `legacyFactor ** fraction` with a `<=0` guard. Its live callers are all inside `applyProportionalFieldEffect` (lines 112, 113, 115, 127, 136, 145) for till/mulch/roll/weed, reached from `applyZoneCompletion` (81-83). `src/farmbench/engine/crop-zones.ts:461` uses an unrelated local variable of the same name; it is not this helper.
 
 ## Verdict
-**WORKS** — the helper feeds real field scalars and composes multiplicatively.
+**WORKS (source-verified).** The helper feeds real field scalars (residue, weed seedbank, phosphorus stratification) and the exponent composes multiplicatively over zones. `stone_pick`/`bale_straw` deliberately act only on the final zone because their effects are integral (`zone-commit.ts:149-167`), so no partial over-pick.
 
-## Finding and fix
-No defect; optionally add a direct observation field for the multiplier (see 01).
+## Fix
+None. Optionally expose the composed value (see `01-orientation.md`).
 
-**Fix:**
+**Evidence:** source-verified (`zone-commit.ts#zoneFactor`, `zone-commit.ts#applyProportionalFieldEffect` with live caller `applyZoneCompletion`). No dispatcher probe was run for this stage.

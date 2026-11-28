@@ -1,17 +1,19 @@
 # Stage 3 — Deviation lookup
 
-**Verdict: FAIL.** The lookup finds a review by band id and range/expiry, but never validates the review's source metadata.
+Trace how a deviation review is found for an out-of-range band.
 
-**Doc intent.** Prompt: "trace how a deviation review is found for an out-of-range band"; doc says waivers are "scoped" (`lat.md/validity.md#Calibration and performance`).
+## What works
 
-**Source-verified.** `deviationReviewFor(result, reviews = CALIBRATION_DEVIATION_REVIEWS, asOf = CALIBRATION_REVIEW_AS_OF)` (`src/farmbench/validity/calibration.ts:1494-1520`) uses `reviews.find(...)` and checks:
-- `review.bandId !== result.id` → skip (`:1501`);
-- `observedMin` / `observedMax` against `result.observed` (`:1502-1513`);
-- `expiresOn < asOf` → skip (`:1514-1516`).
-It returns the first matching review (`:1518`) regardless of `review.decision` — callers check `decision` themselves. Crucially, `review.sourceId` and `review.sourceVersion` are never read.
+`calibrationAcceptanceGate` (`calibration.ts:1333-1380`) filters `disposition === "documented"` and calls `deviationReviewFor(result, reviews, asOf)` for each; a non-`accept` decision becomes a blocker. `deviationReviewFor` (`:1496-1529`) finds the first review matching band id, source id, source version, observed range and expiry.
 
-**Runtime-probed.** `baseline.accepts {"review":"accept","gate":"documented"}`; `probe.wrongSourceVersion {"review":"accept","gate":"documented"}`; `probe.wrongSourceId {"review":"accept","gate":"documented"}`.
+## What is broken or missing for an AI agent
 
-**Agent impact.** A band whose measurement came from a different source edition can be "covered" by an unrelated sign-off.
+Reviews are keyed by band id and source id, but `calibrationEvidence` (`:1538-1588`) recomputes the lookup independently in three separate filters — duplicated logic that can drift if scope rules change.
 
-**Fix.** Add source scope checks inside `deviationReviewFor` (F-04-01).
+## How to fix it
+
+Factor the three `deviationReviewFor` calls in `calibrationEvidence` into one pass that builds both the metrics and the accepted/rejected lists from a single lookup result.
+
+## Evidence
+
+[source-verified] `calibration.ts:1354-1362,1552-1587`; caller `calibration-report.ts:1101-1105`.

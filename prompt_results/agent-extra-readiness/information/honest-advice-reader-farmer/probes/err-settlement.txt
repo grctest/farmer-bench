@@ -1,6 +1,0 @@
-268 | }
-      ^
-error: Unexpected }
-    at /workspace/farmer-bench/src/farmbench/engine/soil-grading.ts:268:1
-
-Bun v1.4.4 (Linux x64)

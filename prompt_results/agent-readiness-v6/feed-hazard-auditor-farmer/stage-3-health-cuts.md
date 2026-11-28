@@ -1,23 +1,38 @@
 # Stage 3: Health cuts — feed-hazard auditor farmer
 
-Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
+Evidence class policy (re-run 2026-11-28, current `src/` at `b22a8a34`):
+- **source-verified** — traced directly in current `src/` on 2026-11-28; this is the basis of every material finding below.
+- **committed-artifact** — a prior dated report (2026-11-27); a lead only, not proof that today's source behaves identically.
+- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
+- **historical** — a prior-audit claim not re-established against current source.
+
+Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit can establish a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed profitability. Prior `agent-readiness*/` / `code-quality*/` reports were consulted only after current findings were formed.
 
 ## Verdict
-Technical support: **Partially functional** — both feed-time and Night health cuts are wired, but the Night active-lot ingredient probe and the feed-time label are different authorities.
+Technical support: **Partially functional**.
 
 ## Evidence matrix
 | Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Feed-time health cut | `registry-livestock.ts:678` (`healthPct - hazard.healthPenalty`), dairy dump `:679-687` | source-verified | pass |
-| Night active-lot downgrade | `livestock-tick.ts:1075-1103`: wetHolding over limit, moisture>18, storageLoss>0.1, copper mismatch → `feedHazardHealthFactor(4|2,1)` → `feedQuality*factor`, penalty, mortality | source-verified | pass |
-| Named first-night notice | `feedHazardLotNotice` `livestock-depth.ts:116-142`, tick `:1104-1115` | source-verified | pass |
-| Health factor consumes persisted truth | `probe = feedHazard(hazardLot.productId, feedNeedPerHead)` and lot fields, not caller label; `feedHazard` `livestock-depth.ts:205+` | source-verified | pass |
-| Notice consumer | `FEED_HAZARD_LOT` appears only at `livestock-depth.ts:108,139` | source-verified | gap (F4) |
+| Feed-time health penalty / milk dump | `registry-livestock.ts:678-687` | source-verified | pass |
+| Night active-lot downgrade | `engine/livestock-tick.ts#advanceHerdForTick:1107+` | source-verified | pass |
+| Named hazard notice | `engine/livestock-depth.ts#feedHazardLotNotice:116-139` | source-verified | partial: generic only (F4) |
 
 ## Complete trace
-- **Engine mutation**: `feedQuality` downgrade, `hazardHealthPenalty`, `hazardMortality` fed into `herdSufficiency` (`livestock-tick.ts:1142-1145`), affecting condition and production.
-- **Night caller**: `advanceHerdForTick` invoked from `engine/livestock.ts:523` within the livestock system (live caller verified).
-- **Persistence**: `herd.feedLot`, `feedQuality`, `healthPct` persisted; notices in `state.notices`.
-- **Observation**: `observe-views.ts` projects feed/health status; `observe-alerts.ts` reserve alerts.
-- **Ledger/NAV**: feed value debited at feed time; no second Night ledger debit for health.
-- **Finding**: F4 (Low).
+- **Public tool/schema**: `manage_livestock action=feed`; read via `get_herd_status`.
+- **Registration/availability**: As stage 2.
+- **Handler**: Feed handler + Night tick.
+- **Engine mutation**: `healthPct -= hazard.healthPenalty`; dairy `productUnits` zeroed on MYCOTOXIN_RISK.
+- **Scheduler/Night caller**: `advanceHerdForTick` downgrades persisted lot and posts notice.
+- **Persisted state/invariants**: `feedQuality` / `feedLot` persisted truth drives outcome.
+- **Observation/alert**: Notice surfaced through generic notices (F4).
+- **Ledger/NAV settlement**: Lost product value reflected in NAV/ledger.
+- **Exact symbols/evidence**: Source-verified.
+
+## Gate assessment
+All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias), **Reachable** (`availableToolsForState`, prerequisites, phase locks, capacity/cash), **Executed** (dispatcher validation/normalization → handler → engine; scheduler/Night callers live), **Effective** (persisted truth, not caller labels, consumed by dependents and every sale outlet), **Observable and recoverable** (status/alerts name the next enabling tool; rejections non-destructive), **Settled and durable** (ledger/NAV post once; invariants survive tick/phase/year), **Repeatable and economical** (second cycle works; technical support reported separately from economic viability).
+
+- **Gate result for this stage**: Effective pass for persisted Night downgrade; feed-time refusal absent (F1).
+
+## Findings
+F1 (High), F2 (High), F4 (Low). Source-verified.

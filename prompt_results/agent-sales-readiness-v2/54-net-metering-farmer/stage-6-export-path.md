@@ -1,16 +1,20 @@
-# Stage 6: Export path
+# Stage 6: Export path — The net-metering farmer
 
-Status: **Two export tools settle metered kWh; absence claim is stale.**
+**Stage verdict: works.** Two live export tools settle metered kWh to cash; the prompt premise that no export tool exists is stale.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Diversified enterprises` and `lat.md/marketing-channels.md#Direct channels` are the intended owners of a produced-power sale.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** after a one-acre solar settlement credited 8,507 kWh to the export meter, `sell_power_export` -> OK, `exportKwh:8507`, `tariffCentsPerKwh:8`, `creditCents:68056`, cash +68,056 and other_income +68,056.
+- **runtime-probed:** a second call -> `NO_POWER_EXPORT`, cash delta 0 — no double payment; the alias `settle_power_export` shares the same settlement engine.
+- **source-verified:** `src/farmbench/tools/registry/diversification.ts:245` (`sell_power_export`) and `:310` (`settle_power_export`) call `src/farmbench/engine/power-system.ts#settlePowerExport`; `#creditPowerExportMeter` is fed by `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (`exportKwh = 50% of generation`).
 
-## What the source shows
-- `src/farmbench/tools/registry/diversification.ts:245,310` both call `settlePowerExport` (`:272,:331`), registered in `diversificationToolEntries` (`:92`) spread at `src/farmbench/tools/registry.ts:187`.
-- `src/farmbench/engine/power-system.ts:464-585` posts cash/other_income (`:532-544`), zeroes meter, guards repeats (`:501-521,564-572`); meter filled by `src/farmbench/engine/diversified-enterprises.ts:881-883`. Lien gate at `diversification.ts:75-88`. Verdict: **works**.
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens54b.ts`
+- Seed: `1`
+- Observed ledger delta: cash +68,056; other_income +68,056; second call 0
+- Source symbols inspected: `src/farmbench/tools/registry/diversification.ts#sell_power_export`, `#settle_power_export`, `src/farmbench/engine/power-system.ts#settlePowerExport`, `#creditPowerExportMeter`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

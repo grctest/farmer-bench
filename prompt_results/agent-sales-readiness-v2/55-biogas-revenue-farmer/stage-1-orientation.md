@@ -1,16 +1,20 @@
-# Stage 1: Orientation
+# Stage 1: Orientation — The biogas-revenue farmer
 
-Status: **Herd, power, digester status published; one field mislabeled.**
+**Stage verdict: works-with-gap.** Herd size, power state and digester status are observable; the annual-revenue readout reports a NAV delta instead of the published 1,000,000c contract.
 
-## Evidence standard
-- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
-- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
-- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
-- No live model provider was invoked.
+## Intent from the design docs
+`lat.md/enterprise-economics.md#Diversified enterprises` states digester capital and annual revenue; `lat.md/environmental-systems.md#Manure storage and valorization` covers digestate return; `lat.md/land-water.md#Farm utilities` covers the power gate.
 
-## Probe status
-- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
+## What the current source actually does
+- **runtime-probed:** seed 1 fresh observation publishes `sales.energyExport.digesterAnnualRevenueCents:200000`, while `get_enterprise_status` and `src/farmbench/engine/diversified-enterprises.ts:283-284` publish `DIGESTER_ANNUAL_REVENUE_CENTS = 1000000`. The 200,000c figure is `digesterNavDeltaCents()` (F-03).
+- **source-verified:** `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts:1064-1069` build the slice; herd head and power availability are read by `src/farmbench/engine/diversified-enterprises.ts#buildDigester` (`:908-925`).
+- **runtime-probed:** `build_digester` on the seed-1 60-head layer herd is rejected `SCALE_NOT_MET` with `requiredHead:100` and `enablingTool:"buy_livestock"` — the gate is visible through a named rejection.
 
-## What the source shows
-- `src/farmbench/engine/observe-views.ts:2556-2559` publishes digester count; `src/farmbench/tools/registry/diversification.ts:488` `get_enterprise_status`; `:585` publishes `flatRevenue`.
-- Defect: `observe-views.ts:1058` reports `digesterAnnualRevenueCents: digesterNavDeltaCents()` (200,000c) instead of 1,000,000c (`src/farmbench/engine/diversified-enterprises.ts:283-284,899-905`).
+## Probe (fixed seed)
+- Command: `node --import /tmp/opencode/register.mjs /tmp/opencode/b059-lens55c.ts`
+- Seed: `1`
+- Observed ledger delta: cash 0; observation reports 200,000c where 1,000,000c is published
+- Source symbols inspected: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts:1064-1069`, `src/farmbench/engine/diversified-enterprises.ts#DIGESTER_ANNUAL_REVENUE_CENTS`, `#digesterNavDeltaCents`
+
+## Fix / residual gap
+See `findings-and-fixes.md` for the severity-ranked fix tied to this stage. A passing stage needs no code change; an advisory or dead stage names the live consumer that must be added.

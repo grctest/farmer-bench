@@ -1,19 +1,23 @@
-# Stage 1 — Orientation
+# Orientation — zone state, acreage, field quality, NAV
 
-Question: under `--seed 1`, does the agent see per-zone soil/crop state, zone acreage, field quality and the NAV breakdown?
+**Audit lens:** 05 zone rollup farmer  
+**Stage verdict:** Gap: zone quality unreadable  
+**Evidence:** source-verified
 
-## What works [source-verified]
+## What the design promises
 
-- `get_zone_detail` (`src/farmbench/tools/registry/observability.ts:1074-1189`) publishes `fieldId`, `zoneId`, `acres`, crop id/stage, `yieldPotentialPct`, pest/disease, last scouted, progress, prescriptions and the zone grid shape.
-- `get_nav_breakdown` (`observability.ts:1251`) exposes the dual-basis NAV components, including the growing-crop bucket that `scoring.ts#cropAssetValues` feeds (`lat.md/scoring.md#NAV and outcomes`).
-- `get_fields` (`tools/registry/observe.ts`) publishes whole-field soil/crop state; `get_grid_status` (`tools/registry/grid.ts:78-146`) publishes `cellM`, checksum and moisture means.
+Prompt 3.1 asks whether the agent sees per-zone soil/crop state, acreage, field quality and NAV breakdown.
 
-## What is broken or missing [source-verified]
+## What I checked against current source
 
-- No tool reads `state.gridQuality`: grep for `gridQuality|qDayByZone|nutrientQByZone` under `src/farmbench/tools/` returned zero matches. The agent sees zone acreage and NAV but not the `qDayByZone` factor that helped price that NAV.
-- `get_zone_detail`'s `cells` rows are synthetic index stubs (`observability.ts:1144-1147`), not per-cell quality values.
-- `buildObservation` carries no zone-quality view.
+- Zone acreage/soil readers exist (`lat.md/engine-support.md#Zones and spatial readers`) (source-verified).
+- `get_grid_status` omits `qDayByZone`/`nutrientQByZone` (source-verified).
+- NAV breakdown is available via scoring reports (source-verified).
 
-## Fix
+## Verdict
 
-Add `qDay`, `qDayByZone`, `nutrientQByZone`, `lastNightClosed` from `state.gridQuality.fields[fieldId]` to `get_zone_detail` and `get_grid_status`, and project a `zoneQuality` map into `buildObservation`. Document these fields in `lat.md/tool-catalog.md#Observation and memory`.
+Gap: zone quality unreadable.
+
+## Related findings
+
+F2

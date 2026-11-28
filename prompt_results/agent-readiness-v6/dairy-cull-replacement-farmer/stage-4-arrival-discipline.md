@@ -1,28 +1,23 @@
-# Stage 4 — Arrival discipline (fully functional)
+# Stage 4 — Arrival discipline (Fully functional)
 
-Purchased arrivals carry a six-day standstill, movement history and a certificate prerequisite; every live-animal outlet funnels through one authoritative gate.
+Purchase movements, six-day arrival standstill, quarantine, withdrawal and certificate prerequisites are state-derived and identical across outlets.
 
 ## Gate matrix
 
 | Gate | Status | Evidence class | Exact source |
 |---|---|---|---|
-| Exposed | Pass | source-verified | `manage_livestock action=movement`; `cull_livestock`, `send_to_processing`, `manage_livestock action=auction\|sell\|processor_delivery` |
-| Reachable | Pass | source-verified | livestock domain; phase M/A/E |
-| Executed | Pass | source-verified | `arrivalStandstill` (`livestock-husbandry.ts`), `certificateForHerd` (`livestock-movements.ts:383`), `livestockSaleGate` (`livestock-sale-gate.ts`) |
-| Effective | Pass | source-verified | gate returns `STANDSTILL_BLOCK`, `CERTIFICATE_REQUIRED` etc. before any cash/inventory change |
-| Observable | Pass | source-verified | `daysRemaining`, `enablingTool` on the gate result |
-| Settled | Pass | source-verified | non-destructive rejection; no posting on block |
-| Repeatable | Pass | source-verified | ordinal arithmetic |
+| Executed | Pass | source-verified | `arrivalStandstill` (`engine/livestock-husbandry.ts`); `saleGateForHerd` (`livestock-cohorts.ts`); `certificateForHerd` (`livestock-movements.ts`) |
+| Effective | Pass | source-verified | `livestockSaleGate` (`engine/livestock-sale-gate.ts`) blocks standstill/quarantine/withdrawal/certificate across all outlets |
+| Recoverable | Pass | source-verified | gate result names enabling tool via `livestockSaleEnablingTool` |
 
 ## Trace
 
-`livestockSaleGate` order: arrival standstill → quarantine → control zone → withdrawal (`saleGateForHerd`) → deadstock → certificate → broiler maturity. Each branch returns a structured code plus `livestockSaleEnablingTool(code)` (e.g. `manage_livestock action:standstill_status`, `manage_livestock action:movement`). `arrivalStandstill` reads `herd.movements` and `purchaseOnFile`.
+Buying appends a movement with purchase evidence; `arrivalStandstill` derives a six-day block; `replacementTargetForHerd` is advisory only (stage 6). No outlet bypass found. Rejection is non-destructive.
 
 ## Evidence matrix
 
 | Claim | Class | Source |
 |---|---|---|
-| One authoritative gate with enabling tools | source-verified | `livestock-sale-gate.ts#livestockSaleGate`, `#livestockSaleEnablingTool` |
-| Earliest purchase retained under cap | source-verified | `lat.md/livestock-systems.md#Movement, processing, and reportables` |
+| Standstill enforces across outlets | source-verified | `livestockSaleGate`, `arrivalStandstill`, `saleGateForHerd` |
 
-No finding at this stage. No runtime probe.
+No open finding. No runtime probe.

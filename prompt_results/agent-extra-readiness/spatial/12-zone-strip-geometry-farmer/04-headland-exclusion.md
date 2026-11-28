@@ -1,10 +1,15 @@
-# 4 — Headland exclusion
+# Stage 4 — Headland exclusion
 
-Rows corresponding to unzoned acreage are left unassigned at the tail and never double-counted into a strip.
+When zone acres total less than field acres, unused rows stay unassigned at the tail and are never double-counted. `[SOURCE][RUNTIME]`
 
-- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField:328-335` uses `usableRows = min(grid.rows, floor(grid.rows * weightTotal / fieldAcres))`; rows `[usableRows, grid.rows)` are never assigned to any zone. `row` advances only by allocated rows (`:355-365`), so tail rows stay outside every strip.
-- `[PROBE]` Zones totaling 40 of 100 acres on a 809-row grid produced `Z1: [{startRow:0, rows:323, cols:200}]`; 486 tail rows were absent from all strips. No strip covered a tail row, and no strip overlapped another.
-- `[SOURCE]` `src/farmbench/engine/spatial/io.ts#headlandMask:137-145` returns a copy of the worked mask (`1` inside worked strips, `0` headland) and `#workedMean:148-162` averages over `worked === 1` only, throwing when no cells are worked. `lat.md/spatial-internals.md#Grid IO:69-71` documents both.
-- `[PROBE]` `workedMean` / `headlandMask` were not directly probed in this audit (source-verified).
+## Source
 
-**Works:** headland is structurally excluded by construction. **Broken for an agent:** `get_grid_status` does not report headland row ranges or counts, so the agent cannot confirm the exclusion. **Fix:** add `headlandRows: grid.rows - sum(strip.rows)` and an explicit `headlandRange` to each field's `get_grid_status` row.
+`grid-tick.ts:329-335` computes `usableRows = floor(grid.rows * weightTotal / fieldAcres)` capped at `grid.rows`, so only the zoned share of rows is allocated. The strip walk starts at `row = 0` and advances by allocated rows (`:355-365`), leaving `[usableRows, grid.rows)` to the headland. `io.ts#headlandMask:137-145` marks worked cells separately for roll-ups. `[SOURCE]`
+
+## `--seed 1` probe [RUNTIME]
+
+Zones 40 and 40 acres on a 100-acre, 100-row field → 40 + 40 assigned rows and `20` headland rows. No strip covered a headland row.
+
+## Verdict
+
+PASS — headland exclusion is correct and deterministic.

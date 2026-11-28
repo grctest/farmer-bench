@@ -1,28 +1,28 @@
 # Pure tenant farmer (lease-only, zero owned acres) — agent readiness v6
 
-One overall verdict: **Partially functional**.
+Current-source re-audit (batch 064). One overall verdict: **Partially functional**.
 
-Lease acquisition, plantable field materialization, fixed-installment Night settlement, notice/renewal, acreage compliance and tenant NAV are wired in current source. Three current boundary defects remain: scheduled share settlements are invisible on the payable wall, flex rent is computed from whole-farm cumulative crop sales rather than the leased acreage, and the exported `settle_crop_share` schema still advertises caller economics that the handler now ignores. No runtime success is claimed.
+Lease acquisition, plantable-field materialization, fixed-installment Night settlement, notice/renewal, acreage compliance and tenant NAV are wired in current source. Three source-verified boundary defects remain: scheduled share settlements are absent from the payable wall, flex rent is derived from cumulative whole-farm crop sales, and the exported `settle_crop_share` schema still advertises caller economics the handler discards. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** All seven stage tool paths resolve in `TOOL_REGISTRY` with one registration each; the public handlers reach the lease engine and the Night callers exist. A zero-owned-acre state is constructible by selling owned parcels via `sell_land`; leased parcels materialize plantable fields with generated IDs. Fixed rent settles in `leaseRentNight`; crop-share/flex settle in `settleDueCropShare` from `lending-night.ts`.
+**Partially functional.** All stage tools resolve once in `TOOL_REGISTRY`, handlers reach the lease engine, and the Night callers `leaseRentNight` and `settleDueCropShare` exist. A zero-owned-acre state is constructible by selling owned parcels; leased parcels materialize plantable fields. Crop-share settlement consumes a real graded `bu` lot at the engine price; flex rent is floored at the agreed annual rent.
 
 ## Economic result
 
-**Not verifiable, with attribution defects.** The old caller-forged money-mint is remediated (crop-share now requires a real graded `bu` lot and engine price; flex rent is floored at `annualRentCents`), but flex revenue still comes from cumulative whole-farm `crop_sales`. No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact). Tenant profitability is not established.
+**Not verifiable, with an attribution defect.** The former caller-forged money-mint is remediated, but flex revenue still comes from `accountBalanceCents(state.ledger, 'crop_sales')` — cumulative whole-farm sales, not leased-acre or current-year revenue. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**). Tenant profitability is not established.
 
 ## Scope
 
-Lease-only tenure: fixed, flex, crop-share and grazing. Land purchase, permanent improvements and multi-decade forestry out of scope; crop production only as the revenue side of the lease equation.
+Lease-only tenure (fixed, flex, crop-share, grazing). Land purchase, permanent improvements and multi-decade forestry are out of scope; crop production is only the revenue side of the lease equation.
 
 ## Audit frame and evidence labels
 
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Claims are labeled **source-verified**, **committed-artifact** or **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-Critical 0, High 0, Medium 2, Low 1.
+Critical 0, High 0, Medium 2, Low 1. Findings fixed since the prior audit: 0.
 
 ## Stage documents
 
@@ -38,8 +38,8 @@ Critical 0, High 0, Medium 2, Low 1.
 
 ## Top open issues
 
-- **F20-01 (Medium):** `settle_crop_share` schedules items of kind `crop_share_settlement`, but `upcomingObligationItems` only admits `contractor_booking`, `lease_payment` and `coop_capital_call`; the pending flex/crop-share rent is absent from `get_upcoming_obligations` payable wall.
-- **F20-02 (Medium):** Flex settlement revenue is `Math.max(0, accountBalanceCents(state.ledger, "crop_sales"))`, i.e. cumulative whole-farm crop-sales revenue across all leases and years, not revenue attributable to the leased acreage or the current year; landlord rent can be inflated by unrelated sales.
-- **F20-03 (Low):** The exported `settle_crop_share` inputSchema still admits `bushels`, `quantity`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents` and `flexSharePct`; the handler collects them into `ignoredArgs`. A provider can express caller economics that are silently discarded, which is materially misleading after the caller-trust remediation.
+- **F20-01 (Medium):** `crop_share_settlement` is excluded from `PAYABLE_SCHEDULED_KINDS`, so pending flex/crop-share rent never appears on `get_upcoming_obligations`.
+- **F20-02 (Medium):** Flex settlement reads whole-farm cumulative `crop_sales`, inflating landlord rent from unrelated sales.
+- **F20-03 (Low):** `settle_crop_share` inputSchema still admits caller economics that are silently collected into `ignoredArgs`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

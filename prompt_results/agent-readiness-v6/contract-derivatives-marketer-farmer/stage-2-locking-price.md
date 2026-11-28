@@ -1,36 +1,28 @@
-# Stage 2: Locking price
+# Stage 2 — Locking price (contract and derivatives marketer)
 
-Trace forward/deferred-pay/HTA/basis/min-price signing, engine offer price, bounded basis/floor, fee bands, capacity/moisture terms, delivery slot/day and duplicate IDs.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Fully functional by source.**
 
-**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`sign_marketing_contract` (markets.ts M/A/E), `price_hta` (markets.ts M/A/E); `signForwardContract` (marketing-contracts.ts:398 → markets.ts:454).
+`sign_marketing_contract` and `price_hta` lock forward/deferred-pay/HTA/basis/min-price contracts using engine offer prices, bounded basis/floor, fee bands, capacity/moisture terms and delivery slots with unique IDs.
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | markets.ts#marketsToolEntries sign/price_hta | source-verified | Pass |
-| Executed | signForwardContract:398; forwardOfferPriceCents:382 | source-verified | Pass |
-| Effective | FORWARD_TERM_BANDS:53; CONTRACT_FEE_BANDS:37 clamps | source-verified | Pass |
-| Caller-price integrity | engine mark used | source-verified | Pass |
-| Settled/durable | contract IDs persisted | source-verified | Pass |
-| Observable | get_market_offers / get_options | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `sign_marketing_contract` (M/A/E) | `markets.ts#marketsToolEntries` | source-verified |
+| `price_hta` (M/A/E) | `markets.ts:495` | source-verified |
+| Signing / offer price | `marketing-contracts.ts#signForwardContract:398` / `#forwardOfferPriceCents:382` | source-verified |
+| Fee/term bands | `calibrated-finance.ts#FORWARD_TERM_BANDS` / `#CONTRACT_FEE_BANDS` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `sign_marketing_contract` (M/A/E), `price_hta` (M/A/E)
-- **Registration and availability predicate:** Requires eligible buyer/crop and capacity/moisture terms.
-- **Handler / dispatcher validation & normalization:** Handler calls `signForwardContract` with engine offer price from `forwardOfferPriceCents` (markets.ts:539).
-- **Engine mutation:** Basis/floor/fee clamped by `FORWARD_TERM_BANDS` and `CONTRACT_FEE_BANDS` (calibrated-finance.ts:53/37).
-- **Scheduler / Night caller:** Settlement occurs at delivery through `settleDueForwardContracts` (market-system.ts:322).
-- **Persisted state and invariants:** Unique contract IDs and committed quantity persisted.
-- **Observation / alert / recovery:** Offers and signed contracts visible in reads.
-- **Ledger / NAV settlement:** Fees and delivery settlement post once.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** two M/A/E tools; caller basis/floor clamped to published bands.
+- **Registration & availability:** `markets.ts#marketsToolEntries`; gated by buyer/crop eligibility and capacity.
+- **Handler:** `signForwardContract` writes a `ForwardMarketingContract` with engine-marked price.
+- **Engine mutation:** contract record and commitment persist.
+- **Scheduler/Night caller:** `settleDueForwardContracts` settles at delivery (stage 4).
+- **Persisted state/invariants:** unique contract IDs; bounded basis/floor/fee.
+- **Observation/alert:** `get_market_prices` and contract status expose terms.
+- **Ledger/NAV settlement:** no cash at signing; receivable at delivery.
+- **Exact source symbols:** `marketing-contracts.ts#signForwardContract/#forwardOfferPriceCents`, `markets.ts#price_hta`.
 
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**No finding.** Caller price overrides are ignored in favor of engine marks.

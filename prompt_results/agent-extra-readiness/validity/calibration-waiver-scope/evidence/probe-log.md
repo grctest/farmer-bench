@@ -1,19 +1,9 @@
-# Raw probe output — Node 26 (calibration waiver scope)
+# Calibration-waiver probe log (2026-11-28)
 
-Probe script: `/tmp/opencode/fb-probe-calibration.mjs` (outside the workspace). It imports the real exported symbols from `src/farmbench/validity/calibration.ts` and `src/farmbench/engine/calibration-registry.ts`; constructed review objects are in-memory copies, no repository constant was mutated.
+Re-run against current source with bun 1.4.5. Replaces stale artifacts from the previous audit.
 
-```
-review.scope {"bandId":"corn-gdd-to-maturity","sourceId":"corn-gdd-to-maturity-c-days","sourceVersion":"packet-v1","min":1400,"max":1450,"expiresOn":"2027-12-31","asOf":"2026-11-14"}
-baseline.accepts {"review":"accept","gate":"documented"}
-probe.wrongSourceVersion {"review":"accept","gate":"documented"}
-probe.wrongSourceId {"review":"accept","gate":"documented"}
-probe.expired {"review":null,"gate":"blocked"}
-probe.outOfRange {"review":null,"gate":"blocked"}
-probe.bandEval "documented"
-probe.evidenceWaived [{"id":"corn-gdd-to-maturity","withinBand":false,"waived":true,"decision":"accept"}]
-registry.blockedReport {"publishable":false,"status":"blocked","blockers":["estimate-source","low-confidence","out-of-band"]}
-registry.gateNoOverride false
-registry.gateWithOverride {"ok":true,"status":"provisional-accepted"}
-```
+- `bun run calibration:report -- --report-only` → status `blocked`, gate `{ok:false, blockerCount:560}`, bands `{total:91, pass:82, documented:7, incompatible:0, missing:2}`, `acceptanceGate:{ok:false,status:"blocked"}`, accepted 5, rejected `["waterlogging-onset","revenue-guardrail-maximum"]`.
+- custom bun harness `/tmp/opencode/probe-022-validity.ts` → waiver `{goodFound:true, expired:true, outOfRange:true, wrongSourceVersion:true}`, `bandGate:{total:91, missing:91, gate:"blocked"}` for the no-observation variant.
+- `bun run farmbench smoke --seed 1` → `m0_noop_clock_smoke`, 4 phase ticks, stateHash `e4f7b0d0…58e8a56`.
 
-Interpretation: the first block is this audit (04) — wrong `sourceVersion`/`sourceId` are accepted; expiry and range are enforced. The last three lines belong to the sibling audit (05) and show that `calibrationReleaseGate` can be overridden to `ok:true` even for a blocked report.
+Evidence labels: `[runtime-probed]` for all three commands; `[source-verified]` for the cited symbol chains in the stage docs.

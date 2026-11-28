@@ -1,20 +1,5 @@
 {
-  "baseline": {
-    "targetWaived": true,
-    "targetWithinBand": false,
-    "V8pass": true,
-    "V8evidence": "88 calibration metrics are inside their published bands (4 waived by explicit accept review)"
-  },
-  "wrongSourceVersion": {
-    "targetWaived": true,
-    "targetWithinBand": false,
-    "V8pass": true,
-    "V8evidence": "88 calibration metrics are inside their published bands (4 waived by explicit accept review)"
-  },
-  "wrongRange": {
-    "targetWaived": false,
-    "targetWithinBand": false,
-    "V8pass": false,
-    "V8evidence": "outside calibration bands: corn-gdd-to-maturity"
-  }
+  "label": "not-re-run",
+  "date": "2026-11-28",
+  "note": "Stale artifact replaced. Current evidence is in probe-log.md, waiver-probe.json, calibration-report.txt and smoke-seed1.json in this folder; no dispatcher/season probe was executed for this lens."
 }

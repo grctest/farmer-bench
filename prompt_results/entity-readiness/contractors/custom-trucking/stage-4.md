@@ -1,17 +1,35 @@
-# Stage 4 — Booking, lead time and capacity
+# Stage 4: Booking, lead time and capacity
 
-**Frame:** seed `farmbench`, `standard`, 365 days. Source-only; no runtime probe.
+This document audits the **booking, lead time and capacity** stage of the entity against current source. Every trace row is a direct read of the current tree; no runtime claim is made.
+
+**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only — no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Source-derived arithmetic is labelled **source-verified**; committed reports are labelled **committed-artifact** (dated evidence only); no claim in this folder is labelled **runtime-probed** because no public-dispatcher probe was authorized. No `bun test`, check chain, or live provider was run.
+
+## End-to-end trace (current source)
+
+| Trace field | Current source value | Evidence |
+|---|---|---|
+| Handler | `hire_contractor` `machinery.ts:2015-3097` — service/field validation `:2025-2104`, acres integer `:2165-2188` | source-verified |
+| Booking | `bookContractor` `engine/contractor-capacity.ts:352-415`: offered rate ignored for allocation; `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` from `nextWeekWithCapacityFor` (`:238-260`); 9-week candidate scan at `:400-402` | source-verified |
+| Crew days | `crewDays = max(1, ceil(acres/10))` `machinery.ts:2317,2519` | source-verified |
+| Persistence | `contractor_booking` scheduled item `machinery.ts:2448-2487` with week/service/acres/locked cost; `bookedCrewDaysForWeek:495-522` avoids double-counting | source-verified |
+| Horizon | `startWeek > currentWeek+8` refusal `machinery.ts:2319-2351` | source-verified |
+
+## Gate assessment
+
+Gate failure(s): TR-Q9 — see findings-and-fixes.md.
+
+**Stage verdict:** Partially functional
 
 ## Evidence matrix
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| 9-week scan, unknown field / wrong phase / integer acres | `machinery.ts:2275-2307,2089-2095,2153-2173` | source-verified | Present |
-| `crewDays=max(1,ceil(acres/10))`; whole-field acres | `machinery.ts:2176,2273,2474` | source-verified | Present |
-| Offer cannot create capacity | `contractor-capacity.ts:344-380`; `machinery.ts:2363-2373` | source-verified | Present |
-| Recorded-only semantics persisted with booking | `machinery.ts:2414` | source-verified | Present |
 
-## Trace
-The future booking persists `effectKind:'recorded_only'`, `lockedCostCents` and crew days (`machinery.ts:2409-2417`); Night posts cost only (`coop-system.ts:743-749,1141-1199`). Immediate hires skip the marker and may move grain (stage 2). Over-market offers are echoed as ignored (`machinery.ts:2366-2373,2504-2509`); below-quote rejection is future-only (TR-03).
+| Claim | Symbol / artifact | Class |
+|---|---|---|
+| Handler | `hire_contractor` | source-verified |
+| Booking | `bookContractor` | source-verified |
+| Crew days | `crewDays = max(1, ceil(acres/10))` | source-verified |
+| Persistence | `contractor_booking` | source-verified |
+| Horizon | `startWeek > currentWeek+8` | source-verified |
 
-## Verdict
-**Partially functional** — booking persistence real; immediate path diverges.
+## Findings raised by this stage
+
+TR-Q9

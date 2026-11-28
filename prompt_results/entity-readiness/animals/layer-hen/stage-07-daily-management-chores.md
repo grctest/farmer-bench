@@ -1,23 +1,7 @@
-# Stage 7 — Daily management chores (layer)
+# Stage 7 — Daily management chores
 
-Intent: daily feed/water, egg collection, bedding refresh and vet response are scheduled, binding capacity and resisting double-claim.
+Verdict: works. Evidence: source-verified.
 
-## Evidence matrix
+`CARE_TASK_SPECS` (`care.ts:54-135`) includes feed, water, bedding, clean, inspect, vet, dispose with hours/costs/health deltas and duty ids; `ROUTINE_PROCEDURES` (`routine-husbandry.ts:35-89`) includes `tag_id` for layers. Specialized poultry chores are `species-husbandry.ts#SPECIES_CHORES:100-145`: `check_brooder` (900¢/7 d), `manage_litter` (1400¢/14 d), `collect_eggs` (700¢/1 d), each claimable once per phase via the day stamp guard (`species-husbandry.ts:56-65`) and exposed through `perform_species_chore` (`tools/registry/species-husbandry.ts:44`).
 
-| Claim | Class | Evidence |
-|---|---|---|
-| Care task specs | source-verified | `care.ts#CARE_TASK_SPECS:54`; `careTaskClaimedThisTick:350+` prevents duplicate claims; `careStatus:274-312` derives neglect and health penalty. |
-| Routine procedures | source-verified | `routine-husbandry.ts#ROUTINE_PROCEDURES:35`, consumed by `registry-livestock-husbandry.ts:1524` (cost per head) and `routine-husbandry.ts:99,209`. |
-| Worker/contractor binding | source-verified | `workforce.ts:254,415,497,880-910` uses `CARE_TASK_SPECS[task].hours` to bind qualified workers. |
-| Scheduler/Night caller | source-verified | `livestock-tick.ts:514-520` applies bedding/care penalties at tick; `labor-system.ts` runs hatchery/layer night work. |
-
-## Works
-Chores are ledger-backed, capacity-bound and produce health/output consequences; a blocked chore leaves a recoverable `careStatus` state.
-
-## Broken / missing
-Layer-specific routine ids exist only in the generic table; no dedicated "egg collection" routine id was found in `ROUTINE_PROCEDURES` (egg lots come from `manage_livestock action:collect`, stage 8). Treat as a naming/observability gap (Medium) rather than a missing mechanic.
-
-## Fix
-Add an `egg_collection` routine/procedure entry or map `collect product=eggs` into the care ledger so it is claim-once and observable.
-
-**Regression:** positive daily feed/water/bedding refresh → no penalty; negative skip >7 days → `careStatus.healthPenaltyPerDay>0` and duplicate claim rejected.
+Night drivers: `advanceSpeciesChoresNight:534` decays litter 2 points/night and docks health below 40%; `labor-system` runs hatchery/layer-program passes. A skipped or blocked chore leaves an observable due-work alert (`speciesChoreAlerts`) rather than silently applying a benefit; a duplicate claim in the same phase is rejected. The stale "no egg-collection routine" finding is fixed.

@@ -1,41 +1,30 @@
-# Stage 3: Planting execution
+# Stage 3 — Planting execution (planting-window farmer)
 
-Trace `plant_field` from proposal to active work order, seed consumption, establishment factors, intended day and scheduler completion.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · opening scenario: default/base (not probed) · horizon 365 days (1460 ticks). **Verdict: Partially functional.**
 
-**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
-
-## Public surface and registration
-
-`plant_field` in `fieldWorkToolEntries` (field-work.ts, `field_work/*`); `createPlantingWorkOrder` (registry-work-order-planting.ts), `maybeActivateCropWorkOrder` (registry-work-orders.ts), `activate_work_order` (scheduler.ts:328), `applyCropWorkOrderCompletion` (crop-completion.ts).
+`plant_field` creates a proposed/queued/active work order with real seed units, machine and operator; scheduler completion applies establishment factors and the intended planting day. Partial because the override rides this path into coverage (V28-01).
 
 ## Evidence matrix
 
-| Gate | Source symbol / check | Evidence class | Result |
-|---|---|---|---|
-| Exposed | field-work.ts#fieldWorkToolEntries plant_field | source-verified | Pass — single entry |
-| Reachable | registry-work-order-planting.ts:255-267 | source-verified | Pass — warning, not hard gate |
-| Executed | registry-work-orders.ts#maybeActivateCropWorkOrder; scheduler.ts:328 | source-verified | Pass — activation path |
-| Effective | crop-completion.ts:758-775 | source-verified | Partial — V28-01 |
-| Observable | work-order status reads | source-verified | Pass |
-| Settled/durable | crop-completion.ts#applyCropWorkOrderCompletion | source-verified | Pass |
-| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
+| Item | Current source | Evidence class |
+|---|---|---|
+| `plant_field` (`*`, field-work) | `field-work.ts#fieldWorkToolEntries` | source-verified |
+| Work-order creation | `registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified |
+| Activation | `registry-work-orders.ts#maybeActivateCropWorkOrder`; `registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Scheduler completion | `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Seed units / effectData | `registry-work-order-planting.ts:988-995,1068`; `invariants-foundation.ts:828-829` | source-verified |
+| Dispatcher/schema gates | `registry.ts#TOOL_REGISTRY`, `tool-validation.ts#validateToolArgs`, `dispatcher.ts#invokeTool` | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `plant_field` (`*`), `activate_work_order` (scheduler.ts:328, M/A/E-era activation gate)
-- **Registration and availability predicate:** One registry entry per tool; activation requires bound machine and operator and passes `machineGrounded` (registry-work-order-activation.ts:189).
-- **Handler / dispatcher validation & normalization:** Dispatcher validates/normalizes then calls `createPlantingWorkOrder`; it stores `finalPlantingOverride` from camel or snake key (registry-work-order-planting.ts:986-993, 1066).
-- **Engine mutation:** `applyCropWorkOrderCompletion` computes `plantingJanDay` (:756), `plantingFitness` (:758-764) and `lateInsuranceFactor` (:768-775).
-- **Scheduler / Night caller:** `maybeActivateCropWorkOrder` and `activateOperationWorkOrder` activate proposed/queued orders; completion runs in the scheduler system set.
-- **Persisted state and invariants:** Stand, seed inventory and work-order status persisted; invariants validated on Night close.
-- **Observation / alert / recovery:** `past_final_planting` warning and enabling tools on rejection; non-destructive.
-- **Ledger / NAV settlement:** Seed cost and establishment factor flow to lot yield/value at completion.
-- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
+- **Public tool/action & schema:** `plant_field` action `plant`, phase `*`; handler `createPlantingWorkOrder` accepts seed SKU, machine/operator and timing overrides; bounds-checks at `:996-1009`.
+- **Registration & availability:** single `field_work` entry; gated by `availableToolsForState` phase/domain and enabling inventory/cash.
+- **Handler:** builds effectData including `finalPlantingOverride` (`:1068`), proposes or activates via `maybeActivateCropWorkOrder`.
+- **Engine mutation:** seed inventory consumption on activation; `applyCropWorkOrderCompletion` computes planting fitness (`:758-764`), seed-lot establishment (`:779-784`) and late insurance factor (`:768-775`).
+- **Scheduler/Night caller:** scheduler advances proposed→queued→active; completion writes persisted stand state.
+- **Persisted state/invariants:** intended planting day stored in effectData; boolean override type-checked by `invariants-foundation.ts:828-829`.
+- **Observation/alert:** warnings from `collectPlantingWarnings` (override suppresses past-final warning).
+- **Ledger/NAV settlement:** no payment for proposed-only orders; activation binds seed and machine; yield/insurance factor reaches NAV via completion.
+- **Exact source symbols:** `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-orders.ts#maybeActivateCropWorkOrder`, `registry-work-order-activation.ts#activateOperationWorkOrder`, `crop-completion.ts#applyCropWorkOrderCompletion`.
 
-## Findings raised here
-
-- V28-01 — see [findings-and-fixes.md](findings-and-fixes.md).
-
-## Limits
-
-Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.
+**Residual:** V28-01 (High) — a booked order can pay for seed while carrying a caller-declared override that voids the insurance consequence. Bound-versus-queued seed consumption and intended-day persistence are otherwise source-supported.

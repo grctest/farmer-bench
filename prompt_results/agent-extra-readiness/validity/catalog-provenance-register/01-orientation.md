@@ -1,9 +1,27 @@
-# Stage 1 — Orientation
+# Stage 01: Orientation — which constants need a source/provisional tag?
 
-Does the agent see which constants require a source or provisional tag?
+Audit lens: unsourced or untagged constants cannot reach a published run. This stage traces one step of the agent's `--seed 1` operational loop against **current** source. No source, test, config, lat.md, or golden artifact was modified by this audit.
 
-**What works [S].** `lat.md/catalog-domains.md#Registers and realism data:17-19` names `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` and `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` plus their assertion helpers. The code is explicit: `SOURCE_REGISTER:40-1433` carries `constantId`, `source`, `citation`, `tolerancePct`, `retrievedAtIso`, `url`, `confidence` and optional owner/edition/testId; `PROVISIONAL_REGISTER:53` tags uncalibrated values. `REQUIRED_SOURCE_CONSTANT_IDS:1440-1502` is an explicit required set so deletion becomes visible.
+## What works
 
-**What is broken [S].** The agent's playing surface has no view of either register: `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/tools/input-schema-fallbacks.ts` contain no source/provisional fields (grep: zero hits). `src/farmbench/public/catalog.ts` exposes loaders and `hashCatalogBundle:72` but no register assertion helper. All 95 source rows currently have `confidence: 'low'` (probe), and many carry `url: null`/`retrievedAtIso: null`, so a low-confidence tag is a statement of uncertainty, not evidence of calibration — the doc at `lat.md/catalog-domains.md:19` says URLs stay null until a real retrieval is recorded, which is consistent but invisible to the agent.
+`SOURCE_REGISTER` (`src/farmbench/catalog/source-register.ts:40`) carries confidence/tolerance/edition per constant; `REQUIRED_SOURCE_CONSTANT_IDS` (`:1440`) enumerates 89 required ids; `PROVISIONAL_REGISTER` (`provisional.ts:53`) inventories low-confidence estimates ([S]). `lat.md/catalog-domains.md#Registers and realism data` documents coverage failure for unlisted low-confidence constants ([S]). Probe: `assertSourceRegister(SOURCE_REGISTER)` no throw, `aggregateCoverage` missing = 0/89 ([R], `probe.json`).
 
-**Fix.** Add a `catalogProvenance` field to `buildObservation` listing required/tagged counts and a `get_catalog_provenance` read tool; export `assertSourceRegister` and `aggregateCoverage` through `public/catalog.ts`.
+## What is broken or missing for an AI agent
+
+The registers are not exposed to the agent: `buildObservation`/`input-schema-fallbacks.ts` contain no source/provisional fields, and `public/catalog.ts:71-72` exports `buildCatalogBundle`/`hashCatalogBundle` but not `assertSourceRegister`, `aggregateCoverage` or `hashCatalogProvenance` ([S]).
+
+## How to fix it
+
+Add a `get_catalog_provenance` read-only tool (coverage counts, missing/untagged ids, provenance digest) and export the register helpers through `public/catalog.ts`; include a provenance block in observation ([S]).
+
+## Evidence
+
+Helper probe: register assertion passes, 89/89 coverage ([R]); caller/export grep ([S]).
+
+## Design references
+
+- `lat.md/catalog-domains.md#Registers and realism data` (15-19) — source + provisional registers and coverage.
+- `lat.md/provenance-integrity.md#Canonical hashing` (9-15) — canonical SHA-256 identity.
+- `lat.md/scripts-and-tooling.md#Catalog and methodology` (23-29), `#Calibration and release` (31-37).
+- `lat.md/catalog-domains.md` (7) — bundle hash binds catalog tables.
+- `README.md`.

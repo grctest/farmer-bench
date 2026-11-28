@@ -1,19 +1,19 @@
-# Stage 7 — Live callers
+# Stage 7 — Live caller
 
-**Verdict: FAIL.** The allocator, hasher and snapshot helpers are live, but most named layers and one documented delta helper have no live consumer.
+Find live callers of the layer inventory; are any layers declared but never advanced or read?
 
-**Source-verified chains.**
+## What works
 
-- `LAYER_NAMES` (`src/farmbench/engine/spatial/layers.ts:36`) live callers: `allocFieldGrid` (`:106`), `readCell` (`:170`), `gridMemoryBytes` (`:285`), `io.snapshotGrid`/`restoreGrid` (`io.ts:47,102,125`), `grid-tick.ts` hash map at `:221,421,454`, and `GRID_ESTIMATE_LAYERS` (`:121`). `readCell`, `gridMemoryBytes`, `fieldMean`, `resampleLayer`, `zoneMean` and `fieldRollup` are published diagnostics with **no** live engine caller outside tests/bench.
-- `QUALITY_CHANNELS` (`:23`) live callers: `allocFieldGrid` (`:116`), `gridMemoryBytes` (`:287`), `io.snapshotGrid`/`restoreGrid` (`io.ts:51,111`), `GRID_ESTIMATE_LAYERS` (`grid-tick.ts:121`).
-- **Dead layers (source-verified, zero live reads/writes outside alloc/hash/persist):** `ph`, `organicMatterPct`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01`, `qWater`, `qNutrient`, `qThermal`, `qPest`, `qPhysical`, `qManagement`. `compaction01` is read once (`grid-tick.ts:589`) but never advanced. `qWater…qManagement` are superseded by the separate `qDay` array closed at `:761`.
-- `gridLiveChecksum` (`grid-tick.ts:209`) has one live caller: `sessionSpatialTelemetry` (`src/farmbench/runner/session-commit.ts:45-58`), which feeds operator telemetry — **not** the agent-facing `get_grid_status`.
-- `cachedZoneMean` (`parallel/rollup-cache.ts:133`) has one live caller: `liveGridSummary` (`tools/registry/grid.ts:60`). `cachedFieldRollup` (`:163`) has none outside tests.
-- `computeDirtyChunks` (`parallel/snapshot-delta.ts:21`) has no live `src/` caller; only `scripts/bench/parallel-bench.ts:198-201` and tests.
-- `assertFairnessSettings` is referenced only in `scripts/unused-exports-baseline.json:227` (see validity/02).
+`LAYER_NAMES` has live callers in allocation (`layers.ts:106`, `io.ts:47,102`), hashing (`grid-tick.ts:222,419,454`, `io.ts:74,125`) and memory accounting (`layers.ts:285`). `allocFieldGrid`, `seedSoils`, `hashCells`, `snapshotGrid` and the codecs all have real caller chains. `lat.md` source-symbol links resolve against current source.
 
-**Runtime-probed.** `qWaterAllZero: true` on a freshly allocated world; non-moisture hash change detected; `computeDirtyChunks` live-caller conclusion is from full-repo grep.
+## What is broken or missing for an AI agent
 
-**Agent impact.** "Declared but never advanced or read" is the central defect: a published helper with no caller cannot affect a decision, and a dead layer cannot become evidence.
+`readCell` (`layers.ts:162-174`) is published but has **no** live caller in `src/` or `scripts/` — the only reads are test-side. `cachedFieldRollup` is likewise unwired (see the rollup-cache audit). Twelve rasters are read/written only by allocation, hashing, snapshot and restore — never by a decision-making kernel (stage 3).
 
-**Fix.** Wire or retire each dead layer/helper (F-14-01) and add a `check-unused-exports`-style gate or test that requires every `LAYER_NAMES` entry to have at least one mutating caller.
+## How to fix it
+
+Wire `readCell` into the paginated layer view of `get_grid_status` so the published helper has a live caller and the agent can see per-cell layer values; otherwise mark it bench/test-only in `lat.md/spatial-realism.md#Grid truth`.
+
+## Evidence
+
+[source-verified] repo-wide grep of `src/` and `scripts/`: `readCell` appears only at its definition; layer-use chain listed above.

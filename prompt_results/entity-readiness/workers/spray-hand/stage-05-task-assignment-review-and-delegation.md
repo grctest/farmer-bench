@@ -1,33 +1,34 @@
-# Stage 5 — Task assignment, review and delegation
+# Stage 5 — Task Assignment Review And Delegation
 
-**Stage verdict: Partially functional.** Spray work binds through `TASK_KIND_SPECS`/`SPECIALTY_FOR_OPERATION` and rechecks qualification; foreman is blocked from spray by `FOREMAN_BLOCKED_OPERATIONS`.
+**Stage verdict: Partially functional.** All material claims below are source-verified against current `src/` unless a row is explicitly marked `committed-artifact`, `runtime-probed`, or `historical`. No runtime probe was executed (no operator authorization): seed/ruleset/opening-scenario/horizon are not applicable and dispatcher success is **not runtime-probed**. Source arithmetic establishes defects/impossibilities but not runtime success.
 
 ## Gate results
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | PASS | delegation tools |
-| Reachable | PASS | manager authority |
-| Executed | PASS | cert recheck |
-| Effective | PASS | review |
-| Observable and recoverable | PASS | status |
-| Settled and durable | PASS | rollback |
-| Repeatable and economical | PASS | reopen |
+| Exposed | PASS | delegation once |
+| Reachable | PASS | owner allowlist |
+| Executed | PASS | spray binds via specs |
+| Effective | PASS | recheck at execution |
+| Observable/recoverable | PASS | review observable |
+| Settled/durable | PASS | persists |
+| Repeatable/economical | PARTIAL | unprobed |
 
 ## Evidence matrix
 
 | Material claim | Source symbol (file:line) | Evidence class |
 |---|---|---|
-| `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` and spray branch | `engine/scheduler/index.ts:178,184,338,372` | source-verified |
-| Earned certs can substitute for the seam specialty | `engine/scheduler/index.ts:332-340` | source-verified |
-| `TASK_KIND_SPECS.spray` requires both certs | `engine/task-assignments.ts:103-110` | source-verified |
-| `FOREMAN_BLOCKED_OPERATIONS` includes spray | `engine/delegation.ts:441` | source-verified |
-| `noShowProbFor`/`reliabilityScoreFor` | `engine/task-assignments.ts:409,422` | source-verified |
+| `SPECIALTY_FOR_OPERATION.spray='spray_hand'` with cert-based equivalence | `src/farmbench/engine/scheduler/index.ts:237,332-341,372-377` | source-verified |
+| `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate binding/execution | `src/farmbench/engine/scheduler/index.ts:338-340,372-377` | source-verified |
+| `task-assignments` noShow/reliability, `ORG_OWNER_ID` delegation authority | `src/farmbench/engine/task-assignments.ts:409,422; src/farmbench/engine/delegation.ts:30` | source-verified |
 
 ## Full trace
 
-- **Handler.** Rejected spray order consumes no chemicals. _[source-verified]_
+- **Public tool + schema.** `delegateWorkOrder` (src/farmbench/engine/delegation.ts:590), `verifyTask` (src/farmbench/engine/delegation.ts:221), `ORG_OWNER_ID` (src/farmbench/engine/delegation.ts:30). _[source-verified]_
+- **Handler.** Cert recheck at execution (src/farmbench/engine/scheduler/index.ts:372-377); `noShowProbFor`/`reliabilityScoreFor` (src/farmbench/engine/task-assignments.ts:409,422). _[source-verified]_
+- **Ledger / NAV settlement.** Ledger lines post through `postLedgerEntry`; NAV consumes persisted cash/inventory (`scoring.ts#computeNav`). _[committed-artifact]_
+- **Evidence class.** No fixed-seed dispatcher run was authorized; runtime behavior is **not runtime-probed**. _[committed-artifact]_
 
 ## Consequence
 
-Review/rejection rolls back without minting crop quality.
+Spray binds through the qualified hand and rechecks certs; rollback unprobed.

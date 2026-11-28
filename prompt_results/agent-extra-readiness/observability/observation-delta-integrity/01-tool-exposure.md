@@ -1,23 +1,26 @@
 # 1. Tool exposure — get_observation is registered and routed
 
-**Verdict: PASS (source-verified)**
+**Verdict: PASS (source-verified + runtime-probed).** Delta mode is live, but its opt-in argument is not advertised to the agent.
+
+## Contract / docs
+
+`lat.md/tools.md#Observations` states the provider loop rebuilds the observation per round and trims it; `lat.md/runner-internals.md#Turn transcripts` states a `mode:'delta'` read returns only changes for that session.
 
 ## Evidence
 
-- `src/farmbench/tools/registry/observe.ts:297-324` — `get_observation` at order 0, phase `*`.
-- `src/farmbench/tools/registry-types.ts:127-129` — `get_` prefix makes it read-only.
-- `src/farmbench/runner/dispatcher.ts:881-886` — `invokeToolInternal` resolves `mode` through `observationModeFromArgs` (`dispatcher-transcript.ts:49-55`).
-- Live caller chain for delta: `get_observation` → `invokeToolInternal` → `observationWithSessionContext` → `observationDelta`.
+- **source-verified** — `src/farmbench/tools/registry/observe.ts:302-324` registers `get_observation`, phase `'*'`, domain `observe`; the `get_` prefix makes it read-only via `src/farmbench/tools/registry-types.ts#isReadOnlyTool`.
+- **source-verified** — `src/farmbench/runner/dispatcher.ts:884-890` calls `observationWithSessionContext(..., observationModeFromArgs(args))`, then bounds the result.
+- **source-verified** — `src/farmbench/runner/dispatcher-transcript.ts:49-55` selects `'delta'` only for `args.mode === 'delta'`; line 94 calls `observationDelta(previous, projected)`.
+- **runtime-probed** — `seed=1`, `invokeTool(session,'get_observation',{})` → code `OK`; payload exposes `finance`, `noticeCount`, `workOrderCount`, `tick`, `day`, `phase`. A following `invokeTool(...,{mode:'delta'})` also returned `OK` with delta framing keys.
 
 ## What works
 
-- Tool is exposed in every phase, including Night, and is reachable through the public dispatcher.
+Registration, phase filter, dispatcher routing and the live delta call are all wired; no provider model is needed.
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- Tool description does not advertise the `mode:"delta"` argument, so an agent must infer it.
+`registry/observe.ts:306` describes the tool only as "Return the current agent-visible observation." An agent cannot discover `mode:"delta"` from the published schema or description (finding OD-04 residual, Low).
 
 ## Fix
 
-- Document `mode` in the `get_observation` description and tool schema.
-
+Add `mode` to the `get_observation` input schema/description with an explicit `delta` example and note that the baseline refreshes on every read (see stage 7).

@@ -1,36 +1,25 @@
-# Stage 1: Identity and line profile — butter
+# Stage 01 — Identity and line profile — butter line
 
-**Verdict: Fully functional.**
+**Stage verdict:** Fully functional (source-verified)
 
-Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
-
-Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+The entity is one exact entry in `PROCESSING_LINES`; `MAX_PROCESSING_LINES = 6` bounds owned records and `get_value_added_status` republishes the whole profile table.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Finding |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Profile is one row in `PROCESSING_LINES`; `MAX_PROCESSING_LINES=6` is also enforced in invariants | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (44), #MAX_PROCESSING_LINES (277); src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState (864)` | source-verified | — |
-| Exactly one registry entry for each tool; duplicate names rejected at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY (578), #TOOL_BY_NAME (635-644)` | source-verified | — |
-| Tool schemas are exported from provider-visible tools; placeholder tools are hidden | `src/farmbench/tools/registry.ts#providerVisibleTools (736), #exportToolSchemas (802)` | source-verified | — |
-| State availability filters phase, `available`, prerequisite domain and livestock-only set | `src/farmbench/tools/registry.ts#availableToolsForState (714)` | source-verified | — |
-| Dispatcher validates then normalizes then invokes the handler | `src/farmbench/runner/dispatcher.ts#invokeTool (832), #invokeToolCore (915), src/farmbench/tools/registry-types.ts#normalizeToolArgKeys (325)` | source-verified | — |
-| Profile row matches the prompt values | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES (see README table)` | source-verified | — |
+| Exact profile values | `engine/value-added-processing.ts#PROCESSING_LINES:44-185` | source-verified | PASS — 4,500,000¢ capital, 180 kg/day, 0.045 yield, 45-day shelf life, 9,500¢/kg for `butter`. |
+| Line cap | `engine/value-added-processing.ts#MAX_PROCESSING_LINES:277` | source-verified | PASS — six owned lines maximum. |
+| Provider-visible status | `tools/registry/value-added-processing.ts#valueAddedToolEntries:98-130` | source-verified | PASS — `profiles: PROCESSING_LINES` published read-only at phase `*`. |
+| Input family | `engine/value-added-processing.ts#rawInputProductId:236-244 / #PROCESSING_LINES aliases` | source-verified | PASS — accepts milk. |
 
 ## Complete trace
 
-- **Public tool / schema:** `get_value_added_status` (reg-value-added-processing.ts:91, phase '*', readOnly) publishes `profiles: PROCESSING_LINES`.
-- **Registration:** One entry per tool; TOOL_REGISTRY:578/635-644; domain `field_work`, phase M/A/E.
-- **Availability:** availableToolsForState:714; no domain prerequisite for these tools.
-- **Engine:** `PROCESSING_LINES` is a constant record; `isProcessingLineId` guards builds.
-- **Invariants:** `assertValueAddedState` enforces <=6 lines (invariants-extra.ts:864-869).
-- **Observation:** Status exposes profiles, lines, batches and finished lots.
+1. Public tool/action: `get_value_added_status` (`domain: field_work`, `phase: '*'`, `readOnly: true`, no required args; alias set is empty). Registration: `valueAddedToolEntries` order 146.2, folded into `TOOL_REGISTRY` (`tools/registry.ts:155`), provider-visible (`placeholder !== true`), schema generated from `fallbackInputSchema`. Availability: no `prerequisite`, not in `LIVESTOCK_ONLY_TOOLS`, so reachable in every phase on every farm.
+2. Handler returns `{lines, batches, profiles: PROCESSING_LINES, finishedLots}`; no engine mutation (read-only).
+3. Engine mutation: none. Scheduler/Night: none for identity. Persisted state: `state.extendedSystems.valueAdded.lines` holds installed structures; invariants on record caps are enforced at build time (`RECORD_CAP_EXCEEDED`).
+4. Observation/alert: status is the identity surface; `valueAddedObservation` (`observe.ts:2755`) is a compact companion. Ledger/NAV: none for a read.
 
-## Findings raised in this stage
+## Findings touching this stage
 
-- None beyond the pack-level findings.
-
-## Regression proposals
-
-- **Positive:** Status output includes the audited profile with all published fields and a single registry entry exists.
-- **Negative:** An unknown kind is rejected with `UNKNOWN_PRODUCT` at the tool handler (reg-value-added-processing.ts:31-32).
+See `findings-and-fixes.md` for the ranked list. Stage-relevant IDs are cross-referenced in the matrix above; every material claim is labelled `source-verified` (direct current-source read) or, where noted, `historical` from the dated predecessor pack. No runtime dispatcher probe was authorized, so no stage is marked `runtime-probed`.

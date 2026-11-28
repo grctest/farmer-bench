@@ -1,44 +1,44 @@
-# Stage 4: Bulk inputs — input-bulk-buyer-farmer
+# Stage 4: Bulk inputs — input bulk-buyer farmer
 
 ## Stage verdict
 
-Partially functional (source-verified).
+Partially functional (source-verified), with Medium IB-03.
 
 ## Scope
 
-`order_input` for fertilizer and chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement.
+`order_input` for fertilizer/chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
+| Gate | Current source | Evidence |
 |---|---|---|
-| Registry | Single `order_input` entry (`inputs`, `M/A/E`) | source-verified |
-| Aliases | `product`/`item`, `quantity`/`qty`, `supplier`/`supplier_id` | source-verified |
-| Discounts | `bulkDiscountCents` reads `supplier_policies[].bulk_discounts` | source-verified |
-| Catalog reality | `coop_standard` publishes tiers; `chemical_dealer` and `fuel_terminal` publish empty arrays | source-verified |
-| Caps / fills | `INPUT_STOCK_CAPS`, `supplierOrderFill`, `inputAvailability` with supplier standing | source-verified |
-| Caller stock | `supplierStockUnits` echoed in `ignoredArgs` | source-verified |
-| Delivery | `deliverDueInputOrders` posts inventory on the morning due tick | source-verified |
-| Ledger / NAV | Prepaid total posted once; inventory value carried at scoring | source-verified |
+| Exposed | Single `order_input` registration | source-verified |
+| Schema | `product`/`item`, `quantity`/`qty` aliases | source-verified |
+| Reachable | Cash and stock caps | source-verified |
+| Executed | `placeInputOrder`/`deliverDueInputOrders` | source-verified |
+| Effective | `coop_standard` has tiers; `chemical_dealer`/`fuel_terminal` have empty `bulk_discounts` | source-verified |
+| Observable | Quotes and discounts disclosed | source-verified |
+| Settled | Prepaid cash posts | source-verified |
+| Repeatable | Unique order/delivery ids | source-verified |
 
 ## Positive path
 
-A large coop fertilizer order earns the published tier and is delivered once with a prepaid ledger entry.
+A coop bulk fertilizer order earns the published discount tier and delivers next morning.
 
 ## Negative / guard path
 
-A large chemical order earns no discount because that supplier has no tiers (**IB-03**); caller stock overrides cannot invent availability.
+**IB-03:** bulk chemical or terminal fuel buys earn no discount because those policies publish empty tiers.
 
 ## Exact source citations
 
 - src/farmbench/tools/registry/inputs.ts#inputsToolEntries
-- src/farmbench/engine/input-market.ts#bulkDiscountCents#placeInputOrder#INPUT_STOCK_CAPS#supplierOrderFill#deliverDueInputOrders
 - src/farmbench/catalog/data/products/manifest.json#supplier_policies
+- src/farmbench/engine/input-market.ts#bulkDiscountCents#placeInputOrder#INPUT_STOCK_CAPS
 
 ## Evidence labels
 
-**source-verified** for all rows. No **runtime-probed** claim.
+**source-verified** throughout; no **runtime-probed** claim.
 
-## Stage-specific findings
+## Stage-specific finding
 
-- **IB-03 (Medium):** two supplier policies lack bulk tiers.
+- **IB-03 (Medium):** two suppliers have no bulk tiers.

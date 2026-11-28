@@ -1,19 +1,20 @@
 # Stage 7 — Hub assertion
 
-## Question
+## Contract
 
-Does `assertStateInvariants` actually invoke the ledger balance check on each posting path?
+`assertStateInvariants` must invoke the ledger balance check on each posting, not just on demand.
 
-## Intended contract
+## Implementation and live-caller chain
 
-`lat.md/invariants.md#Invariant hub:9-16`: fail-fast assertion on every mutation boundary.
+`assertStateInvariants:149 → assertLedger:1001 → assertLedgerBalanced:1002`. `assertLedgerBalanced` is also called from `runner/scripted.ts:1350` and exported publicly; `postLedgerEntry` itself does not call it. Tool commits now go through the hub (`dispatcher.ts:1513`).
 
 ## Evidence
 
-- **Source-verified:** `assertStateInvariants:147` calls private `assertLedger:986-1000`, which calls `assertLedgerBalanced(state.ledger)` (`:987`) and the cash equality check (`:988-990`). Hub call sites: `facade.ts:185/245/307`, `tick.ts:103`, `effects.ts:115`, `scheduler/index.ts:1268`, `snapshot-storage.ts:344`, `cli/verify-run.ts:28`.
-- **Source-verified gap:** `postLedgerEntry:141-199` does **not** call `assertLedgerBalanced`; its only callers are `state/invariants.ts:987` (hub) and `runner/scripted.ts:1350`. The dispatcher tool commit (`invokeToolCore:1508/1560`) does not call the hub.
-- **Runtime-probed:** direct hub call on a cash/ledger-mismatched state threw; `soil_test` committed the same mismatch and returned `OK` until Night.
+- **source-verified:** complete caller inventory of `assertLedgerBalanced`.
+- **runtime-probed:** hub caught a 1-cent mismatch at tool commit.
 
 ## Verdict
 
-**Conditional.** Finding F1 and F2 in [findings-and-fixes.md](findings-and-fixes.md).
+**Partial — [L1, L3](findings-and-fixes.md):** equality is enforced at boundaries, not at the posting primitive.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.

@@ -1,16 +1,18 @@
 # Adaptive strategy-switching farmer — agent readiness v6
 
+**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b22a8a34` (2026-11-28 01:32 UTC). Prior v6 deliverables were committed at `265dcc16` (2026-11-27 21:12); every claimed gap below was re-verified by direct reads after commits `d65e9624` and `b22a8a34`. Prior audit text is retained only as **historical** leads.
+
 ## Overall verdict: Partially functional
 
-Technical support: Plan filing/amendment, observable triggers, mid-season enterprise and capacity pivots, additive active domains and fixed canonical system set are source-supported; active events now appear in observations and carry-over resume has live callers. The remaining defect is that `retire_enterprise` clears livestock/apiary records without settling their linked inventory, work orders, contracts or cash.
+Technical support: Plan filing/amendment, observable triggers, mid-season enterprise and capacity pivots, additive active domains and a fixed canonical system set are source-supported; active events appear in observations and carry-over resume has live callers. The remaining defect is **F15-02 (Medium)**: `retire_enterprise` clears livestock/apiary records without settling their linked inventory, work orders, contracts or cash.
 
-Economic viability: Not verifiable from source alone. Switch costs and a positive year after pivots were not measured on a fixed seed; no runtime probe was run.
+Economic viability: **Not verifiable from source alone.** Switch costs and a positive year after pivots were not measured on a fixed seed; no runtime probe was run.
 
 ## Persona parameters and evidence policy
 
-- Seed: --seed 1 (persona parameter recorded; dispatcher run NOT executed)
-- Ruleset: standard; livestock detail: herd; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
-- Evidence classes used: **source-verified**, **committed-artifact**. Nothing is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Seed: `--seed 1` (persona parameter recorded; dispatcher run NOT executed).
+- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**. No claim is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
 - Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
@@ -40,6 +42,12 @@ Mid-season pivots between enterprises and capacity while earlier domains stay al
 
 ## Top open issues
 
-1. F15-02 (**Medium**) — `retire_enterprise target=livestock` returns OK after `state.livestock = []` without settling herd-linked inventory lots, work orders, contracts or cash. The apiary branc
+1. F15-02 (**Medium**) — `retire_enterprise target=livestock` returns OK after `state.livestock = []` without settling herd-linked inventory lots, work orders, contracts or cash; the apiary branch marks contracts `settled` with `fulfilledColonies: 0` and posts no booking-fee settlement.
+
+## Now-fixed / re-verified fixed items
+
+- **F15-01 — FIXED (re-verified).** `advanceSpeciesChoresNight` is called from `labor-system.ts:701`, so a mid-season livestock/poultry pivot gets its missed-chore Night pass.
+- **F15-03 — FIXED (re-verified).** `observe-views.ts` filters active events by tick and `buildObservationTail` emits them as alerts with `expiresAtTick`; onset-only event visibility no longer holds.
+- **Re-verified observability (committed-artifact aligned).** `observe.ts#selectObservedOpportunities` reserves a persona-critical slot and selects up to `MAX_OBSERVED_OPPORTUNITIES` relevance-ranked opportunities, so newly active domains rotate into the slice. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
