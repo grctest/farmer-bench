@@ -5,7 +5,7 @@
  * realized loss by `theftDeterrenceFactor`, so controls and fresh patrols have
  * real economic value rather than a read-only indicator.
  */
-import { uniqueNoticeId } from '../core/ids.ts';
+import { nextSequenceAfter, uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { installedSecurityCameras } from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
@@ -139,12 +139,20 @@ export interface SecurityAlarmRecord {
   readonly investigated: boolean;
 }
 
+/** Dated patrol stamp for one farm site. */
+export interface SecurityPatrolStamp {
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
 /** Optional farm-level security state. */
 export interface SecurityState {
   readonly controls: readonly SecurityControlRecord[];
   readonly alarms: readonly SecurityAlarmRecord[];
   readonly lastPatrolYearIndex?: number;
   readonly lastPatrolDay?: number;
+  readonly patrols?: Readonly<Record<string, SecurityPatrolStamp>>;
+  readonly alarmSequence?: number;
 }
 
 /** Augmentation: security state is optional and canonically omitted. */
@@ -236,6 +244,12 @@ export function installSecurityControl(
           ...(state.extendedSystems?.security?.lastPatrolDay === undefined
             ? {}
             : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+          ...(state.extendedSystems?.security?.patrols === undefined
+            ? {}
+            : { patrols: state.extendedSystems.security.patrols }),
+          ...(state.extendedSystems?.security?.alarmSequence === undefined
+            ? {}
+            : { alarmSequence: state.extendedSystems.security.alarmSequence }),
         },
       },
     },
@@ -255,6 +269,7 @@ export function runSecurityPatrol(
   if (state.finance.cashCents < PATROL_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  const security = state.extendedSystems?.security;
   const id = `PATROL-${siteId}-${clock.yearIndex}-${clock.day}`;
   const paid = paySecurity(
     state,
@@ -269,10 +284,17 @@ export function runSecurityPatrol(
       extendedSystems: {
         ...paid.extendedSystems,
         security: {
-          controls: state.extendedSystems?.security?.controls ?? [],
-          alarms: state.extendedSystems?.security?.alarms ?? [],
+          controls: security?.controls ?? [],
+          alarms: security?.alarms ?? [],
           lastPatrolYearIndex: clock.yearIndex,
           lastPatrolDay: clock.day,
+          patrols: {
+            ...(security?.patrols ?? {}),
+            [siteId]: { yearIndex: clock.yearIndex, day: clock.day },
+          },
+          ...(security?.alarmSequence === undefined
+            ? {}
+            : { alarmSequence: security.alarmSequence }),
         },
       },
     },
@@ -290,9 +312,18 @@ export function raiseSecurityAlarm(
   if (!isValidSecuritySite(state, siteId)) {
     return { ok: false, code: 'UNKNOWN_SITE' };
   }
-  const alarms = state.extendedSystems?.security?.alarms ?? [];
+  const security = state.extendedSystems?.security;
+  let alarms = security?.alarms ?? [];
   if (alarms.length >= MAX_SECURITY_ALARMS) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+    const investigatedIds = alarms
+      .filter((alarm) => alarm.investigated)
+      .map((alarm) => alarm.id);
+    const excess = alarms.length - MAX_SECURITY_ALARMS + 1;
+    if (investigatedIds.length < excess) {
+      return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+    }
+    const dropped = new Set(investigatedIds.slice(0, excess));
+    alarms = alarms.filter((alarm) => !dropped.has(alarm.id));
   }
   const draw = uniform(
     seed,
@@ -301,10 +332,10 @@ export function raiseSecurityAlarm(
     `alarm:${siteId}:${clock.yearIndex}`,
     0,
   );
-  const id = uniqueNoticeId(
-    `ALARM-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`,
-    alarms,
-  );
+  const sequence = nextSequenceAfter('ALARM', alarms, security?.alarmSequence);
+  const id = `ALARM-${String(sequence).padStart(3, '0')}-${Math.floor(
+    draw * 1_000_000,
+  )}`;
   const record: SecurityAlarmRecord = {
     id,
     siteId,
@@ -319,17 +350,18 @@ export function raiseSecurityAlarm(
       extendedSystems: {
         ...state.extendedSystems,
         security: {
-          controls: state.extendedSystems?.security?.controls ?? [],
+          controls: security?.controls ?? [],
           alarms: [...alarms, record],
-          ...(state.extendedSystems?.security?.lastPatrolYearIndex === undefined
+          ...(security?.lastPatrolYearIndex === undefined
             ? {}
-            : {
-                lastPatrolYearIndex:
-                  state.extendedSystems.security.lastPatrolYearIndex,
-              }),
-          ...(state.extendedSystems?.security?.lastPatrolDay === undefined
+            : { lastPatrolYearIndex: security.lastPatrolYearIndex }),
+          ...(security?.lastPatrolDay === undefined
             ? {}
-            : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+            : { lastPatrolDay: security.lastPatrolDay }),
+          ...(security?.patrols === undefined
+            ? {}
+            : { patrols: security.patrols }),
+          alarmSequence: sequence,
         },
       },
     },
@@ -343,7 +375,8 @@ export function investigateSecurityAlarm(
   alarmId: string,
   clock: SimClock,
 ): SecurityResult {
-  const alarms = state.extendedSystems?.security?.alarms ?? [];
+  const security = state.extendedSystems?.security;
+  const alarms = security?.alarms ?? [];
   const index = alarms.findIndex((candidate) => candidate.id === alarmId);
   const alarm = alarms[index];
   if (alarm === undefined) return { ok: false, code: 'UNKNOWN_ID' };
@@ -366,17 +399,20 @@ export function investigateSecurityAlarm(
       extendedSystems: {
         ...paid.extendedSystems,
         security: {
-          controls: state.extendedSystems?.security?.controls ?? [],
+          controls: security?.controls ?? [],
           alarms: next,
-          ...(state.extendedSystems?.security?.lastPatrolYearIndex === undefined
+          ...(security?.lastPatrolYearIndex === undefined
             ? {}
-            : {
-                lastPatrolYearIndex:
-                  state.extendedSystems.security.lastPatrolYearIndex,
-              }),
-          ...(state.extendedSystems?.security?.lastPatrolDay === undefined
+            : { lastPatrolYearIndex: security.lastPatrolYearIndex }),
+          ...(security?.lastPatrolDay === undefined
             ? {}
-            : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+            : { lastPatrolDay: security.lastPatrolDay }),
+          ...(security?.patrols === undefined
+            ? {}
+            : { patrols: security.patrols }),
+          ...(security?.alarmSequence === undefined
+            ? {}
+            : { alarmSequence: security.alarmSequence }),
         },
       },
     },
@@ -421,8 +457,13 @@ function securityControlView(
   };
 }
 
-/** Multiplicative realized-loss share from cameras, controls and patrols. */
-export function theftDeterrenceFactor(state: FarmState): number {
+/** Multiplicative realized-loss share from cameras, controls and patrols.
+ * An explicit site only credits that site's patrol; without one the most
+ * recent patrol on any site keeps the legacy farm-wide behaviour. */
+export function theftDeterrenceFactor(
+  state: FarmState,
+  siteId?: string,
+): number {
   let factor = installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
   const security = state.extendedSystems?.security;
   const now = state.clock.yearIndex * 365 + state.clock.day;
@@ -443,20 +484,33 @@ export function theftDeterrenceFactor(state: FarmState): number {
     if (profile.powerRequired && !powerAvailable(state)) continue;
     factor *= 1 - profile.coverage * (control.conditionPct / 100);
   }
-  if (
-    security?.lastPatrolYearIndex !== undefined &&
-    security.lastPatrolDay !== undefined
-  ) {
-    const sincePatrol =
-      now - (security.lastPatrolYearIndex * 365 + security.lastPatrolDay);
-    if (sincePatrol >= 0 && sincePatrol <= 7) factor *= 0.9;
-  }
+  const patrolFresh = (stamp: SecurityPatrolStamp | undefined): boolean => {
+    if (stamp === undefined) return false;
+    const sincePatrol = now - (stamp.yearIndex * 365 + stamp.day);
+    return sincePatrol >= 0 && sincePatrol <= 7;
+  };
+  const patrolled =
+    siteId === undefined
+      ? security?.patrols === undefined
+        ? security?.lastPatrolYearIndex !== undefined &&
+          security.lastPatrolDay !== undefined &&
+          patrolFresh({
+            yearIndex: security.lastPatrolYearIndex,
+            day: security.lastPatrolDay,
+          })
+        : Object.values(security.patrols).some((stamp) => patrolFresh(stamp))
+      : patrolFresh(security?.patrols?.[siteId]);
+  if (patrolled) factor *= 0.9;
   factor *= theftExposureFactor(state);
   return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
 }
 
-/** Status-facing view of installed controls, camera wear and patrol cover. */
-export function securityStatusView(state: FarmState): {
+/** Status-facing view of installed controls, camera wear and patrol cover.
+ * A site narrows the patrol recency to that site; omitting it uses the latest. */
+export function securityStatusView(
+  state: FarmState,
+  siteId?: string,
+): {
   readonly controls: readonly ReturnType<typeof securityControlView>[];
   readonly alarms: readonly SecurityAlarmRecord[];
   readonly openAlarms: number;
@@ -473,11 +527,16 @@ export function securityStatusView(state: FarmState): {
 } {
   const security = state.extendedSystems?.security;
   const now = state.clock.yearIndex * 365 + state.clock.day;
+  const siteStamp = security?.patrols?.[siteId ?? ''];
   const patrolStamp =
-    security?.lastPatrolYearIndex !== undefined &&
-    security.lastPatrolDay !== undefined
-      ? security.lastPatrolYearIndex * 365 + security.lastPatrolDay
-      : undefined;
+    siteId !== undefined
+      ? siteStamp === undefined
+        ? undefined
+        : siteStamp.yearIndex * 365 + siteStamp.day
+      : security?.lastPatrolYearIndex !== undefined &&
+          security.lastPatrolDay !== undefined
+        ? security.lastPatrolYearIndex * 365 + security.lastPatrolDay
+        : undefined;
   return {
     controls: (security?.controls ?? []).map((control) =>
       securityControlView(control, state),

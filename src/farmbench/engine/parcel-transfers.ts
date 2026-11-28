@@ -12,6 +12,10 @@
 /** Closing costs on parcel purchases, percent of market price. */
 export const PARCEL_CLOSING_COST_PCT = 2;
 
+export const LAND_MARK_APPRECIATION_PCT = 3;
+export const LAND_MARK_MAX_YEARS = 10;
+export const PARCEL_MAX_LTV_PCT = 80;
+
 /** 50/50 crop-share split. */
 export const CROP_SHARE_FIFTY_FIFTY_PCT = 50;
 
@@ -24,17 +28,10 @@ export const DRAINAGE_ASSESSMENT_CENTS_PER_ACRE = { min: 500, max: 2500 };
 /** Scenario-only seed-production premium band over base price, percent. */
 export const SEED_PRODUCTION_PREMIUM_PCT = { min: 15, max: 25 };
 
-import { farmlandValueCentsPerAcre } from './calibrated-finance.ts';
-
 /**
- * Annual land-value mark used for sale quotes from the first completed year.
- * Purpose: breaks the book-value-equals-basis identity so a held parcel can
- * realize a capital gain without a caller-supplied price. Owner: this module;
- * the per-acre anchor is the calibrated Story County farmland band midpoint
- * anchor is the calibrated Story County farmland band midpoint — no new
- * calibrated number is introduced. Sync: year 0 keeps the legacy engine quote
- * so opening-state quotes and existing settlements are unchanged; the mark
- * never lowers a book value and is not persisted as state or NAV.
+ * Annual land-value mark derived from the parcel's persisted book value and
+ * elapsed years. The bounded index never lowers the book value and replaces the
+ * former jump to a calibrated per-acre midpoint unrelated to recorded basis.
  */
 export function revaluedLandQuoteCents(input: {
   readonly bookMarketValueCents: number;
@@ -50,14 +47,37 @@ export function revaluedLandQuoteCents(input: {
   if (
     !Number.isFinite(input.acres) ||
     input.acres <= 0 ||
+    !Number.isInteger(input.yearIndex) ||
     input.yearIndex < 0
   ) {
     throw new RangeError('revaluation needs positive acres and a valid year');
   }
-  if (input.yearIndex === 0) return input.bookMarketValueCents;
+  const years = Math.min(input.yearIndex, LAND_MARK_MAX_YEARS);
+  const mark = Math.round(
+    input.bookMarketValueCents *
+      (1 + (LAND_MARK_APPRECIATION_PCT / 100) * years),
+  );
+  return Math.max(input.bookMarketValueCents, mark);
+}
+
+export function parcelMinimumDownPaymentCents(input: {
+  readonly marketValueCents: number;
+  readonly totalCents: number;
+}): number {
+  if (
+    !Number.isSafeInteger(input.marketValueCents) ||
+    input.marketValueCents <= 0 ||
+    !Number.isSafeInteger(input.totalCents) ||
+    input.totalCents <= 0
+  ) {
+    throw new RangeError('land value and price must be positive integers');
+  }
+  const maxLoanCents = Math.round(
+    (input.marketValueCents * PARCEL_MAX_LTV_PCT) / 100,
+  );
   return Math.max(
-    input.bookMarketValueCents,
-    Math.round(farmlandValueCentsPerAcre() * input.acres),
+    0,
+    Math.min(input.totalCents, input.totalCents - maxLoanCents),
   );
 }
 

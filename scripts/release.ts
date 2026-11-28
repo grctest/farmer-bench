@@ -103,6 +103,10 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
   { name: 'security', command: ['bun', 'scripts/check-security.ts'] },
   { name: 'types', command: ['bun', 'run', 'types'] },
   { name: 'lint', command: ['bun', 'run', 'lint'] },
+  {
+    name: 'helper-callers',
+    command: ['bun', 'scripts/check-helper-callers.ts'],
+  },
   { name: 'architecture', command: ['bun', 'run', 'arch'] },
   { name: 'catalog', command: ['bun', 'run', 'catalog'] },
   {
@@ -315,6 +319,14 @@ async function writeReleaseJson(
   const collection = await readJsonObject(
     join(cwd, VALIDITY_COLLECTION_ARTIFACT),
   );
+  const publishable =
+    collection !== undefined && collection['publishable'] === true;
+  if (!publishable) {
+    console.log(
+      'Release is not publishable; dist/release.json was not written.',
+    );
+    return;
+  }
   const nightly = await readJsonObject(join(cwd, NIGHTLY_REPORT_ARTIFACT));
   const payload = {
     schemaVersion: SCHEMA_VERSION,

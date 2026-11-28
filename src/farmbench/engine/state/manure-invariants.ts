@@ -1,6 +1,7 @@
 /** Validates retained manure-application records. */
 import { clockAtTick, PHASES, type SimClock } from '../clock.ts';
 import type {
+  FarmState,
   ManureApplicationRecord,
   ManureManagementPlanFiling,
   ManureManagementPlanState,
@@ -204,7 +205,6 @@ export function assertManureManagementPlanState(
       !Number.isFinite(filing.animalUnitCapacity) ||
       filing.animalUnitCapacity <= 500 ||
       !Array.isArray(filing.facilityInstanceIds) ||
-      filing.facilityInstanceIds.length === 0 ||
       !Array.isArray(filing.manureApplicationRecordIds) ||
       !Number.isSafeInteger(filing.feeCents) ||
       filing.feeCents <= 0 ||
@@ -306,5 +306,28 @@ export function assertManureManagementPlanState(
     throw new TypeError(
       'manure management plan filing history is inconsistent',
     );
+  }
+}
+
+export function assertManureStorageMassConservation(state: FarmState): void {
+  const storage = state.extendedSystems?.manureStorage;
+  const ledger = storage?.massLedger;
+  if (storage === undefined || ledger === undefined) return;
+  const expected =
+    ledger.filledKg -
+    ledger.appliedKg -
+    ledger.hauledKg -
+    ledger.windrowFeedKg -
+    ledger.clampLossKg;
+  const actual = storage.facilities.reduce(
+    (sum, facility) => sum + facility.levelKg,
+    0,
+  );
+  if (
+    !Number.isFinite(expected) ||
+    !Number.isFinite(actual) ||
+    Math.abs(actual - expected) > 1
+  ) {
+    throw new TypeError('manure storage mass is not conserved');
   }
 }

@@ -35,6 +35,34 @@ if (CHECK) {
   }
   if (existing !== text) {
     process.stderr.write('public API manifest is out of date\n');
+    try {
+      const committed = JSON.parse(existing) as {
+        readonly exports?: readonly unknown[];
+      };
+      if (Array.isArray(committed.exports)) {
+        const committedNames = new Set(
+          committed.exports.filter(
+            (name): name is string => typeof name === 'string',
+          ),
+        );
+        const generatedNames = new Set(generated.exports);
+        const added = generated.exports.filter(
+          (name) => !committedNames.has(name),
+        );
+        const removed = committed.exports.filter(
+          (name): name is string =>
+            typeof name === 'string' && !generatedNames.has(name),
+        );
+        if (added.length > 0) {
+          process.stderr.write(`  added exports: ${added.join(', ')}\n`);
+        }
+        if (removed.length > 0) {
+          process.stderr.write(`  removed exports: ${removed.join(', ')}\n`);
+        }
+      }
+    } catch {
+      process.stderr.write('  committed manifest is not valid JSON\n');
+    }
     process.exit(1);
   }
   process.stdout.write(

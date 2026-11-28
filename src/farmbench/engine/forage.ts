@@ -19,7 +19,13 @@ import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { harvestQualityOverlay } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
-import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
+import {
+  FORAGE_STORAGE,
+  FORAGE_STORAGE_CAPACITY_KG,
+  FORAGE_TEST_TURNAROUND_DAYS,
+  type ForageStorageId,
+  isForageStorageId,
+} from './forage-constants.ts';
 import { foragePriceFactor } from './harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
@@ -97,28 +103,11 @@ function standCanBeCut(stand: CropStand | undefined): boolean {
   return stand.stage === 'mature';
 }
 
-/** Published storage kinds with monthly spoilage bands. */
-export const FORAGE_STORAGE = {
-  barn: { label: 'Under roof', monthlyLossPct: 0.5, costCentsPerKg: 0 },
-  field: { label: 'Field stack', monthlyLossPct: 4, costCentsPerKg: 0 },
-  bag: { label: 'Wrapped bag', monthlyLossPct: 1.5, costCentsPerKg: 2 },
-  bunker: { label: 'Silage bunker', monthlyLossPct: 2.5, costCentsPerKg: 1 },
-} as const;
-
-/**
- * Provisional bale-storage capacity per forage storage kind, in kilograms.
- * Purpose: gives `baleForage` a real intake gate instead of only a lot-count
- * cap, so a full barn visibly refuses a bale and leaves the windrow intact.
- * Owner: engine/forage. Sync: units are kg and must match `ForageLotRecord`
- * quantities; these are uncalibrated `estimate`/`low` figures pending M2-14.
- */
-export const FORAGE_STORAGE_CAPACITY_KG: Readonly<
-  Record<ForageStorageId, number>
-> = {
-  barn: 60_000,
-  field: 25_000,
-  bag: 35_000,
-  bunker: 80_000,
+export {
+  FORAGE_STORAGE,
+  FORAGE_STORAGE_CAPACITY_KG,
+  type ForageStorageId,
+  isForageStorageId,
 };
 
 /** Upper bound on the share of a combustion-risk lot lost in one Night. */
@@ -128,14 +117,6 @@ export const FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2;
 export const WET_BALING_SEVERE_MOISTURE_PCT =
   grainHandlingCatalog.profiles.find((profile) => profile.crop_id === 'alfalfa')
     ?.elevator_severe_moisture_pct ?? 22;
-
-/** One storage kind id. */
-export type ForageStorageId = keyof typeof FORAGE_STORAGE;
-
-/** True when a string names a published storage kind. */
-export function isForageStorageId(value: string): value is ForageStorageId {
-  return Object.hasOwn(FORAGE_STORAGE, value);
-}
 
 /** Daily standing-forage share lost when a declared drought withers pasture. */
 export const DROUGHT_WITHER_SHARE_PER_DAY = 0.02;

@@ -32,6 +32,7 @@ export interface OptionOpenInput {
   readonly underlyingPriceCents?: number;
   /** Volatility used for the time-value component. */
   readonly volatilityPct?: number;
+  readonly standingScore?: number;
   /** Optional price floor for a structured-marketing position. */
   readonly floorPriceCentsPerUnit?: number;
 }
@@ -215,6 +216,7 @@ export function openOptionPosition(
     input.underlyingPriceCents,
     daysRemaining,
     input.volatilityPct,
+    input.standingScore,
   );
   if (
     !isYear(input.openedYearIndex) ||
@@ -419,6 +421,7 @@ export function settleOptionPosition(input: {
         ...position,
         status: 'exercised',
         realizedCents: cashCents,
+        marginCents: 0,
       },
       cashCents,
       realizedCents: cashCents,
@@ -432,6 +435,7 @@ export function settleOptionPosition(input: {
       ...position,
       status: 'expired',
       realizedCents: cashCents,
+      marginCents: 0,
     },
     cashCents,
     realizedCents: cashCents,
@@ -470,6 +474,13 @@ export function optionSettlementCashFlowCents(
   position: OptionsPositionState,
   settlement: OptionSettlement,
 ): OptionSettlementCashFlow {
+  if (position.status !== 'open' || settlement.cashCents === 0) {
+    return {
+      settlementCashDeltaCents: 0,
+      marginReleaseCents: 0,
+      totalCashDeltaCents: 0,
+    };
+  }
   const premiumTotalCents = position.premiumCentsPerUnit * position.quantity;
   const settlementCashDeltaCents =
     settlement.reason === 'expired'

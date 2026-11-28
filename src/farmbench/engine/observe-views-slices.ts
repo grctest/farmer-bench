@@ -1,0 +1,299 @@
+/** Bounded sales and storage observation slices split from observe-views.ts. */
+import { rootHoldingWindowStatus } from './crop-quality.ts';
+import {
+  grainStorageRiskReadout,
+  mycotoxinRiskIndex,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+} from './drying.ts';
+import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
+import type { SalesObservation, StorageObservation } from './observe.ts';
+import type { FarmState } from './state/types.ts';
+import {
+  binPrepFreshDaysRemaining,
+  isRootWeightUnit,
+  rootQuantityCwt,
+} from './storage-logistics.ts';
+
+/** Maximum rows surfaced in the bounded grain-storage slice. */
+export const MAX_STORAGE_SLICE_ROWS = 25;
+
+/** Maximum rows surfaced in any one sales decision slice. */
+export const SALES_SLICE_LIMIT = 4;
+
+/**
+ * Hard character budget for the whole sales projection. The prompt builder
+ * cannot trim this new section, so the builder prunes it here to keep every
+ * observation inside the shared context window.
+ */
+export const SALES_SLICE_CHAR_BUDGET = 900;
+
+/** Prune least persona-critical slices first when the budget is exceeded. */
+export const SALES_SLICE_PRUNE_ORDER: readonly (keyof SalesObservation)[] = [
+  'buyerTerms',
+  'marketing',
+  'contracts',
+  'elevator',
+  'assetSales',
+  'buyerStanding',
+  'saleableLots',
+  'parkedOrders',
+  'auctions',
+  'customHire',
+  'coopPatronage',
+  'ecosystem',
+  'energyExport',
+  'disposal',
+  'culls',
+  'marketPositions',
+  'credentials',
+];
+
+/** Mutable build shape for the read-only published observation slices. */
+export type SalesSliceDraft = {
+  -readonly [K in keyof SalesObservation]?: SalesObservation[K];
+} & {
+  programHints?: readonly {
+    readonly id: string;
+    readonly enablingTool: string;
+  }[];
+};
+
+/** Applies the bounded, deterministic sales-slice character budget. */
+export function boundSalesSlices(
+  slices: SalesSliceDraft,
+): SalesObservation | undefined {
+  for (const key of SALES_SLICE_PRUNE_ORDER) {
+    if (JSON.stringify(slices).length <= SALES_SLICE_CHAR_BUDGET) break;
+    delete slices[key];
+  }
+  return Object.keys(slices).length === 0
+    ? undefined
+    : (slices as SalesObservation);
+}
+
+/**
+ * Projects grain-storage structures and assigned lots into a bounded slice.
+ * Absence of the storage domain is reported explicitly instead of silently
+ * omitting the section.
+ */
+export function grainStorageView(state: FarmState): StorageObservation {
+  const structures = state.structures ?? [];
+  const lots = state.inventory ?? [];
+  const structureRows = structures
+    .slice(0, MAX_STORAGE_SLICE_ROWS)
+    .map((structure) => {
+      const assigned = lots.filter(
+        (lot) =>
+          lot.storageStructureId === structure.id &&
+          lot.unit === structure.capacityUnit,
+      );
+      const used = assigned.reduce((total, lot) => total + lot.quantity, 0);
+      const rootStructure = isRootWeightUnit(structure.capacityUnit);
+      const usedCwt = rootStructure
+        ? assigned.reduce(
+            (total, lot) => total + rootQuantityCwt(lot.quantity, lot.unit),
+            0,
+          )
+        : undefined;
+      const capacityCwt = rootStructure
+        ? rootQuantityCwt(structure.capacity, structure.capacityUnit)
+        : undefined;
+      const readouts = assigned.map((lot) =>
+        grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25),
+      );
+      return {
+        id: structure.id,
+        name: structure.name,
+        capacity: structure.capacity,
+        capacityUnit: structure.capacityUnit,
+        used,
+        free: Math.max(0, structure.capacity - used),
+        condition: structure.condition,
+        ...(structure.binBaited === undefined
+          ? {}
+          : { binBaited: structure.binBaited }),
+        ...(usedCwt === undefined || capacityCwt === undefined
+          ? {}
+          : {
+              usedCwt,
+              freeCwt: Math.max(0, capacityCwt - usedCwt),
+              capacityCwt,
+            }),
+        prepFreshDaysRemaining: binPrepFreshDaysRemaining(
+          structure,
+          state.clock,
+        ),
+        ...(structure.stormDamagePct === undefined
+          ? {}
+          : { stormDamagePct: structure.stormDamagePct }),
+        ...(structure.floodProtected === undefined
+          ? {}
+          : { floodProtected: structure.floodProtected }),
+        riskSummary: {
+          heating: readouts.some((readout) => readout.siloHeatingRisk),
+          sampleGradeSuspected: readouts.some(
+            (readout) => readout.sampleGradeSuspected,
+          ),
+          wetHolding: readouts.some(
+            (readout) => readout.wetHoldingLimitHours !== null,
+          ),
+        },
+        enablingTool: rootStructure ? 'store_root_crop' : 'store_grain',
+      };
+    });
+  const storedLots = lots.filter((lot) => lot.storageStructureId !== undefined);
+  const lotRows = storedLots.slice(0, MAX_STORAGE_SLICE_ROWS).map((lot) => {
+    const quality = lot.storageQuality;
+    const rootLot = quality !== undefined && isRootWeightUnit(lot.unit);
+    const flowerLot = isFlowerLot(lot);
+    const holding = rootLot
+      ? rootHoldingWindowStatus(lot, state.clock)
+      : undefined;
+    const grainReadout =
+      !rootLot && !flowerLot
+        ? grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)
+        : undefined;
+    const flower = flowerLot ? quality?.flowerQuality : undefined;
+    return {
+      lotId: lot.id,
+      productId: lot.productId,
+      quantity: lot.quantity,
+      unit: lot.unit,
+      storageStructureId: lot.storageStructureId as string,
+      ...(lot.moisturePct === undefined
+        ? {}
+        : { moisturePct: lot.moisturePct }),
+      ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+      ...(quality === undefined || !rootLot
+        ? {}
+        : {
+            storability: quality.storability,
+            curingDays: quality.curingDays,
+            storageLossPct: quality.storageLossPct,
+            holdingTempC: quality.holdingTempC,
+            holdingRhPct: quality.holdingRhPct,
+            ventilationOn: quality.ventilationOn,
+          }),
+      ...(holding === undefined
+        ? {}
+        : {
+            elapsedHoldingDays: holding.elapsedDays,
+            holdingWindowDays: holding.windowDays,
+            holdingWindowExceeded: holding.exceeded,
+          }),
+      ...(grainReadout === undefined
+        ? {}
+        : {
+            wetHoldingHours: grainReadout.wetHoldingHours,
+            mycotoxinRiskIndex: grainReadout.mycotoxinRiskIndex,
+            sampleGradeSuspected: grainReadout.sampleGradeSuspected,
+            siloHeatingRisk: grainReadout.siloHeatingRisk,
+            enablingTool: grainReadout.siloHeatingRisk
+              ? 'manage_storage'
+              : grainReadout.sampleGradeSuspected
+                ? 'sell_spot'
+                : 'store_grain',
+          }),
+      ...(flowerLot
+        ? {
+            flowerGrade: flower?.grade ?? lot.grade ?? null,
+            vaseLifeDaysRemaining: flower?.remainingVaseLifeDays ?? null,
+            turgorPct: flower?.turgorPct ?? null,
+            damagePct: flower?.damagePct ?? null,
+            flowerUnit: FLOWER_SALE_UNIT,
+            enablingTool:
+              quality === undefined
+                ? 'hold_flowers'
+                : 'process_value_added_batch',
+          }
+        : {}),
+    };
+  });
+  const rootAlerts = storedLots.flatMap((lot) => {
+    const status = rootHoldingWindowStatus(lot, state.clock);
+    if (!status.exceeded) return [];
+    return [
+      {
+        id: `root-storage-window:${lot.id}`,
+        code: 'ROOT_HOLDING_WINDOW_EXCEEDED',
+        message:
+          `${lot.productId} lot ${lot.id} held ${status.elapsedDays}d past its ` +
+          `${status.windowDays}d catalog window; sell before further loss`,
+        enablingTool: 'sell_spot',
+      },
+    ];
+  });
+  return {
+    active: structures.length > 0,
+    structures: structureRows,
+    lots: lotRows,
+    ...(rootAlerts.length === 0 ? {} : { alerts: rootAlerts }),
+    ...(structures.length === 0
+      ? { note: 'no storage structures (storage domain inactive)' }
+      : {}),
+  };
+}
+
+/**
+ * Projects live sales/valuation seams into bounded persona decision slices.
+ * Only state-derived quotes and status are exposed; no ledger secrets, caller
+ * prices or future data reach the observation.
+ */
+/**
+ * Pre-delivery dockage preview that mirrors the elevator settlement dockage
+ * math. Purpose: an agent planning a sale sees the cracked/mixing defects the
+ * ticket will charge, before committing the lot. Owner: observation views.
+ * Sync: the cracked share and mixing spread formulas must match
+ * `crackedGrainDockageCents` / `binMixingDockageCents` in engine/elevator.ts.
+ */
+export function elevatorDockagePreview(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): {
+  readonly crackedGrainPct: number | null;
+  readonly binMixingDockagePct: number;
+  readonly dockagePct: number;
+  readonly inspectionRecommended: boolean;
+} {
+  const crackedGrainPct =
+    typeof lot.harvestReport?.crackedGrainPct === 'number'
+      ? lot.harvestReport.crackedGrainPct
+      : null;
+  const origin =
+    (lot as { originStructureId?: unknown }).originStructureId ??
+    lot.storageStructureId;
+  let spread = 0;
+  if (origin !== undefined && typeof lot.moisturePct === 'number') {
+    for (const mate of state.inventory) {
+      if (mate.id === lot.id) continue;
+      const mateOrigin =
+        (mate as { originStructureId?: unknown }).originStructureId ??
+        mate.storageStructureId;
+      if (mateOrigin !== origin || typeof mate.moisturePct !== 'number') {
+        continue;
+      }
+      spread = Math.max(spread, Math.abs(lot.moisturePct - mate.moisturePct));
+    }
+  }
+  const spreadPts = Math.round(spread * 10) / 10;
+  const binMixingDockagePct =
+    spreadPts <= 2 ? 0 : Math.min(0.25, (spreadPts - 2) * 0.04);
+  const dockagePct =
+    Math.round(((crackedGrainPct ?? 0) * 0.5 + binMixingDockagePct) * 10_000) /
+    10_000;
+  const risk =
+    typeof lot.moisturePct === 'number'
+      ? mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0, {
+          donRiskPct: lot.donRiskPct,
+        })
+      : 0;
+  return {
+    crackedGrainPct,
+    binMixingDockagePct,
+    dockagePct,
+    inspectionRecommended:
+      risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ||
+      (crackedGrainPct ?? 0) > 0.08 ||
+      spreadPts > 2,
+  };
+}

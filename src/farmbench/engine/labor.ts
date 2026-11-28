@@ -3,7 +3,39 @@ import labourCatalog from '../catalog/data/labour/labour.json' with {
   type: 'json',
 };
 import { absoluteRunDay } from '../core/calendar.ts';
+import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+
+export const FLOWER_CUT_SPECIALTY = {
+  id: 'flower_cutter',
+  label: 'Cut-flower harvesting',
+  minSkill: 0.6,
+} as const;
+
+export const FLOWER_CUT_HOURS_PER_ACRE: Readonly<Record<string, number>> = {
+  cut_flowers: 12,
+  sunflower_flowers: 8,
+};
+
+export interface FlowerCutLabourPosting {
+  readonly key: string;
+  readonly cropId: string;
+  readonly yearIndex: number;
+  readonly cut: number;
+  readonly workerId: string;
+  readonly hours: number;
+  readonly payCents: number;
+}
+
+export interface FlowerCutLabourState {
+  readonly postings: readonly FlowerCutLabourPosting[];
+}
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly flowerCutLabour?: FlowerCutLabourState;
+  }
+}
 
 export interface WorkerInjuryState {
   readonly kind: 'sprain' | 'strain' | 'laceration' | 'heat_stress';
@@ -128,6 +160,122 @@ export function updateWorkerDay(
     ...worker,
     fatigue,
     payAccruedCents: worker.payAccruedCents + Math.round(pay),
+  };
+}
+
+export function flowerCutHoursForAcres(cropId: string, acres: number): number {
+  const rate = FLOWER_CUT_HOURS_PER_ACRE[cropId];
+  if (rate === undefined || !Number.isFinite(acres) || acres <= 0) return 0;
+  return Math.round(Math.min(24, acres * rate) * 100) / 100;
+}
+
+export function flowerCutPostingKey(
+  cropId: string,
+  yearIndex: number,
+  cut: number,
+): string {
+  return `${cropId}:${yearIndex}:${cut}`;
+}
+
+export function flowerCutLabourPosting(
+  state: FarmState,
+  key: string,
+): FlowerCutLabourPosting | undefined {
+  return state.extendedSystems?.flowerCutLabour?.postings.find(
+    (posting) => posting.key === key,
+  );
+}
+
+export interface FlowerCutLabourResult {
+  readonly state: FarmState;
+  readonly posting?: FlowerCutLabourPosting;
+  readonly reason?: string;
+}
+
+export function postFlowerCutLabour(
+  state: FarmState,
+  input: {
+    readonly cropId: string;
+    readonly yearIndex: number;
+    readonly cut: number;
+    readonly acres: number;
+    readonly workerId: string;
+  },
+): FlowerCutLabourResult {
+  const key = flowerCutPostingKey(input.cropId, input.yearIndex, input.cut);
+  const existing = flowerCutLabourPosting(state, key);
+  if (existing !== undefined) return { state, posting: existing };
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === input.workerId,
+  );
+  if (worker === undefined || !worker.employed) {
+    return { state, reason: 'an employed worker is required for a flower cut' };
+  }
+  const hours = flowerCutHoursForAcres(input.cropId, input.acres);
+  if (hours <= 0) {
+    return { state, reason: 'no published cut rate for these acres' };
+  }
+  if (
+    !withinOperatorDailyShiftCap(
+      state,
+      worker,
+      hours,
+      absoluteRunDay(state.clock.yearIndex, state.clock.day),
+    )
+  ) {
+    return { state, reason: 'flower cut exceeds the daily shift cap' };
+  }
+  const updated = updateWorkerDay(worker, {
+    hoursWorked: hours,
+    overtimeAllowed: true,
+    overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
+  });
+  const payCents = updated.payAccruedCents - worker.payAccruedCents;
+  const ledger =
+    payCents > 0
+      ? postLedgerEntry(state.ledger, state.clock, `Flower cut ${key}`, [
+          {
+            accountId: 'labor',
+            direction: 'debit' as const,
+            amountCents: payCents,
+          },
+          {
+            accountId: 'accounts_payable',
+            direction: 'credit' as const,
+            amountCents: payCents,
+          },
+        ])
+      : state.ledger;
+  const posting: FlowerCutLabourPosting = {
+    key,
+    cropId: input.cropId,
+    yearIndex: input.yearIndex,
+    cut: input.cut,
+    workerId: input.workerId,
+    hours,
+    payCents,
+  };
+  return {
+    state: {
+      ...state,
+      ledger,
+      labour: {
+        ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: state.labour?.workers.map((candidate) =>
+          candidate.id === worker.id ? updated : candidate,
+        ) ?? [updated],
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        flowerCutLabour: {
+          postings: [
+            ...(state.extendedSystems?.flowerCutLabour?.postings ?? []),
+            posting,
+          ],
+        },
+      },
+    },
+    posting,
   };
 }
 

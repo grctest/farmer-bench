@@ -65,6 +65,11 @@ import {
   fieldWeather,
   weatherForRunDay,
 } from '../../engine/weather.ts';
+import {
+  assessWorkWindow,
+  WORK_WINDOW_CLOSED,
+  workWindowGate,
+} from '../../engine/work-windows.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
@@ -141,6 +146,33 @@ function soilTestConditionsArg(
   return conditions;
 }
 
+function closedWindowBlock(
+  state: Parameters<typeof assessWorkWindow>[0],
+  fieldId: string,
+  operation: 'spray' | 'harvest',
+  trafficOverride = false,
+): { readonly code: string; readonly data: Record<string, unknown> } | null {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return null;
+  const trafficable = trafficOverride || field.trafficable;
+  const verdict = assessWorkWindow(state, trafficable)[operation];
+  if (verdict.status !== 'closed') return null;
+  const gate = workWindowGate(state, operation, trafficable);
+  return {
+    code: 'PRECONDITION_FAILED',
+    data: {
+      fieldId,
+      operation,
+      code: WORK_WINDOW_CLOSED,
+      reason: verdict.code,
+      reasons: verdict.reasons,
+      enablingTool: verdict.enablingTool,
+      day: gate.day,
+      restartDelayHours: gate.restartDelayHours,
+    },
+  };
+}
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared field work tool entries constant used across field work calculations. */
@@ -187,6 +219,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const windowBlock = closedWindowBlock(state, fieldId, 'spray');
+        if (windowBlock !== null) {
+          return { state, code: windowBlock.code, data: windowBlock.data };
+        }
         const blocked = sprayThresholdBlock(state, fieldId);
         if (blocked !== null) {
           return { state, code: blocked.code, data: blocked.data };
@@ -385,8 +421,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
-      invoke: (state, args, context) =>
-        createHarvestWorkOrder(state, args, context),
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const windowBlock = closedWindowBlock(
+          state,
+          fieldId,
+          'harvest',
+          input['trafficOverride'] === true,
+        );
+        if (windowBlock !== null) {
+          return { state, code: windowBlock.code, data: windowBlock.data };
+        }
+        return createHarvestWorkOrder(state, args, context);
+      },
     },
   },
   {

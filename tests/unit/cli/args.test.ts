@@ -1,5 +1,8 @@
 /** Spec-table CLI parser: one loop, per-flag values, preserved messages. */
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import {
   enumFlag,
@@ -7,6 +10,8 @@ import {
   parseCliOptions,
   stringFlag,
 } from '../../../src/farmbench/cli/args.ts';
+import { runRunCommand } from '../../../src/farmbench/cli/commands/run.ts';
+import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 
 const RUN_SPECS = [
   stringFlag(
@@ -75,6 +80,98 @@ describe('cli args', () => {
       '--years must be at most 100.',
     );
   });
+});
+
+describe('scored run persistence', () => {
+  // @lat: [[unit-cli#CLI unit tests#scored run persistence writes a complete run]]
+  test('persists store, phase commit, score, manifest and archive', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-scored-run-'));
+    try {
+      const output: string[] = [];
+      const exit = await runRunCommand(
+        ['--driver', 'scripted_farm_year', '--seed', '1', '--years', '1'],
+        (text) => output.push(text),
+        () => {},
+        { FARMBENCH_DATA_DIR: dir },
+      );
+      expect(exit).toBe(0);
+      expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+        seed: '1',
+        score: { outcome: 'completed' },
+      });
+      const runsRoot = join(dir, 'runs', 'scripted', 'local');
+      const runIds = readdirSync(runsRoot);
+      expect(runIds).toHaveLength(1);
+      const runId = runIds[0];
+      if (runId === undefined) throw new Error('missing scored run directory');
+      const runDir = join(runsRoot, runId);
+      expect(readdirSync(runDir)).toEqual(
+        expect.arrayContaining(['run.sqlite', 'manifest.json', 'archive.json']),
+      );
+      const store = openRunStore(join(runDir, 'run.sqlite'), {
+        readonly: true,
+      });
+      try {
+        expect(store.readRunScore(runId)?.outcome).toBe('completed');
+        expect(
+          store.listDayLogs(runId).some((log) => {
+            const payload = JSON.parse(log.payload) as {
+              readonly kind?: string;
+            };
+            return payload.kind === 'scored_run_completion';
+          }),
+        ).toBe(true);
+      } finally {
+        store.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  // @lat: [[unit-cli#CLI unit tests#scored run persistence failure stays side-effect only]]
+  test('keeps exit status when persistence fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-scored-fail-'));
+    writeFileSync(join(dir, 'runs'), 'not a directory');
+    const originalWrite = process.stderr.write;
+    const lines: string[] = [];
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      lines.push(String(chunk));
+      return true;
+    }) as unknown as typeof process.stderr.write;
+    try {
+      const output: string[] = [];
+      const exit = await runRunCommand(
+        ['--driver', 'scripted_farm_year', '--seed', '1', '--years', '1'],
+        (text) => output.push(text),
+        () => {},
+        { FARMBENCH_DATA_DIR: dir },
+      );
+      expect(exit).toBe(0);
+      expect(
+        lines.some((line) => {
+          try {
+            const record = JSON.parse(line) as {
+              readonly level?: string;
+              readonly message?: string;
+            };
+            return (
+              record.level === 'warn' &&
+              (record.message ?? '').startsWith(
+                'scored run persistence failed:',
+              )
+            );
+          } catch {
+            return false;
+          }
+        }),
+      ).toBe(true);
+      expect(JSON.parse(output[0] ?? '{}')).toMatchObject({ seed: '1' });
+    } finally {
+      process.stderr.write = originalWrite;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

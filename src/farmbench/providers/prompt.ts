@@ -61,6 +61,7 @@ export interface PromptWindow {
   readonly alertsDropped?: number;
   /** How many of the dropped alerts were critical/high severity. */
   readonly criticalAlertsDropped?: number;
+  readonly droppedCriticalAlertIds?: readonly string[];
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
   readonly observability?: ObservabilityLevel;
@@ -176,6 +177,8 @@ const MAX_PROMPT_TOOL_NAMES = 200;
 
 /** Maximum alerts retained in the prompt after severity ranking. */
 const MAX_PROMPT_ALERTS = 25;
+
+const MAX_DROPPED_CRITICAL_ALERT_IDS = 8;
 
 const TRUNCATION_MARKER =
   '[PROMPT TRUNCATED: context window exceeded; critical alerts and nearest deadlines retained below]';
@@ -318,7 +321,7 @@ function truncatePromptToFloor(
           ? {}
           : { enablingTool: alert.enablingTool }),
       })),
-    deadlines: observation.deadlines.slice(0, 5).map((deadline) => ({
+    deadlines: observation.deadlines.slice(0, 8).map((deadline) => ({
       id: deadline.id,
       daysUntil: deadline.daysUntil,
       dueDay: deadline.dueDay,
@@ -475,6 +478,7 @@ export function buildDayPrompt(
   const trimmedSections: string[] = [];
   let alertsDropped = alertRanking.duplicates;
   let criticalAlertsDropped = 0;
+  const droppedCriticalAlertIds: string[] = [];
   type TrimStep = {
     readonly name: string;
     readonly apply: (value: Observation) => Observation | null;
@@ -492,8 +496,14 @@ export function buildDayPrompt(
       apply: (value) => {
         if (value.alerts.length <= MAX_PROMPT_ALERTS) return null;
         const dropped = value.alerts.slice(MAX_PROMPT_ALERTS);
+        const droppedCritical = dropped.filter(isCriticalAlert);
         alertsDropped += dropped.length;
-        criticalAlertsDropped += dropped.filter(isCriticalAlert).length;
+        criticalAlertsDropped += droppedCritical.length;
+        droppedCriticalAlertIds.push(
+          ...droppedCritical
+            .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
+            .map((alert) => alert.id),
+        );
         return { ...value, alerts: value.alerts.slice(0, MAX_PROMPT_ALERTS) };
       },
     },
@@ -657,6 +667,9 @@ export function buildDayPrompt(
       overflow: estimatedChars > maxPromptChars && !truncated,
       estimatedChars,
       ...(alertsDropped === 0 ? {} : { alertsDropped, criticalAlertsDropped }),
+      ...(droppedCriticalAlertIds.length === 0
+        ? {}
+        : { droppedCriticalAlertIds: [...droppedCriticalAlertIds] }),
       ...(truncated ? { truncated: true } : {}),
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),

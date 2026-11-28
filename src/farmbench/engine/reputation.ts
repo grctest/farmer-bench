@@ -306,19 +306,60 @@ export function recordProcessorStanding(
   return adjustReputation(state, COUNTERPARTY.processor, delta, reason);
 }
 
+export function inputSupplierReputationKey(supplierId?: string): string {
+  return typeof supplierId === 'string' && supplierId.length > 0
+    ? `input_supplier:${supplierId}`
+    : COUNTERPARTY.inputSupplier;
+}
+
+export function getInputSupplierReputationScore(
+  state: FarmState,
+  supplierId?: string,
+): number {
+  const key = inputSupplierReputationKey(supplierId);
+  if (state.reputation?.counterparties[key] === undefined) {
+    return getReputationScore(state, COUNTERPARTY.inputSupplier);
+  }
+  return getReputationScore(state, key);
+}
+
 /**
  * Single authority for input-supplier standing. Purpose: a settled or
  * cancelled purchase writes the same key the availability and price readers
  * use, so a supplier cannot be credited without a real order. Owner:
- * reputation domain. Sync: uses COUNTERPARTY.inputSupplier and the bounded
- * adjustReputation with no caller-supplied score.
+ * reputation domain. Sync: mirrors the legacy key alongside the per-id key
+ * so shared readers keep agreeing with suppliers that have no id.
  */
 export function recordInputSupplierStanding(
   state: FarmState,
   delta: number,
   reason: string,
+  supplierId?: string,
 ): FarmState {
-  return adjustReputation(state, COUNTERPARTY.inputSupplier, delta, reason);
+  const key = inputSupplierReputationKey(supplierId);
+  if (key === COUNTERPARTY.inputSupplier) {
+    return adjustReputation(state, key, delta, reason);
+  }
+  const baseline =
+    state.reputation?.counterparties[key] ??
+    state.reputation?.counterparties[COUNTERPARTY.inputSupplier] ??
+    defaultCounterpartyReputation();
+  const seeded: FarmState = {
+    ...state,
+    reputation: {
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        [key]: baseline,
+      },
+    },
+  };
+  return adjustReputation(
+    adjustReputation(seeded, key, delta, reason, state.clock),
+    COUNTERPARTY.inputSupplier,
+    delta,
+    reason,
+    state.clock,
+  );
 }
 
 /** Records a serious welfare finding against the farm's buyer/processor. */

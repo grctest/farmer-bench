@@ -4,6 +4,7 @@ import { ToolInputError } from '../core/errors.ts';
 import { ORG_OWNER_ID } from '../engine/delegation.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import rawFallbacks from './input-schema-fallbacks.json' with { type: 'json' };
 import {
   CANONICAL_TOOL_ERROR_CODES,
   isBoundaryResultCode,
@@ -229,6 +230,36 @@ export function stringArgAny(
   return '';
 }
 
+const EXTRA_DECLARED_ARG_KEYS: readonly string[] = [
+  'advisoryOnly',
+  'binId',
+  'enforcePayback',
+  'evidence',
+  'inspect',
+  'practice',
+  'programmeId',
+];
+
+function snakeCaseArgKey(key: string): string {
+  return key
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase();
+}
+
+const GENERATED_TOOL_ARG_ALIASES: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    [
+      ...new Set([
+        ...Object.values(rawFallbacks.tools).flat(),
+        ...EXTRA_DECLARED_ARG_KEYS,
+      ]),
+    ]
+      .filter((key) => /[a-z][A-Z]/.test(key))
+      .map((key) => [snakeCaseArgKey(key), key] as const)
+      .filter(([snake]) => snake !== 'dry_run'),
+  );
+
 /** Snake-case tool-arg aliases mirrored to their canonical camelCase keys.
  *
  * Canonical tool JSON is camelCase. Agents sending snake_case ids keep
@@ -240,6 +271,7 @@ export function stringArgAny(
  * and replacing the matching stringArgAny alias reads with stringArg.
  */
 export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
+  ...GENERATED_TOOL_ARG_ALIASES,
   herd_id: 'herdId',
   housing_id: 'housingId',
   premises_id: 'premisesId',

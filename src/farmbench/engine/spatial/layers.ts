@@ -181,7 +181,7 @@ export interface ZoneStrip {
   readonly cols: number;
 }
 
-/** Mean of a layer over zone strips (cells outside the grid are skipped). */
+/** Mean of a layer over zone strips; empty strips are neutral (1), like `qDayRollup`. */
 export function zoneMean(
   field: FieldGrid,
   layer: LayerName,
@@ -202,9 +202,7 @@ export function zoneMean(
       }
     }
   }
-  if (count === 0) {
-    throw new RangeError('zone covers no grid cells');
-  }
+  if (count === 0) return 1;
   return sum / count;
 }
 

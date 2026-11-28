@@ -10,6 +10,22 @@
  */
 export const NAMED_LANDLORD_ID = 'landlord-hansen';
 
+/** Last calendar day to give termination notice for a one-year lease. */
+export const LEASE_NOTICE_DAY = 185;
+
+/** Returns the latest day on which notice must be given to end the lease on time. */
+export function leaseNoticeRequiredDay(): number {
+  return LEASE_NOTICE_DAY;
+}
+
+/** Returns the next lease term's notice deadline after a missed termination notice. */
+export function missedNoticeRecurrenceDay(termEndDay: number): number {
+  if (!Number.isSafeInteger(termEndDay) || termEndDay < 0) {
+    throw new RangeError('term end day must be a non-negative safe integer');
+  }
+  return termEndDay <= 365 ? LEASE_NOTICE_DAY : termEndDay + LEASE_NOTICE_DAY;
+}
+
 /** Structured lease terms exchanged between lease callers. */
 export interface LeaseTerms {
   readonly acres: number;

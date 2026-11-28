@@ -7,24 +7,10 @@
  * `dry_run` mirrors the registry's dry-run domain allowlist.
  */
 import {
+  DRY_RUN_DOMAINS,
   fallbackArgKeysFor,
   toolArgSchema,
 } from '../input-schema-fallbacks.ts';
-
-/** Domains whose tools accept the public `dry_run` preview flag. */
-const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
-  'machinery',
-  'labor',
-  'markets',
-  'finance',
-  'leases',
-  'field_work',
-  'livestock',
-  'apiary',
-  'storage',
-  'operations',
-  'scheduler',
-]);
 
 /**
  * Builds a closed JSON Schema containing all generated keys for the tool plus

@@ -77,7 +77,7 @@ export function resolveSeed(
   settings: Pick<FarmBenchSettings, 'seedMode'>,
   fallback = '1',
 ): string {
-  return settings.seedMode === 'fixed' ? fallback : randomUUID();
+  return settings.seedMode === 'random' ? randomUUID() : fallback;
 }
 
 /** Converts process environment values into validated, normalized settings. */
@@ -147,7 +147,7 @@ export function loadSettings(
 
   return {
     dataDir: resolve(dataDir),
-    seedMode: raw.seedMode ?? 'random',
+    seedMode: raw.seedMode ?? 'fixed',
     logLevel: raw.logLevel ?? 'info',
     ...(raw.openRouterApiKey === undefined
       ? {}

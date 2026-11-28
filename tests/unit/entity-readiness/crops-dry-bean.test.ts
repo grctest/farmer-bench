@@ -129,7 +129,7 @@ describe('DB-01 storage_sensitive flag has a live engine reader', () => {
       storageSensitive: false,
     });
     expect(plain.loss).toBe(grainNightShrinkLoss(shrinkInput).loss);
-    expect(isStorageSensitiveCrop('corn')).toBe(false);
+    expect(isStorageSensitiveCrop('corn')).toBe(true);
     expect(isStorageSensitiveCrop('unknown_crop')).toBe(false);
     expect(isStorageSensitiveCrop('dry_bean')).toBe(true);
     expect(

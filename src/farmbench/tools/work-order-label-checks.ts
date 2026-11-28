@@ -319,6 +319,8 @@ export interface ZoneSprayBlock {
   readonly detail?: string;
 }
 
+export type LabelPolicy = 'strict' | 'standard';
+
 /** Optional legal-mirror context a create path can pass through. */
 export interface ZoneSprayLegalContext {
   readonly harvestDay?: number;
@@ -327,8 +329,22 @@ export interface ZoneSprayLegalContext {
   readonly distanceToSensitiveM?: number;
   /** Required zone/ticket setback; overrides the product label's buffer. */
   readonly bufferM?: number;
+  readonly labelPolicy?: LabelPolicy;
   /** Refuse stage/pollinator/rate/annual-cap cuts instead of pricing them. */
   readonly strict?: boolean;
+}
+
+function strictLabelPolicy(
+  state: FarmState,
+  legal: ZoneSprayLegalContext | undefined,
+): boolean {
+  const configured =
+    legal?.labelPolicy ??
+    (state.runConfig as { readonly labelPolicy?: LabelPolicy } | undefined)
+      ?.labelPolicy;
+  if (configured === 'strict') return true;
+  if (configured === 'standard') return false;
+  return state.runConfig?.rulesetId === 'realism_v1';
 }
 
 /**
@@ -444,7 +460,8 @@ export function checkZoneSprayBlocks(input: {
       ? {}
       : { bufferM: input.legal.bufferM }),
   };
-  const strict = input.legal?.strict === true;
+  const strict =
+    strictLabelPolicy(input.state, input.legal) || input.legal?.strict === true;
   for (const zoneId of input.targetZoneIds) {
     const plot = zonePlots.get(zoneId);
     const conditions: ApplicationConditions = {

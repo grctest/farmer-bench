@@ -6,6 +6,22 @@ lat:
 
 Unit tests for engine systems: agronomy, livestock, finance, markets, spatial behavior, scheduling, compliance, and state.
 
+## direct harvest completion precondition
+
+Verifies direct harvest completion: `applyHarvestCompletion` throws a `TypeError` when a work order's acreage disagrees with its field before any state changes.
+
+Covers [[tests/unit/engine/crop-completion.test.ts]] with 1 test.
+
+[[src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion]] re-checks operation, acreage and crop identity at the symbol boundary; see [[crop-operations#Operation handlers]].
+
+## direct harvest completion paths
+
+Verifies direct harvest completion paths: cover stands terminate without a grain lot, while mature corn settles into one graded lot with new ledger postings.
+
+Covers [[tests/unit/engine/crop-completion.test.ts]] with 1 test.
+
+The direct call pins both branches of [[src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion]] with seed `'1'`, matching the behavior exercised through [[src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion]].
+
 ## spatial weather and climate regimes
 
 Verifies spatial weather and climate regimes: field microclimate makes low pockets colder and wetter than ridges; field offsets conserve the regional mean in expectation.

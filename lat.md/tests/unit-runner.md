@@ -6,6 +6,38 @@ lat:
 
 Unit tests for dispatcher sessions, transcripts, guards, limits, and scripted runners.
 
+## invoke core guard precedence
+
+Verifies invoke core guard precedence: round budget, JSON serialization and payload-size guards reject before an unknown tool is reached.
+
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 1 test.
+
+[[src/farmbench/runner/dispatcher.ts#invokeToolCore]] runs these guards in order; see [[runner-internals#Runner internals#Guards, limits, and validation]].
+
+## invoke core unknown-tool lock
+
+Verifies the unknown-tool lock: the third identical failing call returns `LIMIT_REACHED` and records a phase-scoped lock.
+
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 1 test.
+
+The failure key is tool name plus canonical argument text, so the lock is specific to one call rather than the whole phase.
+
+## invoke core labor and dry-run gates
+
+Verifies invoke core gate order: the external-labor policy rejects `hire_worker` before `dry_run` validation, and unsupported `dry_run` is a validation error with a `/dry_run` path.
+
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 1 test.
+
+Both checks precede handler execution in [[src/farmbench/runner/dispatcher.ts#invokeToolCore]], so no state changes on rejection.
+
+## invoke core idempotency non-recharge
+
+Verifies idempotency non-recharge: a repeated guarded call id returns the cached envelope without charging another round.
+
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 1 test.
+
+[[src/farmbench/runner/dispatcher.ts#invokeTool]] caches the final envelope by call id, matching [[runner-internals#Runner internals#Guards, limits, and validation]].
+
 ## agent I observability + scoring
 
 Verifies agent I observability + scoring: 2-zone intercrop -> VRA -> 2 lots -> separate sales within round budgets; isolate sick pen, treat per head, respect withdrawal on sale.

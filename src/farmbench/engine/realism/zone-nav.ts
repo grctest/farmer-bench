@@ -12,6 +12,7 @@ import {
   growingCropValueCents,
   perennialStandValueCents,
 } from '../crop-valuation.ts';
+import { fieldZonesYieldFactor } from '../field-zones.ts';
 import type { CropStand } from '../phenology.ts';
 import type { FarmState } from '../state/types.ts';
 
@@ -66,5 +67,9 @@ export function zoneCropValues(
       growing += Math.round(growingCropValueCents(priced, zone.acres) * factor);
     }
   }
-  return { growing, perennial };
+  const yieldFactor = fieldZonesYieldFactor(zones);
+  return {
+    growing: Math.round(growing * yieldFactor),
+    perennial,
+  };
 }

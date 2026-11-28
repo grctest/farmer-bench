@@ -24,6 +24,9 @@ import type { FarmState } from './state/types.ts';
  */
 export const STRUCTURE_FAILED_CONDITION_PCT = 20;
 
+export const FLOWER_COOLER_DUE_DAY = 150;
+export const FLOWER_COOLER_CAPITAL_CENTS = 400_000;
+
 /** Validates a condition percentage. */
 export function condition(value: number): number {
   if (!Number.isFinite(value) || value < 0 || value > 100) {
@@ -59,6 +62,8 @@ export function infrastructureDueDay(kind: InfrastructureAssetKind): number {
       return 110;
     case 'generator':
       return 100;
+    case 'flower_cooler':
+      return FLOWER_COOLER_DUE_DAY;
   }
 }
 
@@ -76,6 +81,7 @@ export function infrastructureRegistrationCostCents(
     const band = CALIBRATED_MACHINERY.binCapitalCostCentsPerBu;
     return Math.round(((band.min + band.max) / 2) * 1_000);
   }
+  if (kind === 'flower_cooler') return FLOWER_COOLER_CAPITAL_CENTS;
   return 100_000;
 }
 
@@ -159,6 +165,7 @@ export const INFRASTRUCTURE_SERVICE_DERATES: Readonly<
   well: 0,
   pump: 0,
   generator: 0,
+  flower_cooler: 0,
 };
 
 /** Asset kinds whose failure degrades field drainage service. */

@@ -94,7 +94,12 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   ],
   scout_wildlife: ['noiseMultiplier', 'noise_multiplier'],
   record_wildlife_observation: ['noiseMultiplier', 'noise_multiplier'],
-  install_wildlife_control: ['enforcePayback'],
+  install_wildlife_control: [
+    'enforcePayback',
+    'enforce_payback',
+    'advisoryOnly',
+    'advisory_only',
+  ],
 };
 
 /**
@@ -253,6 +258,20 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
     ]),
   ),
 };
+
+export const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
+  'machinery',
+  'labor',
+  'markets',
+  'finance',
+  'leases',
+  'field_work',
+  'livestock',
+  'apiary',
+  'storage',
+  'operations',
+  'scheduler',
+]);
 
 /** Caller price aliases derived from the sale-handler ignored-argument sets. */
 export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
@@ -665,7 +684,13 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     'ticketId',
     'doc',
     'documentId',
+    'advisoryOnly',
+    'enforcePayback',
+    'evidence',
     'evidenceType',
+    'inspect',
+    'practice',
+    'programmeId',
     'dry_run',
   ]),
 ];
@@ -679,6 +704,8 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
 export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   ...V3_HANDLER_ARG_KEYS,
   ...V6_HANDLER_ARG_KEYS,
+  'advisoryOnly',
+  'enforcePayback',
   'id',
   'field_id',
   'fieldId',
@@ -905,6 +932,7 @@ const NUMERIC_KEY_SUFFIX =
 
 /** Documented boolean arguments that previously validated as untyped. */
 const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'advisoryOnly',
   'inspect',
   'enforceDelivery',
   'heated',
@@ -1252,6 +1280,24 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
   ancestors: { type: 'array', items: { type: 'string' } },
   deficiencyFlags: { type: 'array', items: { type: 'string' } },
   deficiency_flags: { type: 'array', items: { type: 'string' } },
+  crop: { type: 'string' },
+  quantity: { type: 'number' },
+  price: { type: 'number' },
+  amount: { type: 'number' },
+  zones: {
+    type: 'array',
+    maxItems: 256,
+    items: {
+      anyOf: [
+        { type: 'string' },
+        { type: 'object', additionalProperties: true },
+      ],
+    },
+  },
+};
+
+const UNTYPED_TOOL_ARG_SCHEMA: Record<string, unknown> = {
+  not: { type: 'null' },
 };
 
 /** Best-effort JSON Schema fragment for a generated argument key. */
@@ -1270,5 +1316,5 @@ export function toolArgSchema(key: string): Record<string, unknown> {
     return { type: 'string' };
   }
   if (NUMERIC_KEY_SUFFIX.test(key)) return { type: 'number' };
-  return {};
+  return UNTYPED_TOOL_ARG_SCHEMA;
 }

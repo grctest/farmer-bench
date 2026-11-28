@@ -203,6 +203,28 @@ export function uniquePrefixedId(
   return `${prefix}-${String(highest + 1).padStart(3, '0')}`;
 }
 
+/**
+ * Next sequence above both a persisted high-water mark and every numeric
+ * suffix already used for a prefix. Pruning a record cannot recycle its id.
+ */
+export function nextSequenceAfter(
+  prefix: string,
+  taken: readonly { readonly id: string }[],
+  highWater = 0,
+): number {
+  const head = `${prefix}-`;
+  let highest =
+    Number.isSafeInteger(highWater) && highWater > 0 ? highWater : 0;
+  for (const entry of taken) {
+    if (!entry.id.startsWith(head)) continue;
+    const suffix = /^(\d+)/.exec(entry.id.slice(head.length))?.[1];
+    if (suffix === undefined) continue;
+    const value = Number(suffix);
+    if (Number.isSafeInteger(value) && value > highest) highest = value;
+  }
+  return highest + 1;
+}
+
 /** Canonical unique id for a delegation record. */
 export function uniqueDelegationId(
   taken: readonly { readonly id: string }[],

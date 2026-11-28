@@ -112,6 +112,7 @@ export function speciesForLivestockProduct(productId: string): string | null {
     case 'lamb':
       return 'sheep';
     case 'pork':
+    case 'piglet':
       return 'swine';
     case 'beef-calf':
     case 'cull-cow':

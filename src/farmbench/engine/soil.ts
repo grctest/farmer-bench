@@ -599,6 +599,7 @@ export function updateSoilWithFlux(
       soilAfterLosses.ammoniumNitrogenKgHa + mineralizationKgHa,
     nitrogenKgHa: soilAfterLosses.nitrogenKgHa + mineralizationKgHa,
   };
+  assertNutrientMassBalance(soil, updatedSoil, nutrientFlux);
   return {
     soil: updatedSoil,
     waterFlux,
@@ -1303,6 +1304,7 @@ export function applyErosionSoilDebit(
   soil: SoilState,
   erosionLossKgHa: number,
   surfaceEnrichment = 2,
+  lossFractionOverride?: number,
 ): ErosionSoilDebit {
   if (!Number.isFinite(erosionLossKgHa) || erosionLossKgHa < 0) {
     throw new RangeError('erosion loss must be finite and non-negative');
@@ -1310,7 +1312,18 @@ export function applyErosionSoilDebit(
   if (!Number.isFinite(surfaceEnrichment) || surfaceEnrichment < 1) {
     throw new RangeError('surface enrichment must be at least 1');
   }
-  const lossFraction = Math.min(0.2, erosionLossKgHa / 20_000);
+  if (
+    lossFractionOverride !== undefined &&
+    (!Number.isFinite(lossFractionOverride) || lossFractionOverride < 0)
+  ) {
+    throw new RangeError(
+      'erosion loss fraction must be finite and non-negative',
+    );
+  }
+  const lossFraction = Math.min(
+    0.2,
+    lossFractionOverride ?? erosionLossKgHa / 20_000,
+  );
   const organicMatterLostPct = Math.min(
     soil.organicMatterPct,
     soil.organicMatterPct * lossFraction * 1.5,

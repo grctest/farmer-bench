@@ -130,6 +130,14 @@ export function parseCropCatalog(value: unknown): CropCatalog {
       );
     }
     assertFlowerCropContract(crop);
+    if (
+      crop.flags.includes('storage_sensitive') !==
+      STORAGE_SENSITIVE_CROP_IDS.includes(crop.id)
+    ) {
+      throw new TypeError(
+        `crop ${crop.id} storage_sensitive flag must mirror STORAGE_SENSITIVE_CROP_IDS`,
+      );
+    }
   }
   return catalog;
 }
@@ -235,11 +243,22 @@ export function isSpecialtyCrop(cropId: string): boolean {
 /**
  * Ids mirroring the catalog `storage_sensitive` identity flag, for engine
  * Night passes that have no catalog context. Purpose: lets storage spoilage
- * and grade aging price the advertised dry-bean fragility without a tool
- * dependency. Owner: catalog identity; Sync: must match `flags` in
- * `data/crops/*.json` and the literal in `catalog/schemas.ts`.
+ * and grade aging price every flagged crop without a tool dependency.
+ * Owner: catalog identity; Sync: `parseCropCatalog` rejects any catalog row
+ * whose flag disagrees with this set, so the mirror cannot drift.
  */
-export const STORAGE_SENSITIVE_CROP_IDS: readonly string[] = ['dry_bean'];
+export const STORAGE_SENSITIVE_CROP_IDS: readonly string[] = [
+  'barley',
+  'canola',
+  'corn',
+  'corn_early',
+  'dry_bean',
+  'oats',
+  'sorghum',
+  'soybean',
+  'sunflower',
+  'winter_wheat',
+];
 
 /** True when a crop carries the catalog `storage_sensitive` identity flag. */
 export function isStorageSensitiveCrop(cropId: string): boolean {

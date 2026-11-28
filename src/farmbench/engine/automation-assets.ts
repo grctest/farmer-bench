@@ -557,7 +557,7 @@ export interface AutomationAssetConditionAlert {
   readonly code: 'AUTOMATION_ASSET_WORN_OUT' | 'AUTOMATION_SERVICE_DUE';
   readonly id: string;
   readonly message: string;
-  readonly enablingTool: 'service_automation' | 'buy_automation';
+  readonly enablingTool: 'service_automation';
   readonly assetId: string;
   readonly conditionPct: number;
 }
@@ -575,8 +575,8 @@ export function automationAssetConditionAlerts(
         return {
           code: 'AUTOMATION_ASSET_WORN_OUT',
           id: `automation:condition:worn:${yearIndex}:${day}:${asset.assetId}`,
-          message: `Automation asset ${asset.assetId} (${asset.kind}) is worn out; buy_automation replaces it`,
-          enablingTool: 'buy_automation',
+          message: `Automation asset ${asset.assetId} (${asset.kind}) is worn out; service_automation restores it for ${asset.serviceCostCents} cents`,
+          enablingTool: 'service_automation',
           assetId: asset.assetId,
           conditionPct: asset.conditionPct,
         };

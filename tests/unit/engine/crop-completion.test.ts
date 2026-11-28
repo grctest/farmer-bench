@@ -5,6 +5,7 @@ import {
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import { applyHarvestCompletion } from '../../../src/farmbench/engine/crop-completion-harvest.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -74,6 +75,78 @@ function orderFor(
     effectData: { kind: 'harvest_crop', cropId },
   };
 }
+
+// @lat: [[unit-engine#Engine unit tests#direct harvest completion precondition]]
+test('applyHarvestCompletion rejects a mismatched work order', async () => {
+  const { catalog, state, field } = await fixture();
+  const crop = catalog.crops.crops.find((entry) => entry.id === 'corn');
+  if (crop === undefined) throw new Error('missing corn crop');
+  const withStand: FarmState = {
+    ...state,
+    fields: [{ ...field, cropStand: standFor('corn') }],
+  };
+  const completedField = withStand.fields[0] ?? field;
+  expect(() =>
+    applyHarvestCompletion(
+      withStand,
+      { ...orderFor(state, field.id, 'corn'), acres: field.acres + 1 },
+      { kind: 'harvest_crop', cropId: 'corn' },
+      completedField,
+      0,
+      crop,
+      { ...state.clock, phase: 'afternoon' },
+      catalog.grainHandling,
+      '1',
+    ),
+  ).toThrow(TypeError);
+});
+
+// @lat: [[unit-engine#Engine unit tests#direct harvest completion paths]]
+test('applyHarvestCompletion terminates cover stands and settles mature grain', async () => {
+  const { catalog, state, field } = await fixture();
+  const clock = { ...state.clock, phase: 'afternoon' as const };
+  const corn = catalog.crops.crops.find((entry) => entry.id === 'corn');
+  const coverCrop = catalog.crops.crops.find(
+    (entry) => entry.id === 'cover_mix',
+  );
+  if (corn === undefined || coverCrop === undefined) {
+    throw new Error('missing catalog crops');
+  }
+
+  const coverField = { ...field, cropStand: standFor('cover_mix') };
+  const coverResult = applyHarvestCompletion(
+    { ...state, fields: [coverField] },
+    orderFor(state, field.id, 'cover_mix'),
+    { kind: 'harvest_crop', cropId: 'cover_mix' },
+    coverField,
+    0,
+    coverCrop,
+    clock,
+    catalog.grainHandling,
+    '1',
+  );
+  expect(coverResult.fields[0]?.cropStand).toBeUndefined();
+  expect(coverResult.inventory).toHaveLength(state.inventory.length);
+
+  const grainField = { ...field, cropStand: standFor('corn') };
+  const grain = applyHarvestCompletion(
+    { ...state, fields: [grainField] },
+    orderFor(state, field.id, 'corn'),
+    { kind: 'harvest_crop', cropId: 'corn' },
+    grainField,
+    0,
+    corn,
+    clock,
+    catalog.grainHandling,
+    '1',
+  );
+  expect(grain.fields[0]?.cropStand).toBeUndefined();
+  expect(grain.inventory.length).toBe(state.inventory.length + 1);
+  expect(grain.inventory.at(-1)).toMatchObject({ productId: 'corn' });
+  expect(grain.ledger.postings.length).toBeGreaterThan(
+    state.ledger.postings.length,
+  );
+});
 
 test('rejects a harvest order that does not match its field', async () => {
   const { catalog, state, field } = await fixture();

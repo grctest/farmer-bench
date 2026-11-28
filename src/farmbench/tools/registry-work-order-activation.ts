@@ -166,14 +166,25 @@ export function activateOperationWorkOrder(
   const operatorId =
     order.operatorId ??
     stringArgAny(input, 'operatorId', 'operator', 'operator_id');
-  if (machineId === null || machineId.length === 0) {
-    return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
-  }
-  if (operatorId === null || operatorId.length === 0) {
-    return { state, code: 'NO_OPERATOR', data: { id } };
-  }
-  if (new Set(['active', 'queued', 'reserved']).has(order.status)) {
-    return { state, code: 'OK', data: { id, alreadyScheduled: true } };
+  const refuse = (
+    code: string,
+    data: Record<string, unknown>,
+  ): ToolInvocationResult => ({ state, code, data });
+  const argRefusals = [
+    [
+      machineId === null || machineId.length === 0,
+      'VALIDATION_ERROR',
+      { field: 'machineId' },
+    ],
+    [operatorId === null || operatorId.length === 0, 'NO_OPERATOR', { id }],
+    [
+      new Set(['active', 'queued', 'reserved']).has(order.status),
+      'OK',
+      { id, alreadyScheduled: true },
+    ],
+  ] as const;
+  for (const [blocked, code, data] of argRefusals) {
+    if (blocked) return refuse(code, data);
   }
   const machine = state.machinery.machines.find(
     (candidate) => candidate.machineId === machineId,
@@ -181,34 +192,36 @@ export function activateOperationWorkOrder(
   if (machine === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { machineId } };
   }
-  if (machine.condition <= 0 || machine.outOfService === true) {
-    return { state, code: 'MACHINE_OUT_OF_SERVICE', data: { machineId } };
-  }
-  // Grounded-until-serviced: a machine below condition 40 cannot
-  // be bound to work until it sees the workshop.
-  if (machineGrounded(machine)) {
-    return {
-      state,
-      code: 'MACHINE_OUT_OF_SERVICE',
-      data: {
+  const machineRefusals = [
+    [
+      machine.condition <= 0 || machine.outOfService === true,
+      'MACHINE_OUT_OF_SERVICE',
+      { machineId },
+    ],
+    [
+      machineGrounded(machine),
+      'MACHINE_OUT_OF_SERVICE',
+      {
         machineId,
         reason: 'grounded_until_serviced',
         condition: machine.condition,
       },
-    };
-  }
-  // Lead-time gate: a machine ordered for delivery next month
-  // cannot harvest this month.
-  if (!machineDelivered(machine, state.clock.yearIndex, state.clock.day)) {
-    return {
-      state,
-      code: 'MACHINE_NOT_DELIVERED',
-      data: {
+    ],
+    [
+      !machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+      'MACHINE_NOT_DELIVERED',
+      {
         machineId,
         availableDay: machine.availableDay ?? null,
         availableYearIndex: machine.availableYearIndex ?? null,
       },
-    };
+    ],
+  ] as const;
+  for (const [blocked, code, data] of machineRefusals) {
+    if (blocked) return refuse(code, data);
+  }
+  if (machineId === null || operatorId === null) {
+    throw new TypeError(`activation preflight for ${order.id} did not resolve`);
   }
   // A roll pass after sowing only earns its crust-breaking leg inside the
   // published window. Refuse a late pass up front rather than charging fuel,

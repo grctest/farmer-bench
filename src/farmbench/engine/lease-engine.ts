@@ -4,8 +4,13 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
-import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
-import { leaseNoticeRequiredDay, missedNoticeRecurrenceDay } from './leases.ts';
+import {
+  LEASE_NOTICE_DAY,
+  landlordStandingDelta,
+  leaseInstallments,
+  leaseNoticeRequiredDay,
+  missedNoticeRecurrenceDay,
+} from './lease-shared.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { settledLotPriceCents } from './market-sale-paths.ts';
 import {
@@ -23,8 +28,7 @@ import {
 import { adjustReputation, landlordReputationKey } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Last calendar day to give termination notice for a one-year lease. */
-export const LEASE_NOTICE_DAY = 185;
+export { LEASE_NOTICE_DAY };
 
 /** The two canonical lease-rent installment days. */
 export const LEASE_INSTALLMENT_DAYS: readonly [number, number] = [1, 215];

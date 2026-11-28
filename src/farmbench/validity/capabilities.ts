@@ -1,7 +1,11 @@
 /** Maps forbidden agent capabilities to the mechanisms that deny them. */
 
 import type { ProviderPreflightResult } from '../providers/preflight.ts';
-import { exportToolSchemas, listTools } from '../tools/registry.ts';
+import {
+  exportToolSchemas,
+  listTools,
+  providerVisibleTools,
+} from '../tools/registry.ts';
 
 /** Structured capability probe exchanged between capabilities callers. */
 export interface CapabilityProbe {
@@ -166,7 +170,8 @@ export function aggregatePreflightChecks(input: {
     );
   }
   const capabilities = capabilityEnforcementReport({
-    declaredToolsOnly: input.declaredToolsOnly,
+    declaredTools: providerVisibleTools().map((tool) => tool.name),
+    exposedTools: exportToolSchemas().map((schema) => schema.name),
   });
   return {
     providerOk: input.preflight.ok,
@@ -222,8 +227,6 @@ export function measureToolBoundary(input: {
  * Combines the forbidden-capability matrix with an explicit secret scan for
  * the release gate. Missing declared-tool evidence fails closed.
  *
- * - Pass `declaredTools` + `exposedTools` to *measure* the boundary; without
- *   them, the legacy boolean is honored (and defaults to false).
  * - `secrets` are real credential VALUES to scan for. The default is empty:
  *   scanning for variable *names* is not evidence of leakage.
  */
@@ -243,14 +246,13 @@ export function capabilityEnforcementReport(input: {
     input.secrets ?? [],
   );
   const measured =
-    input.declaredTools !== undefined && input.exposedTools !== undefined
+    Array.isArray(input.declaredTools) && Array.isArray(input.exposedTools)
       ? measureToolBoundary({
           declaredTools: input.declaredTools,
           exposedTools: input.exposedTools,
         })
       : null;
-  const declaredToolsOnly =
-    measured?.declaredToolsOnly ?? input.declaredToolsOnly ?? false;
+  const declaredToolsOnly = measured?.declaredToolsOnly ?? false;
   return {
     declaredToolsOnly,
     forbiddenCapabilities,

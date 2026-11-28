@@ -18,6 +18,7 @@ import {
   type AdviceRead,
   activeAdviceReads,
   addInfoDays,
+  adviceAlerts,
   adviceReadId,
   type InfoDate,
   type InfoEconomyExtension,
@@ -147,6 +148,37 @@ function weatherAdviceGround(
     };
   }
   return { truth: minTempC, forecast, topicData: {} };
+}
+
+const PUBLISHED_ADVICE_TOPIC_DATA_KEYS = [
+  'storm',
+  'workWindowCode',
+  'enablingTool',
+  'frostGate',
+  'frostRequiresOverride',
+  'frostQualityRisk',
+  'cropId',
+] as const;
+
+const PUBLISHED_FROST_QUALITY_RISKS = [0, 0.15, 0.4] as const;
+
+function sanitizedAdviceTopicData(
+  ground: WeatherAdviceGround | null,
+): Record<string, unknown> {
+  if (ground === null) return {};
+  const published: Record<string, unknown> = {};
+  for (const key of PUBLISHED_ADVICE_TOPIC_DATA_KEYS) {
+    const value = ground.topicData[key];
+    if (
+      value === undefined ||
+      (typeof value === 'number' &&
+        !(PUBLISHED_FROST_QUALITY_RISKS as readonly number[]).includes(value))
+    ) {
+      continue;
+    }
+    published[key] = value;
+  }
+  return published;
 }
 
 /** Tightens a published forecast by the paid fidelity chain. */
@@ -343,6 +375,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               freshnessDays: ADVICE_FRESHNESS_DAYS,
               sources,
               adviceReads: activeAdviceReads(info.adviceReads, current),
+              alerts: adviceAlerts(info.adviceReads, current),
               enablingTool: 'get_advice',
             },
           };
@@ -606,6 +639,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             adviceReadId: read.id,
             expiresAt,
+            alerts: adviceAlerts(info.adviceReads, current),
             freshnessDays: ADVICE_FRESHNESS_DAYS,
             accuracy: source.accuracy,
             bias: source.bias,
@@ -620,7 +654,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             ...(grounded?.standingBand === undefined
               ? {}
               : { standingBand: grounded.standingBand }),
-            ...(weather === null ? {} : weather.topicData),
+            ...sanitizedAdviceTopicData(weather),
             ...(topic === 'heat'
               ? { heatRisk: observation.value >= ADVICE_HEAT_TRIGGER_C }
               : {}),

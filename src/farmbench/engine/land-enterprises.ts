@@ -209,9 +209,7 @@ export function enrollLandEnterprise(
           ? {
               ...candidate,
               enrolledAcres: Math.round(acres * 100) / 100,
-              ...(acres >= candidate.acres
-                ? { enterpriseUse: 'conservation_easement' as const }
-                : {}),
+              enterpriseUse: 'conservation_easement' as const,
             }
           : candidate,
       )

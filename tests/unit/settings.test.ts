@@ -9,7 +9,7 @@ import { loadSettings } from '../../src/farmbench/settings.ts';
 describe('settings', () => {
   test('loads defaults without requiring provider credentials', () => {
     const settings = loadSettings({});
-    expect(settings.seedMode).toBe('random');
+    expect(settings.seedMode).toBe('fixed');
     expect(settings.logLevel).toBe('info');
     expect(settings.ollamaBaseUrl).toBe('http://localhost:11434');
     expect(settings.maxParallelRuns).toBe(1);

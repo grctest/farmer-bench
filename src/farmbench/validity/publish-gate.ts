@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import {
   buildValidityEvidence,
-  type ValidityEvidenceInput,
+  normalizeEvidenceInput,
   validityEvidenceComplete,
 } from './evidence.ts';
 import { type ValidityEvidence, validityReleaseReport } from './gates.ts';
@@ -39,10 +39,7 @@ export async function evaluatePublicationGate(
     throw new TypeError('validity evidence must be a JSON object');
   }
   const rankedAttemptCount = rankedCountFromBoard(args);
-  const evidence = evidenceFromInput(
-    parsed as ValidityEvidenceInput,
-    rankedAttemptCount,
-  );
+  const evidence = evidenceFromInput(parsed, rankedAttemptCount);
   const production = await createProductionVerifiers(
     verifierInputFromArgs(args, environment),
   );
@@ -73,14 +70,17 @@ export async function evaluatePublicationGate(
   };
 }
 
-/** Adds V10 rankability evidence; a missing board fails closed with zero attempts. */
+/** Normalizes nested evidence and adds V10; a missing board fails closed with zero attempts. */
 function evidenceFromInput(
-  input: ValidityEvidenceInput,
+  value: unknown,
   rankedAttemptCount: number | undefined,
 ): ValidityEvidence {
+  const input = normalizeEvidenceInput(value);
   return {
     ...buildValidityEvidence(input),
-    v10: { rankedAttemptCount: rankedAttemptCount ?? 0 },
+    v10: {
+      rankedAttemptCount: rankedAttemptCount ?? input.rankedAttemptCount ?? 0,
+    },
   };
 }
 
@@ -130,12 +130,25 @@ function verifierInputFromArgs(
   const seasonSeedSalt =
     argumentValue(args, '--season-seed-salt') ??
     environment['FARMBENCH_SEASON_SEED_SALT'];
+  const rulesHash =
+    argumentValue(args, '--rules-hash') ?? environment['FARMBENCH_RULES_HASH'];
+  const secrets = argumentValues(args, '--secret');
+  const publicPayloads = argumentValues(args, '--public-payload').map((raw) => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return raw;
+    }
+  });
   return {
     ...(seasonSeed === undefined || seasonSeed.length === 0
       ? {}
       : { seasonSeed }),
     ...(seasonSeedSalt === undefined ? {} : { seasonSeedSalt }),
+    ...(rulesHash === undefined || rulesHash.length === 0 ? {} : { rulesHash }),
     archiveDirectories,
+    secrets,
+    publicPayloads,
   };
 }
 
@@ -167,7 +180,10 @@ function positionalPath(args: readonly string[]): string | undefined {
     '--board',
     '--season-seed',
     '--season-seed-salt',
+    '--rules-hash',
     '--archive-dir',
+    '--secret',
+    '--public-payload',
   ]);
   return args.find(
     (arg, index) =>

@@ -1,7 +1,7 @@
 /** Exposes the run lifecycle: creation, restoration, ticking, and state snapshots. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
-import { canonicalHashCached } from '../core/canonical.ts';
+import { canonicalHash } from '../core/canonical.ts';
 import { assertDomainCapabilities } from './active-domains.ts';
 import {
   createCompetitorArenaState,
@@ -396,5 +396,5 @@ export function snapshot(run: FarmRun): RunSnapshot {
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 /** Hashes the current canonical state without a stale identity cache. */
 export function stateHash(state: FarmState): string {
-  return canonicalHashCached(state);
+  return canonicalHash(state);
 }

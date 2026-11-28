@@ -24,6 +24,7 @@ import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   certificateForHerd,
+  isAvianFlockSpecies,
   movementEvasionFromHerd,
 } from './livestock-movements.ts';
 import {
@@ -266,6 +267,21 @@ export function postEvasionFine(
   };
 }
 
+function persistedZoneDistanceMiles(
+  herd: HerdState,
+  source: HerdState | undefined,
+): number | undefined {
+  if (source === undefined) return undefined;
+  if (herd.id === source.id) return 0;
+  const sourcePremises = source.premisesId ?? `PREM-${source.id}`;
+  const herdPremises = herd.premisesId ?? `PREM-${herd.id}`;
+  if (herdPremises === sourcePremises) return 0;
+  if ((herd.movements ?? []).some((row) => row.premisesId === sourcePremises)) {
+    return 0;
+  }
+  return undefined;
+}
+
 /**
  * The single authoritative sale-gate check. Order is deliberate: a fresh
  * arrival is a standstill even when the same event also left no paperwork,
@@ -326,34 +342,58 @@ export function livestockSaleGate(
       daysRemaining: 0,
     };
   }
+  const activeZone =
+    herd.disease?.controlZoneMiles !== undefined &&
+    (herd.disease.daysRemaining ?? 0) > 0
+      ? herd
+      : state.livestock.find(
+          (candidate) =>
+            candidate.disease?.pathogen === 'high_path_ai' &&
+            candidate.disease.controlZoneMiles !== undefined &&
+            (candidate.disease.daysRemaining ?? 0) > 0,
+        );
+  const radiusSource = activeZone ?? herd;
+  const distanceMiles =
+    input.distanceToInfectedPremisesMiles ??
+    persistedZoneDistanceMiles(herd, activeZone);
   if (
-    input.distanceToInfectedPremisesMiles !== undefined &&
-    insideStandstillRadius(herd, input.distanceToInfectedPremisesMiles)
+    distanceMiles !== undefined &&
+    insideStandstillRadius(radiusSource, distanceMiles)
   ) {
     return {
       ...base,
       allowed: false,
       code: 'STANDSTILL_BLOCK',
-      reason: `premises ${input.distanceToInfectedPremisesMiles} miles away is inside the ${herd.disease?.standstillRadiusMiles}-mile standstill radius`,
+      reason: `premises ${distanceMiles} miles away is inside the ${radiusSource.disease?.standstillRadiusMiles}-mile standstill radius`,
       enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
-      daysRemaining: herd.disease?.daysRemaining ?? 0,
+      daysRemaining: radiusSource.disease?.daysRemaining ?? 0,
     };
   }
-  // HPAI surveillance zone: the wider persisted radius blocks every outlet,
-  // including a flock that is itself clear but sits inside a reported zone.
-  // No new pathogen is drawn here — the zone only exists once an order has
-  // persisted `controlZoneMiles`, keeping seeded baselines untouched.
   if (
-    input.distanceToInfectedPremisesMiles !== undefined &&
-    insideControlZone(herd, input.distanceToInfectedPremisesMiles)
+    distanceMiles !== undefined &&
+    insideControlZone(radiusSource, distanceMiles)
   ) {
     return {
       ...base,
       allowed: false,
       code: 'CONTROL_ZONE_BLOCK',
-      reason: `premises ${input.distanceToInfectedPremisesMiles} miles away is inside the ${herd.disease?.controlZoneMiles}-mile HPAI control zone`,
+      reason: `premises ${distanceMiles} miles away is inside the ${radiusSource.disease?.controlZoneMiles}-mile HPAI control zone`,
       enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
-      daysRemaining: herd.disease?.daysRemaining ?? 0,
+      daysRemaining: radiusSource.disease?.daysRemaining ?? 0,
+    };
+  }
+  if (
+    distanceMiles === undefined &&
+    activeZone !== undefined &&
+    isAvianFlockSpecies(herd.speciesId)
+  ) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'CONTROL_ZONE_BLOCK',
+      reason: `herd ${herd.id} is a poultry flock in a reported HPAI control zone and premises distance cannot be resolved`,
+      enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
+      daysRemaining: activeZone.disease?.daysRemaining ?? 0,
     };
   }
 

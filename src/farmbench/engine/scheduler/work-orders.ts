@@ -1,6 +1,7 @@
 /** Defines work-order lifecycle state and operations for queueing and execution. */
 
 import { absoluteRunDay } from '../../core/calendar.ts';
+import { FarmBenchError } from '../../core/errors.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
 import { rasterizePasses, workedFraction } from '../spatial/coverage.ts';
@@ -1480,7 +1481,8 @@ export function boundOperatorIds(orders: readonly WorkOrderState[]): string[] {
 /** Rejects work-order status changes that are not permitted by the lifecycle. */
 function assertTransition(order: WorkOrderState, next: WorkOrderStatus): void {
   if (!ALLOWED[order.status].includes(next)) {
-    throw new TypeError(
+    throw new FarmBenchError(
+      'LIMIT_REACHED',
       `invalid work order transition: ${order.status} -> ${next}`,
     );
   }

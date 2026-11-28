@@ -49,6 +49,7 @@ declare module './state/types.ts' {
     readonly manureStorageLastHerdKg?: number;
     /** State-issued DNR spread variances; never supplied by a sale/spread caller. */
     readonly manureVariances?: readonly ManureVarianceRecord[];
+    readonly manureOverflowMarks?: readonly string[];
   }
 }
 
@@ -152,11 +153,20 @@ export interface ManureHaulRecord {
   readonly saleSettled: boolean;
 }
 
+export interface ManureMassLedgerState {
+  readonly filledKg: number;
+  readonly appliedKg: number;
+  readonly hauledKg: number;
+  readonly windrowFeedKg: number;
+  readonly clampLossKg: number;
+}
+
 /** Optional farm-level manure storage state. */
 export interface ManureStorageState {
   readonly facilities: readonly ManureFacilityRecord[];
   readonly windrows: readonly CompostWindrowRecord[];
   readonly hauls: readonly ManureHaulRecord[];
+  readonly massLedger?: ManureMassLedgerState;
 }
 
 /** Augmentation: manure storage is optional and canonically omitted. */
@@ -199,6 +209,33 @@ function withStorage(state: FarmState, storage: ManureStorageState): FarmState {
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, manureStorage: storage },
+  };
+}
+
+function emptyMassLedger(): ManureMassLedgerState {
+  return {
+    filledKg: 0,
+    appliedKg: 0,
+    hauledKg: 0,
+    windrowFeedKg: 0,
+    clampLossKg: 0,
+  };
+}
+
+function withMassDelta(
+  storage: ManureStorageState,
+  delta: Partial<ManureMassLedgerState>,
+): ManureStorageState {
+  const ledger = storage.massLedger ?? emptyMassLedger();
+  return {
+    ...storage,
+    massLedger: {
+      filledKg: ledger.filledKg + (delta.filledKg ?? 0),
+      appliedKg: ledger.appliedKg + (delta.appliedKg ?? 0),
+      hauledKg: ledger.hauledKg + (delta.hauledKg ?? 0),
+      windrowFeedKg: ledger.windrowFeedKg + (delta.windrowFeedKg ?? 0),
+      clampLossKg: ledger.clampLossKg + (delta.clampLossKg ?? 0),
+    },
   };
 }
 
@@ -338,6 +375,7 @@ export function registerManureFacility(
       ],
       windrows: current?.windrows ?? [],
       hauls: current?.hauls ?? [],
+      massLedger: current?.massLedger ?? emptyMassLedger(),
     }),
     data: { id: facilityId, costCents },
   };
@@ -395,17 +433,18 @@ export function drawManureFromStorage(
 ): FarmState {
   const current = manureStorageFor(state);
   if (current === undefined || current.facilities.length === 0) return state;
-  return withStorage(state, {
-    ...current,
-    facilities: current.facilities.map((facility) => ({
-      ...facility,
-      levelKg: Math.max(
-        0,
-        facility.levelKg -
-          manureKg * facilityCapacityShare(facility, current.facilities),
-      ),
-    })),
-  });
+  const facilities = current.facilities.map((facility) => ({
+    ...facility,
+    levelKg: Math.max(
+      0,
+      facility.levelKg -
+        manureKg * facilityCapacityShare(facility, current.facilities),
+    ),
+  }));
+  return withStorage(
+    state,
+    withMassDelta({ ...current, facilities }, { appliedKg: manureKg }),
+  );
 }
 
 /**
@@ -472,38 +511,49 @@ export function advanceManureStorageNight(
   const generation = manureReconciliation(state).fillKg;
   const drawdown = appliedTodayKg(state, clock);
   let next = state;
+  const marks = new Set(state.extendedSystems?.manureOverflowMarks ?? []);
+  let clampLossKg = 0;
   const facilities = current.facilities.map((facility) => {
     const share = facilityCapacityShare(facility, current.facilities);
     const before = facility.levelKg;
     const after = Math.max(0, before + generation * share - drawdown * share);
-    const overflow = after > facility.capacityKg;
-    if (overflow) {
-      next = pay(
-        next,
-        clock,
-        MANURE_STORAGE_KINDS[facility.kind].overflowFineCents,
-        `Manure storage overflow: ${facility.id}`,
-        'fines',
-      );
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-MANURE-OVERFLOW-${clock.yearIndex}-${clock.day}-${facility.id}`,
-              next.notices,
-            ),
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'MANURE_OVERFLOW',
-            message: `${facility.id} is over capacity`,
-          },
-        ],
-      };
+    const capped = Math.min(facility.capacityKg, after);
+    clampLossKg += after - capped;
+    if (after > facility.capacityKg) {
+      if (!marks.has(facility.id)) {
+        marks.add(facility.id);
+        next = pay(
+          next,
+          clock,
+          MANURE_STORAGE_KINDS[facility.kind].overflowFineCents,
+          `Manure storage overflow: ${facility.id}`,
+          'fines',
+        );
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-MANURE-OVERFLOW-${clock.yearIndex}-${clock.day}-${facility.id}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'MANURE_OVERFLOW',
+              message: `${facility.id} is over capacity`,
+            },
+          ],
+        };
+      }
+    } else if (
+      capped <=
+      facility.capacityKg * (1 - MANURE_PROVISIONAL_FREEBOARD_PCT)
+    ) {
+      marks.delete(facility.id);
     }
-    return { ...facility, levelKg: Math.min(facility.capacityKg, after) };
+    return { ...facility, levelKg: capped };
   });
   const windrows = current.windrows.map((windrow) => {
     if (windrow.cured) return windrow;
@@ -547,16 +597,26 @@ export function advanceManureStorageNight(
         : {}),
     };
   });
-  const stored = withStorage(next, {
-    facilities,
-    windrows,
-    hauls: current.hauls,
-  });
+  const stored = withStorage(
+    next,
+    withMassDelta(
+      {
+        facilities,
+        windrows,
+        hauls: current.hauls,
+        ...(current.massLedger === undefined
+          ? {}
+          : { massLedger: current.massLedger }),
+      },
+      { filledKg: generation, appliedKg: drawdown, clampLossKg },
+    ),
+  );
   return {
     ...stored,
     extendedSystems: {
       ...stored.extendedSystems,
       manureStorageLastHerdKg: herdKg,
+      manureOverflowMarks: [...marks],
     },
   };
 }
@@ -667,11 +727,20 @@ export function haulManure(
   return {
     ok: true,
     state: {
-      ...withStorage(paid, {
-        facilities,
-        windrows: current.windrows,
-        hauls: [...current.hauls, record],
-      }),
+      ...withStorage(
+        paid,
+        withMassDelta(
+          {
+            facilities,
+            windrows: current.windrows,
+            hauls: [...current.hauls, record],
+            ...(current.massLedger === undefined
+              ? {}
+              : { massLedger: current.massLedger }),
+          },
+          { hauledKg: Math.floor(kg) },
+        ),
+      ),
       ...(lotId === undefined
         ? {}
         : {
@@ -748,11 +817,20 @@ export function buildCompostPile(
   };
   return {
     ok: true,
-    state: withStorage(state, {
-      facilities,
-      windrows: [...current.windrows, windrow],
-      hauls: current.hauls,
-    }),
+    state: withStorage(
+      state,
+      withMassDelta(
+        {
+          facilities,
+          windrows: [...current.windrows, windrow],
+          hauls: current.hauls,
+          ...(current.massLedger === undefined
+            ? {}
+            : { massLedger: current.massLedger }),
+        },
+        { windrowFeedKg: Math.floor(feedstockKg) },
+      ),
+    ),
     data: { id: windrow.id, costCents: 0 },
   };
 }
@@ -809,6 +887,7 @@ export function applyFinishedCompost(
   windrowId: string,
   fieldId: string,
   clock: SimClock,
+  seed: string = state.runConfig?.weatherSeed ?? 'farmbench',
 ): ManureResult {
   const current = manureStorageFor(state);
   const windrow = current?.windrows.find((item) => item.id === windrowId);
@@ -864,10 +943,7 @@ export function applyFinishedCompost(
   }
   const profileId = manureProfileIdForSpecies(windrow.feedstockSpeciesId);
   const varianceActive = manureVarianceActive(state, clock.yearIndex);
-  const winterWeather = dailyWeather(
-    state.runConfig?.weatherSeed ?? 'farmbench',
-    clock.day,
-  );
+  const winterWeather = dailyWeather(seed, clock.day);
   const winterAssessment = manureWinterSpreadAssessment({
     cropYearDay: clock.day,
     nutrientBasis:

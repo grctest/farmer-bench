@@ -34,7 +34,6 @@ import { CALIBRATION_BANDS } from '../../src/farmbench/validity/calibration.ts';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const FISH_CONSTANT_ID = 'fish-cents-per-lb';
-const LIVE_LANE = 'v6-land-enterprise-enrollment-farmer';
 
 describe('v6 fish catalog authority', () => {
   test('publishes the fish price from the catalog, not the engine fallback', () => {
@@ -53,9 +52,9 @@ describe('v6 fish catalog authority', () => {
 });
 
 describe('v6 persona counterfactual lanes', () => {
-  test('registers fourteen distinct lanes outside the published 113-lens set', () => {
-    expect(V6_PERSONA_LENSES).toHaveLength(14);
-    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(14);
+  test('registers twenty-four distinct lanes outside the published 120-lens set', () => {
+    expect(V6_PERSONA_LENSES).toHaveLength(24);
+    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(24);
     for (const id of V6_PERSONA_LENS_IDS) {
       expect(COUNTERFACTUAL_LENS_IDS).not.toContain(id);
       const spec = lensCounterfactualSpec(id);
@@ -67,9 +66,9 @@ describe('v6 persona counterfactual lanes', () => {
   test('labels advisory-only lanes as priced proxies', async () => {
     const state = (await createRun({ seed: 'v6-docs' })).state;
     for (const spec of V6_PERSONA_LENSES) {
-      const expectedProxy = spec.id !== LIVE_LANE;
+      const expectedProxy = spec.id !== 'v6-land-enterprise-enrollment-farmer';
       expect(spec.proxy === true).toBe(expectedProxy);
-      if (spec.id === LIVE_LANE) {
+      if (!expectedProxy) {
         expect(spec.steps?.length ?? 0).toBeGreaterThan(0);
         continue;
       }
@@ -81,7 +80,7 @@ describe('v6 persona counterfactual lanes', () => {
 
   test('prices every lane on one published profitable seed', async () => {
     const results = await runV6PersonaCounterfactuals();
-    expect(results).toHaveLength(14);
+    expect(results).toHaveLength(24);
     for (const result of results) {
       expect(result.seed).toBe(V6_PERSONA_COUNTERFACTUAL_SEED);
       expect(result.pass).toBe(true);
@@ -92,7 +91,7 @@ describe('v6 persona counterfactual lanes', () => {
       );
       expect(publishLensCounterfactual(result).proxy).toBe(result.proxy);
     }
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('v6 evidence documentation', () => {

@@ -131,7 +131,7 @@ export function estimateJsonBytes(
     if (current === null) {
       bytes += 4;
     } else if (typeof current === 'string') {
-      bytes += Buffer.byteLength(current, 'utf8') + 2;
+      bytes += Buffer.byteLength(JSON.stringify(current), 'utf8');
     } else if (typeof current === 'number') {
       bytes += 24;
     } else if (typeof current === 'boolean') {
@@ -143,10 +143,13 @@ export function estimateJsonBytes(
       seen.add(current);
       bytes += 2;
       if (Array.isArray(current)) {
+        bytes += Math.max(0, current.length - 1);
         for (const item of current) stack.push(item);
       } else {
-        for (const [key, entry] of Object.entries(current)) {
-          bytes += Buffer.byteLength(key, 'utf8') + 4;
+        const entries = Object.entries(current);
+        bytes += Math.max(0, entries.length - 1);
+        for (const [key, entry] of entries) {
+          bytes += Buffer.byteLength(JSON.stringify(key), 'utf8') + 1;
           stack.push(entry);
         }
       }
@@ -157,6 +160,26 @@ export function estimateJsonBytes(
     if (bytes > limit) return bytes;
   }
   return bytes;
+}
+
+function changedRecords(value: unknown): readonly unknown[] {
+  if (Array.isArray(value)) return value;
+  if (value === null || typeof value !== 'object') return [];
+  const record = value as Record<string, unknown>;
+  const added = Array.isArray(record['added']) ? record['added'] : [];
+  const changed = Array.isArray(record['changed']) ? record['changed'] : [];
+  return [...added, ...changed];
+}
+
+function criticalRecordIds(records: readonly unknown[]): readonly string[] {
+  return records
+    .map((record) =>
+      record !== null && typeof record === 'object'
+        ? (record as { id?: unknown }).id
+        : undefined,
+    )
+    .filter((id): id is string => typeof id === 'string')
+    .slice(0, 8);
 }
 
 /**
@@ -170,21 +193,42 @@ function decisionCriticalPreview(
     return undefined;
   }
   const record = data as Record<string, unknown>;
+  const changesValue = record['changes'];
+  const changes =
+    changesValue !== null &&
+    typeof changesValue === 'object' &&
+    !Array.isArray(changesValue)
+      ? (changesValue as Record<string, unknown>)
+      : {};
+  const alerts = [
+    ...changedRecords(record['alerts']),
+    ...changedRecords(changes['alerts']),
+  ];
+  const deadlines = [
+    ...changedRecords(record['deadlines']),
+    ...changedRecords(changes['deadlines']),
+  ];
   const critical: Record<string, unknown> = {};
-  if (Array.isArray(record['deadlines']) && record['deadlines'].length > 0) {
-    critical['deadlines'] = record['deadlines'].slice(0, 8);
+  const wakeWorthy = alerts.filter(
+    (alert) =>
+      alert !== null &&
+      typeof alert === 'object' &&
+      ((alert as { severity?: unknown }).severity === 'high' ||
+        (alert as { severity?: unknown }).severity === 'critical'),
+  );
+  if (wakeWorthy.length > 0) {
+    critical['alerts'] = wakeWorthy.slice(0, 8);
+    if (wakeWorthy.length > 8) {
+      critical['alertsDropped'] = wakeWorthy.length - 8;
+      critical['droppedAlertIds'] = criticalRecordIds(wakeWorthy.slice(8));
+    }
   }
-  if (Array.isArray(record['alerts'])) {
-    const wakeWorthy = record['alerts']
-      .filter(
-        (alert) =>
-          alert !== null &&
-          typeof alert === 'object' &&
-          ((alert as { severity?: unknown }).severity === 'high' ||
-            (alert as { severity?: unknown }).severity === 'critical'),
-      )
-      .slice(0, 8);
-    if (wakeWorthy.length > 0) critical['alerts'] = wakeWorthy;
+  if (deadlines.length > 0) {
+    critical['deadlines'] = deadlines.slice(0, 8);
+    if (deadlines.length > 8) {
+      critical['deadlinesDropped'] = deadlines.length - 8;
+      critical['droppedDeadlineIds'] = criticalRecordIds(deadlines.slice(8));
+    }
   }
   if (record['cashFlow'] !== undefined) {
     critical['cashFlow'] = record['cashFlow'];

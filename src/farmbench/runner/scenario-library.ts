@@ -706,6 +706,7 @@ export async function runScenario(
   };
 }
 
+import { gateDirectValueLaneSeams } from '../validity/persona-lanes.ts';
 import type { LensCounterfactualSpec } from './lifecycle-drivers-environmental.ts';
 import {
   COUNTERFACTUAL_LENS_IDS,
@@ -788,20 +789,21 @@ function lensMetric(
 export async function runLensCounterfactual(
   lensId: string,
   seed?: string,
-  days = 1,
+  days?: number,
 ): Promise<LensCounterfactualResult> {
   const spec = lensCounterfactualSpec(lensId);
+  const horizonDays = days ?? spec.horizonDays ?? 1;
   const runSeed = seed ?? (await selectLensCounterfactualSeed());
   const careful = await runLifecycleDriver(
     'environmental_steward',
     runSeed,
-    days,
+    horizonDays,
     { lens: lensId },
   );
   const control = await runLifecycleDriver(
     'environmental_neglect',
     runSeed,
-    days,
+    horizonDays,
     { lens: lensId },
   );
   const metric = lensMetric(spec, careful, control);
@@ -845,6 +847,7 @@ export const V6_PERSONA_COUNTERFACTUAL_SEED = '3';
 export async function runV6PersonaCounterfactuals(
   seed: string = V6_PERSONA_COUNTERFACTUAL_SEED,
 ): Promise<readonly LensCounterfactualResult[]> {
+  gateDirectValueLaneSeams();
   const results: LensCounterfactualResult[] = [];
   for (const lensId of V6_PERSONA_LENS_IDS) {
     results.push(await runLensCounterfactual(lensId, seed));

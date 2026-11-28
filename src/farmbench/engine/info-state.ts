@@ -252,6 +252,45 @@ export function activeAdviceReads(
   );
 }
 
+export const ADVICE_FRESHNESS_WARNING_DAYS = 2;
+
+export interface AdviceAlert {
+  readonly id: string;
+  readonly adviceReadId: string;
+  readonly sourceId: string;
+  readonly topic: string;
+  readonly expiresAt: InfoDate;
+  readonly daysToExpiry: number;
+  readonly message: string;
+  readonly enablingTool: 'get_advice';
+}
+
+export function adviceAlerts(
+  reads: readonly AdviceRead[] | undefined,
+  current: InfoDate,
+): readonly AdviceAlert[] {
+  const now = current.yearIndex * 365 + current.day;
+  return activeAdviceReads(reads, current)
+    .filter((read) => {
+      const expiry = read.expiresAt.yearIndex * 365 + read.expiresAt.day;
+      return expiry - now <= ADVICE_FRESHNESS_WARNING_DAYS;
+    })
+    .map((read) => {
+      const daysToExpiry =
+        read.expiresAt.yearIndex * 365 + read.expiresAt.day - now;
+      return {
+        id: `advice:${read.id}:expiry`,
+        adviceReadId: read.id,
+        sourceId: read.sourceId,
+        topic: read.topic,
+        expiresAt: read.expiresAt,
+        daysToExpiry,
+        message: `Advice read expires in ${daysToExpiry} day(s)`,
+        enablingTool: 'get_advice' as const,
+      };
+    });
+}
+
 // @lat: [[information-programs#Information, programs, and insurance#Information dating]]
 /** Converts a clock-shaped value to an information record date. */
 export function infoDate(yearIndex: number, day: number): InfoDate {

@@ -42,7 +42,10 @@ import {
   WATER_TREATMENT_CENTS_PER_HEAD,
   WATER_TREATMENT_MIN_CENTS,
 } from '../../engine/livestock-constants.ts';
-import { isLotQuarantined } from '../../engine/livestock-depth.ts';
+import {
+  feedSafetyAssay,
+  isLotQuarantined,
+} from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { auctionFeeSchedule } from '../../engine/livestock-processing.ts';
@@ -522,15 +525,49 @@ function feedLivestock(
   // Abrupt switches stamp the acidosis clock; transitions over the full
   // 7-day window settle without a penalty.
   const abrupt = rationChanged && transitionDays < 7;
+  const lotAssay = feedSafetyAssay(lot);
+  const assayRisk =
+    lotAssay === 'contaminated'
+      ? 'moldy'
+      : lotAssay === 'suspect'
+        ? 'suspect'
+        : 'none';
+  const callerRisk =
+    input['moldRisk'] === 'moldy' || input['moldRisk'] === 'suspect'
+      ? input['moldRisk']
+      : 'none';
+  const moldRisk =
+    assayRisk === 'moldy' || callerRisk === 'moldy'
+      ? 'moldy'
+      : assayRisk === 'suspect' || callerRisk === 'suspect'
+        ? 'suspect'
+        : 'none';
   const hazard = assessFeedHazard({
     speciesId: herd.speciesId,
     productId: lot.productId,
-    moldRisk:
-      input['moldRisk'] === 'moldy' || input['moldRisk'] === 'suspect'
-        ? input['moldRisk']
-        : 'none',
+    moldRisk,
     abruptSwitch: abrupt,
   });
+  if (
+    input['allowHazard'] !== true &&
+    (assayRisk === 'moldy' || hazard.code === 'COPPER_TOXICITY')
+  ) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        rejectionCode: 'FEED_HAZARD_REFUSED',
+        herdId: _herdId,
+        inventoryLotId: lot.id,
+        hazard: hazard.code,
+        hazardNote: hazard.note,
+        moldRisk,
+        assay: lotAssay,
+        enablingTool: 'manage_livestock action=manage_feed_safety',
+        enablingAction: 'manage_feed_safety',
+      },
+    };
+  }
   const requestedPhase = stringArg(input, 'phase');
   const phase: FeedPhase | undefined = (
     FEED_PHASES as readonly string[]
@@ -778,6 +815,11 @@ function feedLivestock(
       feedHazardCode,
       hazard: hazard.code,
       hazardNote: hazard.note,
+      moldRisk,
+      feedSafetyAssay: lotAssay,
+      ...(input['moldRisk'] !== undefined && input['moldRisk'] !== moldRisk
+        ? { ignoredArgs: ['moldRisk'] }
+        : {}),
       ...(bunk === null
         ? {}
         : {
@@ -2335,6 +2377,11 @@ function sellLivestock(
     head,
     welfareScore: herdWelfare(state, herd).score,
   });
+  const mortalityHead = Math.min(
+    transport.mortalityHead,
+    Math.max(0, herd.head - head),
+  );
+  const netHeadRemoved = head + mortalityHead;
   // Shrink is already priced inside `transport.payoutMultiplier`; do not
   // subtract a second caller- or table-derived shrink from the same load.
   const shrinkCents = 0;
@@ -2372,13 +2419,14 @@ function sellLivestock(
         );
   const livestock = [...saleState.livestock];
   const unitValue = Math.round(herd.valueCents / Math.max(1, herd.head));
-  const valueRemoved = Math.min(herd.valueCents, unitValue * head);
+  const valueRemoved = Math.min(herd.valueCents, unitValue * netHeadRemoved);
   const soldHerd = {
     ...herd,
-    head: herd.head - head,
+    head: herd.head - netHeadRemoved,
     valueCents: Math.max(0, herd.valueCents - valueRemoved),
   };
-  livestock[index] = appendHerdMovement(soldHerd, {
+  const premisesId = soldHerd.premisesId ?? `PREM-${herd.id}`;
+  const afterSale = appendHerdMovement(soldHerd, {
     kind: 'sale',
     head,
     yearIndex: state.clock.yearIndex,
@@ -2386,23 +2434,36 @@ function sellLivestock(
     ...(stringArg(input, 'counterpartyId') === ''
       ? {}
       : { counterpartyId: stringArg(input, 'counterpartyId') }),
-    premisesId: soldHerd.premisesId ?? `PREM-${herd.id}`,
+    premisesId,
     note: 'live-animal sale',
   });
-  return {
-    state: recordSaleReputation(
-      {
-        ...saleState,
-        ledger,
-        finance: {
-          ...saleState.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-        livestock,
+  livestock[index] =
+    mortalityHead > 0
+      ? appendHerdMovement(afterSale, {
+          kind: 'death',
+          head: mortalityHead,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          premisesId,
+          note: 'transport mortality during live-animal sale',
+        })
+      : afterSale;
+  const settled = recordSaleReputation(
+    {
+      ...saleState,
+      ledger,
+      finance: {
+        ...saleState.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
-      'livestock_buyer',
-      netRevenueCents,
-    ),
+      livestock,
+    },
+    'livestock_buyer',
+    netRevenueCents,
+  );
+  return {
+    state:
+      mortalityHead > 0 ? recordCareTask(settled, herdId, 'dispose') : settled,
     code: 'OK',
     data: {
       herdId,
@@ -2427,7 +2488,8 @@ function sellLivestock(
       transportHours: transport.hours,
       transportScore: transport.transportScore,
       transportShrinkPct: transport.shrinkPct,
-      transportMortalityHead: transport.mortalityHead,
+      transportMortalityHead: mortalityHead,
+      netHeadRemoved,
       welfareDelta: transport.welfareDelta,
       welfareViolation: transport.violation,
     },

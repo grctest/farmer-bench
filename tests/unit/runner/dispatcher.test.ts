@@ -15,6 +15,7 @@ import {
   createSession,
   invokeBatch,
   invokeTool,
+  invokeToolCore,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 // @lat: [[unit-runner#Runner unit tests#tool dispatcher]]
@@ -827,6 +828,95 @@ describe('tool dispatcher', () => {
     const results = await invokeBatch(session, [{ name: 'get_observation' }]);
     expect(results[0]?.code).toBe('OK');
     expect(checkpoints).toBe(1);
+  });
+});
+
+describe('invoke tool core guard order', () => {
+  // @lat: [[unit-runner#Runner unit tests#invoke core guard precedence]]
+  test('round budget, serialization and payload guards outrank unknown tool', async () => {
+    const run = await createRun({ seed: 'dispatcher-guard-precedence' });
+    const budgeted = createSession(run);
+    budgeted.roundsUsed = 5;
+    expect(
+      invokeToolCore(
+        budgeted,
+        'no_such_tool',
+        { blob: 'x'.repeat(70 * 1024) },
+        undefined,
+        true,
+      ).code,
+    ).toBe('ROUND_BUDGET_EXHAUSTED');
+
+    const session = createSession(run);
+    expect(
+      invokeToolCore(session, 'no_such_tool', { bad: 1n }, undefined, true)
+        .code,
+    ).toBe('VALIDATION_ERROR');
+    expect(
+      invokeToolCore(
+        session,
+        'no_such_tool',
+        { blob: 'x'.repeat(70 * 1024) },
+        undefined,
+        true,
+      ).code,
+    ).toBe('PAYLOAD_TOO_LARGE');
+    expect(
+      invokeToolCore(session, 'no_such_tool', {}, undefined, true).code,
+    ).toBe('NOT_FOUND');
+  });
+
+  // @lat: [[unit-runner#Runner unit tests#invoke core unknown-tool lock]]
+  test('the third identical unknown call is locked for the phase', async () => {
+    const run = await createRun({ seed: 'dispatcher-guard-lock' });
+    const session = createSession(run);
+    expect(
+      invokeToolCore(session, 'ghost_tool', {}, undefined, true).code,
+    ).toBe('NOT_FOUND');
+    expect(
+      invokeToolCore(session, 'ghost_tool', {}, undefined, true).code,
+    ).toBe('NOT_FOUND');
+    const third = invokeToolCore(session, 'ghost_tool', {}, undefined, true);
+    expect(third.code).toBe('LIMIT_REACHED');
+    expect(session.lockedCalls.has('ghost_tool:{}')).toBe(true);
+  });
+
+  // @lat: [[unit-runner#Runner unit tests#invoke core labor and dry-run gates]]
+  test('external-labor gate precedes dry_run validation', async () => {
+    const run = await createRun({ seed: 'dispatcher-guard-labor' });
+    const gated = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        runConfig: { ...run.state.runConfig, allowExternalLabor: false },
+      },
+    });
+    expect(
+      invokeToolCore(gated, 'hire_worker', { dry_run: true }, undefined, true)
+        .code,
+    ).toBe('EXTERNAL_LABOR_DISABLED');
+
+    const session = createSession(run);
+    const preview = invokeToolCore(
+      session,
+      'get_observation',
+      { dry_run: true },
+      undefined,
+      true,
+    );
+    expect(preview.code).toBe('VALIDATION_ERROR');
+    expect(JSON.stringify(preview.data)).toContain('/dry_run');
+  });
+
+  // @lat: [[unit-runner#Runner unit tests#invoke core idempotency non-recharge]]
+  test('a cached guard rejection does not recharge the round budget', async () => {
+    const run = await createRun({ seed: 'dispatcher-guard-cache' });
+    const session = createSession(run);
+    const first = await invokeTool(session, 'ghost_tool', {}, 'guard-call');
+    const second = await invokeTool(session, 'ghost_tool', {}, 'guard-call');
+    expect(first.code).toBe('NOT_FOUND');
+    expect(second.code).toBe(first.code);
+    expect(session.roundsUsed).toBe(1);
   });
 });
 

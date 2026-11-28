@@ -41,6 +41,7 @@ import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import {
   downforceWetnessFactor,
   seedbedWetnessFactor,
+  soilTrafficabilityReason,
 } from '../engine/soil.ts';
 import {
   postStewardshipFine,
@@ -199,7 +200,6 @@ function collectPlantingWarnings(input: {
   readonly state: FarmState;
   readonly field: FarmState['fields'][number];
   readonly crop: CropDefinition;
-  readonly finalPlantingOverride: boolean | undefined;
   readonly contractId: string | undefined;
   readonly seedPlateId: string | undefined;
   readonly meterSetting: string | undefined;
@@ -216,7 +216,6 @@ function collectPlantingWarnings(input: {
     state,
     field,
     crop,
-    finalPlantingOverride,
     contractId,
     seedPlateId,
     meterSetting,
@@ -256,11 +255,7 @@ function collectPlantingWarnings(input: {
   // Final-planting tables are Jan-based; the order clock is a March-based run
   // day, so convert before comparing (matches the settlement pricing).
   const plantingJanDay = janDayOfYearFromRunDay(state.clock.day);
-  if (
-    finalDay !== null &&
-    isPastFinalPlanting(crop.id, plantingJanDay) &&
-    finalPlantingOverride !== true
-  ) {
+  if (finalDay !== null && isPastFinalPlanting(crop.id, plantingJanDay)) {
     warnings.push(
       `past_final_planting:${plantingJanDay}_after_${finalDay}:uninsured`,
     );
@@ -664,8 +659,16 @@ export function createPlantingWorkOrder(
       },
     };
   }
-  if (!field.trafficable && !trafficOverride) {
-    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  const soilTrafficBlock = soilTrafficabilityReason(field.soil);
+  if (
+    (!field.trafficable || soilTrafficBlock !== 'trafficable') &&
+    !trafficOverride
+  ) {
+    return {
+      state,
+      code: 'FIELD_NOT_TRAFFICABLE',
+      data: { fieldId, soilTrafficBlock },
+    };
   }
   // Free will: planting CRP cover is allowed, recorded, and punished — the
   // day-200 rental skips planted parcels, fines, and unenrolls the parcel.
@@ -987,12 +990,16 @@ export function createPlantingWorkOrder(
   }
   const finalOverrideRaw =
     input['finalPlantingOverride'] ?? input['final_planting_override'];
-  const finalPlantingOverride =
-    finalOverrideRaw === undefined
-      ? undefined
-      : finalOverrideRaw === true ||
-        finalOverrideRaw === 'true' ||
-        finalOverrideRaw === 1;
+  if (finalOverrideRaw !== undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'finalPlantingOverride',
+        reason: 'coverage is derived from published state',
+      },
+    };
+  }
   const weightRaw =
     input['implementWeightKg'] ??
     input['implement_weight_kg'] ??
@@ -1065,7 +1072,6 @@ export function createPlantingWorkOrder(
     ...(downForceRaw === undefined ? {} : { downForcePsi: downForceRaw }),
     ...(tenderCleanoutVerified === undefined ? {} : { tenderCleanoutVerified }),
     ...(contractId === undefined ? {} : { contractId }),
-    ...(finalPlantingOverride === undefined ? {} : { finalPlantingOverride }),
     ...(weightRaw === undefined ? {} : { implementWeightKg: weightRaw }),
     ...(tyreRaw === undefined ? {} : { tyrePressureKpa: tyreRaw }),
     ...(trafficLaneId === undefined ? {} : { trafficLaneId }),
@@ -1149,7 +1155,6 @@ export function createPlantingWorkOrder(
     state,
     field,
     crop,
-    finalPlantingOverride,
     contractId,
     seedPlateId,
     meterSetting,
@@ -1361,8 +1366,16 @@ function createZonedPlantingWorkOrder(
     input['replant'] === true ||
     input['replant'] === 'true' ||
     input['replant'] === 1;
-  if (!field.trafficable && !trafficOverride) {
-    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
+  const soilTrafficBlock = soilTrafficabilityReason(field.soil);
+  if (
+    (!field.trafficable || soilTrafficBlock !== 'trafficable') &&
+    !trafficOverride
+  ) {
+    return {
+      state,
+      code: 'FIELD_NOT_TRAFFICABLE',
+      data: { fieldId, soilTrafficBlock },
+    };
   }
   const scope = parseZoneScope(fieldZones, input);
   if (scope.error !== undefined) {

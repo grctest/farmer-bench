@@ -30,6 +30,8 @@ import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
   type FieldHistoryRecord,
   rotationAcceptance,
+  type ZoneHistoryContribution,
+  zoneHistoryContributionsFromZones,
 } from './field-history.ts';
 import {
   createFlowerCuttingState,
@@ -878,7 +880,11 @@ export interface ZoneCommodityLot extends InventoryLot {
 export function harvestZone(
   zones: readonly ZoneWithCrop[],
   input: ZoneHarvestInput,
-): { readonly zones: readonly ZoneWithCrop[]; readonly lot: ZoneCommodityLot } {
+): {
+  readonly zones: readonly ZoneWithCrop[];
+  readonly lot: ZoneCommodityLot;
+  readonly zoneHistoryContributions: readonly ZoneHistoryContribution[];
+} {
   const zone = zones.find((candidate) => candidate.id === input.zoneId);
   if (zone === undefined) {
     throw new TypeError(`ZONE_NOT_FOUND: zone ${input.zoneId} not found`);
@@ -1029,17 +1035,12 @@ export function harvestZone(
     .map((candidate) => {
       if (candidate.id !== input.zoneId) return candidate;
       if (isFlower && !finalFlowerCut) return candidate;
-      return {
-        ...candidate,
-        priorCropHistory: [
-          ...(candidate.priorCropHistory ?? []),
-          {
-            cropId: stand.cropId,
-            yearIndex: input.yearIndex,
-            yieldPerAcre: yieldPerAcre,
-          },
-        ].slice(-4),
-      };
+      return appendZoneHistory(
+        candidate,
+        stand.cropId,
+        input.yearIndex,
+        yieldPerAcre,
+      );
     })
     .map((candidate) => {
       if (candidate.id !== input.zoneId) return candidate;
@@ -1077,7 +1078,11 @@ export function harvestZone(
       void _status;
       return { ...rest, standStatus: 'fallow' as const };
     });
-  return { zones: nextZones, lot };
+  return {
+    zones: nextZones,
+    lot,
+    zoneHistoryContributions: zoneHistoryContributionsFromZones(nextZones),
+  };
 }
 
 /** Appends a rotation record to one zone only (keyed fieldId+zoneId). */

@@ -25,6 +25,7 @@ export function withSupplierSettlementStanding(
   state: FarmState,
   orderId: string,
   costCents: number,
+  supplierId?: string,
 ): { readonly state: FarmState; readonly delta: number } {
   const applications = state.programsState?.applications ?? [];
   const marker = inputSupplierSettlementKey(orderId);
@@ -34,6 +35,7 @@ export function withSupplierSettlementStanding(
     state,
     delta,
     `input order settled: ${orderId}`,
+    supplierId,
   );
   return {
     state: {

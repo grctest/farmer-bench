@@ -6,7 +6,11 @@
  * to per-zone cropping, presentation to reporting.
  */
 
-import { zoneHistoryKey } from './field-history.ts';
+import {
+  withFieldZoneHistories,
+  zoneHistoryContributionsFromZones,
+  zoneHistoryKey,
+} from './field-history.ts';
 import type { SoilState } from './soil.ts';
 import { buildManagementZones } from './soil-variable-rate.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
@@ -497,10 +501,19 @@ export function createFieldZones(
   if (described === undefined || described.zoneCount !== zones.length) {
     throw new TypeError(`zone commit reader disagreed for ${field.id}`);
   }
+  const mirrored = withFieldZoneHistories(
+    field,
+    zoneHistoryContributionsFromZones(
+      (field.zones ?? []) as readonly {
+        readonly id: string;
+        readonly priorCropHistory?: readonly FieldHistoryEntry[] | undefined;
+      }[],
+    ),
+  );
   const zoneHistories: Record<string, readonly FieldHistoryEntry[]> = {};
   const zoneSoils: Record<string, FieldState['soil']> = {};
   for (const zone of zones) {
-    zoneHistories[zone.id] = [];
+    zoneHistories[zone.id] = mirrored.zoneHistories?.[zone.id] ?? [];
     zoneSoils[zone.id] = { ...field.soil };
   }
   return {

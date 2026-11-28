@@ -3,8 +3,14 @@
 import { weekdayForRunDay } from '../core/calendar.ts';
 import { logNormal, normal, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import type { SoilTexture } from './soil.ts';
-import { createSoil, type SoilState, soilTestPpmToKgHa } from './soil.ts';
+import {
+  applyNutrientFlux,
+  createSoil,
+  type SoilState,
+  type SoilTexture,
+  soilTestPpmToKgHa,
+} from './soil.ts';
+import type { FarmState } from './state/types.ts';
 
 // @lat: [[precision-agronomy#Precision agronomy#Soil testing]]
 /** Shared soil test cost cents per composite constant used across soil test calculations. */
@@ -162,6 +168,10 @@ export interface SoilTestRecord {
   readonly warnings?: readonly SoilTestConditionWarning[];
   readonly invalidatedAnalytes?: readonly (SoilTestAnalyteName | 'all')[];
   readonly samplingConditions?: SoilTestSamplingConditions;
+  readonly nitrateCreditSettlement?: {
+    readonly creditedKgHa: number;
+    readonly settledAt: SoilTestDate;
+  };
 }
 
 /** Structured soil class coarse estimate exchanged between soil test callers. */
@@ -501,6 +511,51 @@ export function soilTestNitrateCredit(
   };
 }
 
+export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
+  let changed = false;
+  const fields = state.fields.map((field) => {
+    const tests = field.soilTests ?? [];
+    if (tests.length === 0) return field;
+    let soil = field.soil;
+    let credited = false;
+    const settledAt = {
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    };
+    const soilTests = tests.map((test) => {
+      if (
+        test.nitrateCreditSettlement !== undefined ||
+        !soilTestResultAvailable(test, state.clock)
+      ) {
+        return test;
+      }
+      const credit = soilTestNitrateCredit(
+        test,
+        state.clock,
+        field.cropStand !== undefined,
+      );
+      if (credit === null || credit.creditedKgHa <= 0) return test;
+      soil = applyNutrientFlux(soil, {
+        applied: { nitrogenKgHa: credit.creditedKgHa },
+        cropUptake: {},
+        losses: {},
+      });
+      credited = true;
+      return {
+        ...test,
+        nitrateCreditSettlement: {
+          creditedKgHa: credit.creditedKgHa,
+          settledAt,
+        },
+      };
+    });
+    if (!credited) return field;
+    changed = true;
+    return { ...field, soil, soilTests };
+  });
+  return changed ? { ...state, fields } : state;
+}
+
 /** Structured soil test idw surface point exchanged between soil test callers. */
 export interface SoilTestIdwSurfacePoint {
   readonly xM: number;
@@ -582,6 +637,18 @@ export function assertSoilTestRecord(
 ): void {
   assertSoilTestDate(record.sampledAt);
   assertSoilTestDate(record.availableAt);
+  const settlement = record.nitrateCreditSettlement;
+  if (
+    settlement !== undefined &&
+    (!Number.isFinite(settlement.creditedKgHa) ||
+      settlement.creditedKgHa < 0 ||
+      toAbsoluteRunDay(settlement.settledAt) <
+        toAbsoluteRunDay(record.availableAt))
+  ) {
+    throw new TypeError(
+      `soil-test record ${record.id} has an invalid nitrate credit settlement`,
+    );
+  }
   const samplingMode = record.samplingMode ?? 'standard';
   const expectedCores =
     samplingMode === 'precision_grid'

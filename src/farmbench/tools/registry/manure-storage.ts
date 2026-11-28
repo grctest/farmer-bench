@@ -197,6 +197,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               windrowId,
               fieldId,
               state.clock,
+              context?.seed,
             );
             return result.ok
               ? {

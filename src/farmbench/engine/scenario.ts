@@ -4,8 +4,10 @@ import { uniform } from '../core/rng.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
+import { FLOWER_SALE_UNIT } from './flower-contract.ts';
 import {
   addInfrastructureAsset,
+  FLOWER_COOLER_BUILD_SPEC,
   type InfrastructureAssetKind,
   infrastructureRegistrationCostCents,
 } from './infrastructure-assets.ts';
@@ -130,6 +132,24 @@ const STRUCTURES: StructureState[] = [
     resaleValueCents: 400_000,
   },
 ];
+
+export function flowerCoolerStructureTemplate(
+  id: string = FLOWER_COOLER_BUILD_SPEC.id,
+): StructureState {
+  return {
+    id,
+    name: FLOWER_COOLER_BUILD_SPEC.name,
+    capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    capacityUnit: FLOWER_SALE_UNIT,
+    condition: 100,
+    resaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+    fullResaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+    bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+    holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+    infrastructureAssetId: `${id}_asset`,
+  };
+}
 
 /**
  * Opening storage assets paired with the bushel structures above. Purpose: the

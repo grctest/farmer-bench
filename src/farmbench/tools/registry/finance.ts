@@ -268,6 +268,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const amount = numberArg(input, 'amountCents', 0);
+        if (!Number.isSafeInteger(amount)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents: amount },
+          };
+        }
         const applications = state.programsState?.applications ?? [];
         const funds = state.programsState?.funds ?? {};
         const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
@@ -346,6 +353,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const amount = numberArg(input, 'amountCents', 0);
+        if (!Number.isSafeInteger(amount)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { amountCents: amount },
+          };
+        }
         try {
           return {
             state: repayOperatingLine(state, amount),
@@ -962,6 +976,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           pendingCents > 0
             ? pendingCents
             : Math.max(0, Math.round(borrowingBaseFromState(state)));
+        let projectionFiled = cashFlowProjectionFiled;
+        let planFiled = farmPlanFiled;
+        let downPaymentPct = 0;
+        let newStorage = false;
+        let promotionalRateOffered = false;
         const callerRating = stringArg(input, 'rating');
         const callerProduct = stringArg(input, 'product');
         const callerAmount = numberArg(
@@ -981,21 +1000,33 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           if (Number.isSafeInteger(callerAmount) && callerAmount >= 0) {
             amountCents = callerAmount;
           }
+          if (input['cashFlowProjectionFiled'] === true) projectionFiled = true;
+          if (input['farmPlanFiled'] === true) planFiled = true;
+          downPaymentPct = numberArg(input, 'downPaymentPct', 0);
+          newStorage = input['newStorage'] === true;
+          promotionalRateOffered = input['promotionalRateOffered'] === true;
         } else {
-          for (const key of ['rating', 'product', 'amountCents', 'amount']) {
+          for (const key of [
+            'rating',
+            'product',
+            'amountCents',
+            'amount',
+            'cashFlowProjectionFiled',
+            'farmPlanFiled',
+            'downPaymentPct',
+            'newStorage',
+            'promotionalRateOffered',
+          ]) {
             if (input[key] !== undefined) ignoredArgs.push(key);
           }
         }
         const decision = creditDecision(rating, amountCents, product, {
           commercialDenialOnRecord: denialOnRecord,
-          cashFlowProjectionFiled:
-            input['cashFlowProjectionFiled'] === true
-              ? true
-              : cashFlowProjectionFiled,
-          farmPlanFiled: input['farmPlanFiled'] === true ? true : farmPlanFiled,
-          downPaymentPct: numberArg(input, 'downPaymentPct', 0),
-          newStorage: input['newStorage'] === true,
-          promotionalRateOffered: input['promotionalRateOffered'] === true,
+          cashFlowProjectionFiled: projectionFiled,
+          farmPlanFiled: planFiled,
+          downPaymentPct,
+          newStorage,
+          promotionalRateOffered,
         });
         return {
           state,

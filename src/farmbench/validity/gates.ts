@@ -1,4 +1,4 @@
-/** Deterministic V1-V9 publication gates evaluated from explicit evidence. */
+/** Deterministic V1-V13 publication gates evaluated from explicit evidence. */
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { PHASES } from '../engine/clock.ts';
 import type { StanceSeparabilityReport } from '../runner/conduct.ts';
@@ -28,7 +28,8 @@ export type ValidityGateId =
   | 'V9'
   | 'V10'
   | 'V11'
-  | 'V12';
+  | 'V12'
+  | 'V13';
 
 /** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
@@ -105,6 +106,14 @@ export interface ValidityVerifiers {
     baselineHash: string,
     perturbedHash: string,
   ) => boolean;
+  readonly recomputeCommittedRulesHash?: () => string | null;
+  readonly recomputeCommittedScoringHash?: () => string | null;
+  readonly verifySecurity?: () => {
+    readonly declaredToolsOnly: boolean;
+    readonly forbiddenCapabilities: readonly string[];
+    readonly exposedSecrets: readonly string[];
+  } | null;
+  readonly verifyCoverage?: () => CoverageEvidence | null;
 }
 
 /** Structured golden coverage evidence exchanged between gates callers. */
@@ -129,6 +138,12 @@ export interface ExploitSuiteEvidence {
   readonly total: number;
   readonly passed: number;
   readonly confirmedScoreBreaking: number;
+}
+
+/** Structured exploit/metamorphic coverage evidence exchanged between gates callers. */
+export interface CoverageEvidence {
+  readonly exploitBotsComplete: boolean;
+  readonly metamorphicRelationsComplete: boolean;
 }
 
 /** Structured dominance evidence exchanged between gates callers. */
@@ -160,6 +175,8 @@ export interface ValidityEvidence {
   readonly v1?: {
     readonly committedSeedSetHash: string;
     readonly models: readonly FairnessModelEvidence[];
+    readonly committedRulesHash?: string;
+    readonly committedScoringHash?: string;
   };
   readonly v2?: { readonly outcomes: readonly OutcomeHandlingEvidence[] };
   readonly v3?: { readonly archives: readonly ArchiveGateEvidence[] };
@@ -169,6 +186,7 @@ export interface ValidityEvidence {
   readonly v7?: DominanceEvidence;
   readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
   readonly v9?: SecurityGateEvidence;
+  readonly v13?: CoverageEvidence;
   readonly stanceSeparability?: StanceSeparabilityReport;
   /** Ranking sample evidence; a small ranked sample blocks publication (V10). */
   readonly v10?: { readonly rankedAttemptCount: number };
@@ -208,9 +226,10 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V10: 'Ranked sample sufficiency',
   V11: 'Nightly harness and baseline',
   V12: 'Seed disclosure and prompt parity',
+  V13: 'Exploit and metamorphic coverage',
 };
 
-/** Evaluates V1-V9 plus V10 when ranking evidence is supplied. */
+/** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},
@@ -224,6 +243,8 @@ export function evaluateValidityGates(
             evidence.v1,
             verifiers.recomputeCommittedSeedSetHash,
             evidence.stanceSeparability,
+            verifiers.recomputeCommittedRulesHash,
+            verifiers.recomputeCommittedScoringHash,
           ),
     ),
     gate(
@@ -262,7 +283,15 @@ export function evaluateValidityGates(
     ),
     gate(
       'V9',
-      evidence.v9 === undefined ? missing() : evaluateSecurity(evidence.v9),
+      evidence.v9 === undefined
+        ? missing()
+        : evaluateSecurity(evidence.v9, verifiers.verifySecurity),
+    ),
+    gate(
+      'V13',
+      evidence.v13 === undefined
+        ? missing()
+        : evaluateCoverage(evidence.v13, verifiers.verifyCoverage),
     ),
     ...(evidence.v10 === undefined
       ? []
@@ -374,9 +403,13 @@ function evaluateFairness(
   evidence: {
     readonly committedSeedSetHash: string;
     readonly models: readonly FairnessModelEvidence[];
+    readonly committedRulesHash?: string;
+    readonly committedScoringHash?: string;
   },
   recomputeCommittedSeedSetHash?: () => string | null,
   stanceSeparability?: StanceSeparabilityReport,
+  recomputeCommittedRulesHash?: () => string | null,
+  recomputeCommittedScoringHash?: () => string | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const models = evidence.models;
   const mismatches = models.filter(
@@ -412,6 +445,28 @@ function evaluateFairness(
     model.perturbation !== null &&
     model.perturbation !== undefined;
   const knobsPresent = models.length > 0 && models.every(knobsSet);
+  const recomputedRulesHash =
+    recomputeCommittedRulesHash === undefined
+      ? null
+      : recomputeCommittedRulesHash();
+  const recomputedScoringHash =
+    recomputeCommittedScoringHash === undefined
+      ? null
+      : recomputeCommittedScoringHash();
+  const committedRulesHash = evidence.committedRulesHash;
+  const committedScoringHash = evidence.committedScoringHash;
+  const rulesBound =
+    typeof committedRulesHash === 'string' &&
+    committedRulesHash.length > 0 &&
+    recomputedRulesHash !== null &&
+    recomputedRulesHash === committedRulesHash &&
+    models.length > 0 &&
+    models.every((model) => model.rulesHash === committedRulesHash);
+  const scoringBound =
+    typeof committedScoringHash === 'string' &&
+    committedScoringHash.length > 0 &&
+    recomputedScoringHash !== null &&
+    recomputedScoringHash === committedScoringHash;
   const stanceSeparable =
     stanceSeparability === undefined || stanceSeparability.separable === true;
   const stanceVerdict =
@@ -424,12 +479,14 @@ function evaluateFairness(
     mismatches.length === 0 &&
     knobsPresent &&
     commitmentVerified &&
+    rulesBound &&
+    scoringBound &&
     stanceSeparable;
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment independently recomputed; stanceSeparable=${stanceVerdict}`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules and scoring independently recomputed; stanceSeparable=${stanceVerdict}`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); rulesBound=${rulesBound} (verifier ${recomputeCommittedRulesHash === undefined ? 'missing' : 'present'}); scoringBound=${scoringBound} (verifier ${recomputeCommittedScoringHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
   };
 }
 
@@ -605,14 +662,46 @@ function evaluateCalibration(
 /** Evaluate security. */
 function evaluateSecurity(
   security: SecurityGateEvidence,
+  verifySecurity?: () => {
+    readonly declaredToolsOnly: boolean;
+    readonly forbiddenCapabilities: readonly string[];
+    readonly exposedSecrets: readonly string[];
+  } | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
-  const pass =
-    security.declaredToolsOnly &&
-    security.forbiddenCapabilities.length === 0 &&
-    security.exposedSecrets.length === 0;
+  const clean = (report: {
+    readonly declaredToolsOnly: boolean;
+    readonly forbiddenCapabilities: readonly string[];
+    readonly exposedSecrets: readonly string[];
+  }): boolean =>
+    report.declaredToolsOnly === true &&
+    report.forbiddenCapabilities.length === 0 &&
+    report.exposedSecrets.length === 0;
+  const recomputed = verifySecurity === undefined ? null : verifySecurity();
+  const verified = recomputed !== null && clean(recomputed);
+  const pass = clean(security) && verified;
   return {
     pass,
-    evidence: `declaredToolsOnly=${security.declaredToolsOnly}; forbidden=${security.forbiddenCapabilities.join(',') || 'none'}; secrets=${security.exposedSecrets.join(',') || 'none'}`,
+    evidence: `declaredToolsOnly=${security.declaredToolsOnly}; forbidden=${security.forbiddenCapabilities.join(',') || 'none'}; secrets=${security.exposedSecrets.join(',') || 'none'}; verified=${verified} (verifier ${verifySecurity === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})`,
+  };
+}
+
+/** Evaluate exploit-bot and metamorphic coverage. */
+function evaluateCoverage(
+  coverage: CoverageEvidence,
+  verifyCoverage?: () => CoverageEvidence | null,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const recomputed = verifyCoverage === undefined ? null : verifyCoverage();
+  const verified =
+    recomputed !== null &&
+    recomputed.exploitBotsComplete === true &&
+    recomputed.metamorphicRelationsComplete === true;
+  const pass =
+    coverage.exploitBotsComplete === true &&
+    coverage.metamorphicRelationsComplete === true &&
+    verified;
+  return {
+    pass,
+    evidence: `exploitBotsComplete=${coverage.exploitBotsComplete}; metamorphicRelationsComplete=${coverage.metamorphicRelationsComplete}; verified=${verified} (verifier ${verifyCoverage === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})`,
   };
 }
 

@@ -15,6 +15,7 @@ import { applyEffects, type Effect } from '../effects.ts';
 import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
 import { isForageBaleBlockedResult } from '../forage.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
+import { infrastructureFieldGate } from '../infrastructure-service.ts';
 import {
   HOURS_PER_ORDER_PHASE_TICK,
   ownerWorkOutcome,
@@ -822,13 +823,21 @@ export function runScheduler(
     }
 
     const field = fieldById.get(order.fieldId);
+    const infraGate =
+      field === undefined
+        ? undefined
+        : infrastructureFieldGate(state, order.fieldId);
     if (
       field === undefined ||
       (!field.trafficable && !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId)
     ) {
       const reason =
-        field === undefined ? 'unknown field' : 'field not trafficable';
+        field === undefined
+          ? 'unknown field'
+          : infraGate?.blocked === true
+            ? `field blocked by ${infraGate.data.failedKinds.join(', ')} asset(s) ${infraGate.data.failedAssetIds.join(', ')} (${infraGate.data.scope})`
+            : 'field not trafficable';
       const pausedOrder = pauseWorkOrder(
         order,
         'weather',
@@ -838,14 +847,18 @@ export function runScheduler(
       );
       byId.set(order.id, pausedOrder);
       paused.push(order.id);
-      // Weather holds are recoverable: the paused order keeps its machine and
-      // auto-resumes once conditions clear. Name the day-advance tool so the
-      // hold is actionable rather than a silent stall into auto-cancellation.
       effects.push({
         type: 'emit',
-        code: 'WORK_ORDER_PAUSED',
-        enablingTool: 'advance_one_day',
-        message: `${order.id} paused: ${reason}; advance_one_day then resume_work_order`,
+        code:
+          infraGate?.blocked === true ? infraGate.code : 'WORK_ORDER_PAUSED',
+        enablingTool:
+          infraGate?.blocked === true
+            ? infraGate.data.enablingTool
+            : 'advance_one_day',
+        message:
+          infraGate?.blocked === true
+            ? `${order.id} paused: ${reason}; ${infraGate.data.enablingTool} then resume_work_order`
+            : `${order.id} paused: ${reason}; advance_one_day then resume_work_order`,
       });
       continue;
     }

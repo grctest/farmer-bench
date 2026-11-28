@@ -1,2 +1,2 @@
-v6:7d1ab3041262119a14d36023714708073c088a49
-{"path":"src/farmbench/tools/registry/manure-storage.ts","symbols":[{"name":"manureStorageToolEntries","kind":"const","startLine":28,"endLine":219,"signature":"const manureStorageToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1725189999997383,"hashMs":0.031370000000606524,"cacheReadMs":2.398334999998042,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.604006000001391}}
+v6:9bfb6f3ed0a081883390817129eee7e856904a6b
+{"path":"src/farmbench/tools/registry/manure-storage.ts","symbols":[{"name":"manureStorageToolEntries","kind":"const","startLine":28,"endLine":220,"signature":"const manureStorageToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1619690000006813,"hashMs":0.04519900000013877,"cacheReadMs":2.7658400000000256,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5548170000001846}}

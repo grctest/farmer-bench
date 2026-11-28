@@ -232,9 +232,9 @@ export function capacityResourcesForState(
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
     trucks: serviceableTrucks,
-    ownerCapacityMultiplier:
-      base.ownerCapacityMultiplier ??
-      ownerCapacityMultiplier(state.extendedSystems?.ownerInjury),
+    ownerCapacityMultiplier: ownerCapacityMultiplier(
+      state.extendedSystems?.ownerInjury,
+    ),
   };
 }
 

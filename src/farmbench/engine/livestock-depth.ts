@@ -465,12 +465,14 @@ export function enterpriseDailyOutput(
 
 /** Assay-of-record for a stored feed lot; caller hazard labels are advisory. */
 export function feedSafetyAssay(lot: {
+  readonly hazardAssay?: 'safe' | 'suspect' | 'contaminated';
   readonly moisturePct?: number | null;
   readonly storageQuality?: {
     readonly storability?: number | null;
     readonly storageLossPct?: number | null;
   };
 }): 'safe' | 'suspect' | 'contaminated' {
+  if (lot.hazardAssay !== undefined) return lot.hazardAssay;
   const moisture = lot.moisturePct;
   const storability = lot.storageQuality?.storability;
   const spoilage = lot.storageQuality?.storageLossPct;

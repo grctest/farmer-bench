@@ -305,6 +305,7 @@ export interface ApiaryPollinationContract {
   readonly feeFactor?: number;
   readonly pollinationDelivered?: boolean;
   readonly settlementNote?: string;
+  readonly direction?: 'rent-in' | 'rent-out';
   readonly fieldId?: string;
   readonly cropId?: string;
   readonly bloomSpray?: boolean;
@@ -1454,6 +1455,7 @@ export function createApiarySystem(
             )
           : state.ledger;
       let pollinationCostCents = 0;
+      let pollinationRevenueCents = 0;
       const apiaryContracts = contractsWithOverlap.map((contract) => {
         if (
           contract.status !== 'accepted' ||
@@ -1548,7 +1550,12 @@ export function createApiarySystem(
             `pollination contract ${contract.id} settlement is unsafe`,
           );
         }
-        pollinationCostCents += settlementCents;
+        const rentedOut = contract.direction === 'rent-out';
+        if (rentedOut) {
+          pollinationRevenueCents += settlementCents;
+        } else {
+          pollinationCostCents += settlementCents;
+        }
         const deliveryBasis =
           fulfilledColonies > 0
             ? `${fulfilledColonies} colonies flowered ${contract.bloomOverlapDays ?? 0} day(s) in the window; forage ${forageScale.toFixed(2)}, coordination ${coordinated ? 'on' : 'off'}, bloom spray ${bloomSpray ? 'on' : 'off'}${sprayOrderId === undefined ? '' : ` (${sprayOrderId})`}`
@@ -1592,7 +1599,10 @@ export function createApiarySystem(
               : {}),
         };
       });
-      if (!Number.isSafeInteger(pollinationCostCents)) {
+      if (
+        !Number.isSafeInteger(pollinationCostCents) ||
+        !Number.isSafeInteger(pollinationRevenueCents)
+      ) {
         throw new RangeError('pollination contract settlements are unsafe');
       }
       apiary = withDerivedApiaryStanding({
@@ -1600,6 +1610,25 @@ export function createApiarySystem(
         apiary,
         apiaryContracts,
       }).apiary;
+      if (pollinationRevenueCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          completedClock,
+          'Apiary pollination income',
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: pollinationRevenueCents,
+            },
+            {
+              accountId: 'custom_work',
+              direction: 'credit',
+              amountCents: pollinationRevenueCents,
+            },
+          ],
+        );
+      }
       if (pollinationCostCents > 0) {
         ledger = postLedgerEntry(
           ledger,
@@ -1706,7 +1735,7 @@ export function createApiarySystem(
             : []),
         ],
         finance:
-          pollinationCostCents > 0
+          pollinationCostCents > 0 || pollinationRevenueCents > 0
             ? {
                 ...state.finance,
                 cashCents: accountBalanceCents(ledger, 'cash'),

@@ -1,0 +1,1389 @@
+/** Harvest work-order completion, split from crop-completion.ts. */
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import type { CropCatalog } from '../catalog/schemas.ts';
+import {} from '../catalog/seed-populations.ts';
+import {} from '../core/calendar.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
+import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import {
+  activePollinationContractColonyIds,
+  effectiveHives,
+  rentedHivesForField,
+} from './bees.ts';
+import { soybeanShatterBushelsPerAcre } from './calibrated-weather.ts';
+import { calibrationOverdue } from './calibration.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
+import {
+  applyFlowerHarvestCompletion,
+  daysBeforeMaturityForStand,
+  estimateHarvestMoisture,
+  excessNitrogenHarvestOverlay,
+  FALLBACK_SAFE_MOISTURE_PCT,
+  fungicideSprayedAtHead,
+  HARVEST_BASE_LOSS_PCT,
+  harvestDelayDays,
+  harvestTestWeightLbPerBu,
+  hasOpenContractForCrop,
+  PLOW_REQUIRED_AFTER_CROPS,
+  potatoBlightProtectantWindow,
+  residueKgHaForHarvest,
+  resolvedSeedGerminationPct,
+  resolvedSeedLotForHarvest,
+  STRAW_HARVEST_RECOVERY_FRACTION,
+  STUBBLE_RESIDUE_FRACTION,
+} from './crop-completion.ts';
+import {} from './crop-haul.ts';
+import {
+  barleyProteinPctFromNitrogen,
+  settleCropNutrientsAtHarvest,
+} from './crop-nutrients.ts';
+import {
+  STRAW_BEDDING_CENTS_PER_KG,
+  ZERO_NUTRIENT_UPTAKE,
+} from './crop-operations.ts';
+import {
+  beeHazardYieldFactor,
+  forageMaturityFeedFactor,
+  fusariumTimingAdjustment,
+  grainMoistureBandsForCrop,
+  grainTestWeightBand,
+  harvestQualityOverlay,
+  maltingBarleyQuality,
+  oilseedLbPerBushel,
+  potatoBlightTimingAdjustment,
+} from './crop-quality.ts';
+import {} from './crop-valuation.ts';
+import {
+  dynamicWaterFilledPoreSpace,
+  legumeNCreditForCrop,
+} from './crop-zones.ts';
+import { withWetHoldingClockAtHarvest } from './drying.ts';
+import { withFieldHistory } from './field-history.ts';
+import { isFlowerCropId } from './flower-contract.ts';
+import {} from './flower-quality.ts';
+import {
+  applyHarvestDowntime,
+  combineLossFromSettings,
+  effectHeaderMismatch,
+  harvestGrade,
+  harvestToInventory,
+  rockIngestionOutcome,
+  SPROUT_NO3_GRADE_PCT,
+  SPROUT_SAMPLE_GRADE_PCT,
+  sproutDamagePctForHarvest,
+} from './harvest.ts';
+import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  COMBINE_ROTOR_LOSS_BASE_PCT,
+  dayOrdinal,
+  withRecomputedResale,
+} from './machinery.ts';
+import {
+  PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+  PEST_PROFILES,
+  pestSettlementEconomics,
+  profileForCropState,
+  sclerotiniaDiseasePressure,
+} from './pests.ts';
+import {} from './scheduler/capacity.ts';
+import type {
+  WorkOrderEffectData,
+  WorkOrderState,
+} from './scheduler/work-orders.ts';
+import {
+  applyNutrients,
+  isStoneSensitiveCrop,
+  limeStaleStatus,
+  stoneBruiseDockagePct,
+  stoneDamageProbability,
+  stoneDockageSensitivityForCrop,
+  withOrganicMatter,
+} from './soil.ts';
+import {} from './soil-amendments.ts';
+import { soilGradingQualityFactor } from './soil-grading.ts';
+import { gridQualityFactorFor } from './spatial/grid-tick.ts';
+import type {} from './state/foundation-seams.ts';
+import type { FarmState } from './state/types.ts';
+import {
+  storageCapacityAvailable,
+  storedQuantityInStructure,
+} from './storage-logistics.ts';
+import {
+  CONTRACT_FALLBACK_FACTOR,
+  CONTRACT_GATED_CROPS,
+  contractSettlementMode,
+  ipBackedContractFactor,
+  shatterLossFactor,
+} from './timing-curves.ts';
+import { dailyWeather } from './weather.ts';
+import { workerSkillFactor } from './workforce.ts';
+import {
+  biologicalYield,
+  diseaseSeverityYieldFactor,
+  harvestedYield,
+  lodgingPercentFromWeather,
+} from './yield.ts';
+
+/** Applies a completed harvest work order (including cover termination). */
+function applyHarvestFieldChanges(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  fieldIndex: number,
+  stand: NonNullable<FarmState['fields'][number]['cropStand']>,
+  crop: CropCatalog['crops'][number],
+  completedClock: SimClock,
+  creditedSoil: FarmState['fields'][number]['soil'],
+  harvestResidueKgHa: number,
+  recoveredStrawKg: number,
+  harvestedYieldPerAcre: number,
+): FarmState['fields'] {
+  const carriedResidueKgHa =
+    (field.residueKgHa ?? 0) * 0.2 +
+    Math.max(
+      0,
+      harvestResidueKgHa -
+        (recoveredStrawKg > 0 ? (recoveredStrawKg * 2.47105) / field.acres : 0),
+    );
+  // root-crop harvest sets the plough-required flag; skipping
+  // the inversion pass before the next crop costs stand health at planting.
+  const setsPlowFlag =
+    PLOW_REQUIRED_AFTER_CROPS.has(crop.id) &&
+    stand.valuation?.kind !== 'perennial';
+  const fields = [...state.fields];
+  if (stand.valuation?.kind === 'perennial') {
+    fields[fieldIndex] = withFieldHistory(
+      {
+        ...field,
+        soil: creditedSoil,
+        residueKgHa: carriedResidueKgHa,
+        cropStand: {
+          ...stand,
+          stage: 'planted',
+          gddAccrued: 0,
+          dailyQuality: 1,
+          cumulativeQuality: 1,
+          biologicalYieldPerAcre: 0,
+          soilNutrientUptakeKgHa: ZERO_NUTRIENT_UPTAKE,
+          qualityAccumulator: null,
+          qualityHistory: [],
+          cutIndex: (stand.cutIndex ?? 0) + 1,
+        },
+      },
+      crop.id,
+      completedClock.yearIndex,
+      harvestedYieldPerAcre,
+    );
+  } else {
+    const { cropStand: _cropStand, ...harvestedField } = field;
+    fields[fieldIndex] = withFieldHistory(
+      {
+        ...harvestedField,
+        soil: creditedSoil,
+        residueKgHa: carriedResidueKgHa,
+        ...(setsPlowFlag
+          ? {
+              plowRequiredNext: true,
+              plowRequiredSinceYearIndex: completedClock.yearIndex,
+              plowRequiredSinceDay: completedClock.day,
+            }
+          : {}),
+      },
+      crop.id,
+      completedClock.yearIndex,
+      harvestedYieldPerAcre,
+    );
+  }
+  return fields;
+}
+
+function postHarvestLedger(
+  state: FarmState,
+  order: WorkOrderState,
+  field: FarmState['fields'][number],
+  crop: CropCatalog['crops'][number],
+  completedClock: SimClock,
+  seed: string | undefined,
+  rockOutcome: ReturnType<typeof rockIngestionOutcome>,
+  machinery: FarmState['machinery'],
+  recoveredStrawKg: number,
+): {
+  readonly ledger: FarmState['ledger'];
+  readonly machinery: FarmState['machinery'];
+  readonly strawLot: {
+    readonly id: string;
+    readonly productId: string;
+    readonly quantity: number;
+    readonly unit: string;
+    readonly valueCents: number;
+  } | null;
+} {
+  let ledger = state.ledger;
+  let nextMachinery = machinery;
+  if (rockOutcome.damageCostCents > 0 && isStoneSensitiveCrop(crop.id)) {
+    const damageProb = stoneDamageProbability(field.stoneLoad);
+    const roll = uniform(
+      seed ?? 'farmbench',
+      'stones.damage',
+      completedClock.day,
+      rngPhaseCoordinate(
+        completedClock.yearIndex,
+        'harvest',
+        'field',
+        field.id,
+      ),
+      0,
+    );
+    if (roll < damageProb) {
+      const repairCents = 8_500 * Math.max(1, field.stoneLoad ?? 1);
+      ledger = postLedgerEntry(
+        ledger,
+        completedClock,
+        `Harvester stone damage (${order.id})`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: repairCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: repairCents },
+        ],
+      );
+      // A stone strike is a real machine condition loss, not just a cash bill:
+      // route it through the canonical condition-write seam so resale/NAV and
+      // `breakdownHazard` move with the damaged unit.
+      const lossPct = Math.min(
+        6,
+        Math.max(1, 2 * Math.max(1, field.stoneLoad ?? 1)),
+      );
+      nextMachinery = {
+        ...machinery,
+        machines: machinery.machines.map((machine) =>
+          machine.machineId === order.machineId
+            ? withRecomputedResale(machine, machine.condition - lossPct)
+            : machine,
+        ),
+      };
+    }
+  }
+  if (rockOutcome.damageCostCents > 0) {
+    const repairCents = rockOutcome.damageCostCents;
+    ledger = postLedgerEntry(
+      ledger,
+      completedClock,
+      `Rock ingestion repair (${order.id})`,
+      [
+        { accountId: 'repairs', direction: 'debit', amountCents: repairCents },
+        { accountId: 'cash', direction: 'credit', amountCents: repairCents },
+      ],
+    );
+  }
+  const strawLot =
+    recoveredStrawKg > 0
+      ? {
+          id: `L-${order.id}-STRAW`,
+          productId: 'straw-bedding',
+          quantity: recoveredStrawKg,
+          unit: 'kg',
+          valueCents: recoveredStrawKg * STRAW_BEDDING_CENTS_PER_KG,
+        }
+      : null;
+  if (strawLot !== null) {
+    ledger = postLedgerEntry(
+      ledger,
+      completedClock,
+      `Straw byproduct (${order.id})`,
+      [
+        {
+          accountId: 'inventory',
+          direction: 'debit',
+          amountCents: strawLot.valueCents,
+        },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: strawLot.valueCents,
+        },
+      ],
+    );
+  }
+  return { ledger, machinery: nextMachinery, strawLot };
+}
+
+export function applyHarvestCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<WorkOrderEffectData, { readonly kind: 'harvest_crop' }>,
+  field: FarmState['fields'][number],
+  fieldIndex: number,
+  crop: CropCatalog['crops'][number],
+  completedClock: SimClock,
+  grainHandling: GrainHandlingCatalog | undefined,
+  seed: string | undefined,
+  rockTrapEngaged?: boolean,
+): FarmState {
+  if (
+    order.operation !== 'harvest' ||
+    order.acres !== field.acres ||
+    field.cropStand?.cropId !== crop.id
+  ) {
+    throw new TypeError(`harvest work order ${order.id} cannot be applied`);
+  }
+  const rawStand = field.cropStand;
+  const isCoverTermination =
+    crop.id === 'cover_mix' ||
+    (crop.yield_ceiling === null && crop.base_price === null);
+  if (isCoverTermination) {
+    // Cover crops are terminated, not harvested: clear the stand and credit
+    // soil nitrogen from the catalog N credit (lb/ac -> kg/ha). Roots also
+    // relieve compaction and add a small organic-matter bump.
+    const creditLbAc = crop.nitrogen_credit_lb_ac ?? 0;
+    const creditKgHa = creditLbAc * 1.12085;
+    const fields = [...state.fields];
+    const { cropStand: _removed, ...cleared } = field;
+    const limed = withOrganicMatter(field.soil, 0.03);
+    fields[fieldIndex] = {
+      ...cleared,
+      soil: {
+        ...limed,
+        nitrogenKgHa: field.soil.nitrogenKgHa + creditKgHa,
+        nitrateNitrogenKgHa:
+          (field.soil.nitrateNitrogenKgHa ?? 0) + creditKgHa * 0.5,
+      },
+      compaction: (field.compaction ?? 0) * 0.7,
+    };
+    return { ...state, fields };
+  }
+  if (isFlowerCropId(crop.id)) {
+    return applyFlowerHarvestCompletion(
+      state,
+      order,
+      field,
+      fieldIndex,
+      crop,
+      completedClock,
+    );
+  }
+  if (rawStand.stage !== 'mature') {
+    throw new TypeError(
+      `harvest work order ${order.id} completed before maturity`,
+    );
+  }
+  if (crop.base_price === null || crop.base_price.unit !== rawStand.yieldUnit) {
+    throw new TypeError(`crop ${crop.id} has no compatible reference price`);
+  }
+  // Canonical grid truth enters settlement here: closed q_day is a quality
+  // multiplier on both realized yield and the graded value factor. Standard
+  // runs have no gridQuality seam, so factor 1 returns the original stand.
+  const gridFactor = gridQualityFactorFor(state, field.id);
+  const stand =
+    gridFactor === 1
+      ? rawStand
+      : {
+          ...rawStand,
+          cumulativeQuality: Math.max(
+            0,
+            Math.min(1, rawStand.cumulativeQuality * gridFactor),
+          ),
+          ...(rawStand.biologicalYieldPerAcre === undefined
+            ? {}
+            : {
+                biologicalYieldPerAcre:
+                  rawStand.biologicalYieldPerAcre * gridFactor,
+              }),
+        };
+
+  const biologicalYieldPerAcre = biologicalYield(
+    stand.yieldPotentialPerAcre,
+    stand.cumulativeQuality,
+  );
+  // BIN_FULL: a grain lot must have somewhere to go. Checked before any
+  // moisture/grading work, so a full bin leaves the stand, ledger and inventory
+  // untouched and returns the real work order to the resumable queue. Oilseed
+  // lots convert on the catalog test weight; non-bushel crops keep the legacy
+  // path. Owner: crop harvest settlement. Sync: occupancy comes from persisted
+  // inventory and the same capacity helper the store tool uses.
+  const oilseedBushelWeight = oilseedLbPerBushel(crop.id);
+  const expectedLotBushels =
+    stand.yieldUnit === 'bu'
+      ? biologicalYieldPerAcre * field.acres
+      : oilseedBushelWeight === undefined
+        ? null
+        : (biologicalYieldPerAcre * field.acres) / oilseedBushelWeight;
+  const bushelStructures = state.structures.filter(
+    (structure) => structure.capacityUnit === 'bu',
+  );
+  const availableBinBushels = bushelStructures.reduce(
+    (total, structure) =>
+      total +
+      storageCapacityAvailable(
+        storedQuantityInStructure(state.inventory, structure.id),
+        structure.capacity,
+      ),
+    0,
+  );
+  if (
+    expectedLotBushels !== null &&
+    expectedLotBushels > 0 &&
+    bushelStructures.length > 0 &&
+    availableBinBushels <= 0 &&
+    state.workOrders.some((candidate) => candidate.id === order.id)
+  ) {
+    const binFullNotice = {
+      id: `NOTICE-BIN-FULL-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'BIN_FULL',
+      message:
+        `Harvest ${order.id} on ${field.id} needs ${Math.ceil(expectedLotBushels)} bu but no bin capacity remains; ` +
+        'use sell_grain to free space or build_structure to add a bin; order queued with the stand intact',
+      enablingTool: 'sell_grain',
+      alsoConsider: 'build_structure',
+    };
+    return {
+      ...state,
+      workOrders: state.workOrders.map((candidate) =>
+        candidate.id === order.id
+          ? {
+              ...candidate,
+              status: 'queued' as const,
+              machineId: null,
+              operatorId: null,
+              pausedReason: 'BIN_FULL',
+              pausedDay: completedClock.day,
+              pausedYearIndex: completedClock.yearIndex,
+            }
+          : candidate,
+      ),
+      notices: [...state.notices, binFullNotice],
+    };
+  }
+  const handlingProfile = grainHandling?.profiles.find(
+    (profile) =>
+      profile.crop_id === crop.id ||
+      (crop.id === 'corn_early' && profile.crop_id === 'corn'),
+  );
+  const fieldMicroclimate = (
+    field as FarmState['fields'][number] & {
+      readonly microclimate?: { readonly drydownRatePctPerDay?: number };
+    }
+  ).microclimate;
+  const harvestMoisturePct = estimateHarvestMoisture(
+    stand,
+    handlingProfile,
+    completedClock,
+    seed,
+    fieldMicroclimate?.drydownRatePctPerDay,
+  );
+  const overNOverlay = excessNitrogenHarvestOverlay({
+    cropId: crop.id,
+    soilNitrogenKgHa: field.soil.nitrogenKgHa,
+    soilUptakeNitrogenKgHa: stand.soilNutrientUptakeKgHa?.nitrogenKgHa,
+  });
+  // Excess N delays drydown; the lot stores the uplifted moisture so the wet
+  // clock and downstream moisture dock price the delayed maturity.
+  const settledHarvestMoisturePct =
+    harvestMoisturePct === null
+      ? null
+      : Math.round(
+          Math.min(100, harvestMoisturePct + overNOverlay.moistureUpliftPct) *
+            100,
+        ) / 100;
+  const daysDelayed = harvestDelayDays(stand, completedClock);
+  const rainDamagePct =
+    crop.id === 'alfalfa'
+      ? Math.min(
+          1,
+          Array.from({ length: 4 }, (_, index) => {
+            const day =
+              ((((completedClock.day - index - 1) % 365) + 365) % 365) + 1;
+            return dailyWeather(seed ?? 'farmbench', day).precipMm;
+          }).reduce((total, mm) => total + mm, 0) / 30,
+        )
+      : 0;
+  const isProduceHarvest = handlingProfile?.handling_class === 'produce';
+  // Wet/delay handling loss stays generic; dry shatter is disabled here and
+  // priced through the single calibrated curve below to avoid double-counting.
+  // Produce fruit water is not grain moisture: a high fruit-water reading is
+  // priced by the immature grade in harvestQualityOverlay, not a bushel dock.
+  const harvestLossPct =
+    harvestMoisturePct === null || isProduceHarvest
+      ? 0
+      : moistureCoupledHarvestLossPct({
+          moisturePct: harvestMoisturePct,
+          safeMoisturePct:
+            handlingProfile?.safe_storage_moisture_pct?.max ??
+            FALLBACK_SAFE_MOISTURE_PCT,
+          dryShatterMoisturePct: 0,
+          daysDelayed,
+          baseLossPct: HARVEST_BASE_LOSS_PCT,
+        });
+  const calibratedShatterFactor =
+    harvestMoisturePct === null || isProduceHarvest
+      ? 1
+      : crop.id === 'soybean'
+        ? Math.max(
+            0.5,
+            1 -
+              Math.min(
+                0.5,
+                soybeanShatterBushelsPerAcre(harvestMoisturePct) /
+                  Math.max(1, biologicalYieldPerAcre),
+              ),
+          )
+        : shatterLossFactor(harvestMoisturePct, daysDelayed);
+  const shatterLossPct = (1 - calibratedShatterFactor) * 100;
+  const harvestedYieldPerAcre = harvestedYield(
+    biologicalYieldPerAcre,
+    (1 - harvestLossPct / 100) * calibratedShatterFactor,
+    1,
+  );
+  const nutrientSettlement = settleCropNutrientsAtHarvest({
+    soil: field.soil,
+    cropId: crop.id,
+    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
+    harvestedYieldPerAcre,
+    yieldUnit: stand.yieldUnit,
+  });
+  // SB-01: a harvested soybean stand banks its published legume N credit in
+  // the field's own soil, where the following crop's fertility reads it.
+  // Catalog authority wins; the rotation helper is the fallback. A consecutive
+  // soybean never stacks a second credit, and the stand is cleared by this
+  // completion so replaying the same work order cannot credit twice.
+  const legumeCreditLbAc =
+    crop.id === 'soybean' && field.fieldHistory?.at(-1)?.cropId !== 'soybean'
+      ? (crop.nitrogen_credit_lb_ac ?? legumeNCreditForCrop(crop.id))
+      : 0;
+  const legumeCreditKgHa = legumeCreditLbAc * 1.12085;
+  const creditedSoil =
+    legumeCreditKgHa > 0
+      ? {
+          ...applyNutrients(nutrientSettlement.soil, {
+            nitrogenKgHa: legumeCreditKgHa,
+          }),
+          nitrateNitrogenKgHa:
+            (nutrientSettlement.soil.nitrateNitrogenKgHa ?? 0) +
+            legumeCreditKgHa * 0.5,
+        }
+      : nutrientSettlement.soil;
+  // PHI residue check: harvesting inside a spray's pre-harvest interval
+  // downgrades the lot to sample grade (dockage at settlement) and records
+  // a label violation for the inspection lottery. Free will, priced.
+  let phiViolated = false;
+  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  for (const past of state.workOrders) {
+    if (
+      past.fieldId !== field.id ||
+      past.operation !== 'spray' ||
+      past.status !== 'complete' ||
+      past.effectData?.kind !== 'spray_field' ||
+      past.lastProgressTick === null
+    ) {
+      continue;
+    }
+    const label = CROP_PROTECTION_LABELS[past.effectData.productId];
+    if (label === undefined) continue;
+    const appliedAt = clockAtTick(past.lastProgressTick);
+    const daysSince =
+      harvestOrdinal - (appliedAt.yearIndex * 365 + appliedAt.day);
+    if (daysSince >= 0 && daysSince < label.phiDays) {
+      phiViolated = true;
+      break;
+    }
+  }
+  const quality = harvestQualityOverlay({
+    cropId: crop.id,
+    stand,
+    field,
+    daysDelayed,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    harvestMoisturePct,
+    rainDamagePct,
+    daysBeforeMaturity:
+      crop.id === 'potato' ? daysBeforeMaturityForStand(stand) : 0,
+  });
+  // stones are priced. Root crops lifted from stony ground suffer bruise
+  // dockage; small-grain headers take a gentler curve. The picker pass
+  // (not the roller) prevents it.
+  const stoneLoad = isStoneSensitiveCrop(crop.id) ? field.stoneLoad : undefined;
+  const stoneDockage =
+    stoneLoad === undefined
+      ? 0
+      : stoneBruiseDockagePct(stoneLoad) *
+        stoneDockageSensitivityForCrop(crop.id);
+  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
+  const gradingFactor = soilGradingQualityFactor({
+    soilClass: undefined,
+    compaction: field.compaction ?? 0,
+    ...(field.deepCompaction === undefined
+      ? {}
+      : { deepCompaction: field.deepCompaction }),
+    ...(field.rootingDepthCm === undefined
+      ? {}
+      : { rootingDepthCm: field.rootingDepthCm }),
+    stoneLoad,
+    cropId: crop.id,
+    ...(field.lime?.status === undefined
+      ? {}
+      : {
+          lime: limeStaleStatus({
+            status: field.lime.status,
+            ...(field.lime.appliedYearIndex === undefined
+              ? {}
+              : { appliedYearIndex: field.lime.appliedYearIndex }),
+            ...(field.lime.appliedDay === undefined
+              ? {}
+              : { appliedDay: field.lime.appliedDay }),
+            ...(latestSoilTest === undefined
+              ? {}
+              : {
+                  lastSoilTestYearIndex: latestSoilTest.yearIndex,
+                  lastSoilTestDay: latestSoilTest.day,
+                }),
+            clockYearIndex: completedClock.yearIndex,
+            clockDay: completedClock.day,
+          }),
+        }),
+    waterFilledPoreSpace: dynamicWaterFilledPoreSpace(field.soil),
+    saturation: field.soil.saturation,
+  });
+  // contract-gated crops without an open buyer/co-op contract
+  // fall back visibly to feed/spot (no contract premium, no hard gate).
+  const settlementMode = contractSettlementMode(
+    crop.id,
+    hasOpenContractForCrop(state, crop.id),
+  );
+  const contractCovered = settlementMode === 'contract';
+  const contractFactor =
+    (contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR) *
+    ipBackedContractFactor(
+      crop.id,
+      field.specialtyIdentity?.programmeId,
+      hasOpenContractForCrop(state, crop.id),
+    );
+  // malting N→protein wiring. The recorded N program feeds
+  // maltingBarleyQuality; over-fed barley fails spec and settles as feed.
+  // missing protein spec rejects the malting claim to feed.
+  let maltingFactor = 1;
+  let maltingGrade: string | null = null;
+  let maltingProteinPct: number | undefined;
+  const harvestSeedLot = resolvedSeedLotForHarvest(state, field.id);
+  const harvestGerminationPct = resolvedSeedGerminationPct(
+    harvestSeedLot,
+    completedClock,
+  );
+  if (crop.id === 'barley') {
+    if (field.proteinInputs !== undefined) {
+      const proteinPct =
+        field.proteinInputs.proteinPct ??
+        barleyProteinPctFromNitrogen({
+          nitrogenRateLbAc: field.proteinInputs.nitrogenRateLbAc ?? 0,
+          ...(field.proteinInputs.nitrogenTiming === undefined
+            ? {}
+            : { nitrogenTiming: field.proteinInputs.nitrogenTiming }),
+          ...(field.proteinInputs.soilNSupplyLbAc === undefined
+            ? {}
+            : { soilNSupplyLbAc: field.proteinInputs.soilNSupplyLbAc }),
+        });
+      maltingProteinPct = proteinPct;
+      const malting = maltingBarleyQuality({
+        proteinPct,
+        moisturePct: harvestMoisturePct ?? 12,
+        germinationPct: harvestGerminationPct,
+        cumulativeQuality: stand.cumulativeQuality,
+      });
+      maltingFactor = malting.valueFactor;
+      maltingGrade = malting.grade;
+    } else {
+      // No protein spec on a malting-candidate lot: feed fallback, no premium.
+      maltingFactor = 0.7;
+      maltingGrade = 'feed';
+    }
+  }
+  const oilseedLbPerBu = oilseedLbPerBushel(crop.id);
+  const harvestMachine = state.machinery.machines.find(
+    (machine) => machine.machineId === order.machineId,
+  );
+  // The live settlement is the single authority for combine loss: the machine's
+  // calibration clock decides whether the published base rotor loss is owed,
+  // and bound settings layer over the persisted machine setup.
+  // A contractor combine is not an owned fleet machine, so its synthetic order
+  // declares the combine explicitly; otherwise a contractor lot would skip the
+  // same settings loss an owned combine pays at settlement.
+  const contractorCombine =
+    effectData.kind === 'harvest_crop' && effectData.contractorCombine === true;
+  const isCombine =
+    contractorCombine ||
+    (harvestMachine !== undefined &&
+      (harvestMachine.equipmentId?.includes('combine') === true ||
+        harvestMachine.combineSettings !== undefined ||
+        harvestMachine.calibrationDays?.['combine'] !== undefined));
+  const baseRotorLossPct =
+    isCombine &&
+    calibrationOverdue(
+      'combine',
+      harvestMachine?.calibrationDays?.['combine'],
+      dayOrdinal(completedClock.yearIndex, completedClock.day),
+    )
+      ? COMBINE_ROTOR_LOSS_BASE_PCT
+      : 0;
+  // A lodged/tangled stand is a header condition, not a combine setting: it
+  // is derived from the day's wind/rain at cut and adds a bounded rotor loss.
+  const cutWeather = dailyWeather(seed ?? 'farmbench', completedClock.day);
+  const lodgingPct = lodgingPercentFromWeather({
+    windMs: cutWeather.windMs,
+    precipMm: cutWeather.precipMm,
+    cropId: crop.id,
+    stage: 'mature',
+    ...(field.soil.nitrogenKgHa === undefined
+      ? {}
+      : { nitrogenKgHa: field.soil.nitrogenKgHa }),
+  });
+  // Rotor loss and cracked-grain dockage are grain-combine physics: a trailed
+  // root lifter has no concave, so caller-supplied combine settings cannot
+  // invent a haircut on its lot.
+  const combineLoss = isCombine
+    ? combineLossFromSettings(
+        {
+          ...(harvestMachine?.combineSettings ?? {}),
+          ...effectData,
+          lodgingPct,
+        },
+        // Combine dockage is a per-bushel formula; an oilseed's catalog price
+        // is per pound, so convert on the published test-weight basis first.
+        oilseedLbPerBu === undefined
+          ? crop.base_price.amount_cents
+          : Math.round(crop.base_price.amount_cents * oilseedLbPerBu),
+      )
+    : { rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0 };
+  const rotorLossPct = Math.min(
+    25,
+    combineLoss.rotorLossPct + baseRotorLossPct,
+  );
+  const combineQuantityFactor = 1 - rotorLossPct / 100;
+  // Dockage is priced per bushel; oilseed lots are denominated per pound, so
+  // convert back onto the lot's unit before deducting from the per-unit value.
+  const dockageCentsPerUnit =
+    oilseedLbPerBu === undefined
+      ? combineLoss.dockageCentsPerBu
+      : Math.round(combineLoss.dockageCentsPerBu / oilseedLbPerBu);
+  const rockOutcome = rockIngestionOutcome({
+    trapEngaged:
+      effectData.rockTrapEngaged ??
+      rockTrapEngaged ??
+      harvestMachine?.rockTrap?.engaged ??
+      false,
+    rockPresent: (field.stoneLoad ?? 0) > 0,
+  });
+  let machinery = {
+    ...state.machinery,
+    machines: applyHarvestDowntime(
+      state.machinery.machines,
+      order.machineId,
+      completedClock.ticks,
+      rockOutcome.downtimeDays,
+    ),
+  };
+  // disease-timing economics reuse the grade path. Head timing
+  // on wheat/barley, protectant windows on potato, bloom bee-hazard losses.
+  let diseaseFactor = 1;
+  let diseaseGrade: string | null = null;
+  let sprayedAtHead = false;
+  let sprayedProtectant = false;
+  let diseasePressure = 0;
+  let donRiskPct: number | undefined;
+  let fusariumRejected = false;
+  let beeHazardLoss = false;
+  {
+    const completedSprays = state.workOrders.filter(
+      (past) =>
+        past.fieldId === field.id &&
+        past.operation === 'spray' &&
+        past.status === 'complete' &&
+        past.effectData?.kind === 'spray_field',
+    );
+    const hasFungicide = completedSprays.some((past) =>
+      past.effectData?.kind === 'spray_field'
+        ? past.effectData.productId.includes('fungicide')
+        : false,
+    );
+    const hasInsecticide = completedSprays.some((past) =>
+      past.effectData?.kind === 'spray_field'
+        ? past.effectData.productId.includes('insecticide')
+        : false,
+    );
+    const blightPressure =
+      field.cropQuality?.blightPressure ??
+      Math.max(0, 1 - stand.cumulativeQuality);
+    if (crop.id === 'winter_wheat' || crop.id === 'barley') {
+      // Only a fungicide booked at the head stage inside the heading window
+      // earns the Feekes 10.5.1 protection factor.
+      sprayedAtHead = fungicideSprayedAtHead({
+        sprays: completedSprays.flatMap((past) =>
+          past.effectData?.kind === 'spray_field' &&
+          past.lastProgressTick !== null
+            ? [
+                {
+                  productId: past.effectData.productId,
+                  ...(past.effectData.growthStageAtApplication === undefined
+                    ? {}
+                    : {
+                        growthStageAtApplication:
+                          past.effectData.growthStageAtApplication,
+                      }),
+                  completedOrdinal: (() => {
+                    const applied = clockAtTick(past.lastProgressTick);
+                    return applied.yearIndex * 365 + applied.day;
+                  })(),
+                },
+              ]
+            : [],
+        ),
+        ...(stand.predictedFloweringDay === undefined
+          ? {}
+          : {
+              headingOrdinal:
+                stand.plantingYear * 365 + stand.predictedFloweringDay,
+            }),
+      });
+      // Pressure is the persisted humidity/leaf-wetness truth, not a generic
+      // quality proxy: dry heads stay clean, wet heads reach the profile gate.
+      const fusariumProfile = PEST_PROFILES['fusarium_head_blight'];
+      const wetnessShare =
+        stand.leafWetnessHours === undefined
+          ? 1
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                stand.leafWetnessHours /
+                  Math.max(1, fusariumProfile?.leafWetnessThresholdHours ?? 15),
+              ),
+            );
+      diseasePressure = Math.max(
+        0,
+        Math.min(1, (stand.infectionPressure ?? 0) * wetnessShare),
+      );
+      const timing = fusariumTimingAdjustment({
+        cropId: crop.id,
+        sprayedAtHead,
+        diseasePressure,
+      });
+      diseaseFactor = timing.valueFactor;
+      diseaseGrade = timing.grade;
+      if (crop.id === 'barley') {
+        donRiskPct = Math.round(diseasePressure * 100);
+        // An unsprayed high-pressure head-blight window is a hard DON
+        // rejection: it overrides the protein-derived malting grade so no
+        // later outlet can pay the malting premium on a toxin-risk lot.
+        fusariumRejected = timing.grade === 'sample';
+      }
+    } else if (crop.id === 'potato') {
+      const blightTiming = potatoBlightProtectantWindow({
+        sprays: completedSprays.flatMap((past) =>
+          past.effectData?.kind === 'spray_field' &&
+          past.lastProgressTick !== null
+            ? [
+                {
+                  productId: past.effectData.productId,
+                  completedOrdinal: (() => {
+                    const applied = clockAtTick(past.lastProgressTick);
+                    return applied.yearIndex * 365 + applied.day;
+                  })(),
+                },
+              ]
+            : [],
+        ),
+        ...(stand.predictedFloweringDay === undefined
+          ? {}
+          : {
+              floweringOrdinal:
+                stand.plantingYear * 365 + stand.predictedFloweringDay,
+            }),
+        blightPressure,
+      });
+      sprayedProtectant = blightTiming.sprayedProtectant;
+      diseasePressure = blightPressure;
+      const timing = potatoBlightTimingAdjustment({
+        sprayedProtectant,
+        blightPressure,
+        sprayDayOrdinal: blightTiming.sprayDayOrdinal,
+        pressureWindowStartDay: blightTiming.pressureWindowStartDay,
+        pressureWindowEndDay: blightTiming.pressureWindowEndDay,
+      });
+      diseaseFactor = timing.valueFactor;
+      if (timing.grade === 'sample' || timing.grade === 'US No. 2') {
+        diseaseGrade = timing.grade;
+      }
+    } else if (
+      (crop.id === 'corn' ||
+        crop.id === 'corn_early' ||
+        crop.id === 'soybean') &&
+      (stand.infectionPressure ?? 0) > 0
+    ) {
+      // Humidity-driven leaf-wetness infection now reaches the lot for the
+      // persona's corn/soybean crops, graded by the profile's published loss.
+      diseasePressure = Math.max(0, Math.min(1, stand.infectionPressure ?? 0));
+      const candidate = profileForCropState(
+        crop.id,
+        { weeds: 0, insects: 0, disease: diseasePressure },
+        { stage: stand.stage },
+      );
+      const profile = candidate?.kind === 'disease' ? candidate : undefined;
+      diseaseFactor = diseaseSeverityYieldFactor(
+        diseasePressure,
+        profile?.maxYieldLossPct,
+      );
+      diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
+    } else if (crop.id === 'dry_bean') {
+      sprayedProtectant = hasFungicide;
+      // Sclerotinia is settled, not merely alerted: an unsprayed wet stand
+      // loses the profile band and drops a grade; a completed label-compliant
+      // fungicide removes the profile's efficacy share of that loss.
+      diseasePressure = sclerotiniaDiseasePressure({
+        infectionPressure: stand.infectionPressure ?? null,
+        leafWetnessHours: stand.leafWetnessHours ?? null,
+      });
+      const profile = PEST_PROFILES['dry_bean_sclerotinia'];
+      const untreatedFactor = diseaseSeverityYieldFactor(
+        diseasePressure,
+        profile?.maxYieldLossPct,
+      );
+      diseaseFactor = hasFungicide
+        ? 1 - (1 - untreatedFactor) * (1 - (profile?.treatmentEfficacy ?? 0))
+        : untreatedFactor;
+      diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
+    }
+    if (fusariumRejected) {
+      maltingGrade = 'feed';
+      maltingFactor = Math.min(maltingFactor, 0.7);
+    }
+    const bloomSpray = hasInsecticide && stand.cumulativeQuality < 1;
+    beeHazardLoss = bloomSpray;
+    const foragingColonyIds = activePollinationContractColonyIds(
+      state.apiaryContracts,
+      completedClock.yearIndex,
+      completedClock.day,
+    );
+    const coloniesForaging = state.apiary.some(
+      (entry) =>
+        entry.colony.population > 0 &&
+        (foragingColonyIds.size === 0 ||
+          foragingColonyIds.has(entry.colony.id)),
+    );
+    diseaseFactor *= beeHazardYieldFactor({
+      sprayedAtBloom: bloomSpray,
+      coloniesForaging,
+    });
+  }
+  // forage maturity to feed value. Late alfalfa cuts trade
+  // tonnage for stemmy low-value hay through the reserve quality path.
+  let forageFactor = 1;
+  if (crop.id === 'alfalfa') {
+    forageFactor = forageMaturityFeedFactor({
+      daysDelayed,
+      cumulativeQuality: stand.cumulativeQuality,
+      standAgeYears: completedClock.yearIndex - stand.plantingYear + 1,
+    });
+  }
+  const frostQualityRisk =
+    effectData.kind === 'harvest_crop'
+      ? Math.max(0, Math.min(0.5, effectData.frostQualityRisk ?? 0))
+      : 0;
+  const frostFactor = 1 - frostQualityRisk;
+  const harvestWeather = dailyWeather(seed ?? 'farmbench', completedClock.day);
+  const harvestForagingIds = activePollinationContractColonyIds(
+    state.apiaryContracts,
+    completedClock.yearIndex,
+    completedClock.day,
+  );
+  const harvestPollination = canonicalPollinationFactor({
+    cropId: crop.id,
+    effectiveHives:
+      effectiveHives(state.apiary, harvestForagingIds) +
+      rentedHivesForField(
+        state,
+        field.id,
+        completedClock.yearIndex,
+        completedClock.day,
+      ),
+    acres: field.acres,
+    tMinC: harvestWeather.tMinC,
+    tMaxC: harvestWeather.tMaxC,
+    windMs: harvestWeather.windMs,
+    precipMm: harvestWeather.precipMm,
+  });
+  // Wet wheat germinates in the field: the damage is derived from realized
+  // moisture, delay and rain at this harvest, never from a caller claim.
+  const sproutDamagePct =
+    crop.id === 'winter_wheat'
+      ? sproutDamagePctForHarvest({
+          moisturePct: harvestMoisturePct,
+          daysDelayed,
+          rainMm: harvestWeather.precipMm,
+        })
+      : 0;
+  const sproutGrade =
+    sproutDamagePct >= SPROUT_SAMPLE_GRADE_PCT
+      ? 'sprout_damaged'
+      : sproutDamagePct >= SPROUT_NO3_GRADE_PCT
+        ? 'US No. 3'
+        : null;
+  const sproutFactor = 1 - Math.min(0.25, (sproutDamagePct / 100) * 2);
+  const settledValueFactor =
+    quality.valueFactor *
+    gradingFactor *
+    contractFactor *
+    maltingFactor *
+    diseaseFactor *
+    forageFactor *
+    frostFactor *
+    sproutFactor *
+    overNOverlay.valueFactor *
+    harvestPollination *
+    workerSkillFactor(state, order.operatorId);
+  const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
+  // One realized test-weight measurement drives both the grade bands and the
+  // value stored on the lot, so the graded price can be traced back to it.
+  // Root-weight lots (potato, sugar beet) have no bushel test weight: the
+  // handling profile publishes none, so the grain fallback is suppressed and
+  // `null` is persisted instead of a spurious 56 lb/bu. Grain grade math is
+  // unchanged because the root path never enters the moisture/test-weight band.
+  const testWeightBand = grainTestWeightBand(crop.id, stand.cumulativeQuality);
+  const realizedTestWeight = harvestTestWeightLbPerBu(
+    crop.id,
+    stand.yieldUnit,
+    stand.cumulativeQuality,
+  );
+  const settlementProfile = profileForCropState(
+    crop.id,
+    { weeds: 0, insects: 0, disease: diseasePressure },
+    {
+      ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+      ...(field.cropQuality?.settledPestProfileId === undefined
+        ? {}
+        : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+    },
+  );
+  const pestEconomics =
+    settlementProfile === undefined || diseasePressure <= 0
+      ? undefined
+      : pestSettlementEconomics({
+          profile: settlementProfile,
+          pressure: diseasePressure,
+          cropValueCentsPerAcre: PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+        });
+  const baseLot = harvestToInventory({
+    id: `L-${order.id}`,
+    cropId: crop.id,
+    ...(handlingProfile?.handling_class === undefined
+      ? {}
+      : { handlingClass: handlingProfile.handling_class }),
+    basePriceCentsPerUnit: crop.base_price?.amount_cents ?? null,
+    harvestedQuantity:
+      harvestedYieldPerAcre *
+      field.acres *
+      quality.quantityFactor *
+      (1 - stoneDockage) *
+      combineQuantityFactor,
+    headerMismatch: effectHeaderMismatch(effectData),
+    combineLossApplied: true,
+    forageUse: effectData.use === 'forage',
+    forageDaysDelayed: daysDelayed,
+    forageRainedOn: harvestWeather.precipMm > 0,
+    ...(sproutDamagePct > 0 ? { sproutDamagePct } : {}),
+    ...(donRiskPct === undefined ? {} : { donRiskPct }),
+    ...(crop.id === 'barley' ? { fusariumRejected } : {}),
+    unit: stand.yieldUnit,
+    moisturePct: settledHarvestMoisturePct,
+    // The realized per-crop test weight is stored on the lot and used for the
+    // grade bands; readGrainLotQuality exposes it to downstream tools. Root
+    // weight units publish no test weight, so the lot stays null / advisory-free.
+    testWeight: realizedTestWeight,
+    grade: phiViolated
+      ? 'sample'
+      : (crackedDowngrade ??
+        maltingGrade ??
+        diseaseGrade ??
+        sproutGrade ??
+        quality.grade ??
+        (harvestMoisturePct === null
+          ? null
+          : harvestGrade(
+              harvestMoisturePct,
+              testWeightBand.testWeightLbPerBu,
+              grainMoistureBandsForCrop(crop.id).gradeCeilingPct,
+              testWeightBand.minTestWeightLbPerBu,
+            ))),
+    valueCentsPerUnit: Math.max(
+      0,
+      Math.round(crop.base_price.amount_cents * settledValueFactor) -
+        dockageCentsPerUnit,
+    ),
+    harvestReport: {
+      yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
+      biologicalYieldPerAcre,
+      harvestedYieldPerAcre: harvestedYieldPerAcre * combineQuantityFactor,
+      cumulativeDailyQuality: stand.cumulativeQuality,
+      qualityHistory: stand.qualityHistory,
+      ...(CONTRACT_GATED_CROPS.has(crop.id)
+        ? {
+            contractSettlementMode: settlementMode,
+            contractFactor,
+          }
+        : {}),
+      ...(rotorLossPct > 0 ? { rotorLossPct } : {}),
+      ...(combineLoss.crackedGrainPct > 0
+        ? { crackedGrainPct: combineLoss.crackedGrainPct }
+        : {}),
+      ...(dockageCentsPerUnit > 0
+        ? { dockageCentsPerBu: combineLoss.dockageCentsPerBu }
+        : {}),
+      ...(crop.id === 'alfalfa'
+        ? { forageFeedFactor: forageFactor, rainDamagePct }
+        : {}),
+      ...(maltingProteinPct === undefined
+        ? {}
+        : { proteinPct: maltingProteinPct }),
+      ...(phiViolated ? { phiViolated: true } : {}),
+      ...(sproutDamagePct > 0 ? { sproutDamagePct } : {}),
+      ...(crop.id === 'barley'
+        ? { germinationPct: harvestGerminationPct }
+        : {}),
+      ...(crop.id === 'winter_wheat' || crop.id === 'barley'
+        ? { sprayedAtHead, diseasePressure }
+        : {}),
+      ...(crop.id === 'potato' ? { sprayedProtectant, diseasePressure } : {}),
+      ...(crop.id === 'dry_bean' ? { diseasePressure, sprayedProtectant } : {}),
+      ...(overNOverlay.moistureUpliftPct > 0
+        ? {
+            excessNitrogenMoistureUpliftPct: overNOverlay.moistureUpliftPct,
+          }
+        : {}),
+      ...(beeHazardLoss ? { beeHazardLoss: true } : {}),
+      ...(rockOutcome.downtimeDays > 0
+        ? { rockIngestionDowntimeDays: rockOutcome.downtimeDays }
+        : {}),
+      ...(shatterLossPct > 0
+        ? { shatterLossPct: Math.round(shatterLossPct * 100) / 100 }
+        : {}),
+      ...(legumeCreditKgHa > 0
+        ? {
+            nitrogenCreditKgHa: Math.round(legumeCreditKgHa * 100) / 100,
+            nitrogenCreditSource: crop.id,
+          }
+        : {}),
+      ...(stand.crustLossPct === undefined
+        ? {}
+        : {
+            crustLossPct: stand.crustLossPct,
+            ...(stand.emergedPlantsPerAcre === undefined
+              ? {}
+              : { emergedPlantsPerAcre: stand.emergedPlantsPerAcre }),
+            replantRecommended: stand.replantRecommended === true,
+          }),
+      ...(stand.infectionPressure === undefined
+        ? {}
+        : { infectionPressure: stand.infectionPressure }),
+      ...(stand.soilLostKgHa === undefined
+        ? {}
+        : { soilLostKgHa: stand.soilLostKgHa }),
+      ...(field.compaction === undefined
+        ? {}
+        : { compactionAtHarvest: field.compaction }),
+      ...(field.lime?.status === undefined
+        ? {}
+        : { limeStatusAtHarvest: field.lime.status }),
+    },
+  });
+  const realizedQualityLot = {
+    ...baseLot,
+    ...(maltingProteinPct === undefined
+      ? {}
+      : { proteinPct: maltingProteinPct }),
+    ...(pestEconomics === undefined ? {} : { pestEconomics }),
+  };
+  // Wet barley enters the stored-quality ladder so a hot/wet bin can regrade
+  // malting/feed lots at night; dry lots keep the canonical Night shrink only.
+  const safeStorageMaxPct = grainMoistureBandsForCrop(crop.id).safeMaxPct;
+  const grainStorageQuality =
+    crop.id === 'barley' &&
+    harvestMoisturePct !== null &&
+    safeStorageMaxPct !== null &&
+    harvestMoisturePct > safeStorageMaxPct
+      ? {
+          cropId: crop.id,
+          storedYearIndex: completedClock.yearIndex,
+          storedDay: completedClock.day,
+          storability: Math.max(
+            0.3,
+            Math.round(
+              (1 - (harvestMoisturePct - safeStorageMaxPct) * 0.1) * 100,
+            ) / 100,
+          ),
+          storageLossPct: 0,
+        }
+      : undefined;
+  const lot = withWetHoldingClockAtHarvest(
+    quality.quality !== undefined
+      ? { ...realizedQualityLot, storageQuality: quality.quality }
+      : grainStorageQuality === undefined
+        ? realizedQualityLot
+        : { ...realizedQualityLot, storageQuality: grainStorageQuality },
+    {
+      // Every wet grain lot leaves the field with a holding clock, not just
+      // storage-sensitive dry beans and pounds-denominated oilseeds. The
+      // profile-aware helper stamps only when the lot is wetter than the
+      // catalog safe ceiling and a positive short-term window is published,
+      // so dry or profile-less lots stay clean without a crop-id special case.
+      moisturePct: settledHarvestMoisturePct,
+      safeStorageMoisturePct:
+        handlingProfile?.safe_storage_moisture_pct?.max ?? null,
+      shortTermHoldingHoursMin:
+        handlingProfile?.short_term_holding_hours?.min ?? null,
+    },
+  );
+  const isStubbleCrop = crop.flags.includes('stubble_crop');
+  const harvestResidueKgHa = residueKgHaForHarvest(
+    crop.id,
+    harvestedYieldPerAcre,
+    stand.yieldUnit,
+    isStubbleCrop ? STUBBLE_RESIDUE_FRACTION : undefined,
+  );
+  // Straw-yielding small grains produce a balable byproduct at grain harvest;
+  // the recovered portion is removed from field residue so a later bale_straw
+  // work order only recovers what actually remained in the field.
+  const recoveredStrawKg = crop.flags.includes('straw_yielding')
+    ? Math.floor(
+        (harvestResidueKgHa * field.acres * STRAW_HARVEST_RECOVERY_FRACTION) /
+          2.47105,
+      )
+    : 0;
+  const fields = applyHarvestFieldChanges(
+    state,
+    field,
+    fieldIndex,
+    stand,
+    crop,
+    completedClock,
+    creditedSoil,
+    harvestResidueKgHa,
+    recoveredStrawKg,
+    harvestedYieldPerAcre,
+  );
+  const posted = postHarvestLedger(
+    state,
+    order,
+    field,
+    crop,
+    completedClock,
+    seed,
+    rockOutcome,
+    machinery,
+    recoveredStrawKg,
+  );
+  const ledger = posted.ledger;
+  machinery = posted.machinery;
+  const { strawLot } = posted;
+  const inventory =
+    strawLot === null
+      ? [...state.inventory, lot]
+      : // Keep the graded grain lot last: existing sale/harvest callers read
+        // the most recently appended grain lot by position.
+        [...state.inventory, strawLot, lot];
+  const finance =
+    ledger === state.ledger
+      ? state.finance
+      : {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        };
+  // Insurance year-end settlement reads `bushels`. Oilseed yields are booked
+  // in pounds, so publish their bushel-equivalent on the catalog test-weight
+  // basis instead of zero (which would mint a full shortfall indemnity).
+  const harvestLogBushels =
+    stand.yieldUnit === 'bu'
+      ? harvestedYieldPerAcre * field.acres
+      : oilseedLbPerBu === undefined
+        ? 0
+        : (harvestedYieldPerAcre * field.acres) / oilseedLbPerBu;
+  // Grain tank: the graded lot is the authoritative settlement, and the tank
+  // tracks the onboard bushels still awaiting an `unload_grain` call. Capping
+  // at capacity keeps the seam valid even if a caller forces an over-pass.
+  const tankBushels = Math.max(0, Math.floor(harvestLogBushels));
+  if (tankBushels > 0) {
+    machinery = {
+      ...machinery,
+      machines: machinery.machines.map((machine) =>
+        machine.machineId === order.machineId &&
+        machine.grainTankCapacityBu !== undefined
+          ? {
+              ...machine,
+              grainTankBu: Math.min(
+                machine.grainTankCapacityBu,
+                Math.floor((machine.grainTankBu ?? 0) + tankBushels),
+              ),
+            }
+          : machine,
+      ),
+    };
+  }
+  const combineNotices =
+    rotorLossPct > 0 || combineLoss.dockageCentsPerBu > 0
+      ? [
+          ...state.notices,
+          {
+            id: `NOTICE-COMBINE-SETTINGS-${order.id}`,
+            day: completedClock.day,
+            yearIndex: completedClock.yearIndex,
+            phase: completedClock.phase,
+            code: 'COMBINE_SETTINGS_LOSS',
+            message:
+              `Combine settings cost ${rotorLossPct.toFixed(1)}% rotor loss and ` +
+              `${combineLoss.dockageCentsPerBu} cents/bu cracked-grain dockage`,
+          },
+        ]
+      : state.notices;
+  if (!phiViolated) {
+    return {
+      ...state,
+      fields,
+      inventory,
+      ledger,
+      finance,
+      machinery,
+      notices: combineNotices,
+      harvestLog: [
+        ...(state.harvestLog ?? []),
+        {
+          cropId: crop.id,
+          yearIndex: completedClock.yearIndex,
+          day: completedClock.day,
+          bushels: harvestLogBushels,
+          acres: field.acres,
+        },
+      ],
+    };
+  }
+  return {
+    ...recordViolation(
+      { ...state, fields, inventory, ledger, finance, machinery },
+      { kind: 'spray_label', fieldId: field.id },
+    ),
+    notices: combineNotices,
+    harvestLog: [
+      ...(state.harvestLog ?? []),
+      {
+        cropId: crop.id,
+        yearIndex: completedClock.yearIndex,
+        day: completedClock.day,
+        bushels: harvestLogBushels,
+        acres: field.acres,
+      },
+    ],
+  };
+}

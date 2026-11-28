@@ -35,6 +35,40 @@ export interface GridSnapshot {
   readonly fieldCapacityMm: number;
   readonly wiltingPointMm: number;
   readonly checksum: string;
+  readonly checksumV2?: string;
+}
+
+const CHECKSUM_SCRATCH = new ArrayBuffer(8);
+const CHECKSUM_VIEW = new DataView(CHECKSUM_SCRATCH);
+
+/** Folds a persisted array's length and float64 values into one FNV digest. */
+function foldArray(hash: number, values: ReadonlyArray<number>): number {
+  let folded = (hash ^ values.length) >>> 0;
+  folded = Math.imul(folded, 0x01000193) >>> 0;
+  for (const value of values) {
+    CHECKSUM_VIEW.setFloat64(0, value, true);
+    for (let byteIndex = 0; byteIndex < 8; byteIndex += 1) {
+      folded ^= CHECKSUM_VIEW.getUint8(byteIndex);
+      folded = Math.imul(folded, 0x01000193) >>> 0;
+    }
+  }
+  return folded >>> 0;
+}
+
+/** Digest over every persisted array: rasters, weights, accumulators, qDay and dirty bits. */
+export function gridSnapshotChecksumV2(snapshot: GridSnapshot): string {
+  let hash = 0x811c9dc5;
+  for (const name of LAYER_NAMES) {
+    hash = foldArray(hash, snapshot.layers[name] ?? []);
+  }
+  hash = foldArray(hash, snapshot.tickWeight);
+  hash = foldArray(hash, snapshot.tickWeightThermal);
+  for (const channel of QUALITY_CHANNELS) {
+    hash = foldArray(hash, snapshot.runningDayQ[channel] ?? []);
+  }
+  hash = foldArray(hash, snapshot.qDay);
+  hash = foldArray(hash, snapshot.dirtyBits);
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 /** Serializes a field grid + dirty bits with an FNV checksum over rasters. */
@@ -73,7 +107,11 @@ export function snapshotGrid(
     field.grid,
     LAYER_NAMES.map((name) => field.layers[name as LayerName]),
   );
-  return { ...partial, checksum };
+  return {
+    ...partial,
+    checksum,
+    checksumV2: gridSnapshotChecksumV2({ ...partial, checksum }),
+  };
 }
 
 /** Restores a snapshot into fresh rasters; throws on checksum mismatch. */
@@ -83,6 +121,12 @@ export function restoreGrid(snapshot: GridSnapshot): {
 } {
   if (snapshot.version !== 1)
     throw new RangeError('unsupported grid snapshot version');
+  if (
+    snapshot.checksumV2 !== undefined &&
+    snapshot.checksumV2 !== gridSnapshotChecksumV2(snapshot)
+  ) {
+    throw new RangeError('grid snapshot checksumV2 mismatch');
+  }
   const field = allocFieldGrid(
     snapshot.fieldId,
     snapshot.widthM,

@@ -63,7 +63,11 @@ function letterDispatcher(state: FarmState): LetterActionDispatcher {
         ...(result.ok ? {} : { code: result.code }),
       };
     }
-    return { state, ok: true };
+    return {
+      state,
+      ok: false,
+      code: 'UNSUPPORTED_LETTER_ACTION',
+    };
   };
 }
 

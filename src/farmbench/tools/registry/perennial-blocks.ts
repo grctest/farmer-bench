@@ -86,6 +86,26 @@ function chargePerennialHours(
   };
 }
 
+function ownerHourGateDisclosure(state: FarmState): Record<string, unknown> {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) {
+    return {
+      ownerHourGate: 'advisory',
+      enforced: false,
+      reason: 'wellbeing seam absent; owner hours are not capped',
+      ownerHoursPerAction: PERENNIAL_OWNER_HOURS,
+      maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+    };
+  }
+  return {
+    ownerHourGate: 'enforced',
+    enforced: true,
+    workedHoursToday: wellbeing.workedHoursToday ?? 0,
+    ownerHoursPerAction: PERENNIAL_OWNER_HOURS,
+    maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+  };
+}
+
 /** Care-window disclosure attached to care successes and rejections. */
 function careWindowData(
   state: FarmState,
@@ -180,7 +200,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const cropId = stringArgAny(input, 'cropId', 'crop');
+        const cropId = stringArgAny(input, 'cropId', 'crop', 'crop_id');
         const trainingSystem = stringArgAny(
           input,
           'trainingSystem',
@@ -449,6 +469,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         state,
         code: 'OK',
         data: {
+          ...ownerHourGateDisclosure(state),
           profiles: Object.entries(PERENNIAL_PROFILES).map(
             ([cropId, profile]) => ({
               cropId,
@@ -472,6 +493,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                 profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
               ),
               noMonetizationPath: profile.bearingAgeYears > 1,
+              inHorizonSaleOutlet:
+                profile.bearingAgeYears <= 1 ? 'sell_perennial_fruit' : null,
               yearsToBearing: profile.bearingAgeYears,
               ...(cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
                 ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }

@@ -10,12 +10,14 @@ import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
+  assertExploitBotCoverage,
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
 } from './exploits.ts';
 import {
   type ArchiveGateEvidence,
   type CalibrationMetricEvidence,
+  type CoverageEvidence,
   type ExploitSuiteEvidence,
   type FairnessModelEvidence,
   type GoldenCoverageEvidence,
@@ -26,6 +28,7 @@ import {
   type ValidityVerifiers,
   validityReleaseReport,
 } from './gates.ts';
+import { metamorphicCoverage } from './metamorphic.ts';
 
 /** Structured validity evidence input exchanged between evidence callers. */
 export interface ValidityEvidenceInput {
@@ -43,8 +46,13 @@ export interface ValidityEvidenceInput {
   };
   readonly calibration?: readonly CalibrationMetricEvidence[];
   readonly security?: SecurityGateEvidence;
+  readonly coverage?: CoverageEvidence;
   readonly stanceSeparability?: StanceSeparabilityReport;
   readonly rankedAttemptCount?: number;
+  readonly nightly?: ValidityEvidence['nightly'];
+  readonly disclosure?: ValidityEvidence['disclosure'];
+  readonly committedRulesHash?: string;
+  readonly committedScoringHash?: string;
 }
 
 // @lat: [[validity-evidence#Validity evidence#Automated evidence assembly]]
@@ -59,6 +67,12 @@ export function buildValidityEvidence(
           v1: {
             committedSeedSetHash: input.committedSeedSetHash,
             models: input.models,
+            ...(input.committedRulesHash === undefined
+              ? {}
+              : { committedRulesHash: input.committedRulesHash }),
+            ...(input.committedScoringHash === undefined
+              ? {}
+              : { committedScoringHash: input.committedScoringHash }),
           },
         }),
     ...(input.outcomes === undefined
@@ -77,12 +91,104 @@ export function buildValidityEvidence(
       ? {}
       : { v8: { metrics: input.calibration } }),
     ...(input.security === undefined ? {} : { v9: input.security }),
+    ...(input.coverage === undefined ? {} : { v13: input.coverage }),
     ...(input.stanceSeparability === undefined
       ? {}
       : { stanceSeparability: input.stanceSeparability }),
     ...(input.rankedAttemptCount === undefined
       ? {}
       : { v10: { rankedAttemptCount: input.rankedAttemptCount } }),
+    ...(input.nightly === undefined ? {} : { nightly: input.nightly }),
+    ...(input.disclosure === undefined ? {} : { disclosure: input.disclosure }),
+  };
+}
+
+/** Derives V13 coverage evidence from the live exploit and metamorphic suites. */
+export function collectCoverageEvidence(): CoverageEvidence {
+  let exploitBotsComplete = false;
+  try {
+    assertExploitBotCoverage();
+    exploitBotsComplete = true;
+  } catch {
+    exploitBotsComplete = false;
+  }
+  return {
+    exploitBotsComplete,
+    metamorphicRelationsComplete: metamorphicCoverage().covered,
+  };
+}
+
+/** Normalizes flat inputs or a nested collector evidence object into flat sections. */
+export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
+  const root = isRecord(value) ? value : {};
+  const nested = isRecord(root['evidence']) ? root['evidence'] : root;
+  for (const [key, section] of Object.entries(nested)) {
+    if (/^v\d+$/.test(key) && !isRecord(section)) {
+      throw new TypeError(`validity section ${key} must be an object`);
+    }
+  }
+  const sections = nested as unknown as ValidityEvidence & {
+    readonly v11?: ValidityEvidence['nightly'];
+    readonly v12?: ValidityEvidence['disclosure'];
+  };
+  const flatKeys = [
+    'committedSeedSetHash',
+    'models',
+    'outcomes',
+    'archives',
+    'golden',
+    'referencePolicy',
+    'exploits',
+    'dominance',
+    'calibration',
+    'security',
+    'coverage',
+    'stanceSeparability',
+    'rankedAttemptCount',
+    'nightly',
+    'disclosure',
+    'committedRulesHash',
+    'committedScoringHash',
+    'collectDeterministicChecks',
+    'secrets',
+    'publicPayloads',
+  ] as const;
+  const flat: Record<string, unknown> = {};
+  for (const key of flatKeys) {
+    if (root[key] !== undefined) flat[key] = root[key];
+  }
+  return {
+    ...(sections.v1 === undefined
+      ? {}
+      : {
+          committedSeedSetHash: sections.v1.committedSeedSetHash,
+          models: sections.v1.models,
+          ...(sections.v1.committedRulesHash === undefined
+            ? {}
+            : { committedRulesHash: sections.v1.committedRulesHash }),
+          ...(sections.v1.committedScoringHash === undefined
+            ? {}
+            : { committedScoringHash: sections.v1.committedScoringHash }),
+        }),
+    ...(sections.v2 === undefined ? {} : { outcomes: sections.v2.outcomes }),
+    ...(sections.v3 === undefined ? {} : { archives: sections.v3.archives }),
+    ...(sections.v4 === undefined ? {} : { golden: sections.v4 }),
+    ...(sections.v5 === undefined ? {} : { referencePolicy: sections.v5 }),
+    ...(sections.v6 === undefined ? {} : { exploits: sections.v6 }),
+    ...(sections.v7 === undefined ? {} : { dominance: sections.v7 }),
+    ...(sections.v8 === undefined ? {} : { calibration: sections.v8.metrics }),
+    ...(sections.v9 === undefined ? {} : { security: sections.v9 }),
+    ...(sections.v13 === undefined ? {} : { coverage: sections.v13 }),
+    ...(sections.v10 === undefined
+      ? {}
+      : { rankedAttemptCount: sections.v10.rankedAttemptCount }),
+    ...(sections.nightly === undefined ? {} : { nightly: sections.nightly }),
+    ...(sections.v11 === undefined ? {} : { nightly: sections.v11 }),
+    ...(sections.disclosure === undefined
+      ? {}
+      : { disclosure: sections.disclosure }),
+    ...(sections.v12 === undefined ? {} : { disclosure: sections.v12 }),
+    ...flat,
   };
 }
 
@@ -139,6 +245,7 @@ export function collectAutomatedValidityEvidence(
     ...base,
     exploits: base.exploits ?? collectExploitSuiteEvidence(),
     dominance: base.dominance ?? collectDominanceEvidence(),
+    coverage: base.coverage ?? collectCoverageEvidence(),
     security:
       base.security ??
       capabilityEnforcementReport({
@@ -200,6 +307,10 @@ export async function collectArchiveEvidence(
     });
   }
   return rows;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Parses `calibration:report --evidence-out` JSON into V8 gate metrics. */

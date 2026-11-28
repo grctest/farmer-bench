@@ -193,6 +193,7 @@ export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
 
 /** Published two-implementation verdict for the grid Night-close sample. */
 export interface NightCloseParity {
+  readonly shardCount: number;
   readonly syncValue: number;
   readonly shardedValue: number;
   readonly bitIdentical: boolean;
@@ -204,6 +205,9 @@ export interface NightCloseParity {
   };
   readonly pass: boolean;
 }
+
+/** Shard counts exercised by the Night-close parity verdict. */
+export const NIGHT_CLOSE_PARITY_SHARD_COUNTS = [1, 2, 4, 8] as const;
 
 /** One benchmark-shaped workload sample with wall/CPU/heap evidence. */
 export interface PerformanceSample {
@@ -220,6 +224,7 @@ export interface PerformanceSample {
   readonly heapPeakBytes?: number;
   readonly category: 'engine' | 'persistence' | 'provider' | 'archive';
   readonly parity?: NightCloseParity;
+  readonly parities?: readonly NightCloseParity[];
 }
 
 /** Benchmark-shaped profile result: percentiles, CPU, heap, and machine metadata. */
@@ -382,18 +387,36 @@ export async function runPerformanceProfile(
     );
     const nightCloseInput = syntheticNightCloseInput();
     const syncClose = nightCloseSync(nightCloseInput);
-    const shardedClose = nightCloseShardedInline(nightCloseInput);
-    const bitIdentical = Object.is(syncClose.value, shardedClose.value);
-    const parity: NightCloseParity = {
-      syncValue: syncClose.value,
-      shardedValue: shardedClose.value,
-      bitIdentical,
-      syncDigest: hashF32([syncClose.value]),
-      shardedDigest: hashF32([shardedClose.value]),
-      workerCounts: {
-        sync: syncClose.workers,
-        sharded: shardedClose.workers,
+    const syncDigest = hashF32([syncClose.value]);
+    const parities: NightCloseParity[] = NIGHT_CLOSE_PARITY_SHARD_COUNTS.map(
+      (shardCount) => {
+        const shardedClose = nightCloseShardedInline({
+          ...nightCloseInput,
+          shardCount,
+        });
+        const bitIdentical = Object.is(syncClose.value, shardedClose.value);
+        return {
+          shardCount,
+          syncValue: syncClose.value,
+          shardedValue: shardedClose.value,
+          bitIdentical,
+          syncDigest,
+          shardedDigest: hashF32([shardedClose.value]),
+          workerCounts: {
+            sync: syncClose.workers,
+            sharded: shardedClose.workers,
+          },
+          pass: bitIdentical,
+        };
       },
+    );
+    const first = parities[0];
+    if (first === undefined) throw new Error('no Night-close parity counts');
+    const bitIdentical = parities.every((entry) => entry.bitIdentical);
+    const parity: NightCloseParity = {
+      ...first,
+      shardCount: 0,
+      bitIdentical,
       pass: bitIdentical,
     };
     const gridSample = await measureProfile(
@@ -404,7 +427,7 @@ export async function runPerformanceProfile(
       },
       { warmupSamples, samples },
     );
-    rows.push({ ...gridSample, parity });
+    rows.push({ ...gridSample, parity, parities });
     // Prepare one fresh store per timed call OUTSIDE the timing window: the
     // sample must measure commit cost, not store creation or WAL growth.
     const commitStores: {
@@ -544,10 +567,14 @@ export function comparePerformanceProfile(
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
   const failures: string[] = [];
   for (const sample of profile.samples) {
-    if (sample.parity !== undefined && sample.parity.pass !== true) {
-      failures.push(
-        `${sample.label}: parity mismatch (sync ${sample.parity.syncValue} vs sharded ${sample.parity.shardedValue})`,
-      );
+    const parityEntries =
+      sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
+    for (const parity of parityEntries) {
+      if (parity.pass !== true) {
+        failures.push(
+          `${sample.label}: parity mismatch at ${parity.shardCount} shard(s) (sync ${parity.syncValue} vs sharded ${parity.shardedValue}, digests ${parity.syncDigest}/${parity.shardedDigest})`,
+        );
+      }
     }
     const expected =
       baseline.expectedP95Ms[

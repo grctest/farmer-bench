@@ -1100,7 +1100,12 @@ export interface CrewReadinessObservation {
     readonly id: string;
     readonly task: string;
     readonly intervalDays: number;
+    readonly dueDay?: number;
+    readonly enablingTool?: string;
   }[];
+  /** Owner capabilities this hand can cover, with the concrete next reads. */
+  readonly blockedCapabilities?: readonly string[];
+  readonly alternatives?: readonly string[];
   /** True when the worker is qualified to bind a parlor milking operation. */
   readonly parlorQualified?: boolean;
   readonly hourlyWageCents?: number;
@@ -1222,6 +1227,10 @@ export interface HerdCareObservation {
   readonly beddingAgeDays?: number | null;
   readonly dueDay?: number;
   readonly dueYearIndex?: number;
+  readonly enablingTool?: string;
+  /** Owner capabilities a blocked chore can be handed off around. */
+  readonly blockedCapabilities?: readonly string[];
+  readonly alternatives?: readonly string[];
 }
 
 /** Named work order observation variant used across observe. */
@@ -1461,6 +1470,8 @@ export interface SaleableLotObservation {
   readonly projectedMoisturePct: number | null;
   readonly spotQuoteCentsPerUnit: number;
   readonly spotQuoteSource: 'lot-value' | 'market-grade';
+  /** Catalog/engine authority behind the published price, when reportable. */
+  readonly priceSourceId?: string;
   /** Pre-delivery cracked-grain share (0..1) the elevator ticket will dock. */
   readonly crackedGrainPct?: number | null;
   /** Mixing dockage share (0..1) from the lot's storage-provenance spread. */
@@ -2302,6 +2313,9 @@ export interface ObservationDelta {
   readonly toTick: number;
   readonly workOrderCountDelta?: number;
   readonly noticeCountDelta?: number;
+  /** Disclosed drops from the bounded notice slice, with a same-day delta. */
+  readonly noticesDropped?: number;
+  readonly noticesDroppedDelta?: number;
   readonly financeDelta?: {
     readonly cashCents?: number;
     readonly debtCents?: number;
@@ -2321,6 +2335,8 @@ export interface ObservationDelta {
 }
 
 import {
+  alertPriority,
+  byId,
   crewPayRampProjection,
   domainObservationAlerts,
   fieldDecisionProjection,
@@ -2688,6 +2704,9 @@ export function buildObservation(
   options: ObservationOptions = {},
 ): Observation {
   const { clock } = state;
+  const readinessBlocked =
+    state.extendedSystems?.ownerInjury?.blockedCapabilities ?? [];
+  const readinessAlternatives = ownerRecoveryGuidance(state).alternatives;
   const context = buildObservationContext(state, options);
   const tail = buildObservationTail(state, options, context);
   const v6 = v6ObservationViews(state, options.seed);
@@ -3028,11 +3047,26 @@ export function buildObservation(
     readiness: {
       crew: crewReadiness.map((worker) => {
         const source = workerById.get(worker.workerId);
-        return source === undefined
-          ? worker
-          : { ...worker, ...crewPayRampProjection(source, state) };
+        return {
+          ...worker,
+          ...(source === undefined ? {} : crewPayRampProjection(source, state)),
+          ...(readinessBlocked.length === 0
+            ? {}
+            : {
+                blockedCapabilities: [...readinessBlocked],
+                alternatives: [...readinessAlternatives],
+              }),
+        };
       }),
-      herdCare: herdCareWithDueDay(state, herdCare),
+      herdCare: herdCareWithDueDay(state, herdCare).map((row) => ({
+        ...row,
+        ...(readinessBlocked.length === 0
+          ? {}
+          : {
+              blockedCapabilities: [...readinessBlocked],
+              alternatives: [...readinessAlternatives],
+            }),
+      })),
     },
     foremanAllowlist,
     foremanBlockedOperations,
@@ -3098,7 +3132,10 @@ export function buildObservation(
       ...cashFlowAlerts,
       ...domainObservationAlerts(state, options.seed),
       ...copperRiskAlerts(state),
-    ],
+    ].sort(
+      (left, right) =>
+        alertPriority(left) - alertPriority(right) || byId(left, right),
+    ),
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
     activity: {
@@ -3148,12 +3185,11 @@ export function observationDelta(
             current.finance.operatingLineCents -
             previous.finance.operatingLineCents,
         }),
-    ...(previous.finance.navCents === current.finance.navCents
-      ? {}
-      : {
-          navCents:
-            (current.finance.navCents ?? 0) - (previous.finance.navCents ?? 0),
-        }),
+    ...(typeof previous.finance.navCents === 'number' &&
+    typeof current.finance.navCents === 'number' &&
+    previous.finance.navCents !== current.finance.navCents
+      ? { navCents: current.finance.navCents - previous.finance.navCents }
+      : {}),
   };
   const changes = {
     ...optionalChanges('fields', previous.fields, current.fields),
@@ -3189,6 +3225,16 @@ export function observationDelta(
     ...(previous.noticeCount === current.noticeCount
       ? {}
       : { noticeCountDelta: current.noticeCount - previous.noticeCount }),
+    ...(current.noticesDropped === undefined
+      ? {}
+      : { noticesDropped: current.noticesDropped }),
+    ...(typeof previous.noticesDropped === 'number' &&
+    typeof current.noticesDropped === 'number' &&
+    previous.noticesDropped !== current.noticesDropped
+      ? {
+          noticesDroppedDelta: current.noticesDropped - previous.noticesDropped,
+        }
+      : {}),
     ...(Object.keys(financeDelta).length === 0 ? {} : { financeDelta }),
     ...(Object.keys(changes).length === 0 ? {} : { changes }),
   };

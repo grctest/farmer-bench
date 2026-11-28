@@ -3,6 +3,7 @@
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { StripTrialRecord } from './info-state.ts';
+import { settleSoilTestNitrateCredits } from './soil-test.ts';
 import type { FarmState, FieldState } from './state/types.ts';
 import { varietiesForCrop } from './varieties.ts';
 
@@ -11,6 +12,8 @@ declare module './info-state.ts' {
     readonly settledResults?: readonly StripTrialYearResult[];
     readonly settledAnnualMeanDifference?: number;
     readonly settledAtYearIndex?: number;
+    readonly recommendedVarietyId?: string;
+    readonly decisionAnnualMeanDifference?: number;
   }
 }
 
@@ -208,6 +211,46 @@ export function stripTrialEstimate(
   };
 }
 
+export interface StripTrialVarietyDecision {
+  readonly trialId: string;
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly varietyId: string;
+  readonly basis: 'strip_trial_high_confidence';
+  readonly annualMeanDifference: number;
+  readonly confidence80: {
+    readonly low: number;
+    readonly high: number;
+  };
+}
+
+export function stripTrialVarietyDecision(
+  estimate: StripTrialEstimate,
+): StripTrialVarietyDecision | null {
+  if (
+    estimate.confidence !== 'high' ||
+    estimate.annualMeanDifference === null ||
+    estimate.confidence80 === null
+  ) {
+    return null;
+  }
+  const winsB = estimate.annualMeanDifference > 0;
+  if (
+    winsB ? estimate.confidence80.low <= 0 : estimate.confidence80.high >= 0
+  ) {
+    return null;
+  }
+  return {
+    trialId: estimate.trialId,
+    fieldId: estimate.fieldId,
+    cropId: estimate.cropId,
+    varietyId: winsB ? estimate.varietyB : estimate.varietyA,
+    basis: 'strip_trial_high_confidence',
+    annualMeanDifference: estimate.annualMeanDifference,
+    confidence80: estimate.confidence80,
+  };
+}
+
 /** True when a trial has an un-settled year available at this clock. */
 export function stripTrialSettlementDue(
   trial: StripTrialRecord,
@@ -261,15 +304,32 @@ export function settleStripTrialsNight(
   state: FarmState,
   seed: string,
 ): FarmState {
-  const info = state.extendedSystems?.infoNetwork;
-  if (info === undefined) return state;
+  const credited = settleSoilTestNitrateCredits(state);
+  const info = credited.extendedSystems?.infoNetwork;
+  if (info === undefined) return credited;
   const records = info.stripTrials ?? [];
-  if (records.length === 0) return state;
-  const settled = records.map((record) =>
-    settleStripTrialRecord(record, state.clock, seed),
-  );
+  if (records.length === 0) return credited;
+  const settled = records.map((record) => {
+    const next = settleStripTrialRecord(record, credited.clock, seed);
+    if (
+      next.settledResults === undefined ||
+      next.settledResults.length < next.durationYears
+    ) {
+      return next;
+    }
+    const decision = stripTrialVarietyDecision(
+      stripTrialEstimate(next, credited.clock, seed),
+    );
+    return decision === null
+      ? next
+      : {
+          ...next,
+          recommendedVarietyId: decision.varietyId,
+          decisionAnnualMeanDifference: decision.annualMeanDifference,
+        };
+  });
   const byId = new Map(settled.map((record) => [record.id, record]));
-  const stripTrials = (state.stripTrials ?? []).map((trial) => {
+  const stripTrials = (credited.stripTrials ?? []).map((trial) => {
     const record = byId.get(trial.id);
     if (record === undefined || trial.status !== 'running') return trial;
     const results = record.settledResults ?? [];
@@ -290,15 +350,18 @@ export function settleStripTrialsNight(
             completedDay: state.clock.day,
             resultYieldPerAcre: mean,
             resultError: roundTo(standardError, 3),
+            ...(record.recommendedVarietyId === undefined
+              ? {}
+              : { varietyId: record.recommendedVarietyId }),
           }
         : {}),
     };
   });
   return {
-    ...state,
+    ...credited,
     stripTrials,
     extendedSystems: {
-      ...state.extendedSystems,
+      ...credited.extendedSystems,
       infoNetwork: { ...info, stripTrials: settled },
     },
   };

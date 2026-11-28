@@ -2228,6 +2228,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   OVERDUE_ORDER: 'get_work_order_resume',
   CROP_SETTLEMENT_FAILED: 'get_work_order_resume',
   MACHINE_BREAKDOWN: 'repair_machine',
+  MACHINE_GROUNDED: 'repair_machine',
   FUEL_RESERVE_LOW: 'refuel',
   FUEL_GELLING_RISK: 'refuel',
   MACHINE_COLD_EXPOSURE: 'lay_up_machine',

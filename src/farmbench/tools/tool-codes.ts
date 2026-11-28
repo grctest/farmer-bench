@@ -12,9 +12,9 @@ import {
  * Every code a tool handler can return is registered here. The boundary test
  * re-extracts `code: '...'` literals from src/farmbench/tools and fails when a
  * new code appears without registration, so tools cannot invent free-form codes
- * silently. Legacy codes stay on the wire for agent-visible stability; canonical
- * codes are a consumer-branching vocabulary, and `canonicalToolCode` is an
- * opt-in helper — the dispatcher never rewrites an emitted code.
+ * silently. Legacy codes are normalized once at the dispatcher envelope seam so
+ * agents branch on canonical codes; the emitter's raw code is retained in
+ * envelope data for evidence.
  */
 
 // @lat: [[error-model#Error model#Tool result codes]]
@@ -110,10 +110,22 @@ export const EXTERNAL_LABOR_GATED_TOOLS: ReadonlySet<string> = new Set([
   'delegate_work_order',
 ]);
 
-/** Attaches bounded round telemetry to a get_observation payload. */
+/** Disclosed failure-lock state for an agent-facing observation. */
+export interface PhaseLockView {
+  readonly tool: string;
+  readonly failureCount: number;
+  readonly clearingPhase: string;
+  readonly expectedRecoveryTick: number;
+}
+
+/** Attaches bounded round and failure-lock telemetry to a get_observation payload. */
 export function withObservationRounds(
   data: unknown,
-  telemetry: { readonly roundsUsed: number; readonly roundsLeft: number },
+  telemetry: {
+    readonly roundsUsed: number;
+    readonly roundsLeft: number;
+    readonly phaseLocks?: readonly PhaseLockView[];
+  },
   phase: string,
 ): unknown {
   return {
@@ -124,6 +136,9 @@ export function withObservationRounds(
       max: telemetry.roundsUsed + telemetry.roundsLeft,
       phase,
     },
+    ...(telemetry.phaseLocks === undefined
+      ? {}
+      : { phaseLocks: telemetry.phaseLocks }),
   };
 }
 
@@ -887,10 +902,10 @@ export function requireToolResultCode(code: string): ToolResultCode {
   return code;
 }
 
-/** Opt-in canonicalization helper for consumers branching on error families.
+/** Maps legacy codes onto the canonical families agents branch on.
  *
- * The dispatcher deliberately leaves legacy codes on the wire for agent-visible
- * stability, so this helper is never part of envelope construction. The declared
+ * The dispatcher calls this once at envelope construction for both success and
+ * rejection arms, retaining the emitter's raw code in envelope data. The declared
  * `CanonicalToolErrorCode | string` return type is intentionally wide: a string
  * that is neither canonical nor a listed alias passes through unchanged, so the
  * effective return type is `string`. Callers that need a closed union must use

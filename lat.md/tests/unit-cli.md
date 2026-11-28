@@ -14,6 +14,22 @@ Covers [[tests/unit/cli/args.test.ts]] with 5 tests.
 
 [[src/farmbench/cli/args.ts#parseCliOptions]] is the single spec-table loop; [[src/farmbench/cli/args.ts#stringFlag]], [[src/farmbench/cli/args.ts#enumFlag]] and [[src/farmbench/cli/args.ts#intFlag]] build per-flag parsers so a numeric token cannot fall through into the next flag (`--seed 2` stays a seed and never sets `years`). Historical rejection messages (128-character seed cap, the two allowed driver values, positive safe-integer years with a ceiling of 100) are asserted verbatim because operators and scripts branch on that text. Unknown flags must include the command label, preventing a typo from being silently ignored. See [[cli-and-operations#Command surface]] and [[error-model#Validation boundaries]].
 
+## scored run persistence writes a complete run
+
+Verifies scored run persistence: a scripted-farm-year run writes a store, `scored_run_completion` phase log, score, manifest and archive.
+
+Covers [[tests/unit/cli/args.test.ts]] with 1 test.
+
+[[src/farmbench/cli/commands/run.ts#persistScoredRun]] is side-effect only; see [[remediation-state#Canonical state and persistence]].
+
+## scored run persistence failure stays side-effect only
+
+Verifies scored run persistence failure: a blocked data directory logs a warn and leaves the CLI exit status and result envelope unchanged.
+
+Covers [[tests/unit/cli/args.test.ts]] with 1 test.
+
+The catch around `persistScoredRun` logs `warn` but never changes the exit status, keeping publication evidence independent of local storage.
+
 ## with single run
 
 Verifies with single run: rejects empty and multi-run directories without opening a database; hands the single run to fn and always closes the store.

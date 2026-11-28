@@ -295,19 +295,54 @@ export function targetObservedPressure(
   return highest;
 }
 
+/** Exposure days shared by the damage and payback paths for one species. */
+export function wildlifeExposureDaysForSpecies(speciesId: string): number {
+  const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
+  if (profile === undefined) return 1;
+  return Math.max(
+    1,
+    Math.min(120, profile.vulnerableToDay - profile.vulnerableFromDay),
+  );
+}
+
+/** Single authority for the pressure floor where one species' damage repays a
+ * control. An omitted control resolves to the cheapest one targeting it. */
+export function economicThresholdForSpecies(
+  speciesId: string,
+  control?: (typeof WILDLIFE_CONTROLS)[WildlifeControlId],
+  cropValueCentsPerAcre: number = WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+): number {
+  const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
+  if (profile === undefined) return 1;
+  const chosen = control ?? cheapestControlForSpecies(speciesId);
+  return economicThresholdPressure({
+    cropValueCentsPerAcre,
+    maxYieldLossPct: Math.min(
+      1,
+      profile.damagePerAnimalDay * wildlifeExposureDaysForSpecies(speciesId),
+    ),
+    treatmentCostCentsPerAcre: chosen?.costCentsPerAcre ?? 0,
+    treatmentEfficacy: chosen?.efficacy ?? 1,
+  });
+}
+
 /** Economic threshold and payback for one vertebrate control on a field.
  * When per-species observations are supplied only the control's targets count;
- * a bare number remains supported for legacy callers. */
+ * a bare number remains supported for legacy callers. Supplying acres adds
+ * whole-field loss/benefit totals beside the per-acre figures. */
 export function wildlifeTreatmentDecision(
   control: (typeof WILDLIFE_CONTROLS)[WildlifeControlId],
   observedPressure: number,
   cropValueCentsPerAcre: number = WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
   observations?: Readonly<Record<string, number>>,
+  acres?: number,
 ): {
   readonly treat: boolean;
   readonly economicThreshold: number;
   readonly preventableLossCentsPerAcre: number;
   readonly netBenefitCentsPerAcre: number;
+  readonly preventableLossCents?: number;
+  readonly netBenefitCents?: number;
 } {
   const targets = WILDLIFE_IDS.filter((id) =>
     (control.targetIds as readonly string[]).includes(id),
@@ -318,10 +353,7 @@ export function wildlifeTreatmentDecision(
       : targetObservedPressure(control, observations);
   const exposureDays = Math.max(
     1,
-    ...targets.map((id) => {
-      const profile = WILDLIFE_PROFILES[id];
-      return Math.min(120, profile.vulnerableToDay - profile.vulnerableFromDay);
-    }),
+    ...targets.map((id) => wildlifeExposureDaysForSpecies(id)),
   );
   const maxLossPct = Math.min(
     1,
@@ -329,22 +361,31 @@ export function wildlifeTreatmentDecision(
       (id) => WILDLIFE_PROFILES[id].damagePerAnimalDay * exposureDays,
     ),
   );
-  const economicThreshold = economicThresholdPressure({
-    cropValueCentsPerAcre,
-    maxYieldLossPct: maxLossPct,
-    treatmentCostCentsPerAcre: control.costCentsPerAcre,
-    treatmentEfficacy: control.efficacy,
-  });
+  const economicThreshold = Math.max(
+    0,
+    ...targets.map((id) =>
+      economicThresholdForSpecies(id, control, cropValueCentsPerAcre),
+    ),
+  );
   const preventableLossCentsPerAcre = Math.round(
     effectivePressure * cropValueCentsPerAcre * maxLossPct * control.efficacy,
   );
   const netBenefitCentsPerAcre =
     preventableLossCentsPerAcre - control.costCentsPerAcre;
+  const scaled = Number.isFinite(acres) && (acres ?? 0) > 0;
   return {
     treat: effectivePressure >= economicThreshold && netBenefitCentsPerAcre > 0,
     economicThreshold: Math.round(economicThreshold * 1000) / 1000,
     preventableLossCentsPerAcre,
     netBenefitCentsPerAcre,
+    ...(scaled
+      ? {
+          preventableLossCents: Math.round(
+            preventableLossCentsPerAcre * (acres ?? 0),
+          ),
+          netBenefitCents: Math.round(netBenefitCentsPerAcre * (acres ?? 0)),
+        }
+      : {}),
   };
 }
 
@@ -378,12 +419,6 @@ export function wildlifeDamageRemainingForSpecies(
 /** Backward-compatible name for the remaining-damage helper. */
 export const wildlifeControlSuppressionForSpecies =
   wildlifeDamageRemainingForSpecies;
-
-/** Exposure days used to turn a species' daily damage into an economic loss
- * band. Purpose: keeps the threshold below saturation and species-specific.
- * Owner: this module; Sync: must stay below the shortest control persistence
- * so a cheap repellent cannot silently reprice another species' threshold. */
-const WILDLIFE_LOSS_EXPOSURE_DAYS = 10;
 
 /** Cheapest published control that actually targets one species. */
 function cheapestControlForSpecies(
@@ -442,17 +477,7 @@ export function wildlifeFieldFactor(
     if (!wildlifeVulnerableOnDay(id, field, clock)) continue;
     const speciesPressure = pressure[id] ?? 0;
     if (speciesPressure <= 0) continue;
-    const control = cheapestControlForSpecies(id);
-    const maxLossPct = Math.min(
-      1,
-      profile.damagePerAnimalDay * WILDLIFE_LOSS_EXPOSURE_DAYS,
-    );
-    const pressureFloor = economicThresholdPressure({
-      cropValueCentsPerAcre: WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
-      maxYieldLossPct: maxLossPct,
-      treatmentCostCentsPerAcre: control?.costCentsPerAcre ?? 0,
-      treatmentEfficacy: control?.efficacy ?? 1,
-    });
+    const pressureFloor = economicThresholdForSpecies(id);
     if (speciesPressure < pressureFloor) continue;
     const remaining = wildlifeDamageRemainingForSpecies(field, id, clock);
     damage += speciesPressure * profile.damagePerAnimalDay * remaining;
@@ -603,6 +628,7 @@ export function installWildlifeControl(
     targetObservedPressure(profile, observations),
     WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
     observations,
+    field.acres,
   );
   if (options.requireEconomicPayback === true && !decision.treat) {
     return { ok: false, code: 'BELOW_ECONOMIC_THRESHOLD' };
@@ -651,9 +677,16 @@ export function installWildlifeControl(
     },
     data: {
       controlId: control.id,
+      acres: field.acres,
       economicThreshold: decision.economicThreshold,
       preventableLossCentsPerAcre: decision.preventableLossCentsPerAcre,
       netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+      preventableLossCents: Math.round(
+        decision.preventableLossCentsPerAcre * field.acres,
+      ),
+      netBenefitCents: Math.round(
+        decision.netBenefitCentsPerAcre * field.acres,
+      ),
       economicPayback: decision.treat,
       economicPaybackAdvisoryOnly: options.requireEconomicPayback !== true,
       controlCatalogue: wildlifeControlCatalogue(),
@@ -688,6 +721,12 @@ export function recordWildlifeObservation(
   );
   if (observations.length >= MAX_WILDLIFE_OBSERVATIONS_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  if (
+    field.wildlife === undefined &&
+    Object.values(values).every((value) => value === 0)
+  ) {
+    return { ok: true, state };
   }
   const record: WildlifeObservationRecord = {
     id: `WS-${clock.yearIndex}-${clock.day}-${observations.length + 1}`,

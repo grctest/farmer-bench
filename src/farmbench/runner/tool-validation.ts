@@ -1,5 +1,9 @@
 import { sharedAjv } from '../catalog/validate.ts';
-import { asRecord, type ToolDefinition } from '../tools/registry-types.ts';
+import {
+  asRecord,
+  normalizeToolArgKeys,
+  type ToolDefinition,
+} from '../tools/registry-types.ts';
 
 /** Minimal structural view of a compiled Ajv validator (shared instance). */
 interface CompiledToolValidator {
@@ -38,8 +42,9 @@ type ToolArgValidation =
  */
 export function validateToolArgs(
   tool: ToolDefinition,
-  args: unknown,
+  rawArgs: unknown,
 ): ToolArgValidation {
+  const args = normalizeToolArgKeys(rawArgs);
   if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {
     return {
       ok: false,

@@ -195,16 +195,22 @@ export function effectiveDrainageCoefficientMmPerDay(
   );
 }
 
-/** Daily subsurface drainage in mm, capped by the effective design coefficient. */
+/** Subsurface drainage in mm over `hours`, capped by the design coefficient. */
 export function dailyTileDrainageMm(
   field: FieldDrainage,
   excessWaterMm: number,
+  hours = 24,
 ): number {
   assertFieldDrainage(field);
   if (!Number.isFinite(excessWaterMm) || excessWaterMm < 0) {
     throw new RangeError('excess water must be finite and non-negative');
   }
-  return Math.min(excessWaterMm, effectiveDrainageCoefficientMmPerDay(field));
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError('drainage hours must be finite and non-negative');
+  }
+  const capacityMm =
+    effectiveDrainageCoefficientMmPerDay(field) * Math.min(1, hours / 24);
+  return Math.min(excessWaterMm, capacityMm);
 }
 
 /**
@@ -218,6 +224,7 @@ export function tileDrainageForSoilWater(input: {
   readonly waterMm: number;
   readonly fieldCapacityMm: number;
   readonly drainageRetentionFactor?: number;
+  readonly hours?: number;
 }): number {
   const retention = Math.max(
     0,
@@ -227,7 +234,7 @@ export function tileDrainageForSoilWater(input: {
     0,
     input.waterMm - input.fieldCapacityMm * (1 - retention),
   );
-  return dailyTileDrainageMm(input.field, excessMm);
+  return dailyTileDrainageMm(input.field, excessMm, input.hours ?? 24);
 }
 
 /**

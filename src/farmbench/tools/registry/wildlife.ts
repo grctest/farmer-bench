@@ -186,12 +186,15 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                         pressureStatus.pressure ?? 0,
                         undefined,
                         observation?.values,
+                        field.acres,
                       );
                       return {
                         controlId,
                         treat: decision.treat,
                         economicThreshold: decision.economicThreshold,
                         netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+                        preventableLossCents: decision.preventableLossCents,
+                        netBenefitCents: decision.netBenefitCents,
                       };
                     },
                   ),
@@ -207,6 +210,9 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                   : wildlifeTreatmentDecision(
                       profile,
                       pressureStatus.pressure ?? 0,
+                      undefined,
+                      undefined,
+                      field.acres,
                     );
               return {
                 id: control.id,
@@ -218,6 +224,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                       economicThreshold: decision.economicThreshold,
                       economicPayback: decision.treat,
                       netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+                      preventableLossCents: decision.preventableLossCents,
+                      netBenefitCents: decision.netBenefitCents,
                     }),
               };
             }),

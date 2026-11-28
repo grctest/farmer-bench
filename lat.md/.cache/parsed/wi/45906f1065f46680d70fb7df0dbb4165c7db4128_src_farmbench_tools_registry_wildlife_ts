@@ -1,2 +1,2 @@
-v6:1269c20ce972364feed1fb27bcd6a1eb8a8493cc
-{"path":"src/farmbench/tools/registry/wildlife.ts","symbols":[{"name":"wildlifeToolEntries","kind":"const","startLine":25,"endLine":229,"signature":"const wildlifeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4694349999990663,"hashMs":0.03114899999491172,"cacheReadMs":2.215156999998726,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5860069999980624}}
+v6:b836bede153d3d217963f6f45e4de3e8f99a579e
+{"path":"src/farmbench/tools/registry/wildlife.ts","symbols":[{"name":"wildlifeToolEntries","kind":"const","startLine":25,"endLine":237,"signature":"const wildlifeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3478459999969346,"hashMs":0.02961900000082096,"cacheReadMs":2.7175309999947785,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3733509999947273}}

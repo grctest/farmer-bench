@@ -429,6 +429,7 @@ export function manageApiaryContracts(
       acceptedYearIndex: state.clock.yearIndex,
       acceptedDay: state.clock.day,
       status: 'accepted',
+      direction: 'rent-out',
       settlementRisk: offer.settlementRisk,
       ...(offer.acres === undefined ? {} : { acres: offer.acres }),
       ...(offer.requiredHives === undefined

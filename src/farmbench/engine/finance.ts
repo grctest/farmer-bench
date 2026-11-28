@@ -1,5 +1,6 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import {
@@ -234,8 +235,8 @@ export function borrowOperatingLine(
   amountCents: number,
   postingClock: FarmState['clock'] = state.clock,
 ): FarmState {
-  if (amountCents <= 0) {
-    throw new RangeError('borrow amount must be positive');
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+    throw new ToolInputError('borrow amount must be a positive safe integer');
   }
   const headroomCents = pledgedCollateralHeadroomCents(
     deriveCollateralFunds(state),
@@ -279,8 +280,10 @@ export function repayOperatingLine(
   state: FarmState,
   amountCents: number,
 ): FarmState {
-  if (amountCents <= 0) {
-    throw new RangeError('repayment amount must be positive');
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+    throw new ToolInputError(
+      'repayment amount must be a positive safe integer',
+    );
   }
   const payment = Math.min(
     amountCents,

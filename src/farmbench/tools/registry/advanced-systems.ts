@@ -30,6 +30,7 @@ import {
 } from '../../engine/labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { supplyShockReadContext } from '../../engine/market-rhythm.ts';
+import { futuresSettlementEntries } from '../../engine/market-system.ts';
 import {
   contractCancelOutcome,
   contractFeeBandMenu,
@@ -45,6 +46,9 @@ import {
 import {
   contractPricingType,
   createMarketState,
+  FUTURES_INITIAL_MARGIN_RATE,
+  futuresMarkPriceCents,
+  futuresQuoteCents,
   IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
@@ -64,7 +68,6 @@ import {
   optionInTheMoney,
   optionIntrinsicValueCents,
   optionMarkValueCents,
-  optionPremiumTotalCents,
   optionSettlementCashFlowCents,
   settleOptionPosition,
   structuredMarketingPayoffCents,
@@ -720,6 +723,7 @@ const openOptionTool: OrderedToolDefinition = {
       const ignoredArgs = IGNORED_SALE_PRICE_ARGS.filter(
         (key) => input[key] !== undefined,
       );
+      const standingScore = getReputationScore(state, COUNTERPARTY.processor);
       let position: OptionsPositionState;
       try {
         position = openOptionPosition({
@@ -733,6 +737,7 @@ const openOptionTool: OrderedToolDefinition = {
           expiresYearIndex,
           expiresDay,
           underlyingPriceCents,
+          standingScore,
           ...(input['floorPriceCentsPerUnit'] === undefined
             ? {}
             : {
@@ -750,15 +755,7 @@ const openOptionTool: OrderedToolDefinition = {
           data: { message: errorMessage(error) },
         };
       }
-      const premiumCents = optionPremiumTotalCents(
-        contract,
-        strikeCentsPerUnit,
-        quantity,
-        underlyingPriceCents,
-        daysRemaining,
-        undefined,
-        getReputationScore(state, COUNTERPARTY.processor),
-      );
+      const premiumCents = position.premiumCentsPerUnit * quantity;
       const marginCents = position.marginCents ?? 0;
       const cashDeltaCents =
         side === 'long' ? -premiumCents : premiumCents - marginCents;
@@ -878,6 +875,13 @@ const settleOptionTool: OrderedToolDefinition = {
       );
       if (position === undefined) {
         return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
+      }
+      if (position.status !== 'open') {
+        return {
+          state,
+          code: 'ALREADY_SETTLED',
+          data: { positionId, status: position.status },
+        };
       }
       const market = state.market ?? createMarketState();
       // Settlement marks to the engine market: a caller-supplied underlying
@@ -1135,6 +1139,158 @@ const rollForwardContractTool: OrderedToolDefinition = {
                   finalPriceCentsPerUnit: spotPriceCents,
                 })
               : 0,
+        },
+      };
+    },
+  },
+};
+
+const rollFuturesTool: OrderedToolDefinition = {
+  order: 122.7,
+  tool: {
+    name: 'roll_futures',
+    domain: 'markets',
+    action: 'roll_futures',
+    phase: '*',
+    description:
+      'Roll a futures position to a later delivery at engine quotes: close the near leg at its mark, open the deferred leg with one balanced margin/P&L posting and report the captured spread. Prices are never caller-supplied.',
+    inputSchema: schemaWithExtraArgs('roll_futures', 'markets', {
+      positionId: { type: 'string' },
+      deliveryDay: { type: 'number' },
+    }),
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const positionId =
+        stringArg(input, 'positionId') || stringArg(input, 'position');
+      const market = state.market ?? createMarketState();
+      const position = (market.positions ?? []).find(
+        (candidate) => candidate.id === positionId,
+      );
+      if (position === undefined) {
+        return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
+      }
+      const deliveryDay = numberArg(input, 'deliveryDay', Number.NaN);
+      if (
+        !Number.isSafeInteger(deliveryDay) ||
+        deliveryDay < 1 ||
+        deliveryDay > 365
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { deliveryDay, reason: 'roll delivery day must be 1..365' },
+        };
+      }
+      const expiryYearIndex =
+        deliveryDay < state.clock.day
+          ? state.clock.yearIndex + 1
+          : state.clock.yearIndex;
+      const exitPriceCents = futuresMarkPriceCents(
+        market,
+        position,
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      const entryPriceCents = futuresQuoteCents(
+        market,
+        marketCrop(position.crop),
+        deliveryDay,
+        state.clock.day,
+        state.clock.yearIndex,
+        expiryYearIndex,
+      );
+      if (!(exitPriceCents > 0) || !(entryPriceCents > 0)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { positionId, reason: 'no futures quote available for roll' },
+        };
+      }
+      const direction = position.side === 'long' ? 1 : -1;
+      const pnlCents = Math.round(
+        (exitPriceCents - position.entryPriceCents) *
+          position.quantityBu *
+          direction,
+      );
+      const spreadCents = Math.round(
+        (entryPriceCents - exitPriceCents) * position.quantityBu * direction,
+      );
+      const marginCents = Math.max(
+        1,
+        Math.round(
+          entryPriceCents * position.quantityBu * FUTURES_INITIAL_MARGIN_RATE,
+        ),
+      );
+      const cashBackCents = Math.max(0, position.marginCents + pnlCents);
+      if (
+        marginCents > cashBackCents &&
+        state.finance.cashCents < marginCents - cashBackCents
+      ) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: marginCents - cashBackCents },
+        };
+      }
+      const entries = futuresSettlementEntries(position.marginCents, pnlCents);
+      entries.push({
+        accountId: 'margin',
+        direction: 'debit',
+        amountCents: marginCents,
+      });
+      entries.push({
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: marginCents,
+      });
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Futures roll: ${position.id}`,
+        entries,
+      );
+      const newId = `FUT-${state.clock.yearIndex}-${state.clock.day}-${String((market.positions ?? []).length + 1).padStart(3, '0')}`;
+      const rolled = {
+        ...position,
+        id: newId,
+        expiryDay: deliveryDay,
+        expiryYearIndex,
+        entryPriceCents,
+        marginCents,
+        markCents: entryPriceCents,
+        unrealizedCents: 0,
+        lastMarkYearIndex: state.clock.yearIndex,
+        lastMarkDay: state.clock.day,
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          market: {
+            ...market,
+            positions: [
+              ...(market.positions ?? []).filter(
+                (candidate) => candidate.id !== position.id,
+              ),
+              rolled,
+            ],
+          },
+        },
+        code: 'OK',
+        data: {
+          positionId: position.id,
+          newPositionId: newId,
+          exitPriceCents,
+          entryPriceCents,
+          pnlCents,
+          spreadCents,
+          marginCents,
+          markSource: 'engine-futures-mark',
+          quoteSource: 'engine-term-structure',
         },
       };
     },
@@ -1921,6 +2077,7 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   makeNegotiationOfferTool,
   settleNegotiatedSaleTool,
   rollForwardContractTool,
+  rollFuturesTool,
   cancelForwardContractTool,
   claimForceMajeureTool,
   geneticsTool,

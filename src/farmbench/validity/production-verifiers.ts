@@ -1,8 +1,19 @@
 /** Builds the real, independently recomputed verifiers used by release paths. */
 import { join } from 'node:path';
+import { SCORING_POLICY_HASH } from '../engine/scoring.ts';
 import { commitSeasonSeed, verifySeasonSeed } from '../engine/season-seed.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
-import type { ValidityEvidence, ValidityVerifiers } from './gates.ts';
+import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
+import {
+  type CapabilityEnforcementReport,
+  capabilityEnforcementReport,
+} from './capabilities.ts';
+import { collectCoverageEvidence } from './evidence.ts';
+import type {
+  CoverageEvidence,
+  ValidityEvidence,
+  ValidityVerifiers,
+} from './gates.ts';
 
 /** Operator inputs needed to recompute published seed and archive commitments. */
 export interface ProductionVerifierInput {
@@ -12,12 +23,19 @@ export interface ProductionVerifierInput {
   readonly seasonSeedSalt?: string;
   /** Run-directory lookup keyed by the archive run id. */
   readonly archiveDirectories?: Readonly<Record<string, string>>;
+  readonly rulesHash?: string;
+  readonly secrets?: readonly string[];
+  readonly publicPayloads?: readonly unknown[];
 }
 
 /** Observable results of the independent recomputation (never trusted claims). */
 export interface ProductionVerifierResults {
   readonly seasonSeedCommitment: string | null;
   readonly archiveRoots: Readonly<Record<string, string | null>>;
+  readonly rulesHash: string | null;
+  readonly scoringHash: string;
+  readonly security: CapabilityEnforcementReport | null;
+  readonly coverage: CoverageEvidence | null;
 }
 
 /** Production verifiers plus their observed, non-secret results. */
@@ -43,6 +61,20 @@ export async function createProductionVerifiers(
   const archiveRoots = await recomputeArchiveRoots(
     input.archiveDirectories ?? {},
   );
+  const rulesHash =
+    typeof input.rulesHash === 'string' && input.rulesHash.length > 0
+      ? input.rulesHash
+      : null;
+  const security = capabilityEnforcementReport({
+    declaredTools: providerVisibleTools().map((tool) => tool.name),
+    exposedTools: exportToolSchemas().map((schema) => schema.name),
+    ...(input.secrets === undefined ? {} : { secrets: input.secrets }),
+    ...(input.publicPayloads === undefined
+      ? {}
+      : { publicPayloads: input.publicPayloads }),
+  });
+  const scoringHash = SCORING_POLICY_HASH;
+  const coverage = collectCoverageEvidence();
   return {
     verifiers: {
       recomputeCommittedSeedSetHash: () => seasonSeedCommitment,
@@ -52,8 +84,19 @@ export async function createProductionVerifiers(
           ? { checksumValid: true, rootHash }
           : null;
       },
+      recomputeCommittedRulesHash: () => rulesHash,
+      recomputeCommittedScoringHash: () => scoringHash,
+      verifySecurity: () => security,
+      verifyCoverage: () => coverage,
     },
-    results: { seasonSeedCommitment, archiveRoots },
+    results: {
+      seasonSeedCommitment,
+      archiveRoots,
+      rulesHash,
+      scoringHash,
+      security,
+      coverage,
+    },
     verifyCommitment: (commitment) =>
       seed === undefined ? false : verifySeasonSeed(seed, commitment, salt),
   };
@@ -95,7 +138,20 @@ export function productionVerifiersSatisfied(
   if (
     evidence.v1 !== undefined &&
     (production.results.seasonSeedCommitment === null ||
+      production.results.rulesHash === null ||
       !production.verifyCommitment(evidence.v1.committedSeedSetHash))
+  ) {
+    return false;
+  }
+  if (evidence.v9 !== undefined && production.results.security?.pass !== true) {
+    return false;
+  }
+  if (
+    evidence.v13 !== undefined &&
+    !(
+      production.results.coverage?.exploitBotsComplete === true &&
+      production.results.coverage?.metamorphicRelationsComplete === true
+    )
   ) {
     return false;
   }

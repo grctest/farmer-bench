@@ -69,7 +69,11 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import { COUNTERPARTY } from '../../engine/reputation.ts';
+import {
+  COUNTERPARTY,
+  getReputationScore,
+  recordWelfareReputation,
+} from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { activeSupplyShocks } from '../../engine/supply-shocks.ts';
 import {
@@ -1418,9 +1422,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
+        const processorStandingBefore = processorStanding.score;
+        const standingState = recordWelfareReputation(
+          state,
+          herd.id,
+          welfare.score,
+        );
+        const processorStandingAfter = getReputationScore(
+          standingState,
+          COUNTERPARTY.processor,
+        );
         return {
           state: {
-            ...state,
+            ...standingState,
             livestock,
             ledger,
             scheduled: [...state.scheduled, item],
@@ -1450,7 +1464,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
             payoutCents: welfareAdjustedPayoutCents,
             basePayoutCents: payoutCents,
-            processorStandingScore: processorStanding.score,
+            processorStandingScore: processorStandingBefore,
+            processorStandingScoreBefore: processorStandingBefore,
+            processorStandingScoreAfter: processorStandingAfter,
+            processorStandingDelta:
+              processorStandingAfter - processorStandingBefore,
             processorStandingPriceMultiplier: processorStanding.priceMultiplier,
             welfareBasePayoutCents: welfareAdjustedBaseCents,
             payoutBasis,

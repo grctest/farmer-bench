@@ -8,6 +8,7 @@ import {
   respondToIncident,
 } from '../../engine/emergency-response.ts';
 import { scoreEventResponse } from '../../engine/events.ts';
+import { eventStage } from '../../engine/events-breadth.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -59,22 +60,37 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
           action,
           state.clock,
         );
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                ...result.data,
-                responseScore: scoreEventResponse(
-                  {
-                    severity: 'high',
-                    stage: result.data.contained ? 'resolved' : 'active',
-                  },
-                  result.data.contained ? 'mitigated' : 'monitored',
-                ),
-              },
-            }
-          : { state, code: result.code, data: { incidentId, action } };
+        if (!result.ok) {
+          return { state, code: result.code, data: { incidentId, action } };
+        }
+        const linked = result.data.eventId
+          ? result.state.events.find(
+              (event) => event.id === result.data.eventId,
+            )
+          : undefined;
+        const severity = linked?.severity ?? result.data.severity;
+        const score =
+          severity === undefined
+            ? undefined
+            : scoreEventResponse(
+                {
+                  severity,
+                  stage: linked
+                    ? eventStage(linked, state.clock.ticks)
+                    : 'active',
+                },
+                result.data.contained ? 'mitigated' : 'monitored',
+              );
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            ...result.data,
+            ...(score === undefined
+              ? { responseBasis: 'ADVISORY_ONLY' }
+              : { responseScore: score, responseBasis: 'event' }),
+          },
+        };
       },
     },
   },

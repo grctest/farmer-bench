@@ -305,6 +305,24 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const disbursementAbsolute =
+          creditAbsoluteDay(state.clock.yearIndex, state.clock.day) +
+          decision.lagDays;
+        if (
+          disbursementAbsolute > creditAbsoluteDay(state.clock.yearIndex, 365)
+        ) {
+          const beyond = creditYearAndDay(disbursementAbsolute);
+          return {
+            state,
+            code: 'LEAD_TIME_EXCEEDS_HORIZON',
+            data: {
+              lagDays: decision.lagDays,
+              disbursementYearIndex: beyond.yearIndex,
+              disbursementDay: beyond.day,
+              enablingTool: 'request_credit',
+            },
+          };
+        }
         const baseRateBps = creditRateBps(
           product as RequestableCreditProduct,
           ratingRaw as 'A' | 'B' | 'C',
@@ -376,10 +394,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             );
           }
         }
-        const disbursement = creditYearAndDay(
-          creditAbsoluteDay(state.clock.yearIndex, state.clock.day) +
-            decision.lagDays,
-        );
+        const disbursement = creditYearAndDay(disbursementAbsolute);
         const scheduledId = scheduledIdBase;
         const collateralId =
           stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');

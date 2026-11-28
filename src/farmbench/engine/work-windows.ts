@@ -14,6 +14,8 @@ import type { FarmState } from './state/types.ts';
 export const SMOKE_RESTRICT_INDEX = 55;
 /** Probability of a lightning window on a warm summer day. */
 export const LIGHTNING_BASE_PROBABILITY = 0.06;
+/** Canonical rejection code for a closed spray or harvest window. */
+export const WORK_WINDOW_CLOSED = 'WORK_WINDOW_CLOSED';
 
 /** One day's operational weather flags. */
 export interface WorkWindowDay {
@@ -151,9 +153,33 @@ export function assessWorkWindow(
     code: sprayCode,
     enablingTool: 'manage_work_windows',
   };
+  const harvestCode = lightning
+    ? 'LIGHTNING_WINDOW'
+    : !trafficable
+      ? 'TRAFFICABILITY'
+      : smokeStatus === 'closed'
+        ? 'SMOKE_RESTRICTED'
+        : 'OK';
   return {
     spray: sprayAssessment,
-    harvest: sprayAssessment,
+    harvest: {
+      status:
+        lightning || !trafficable
+          ? 'closed'
+          : smokeStatus === 'open'
+            ? 'open'
+            : smokeStatus,
+      reasons: [
+        ...(lightning ? ['lightning'] : []),
+        ...(!trafficable ? ['trafficability'] : []),
+        ...smokeReasons,
+      ],
+      code: harvestCode,
+      enablingTool:
+        harvestCode === 'TRAFFICABILITY'
+          ? 'install_tile'
+          : 'manage_work_windows',
+    },
     outdoor: {
       status:
         lightning || !trafficable

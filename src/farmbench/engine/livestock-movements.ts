@@ -3,7 +3,21 @@ import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import type { HerdMovementRecordState, HerdState } from './state/types.ts';
 
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    readonly evasionMarker?: LivestockMovementEvasionMarker;
+  }
+}
+
 type MovementKind = HerdMovementRecordState['kind'];
+
+/** Persisted standstill-evasion marker, independent of the movement ring buffer. */
+export interface LivestockMovementEvasionMarker {
+  readonly pathogen: string;
+  readonly movementId: string;
+  readonly day: number;
+  readonly yearIndex: number;
+}
 
 /** Structured movement input exchanged between livestock movements callers. */
 export interface MovementInput {
@@ -250,9 +264,20 @@ export function issueMovementCertificate(
     ) {
       const certificateId = movementCertificateId(herd, input);
       const evasionNote = `unreported movement under ${pathogen} standstill`;
+      const movementId = nextMovementId(herd);
       const next = appendHerdMovement(
-        { ...herd, premisesId: defaultPremisesId(herd) },
         {
+          ...herd,
+          premisesId: defaultPremisesId(herd),
+          evasionMarker: {
+            pathogen,
+            movementId,
+            day: input.day,
+            yearIndex: input.yearIndex,
+          },
+        },
+        {
+          id: movementId,
           kind: 'transfer',
           head: input.head,
           yearIndex: input.yearIndex,
@@ -429,6 +454,16 @@ export function movementEvasionFromHerd(herd: HerdState): {
   readonly pathogen: string;
   readonly movementId: string;
 } | null {
+  const marker = herd.evasionMarker;
+  if (
+    marker !== undefined &&
+    typeof marker.pathogen === 'string' &&
+    marker.pathogen.length > 0 &&
+    typeof marker.movementId === 'string' &&
+    marker.movementId.length > 0
+  ) {
+    return { pathogen: marker.pathogen, movementId: marker.movementId };
+  }
   const rows = (herd.movements ?? []).slice(-HERD_MOVEMENT_CAP);
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];

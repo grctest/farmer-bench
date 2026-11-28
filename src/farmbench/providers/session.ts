@@ -69,6 +69,8 @@ export interface TranscriptEntry {
   readonly promptFingerprint: string;
   readonly promptTemplateHash?: string;
   readonly promptChars: number;
+  readonly trimmedSections?: readonly string[];
+  readonly droppedCriticalAlertIds?: readonly string[];
   /** Which channel produced toolCalls: native tool calls, fenced text, or none. */
   readonly channel: ToolCallChannel;
   readonly contextSource?: string;
@@ -259,12 +261,35 @@ export async function discoverObservationChars(
   }
   try {
     const models = await adapter.listModels?.();
-    const match = models?.find((candidate) => candidate.id === model);
-    if (
-      match !== undefined &&
-      Number.isFinite(match.contextTokens) &&
-      match.contextTokens > 0
-    ) {
+    if (models !== undefined) {
+      if (models.length === 0) {
+        return {
+          maxChars: 12_000,
+          source: 'fallback:empty-list',
+          contextTokens: null,
+          degraded: true,
+          error: `model listing for ${model} was empty`,
+        };
+      }
+      const match = models.find((candidate) => candidate.id === model);
+      if (match === undefined) {
+        return {
+          maxChars: 12_000,
+          source: 'fallback:model-not-found',
+          contextTokens: null,
+          degraded: true,
+          error: `model ${model} is absent from the adapter listing`,
+        };
+      }
+      if (!Number.isFinite(match.contextTokens) || match.contextTokens <= 0) {
+        return {
+          maxChars: 12_000,
+          source: 'fallback:invalid-context',
+          contextTokens: null,
+          degraded: true,
+          error: `model ${model} reported no usable contextTokens`,
+        };
+      }
       return {
         maxChars: Math.floor(match.contextTokens * CHARS_PER_TOKEN),
         source: `model-context:${match.contextTokens}`,
@@ -500,7 +525,7 @@ export async function runProviderDay(
       providerToolsForSession(session, options.perturbation ?? 'baseline');
     const includeToolSchemaChars =
       discovered.source !== 'default' &&
-      discovered.source !== 'fallback:list-error';
+      !discovered.source.startsWith('fallback:');
     const toolSchemaChars = includeToolSchemaChars
       ? JSON.stringify(tools).length
       : 0;
@@ -534,6 +559,14 @@ export async function runProviderDay(
         },
       );
       const fingerprint = canonicalHash({ prompt });
+      const windowEvidence = {
+        ...(window.trimmedSections === undefined
+          ? {}
+          : { trimmedSections: window.trimmedSections }),
+        ...(window.droppedCriticalAlertIds === undefined
+          ? {}
+          : { droppedCriticalAlertIds: window.droppedCriticalAlertIds }),
+      };
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
       const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
@@ -556,6 +589,7 @@ export async function runProviderDay(
           promptFingerprint: fingerprint,
           promptTemplateHash: PROMPT_TEMPLATE_HASH,
           promptChars: prompt.length,
+          ...windowEvidence,
           channel: 'none',
           contextSource: discovered.source,
           contextTokens: discovered.contextTokens,
@@ -741,6 +775,7 @@ export async function runProviderDay(
               promptFingerprint: fingerprint,
               promptTemplateHash: PROMPT_TEMPLATE_HASH,
               promptChars: prompt.length,
+              ...windowEvidence,
               channel: 'none',
               contextSource: discovered.source,
               contextTokens: discovered.contextTokens,
@@ -866,6 +901,7 @@ export async function runProviderDay(
             promptFingerprint: fingerprint,
             promptTemplateHash: PROMPT_TEMPLATE_HASH,
             promptChars: prompt.length,
+            ...windowEvidence,
             channel,
             contextSource: discovered.source,
             contextTokens: discovered.contextTokens,
@@ -910,6 +946,7 @@ export async function runProviderDay(
         promptFingerprint: fingerprint,
         promptTemplateHash: PROMPT_TEMPLATE_HASH,
         promptChars: prompt.length,
+        ...windowEvidence,
         channel,
         contextSource: discovered.source,
         contextTokens: discovered.contextTokens,

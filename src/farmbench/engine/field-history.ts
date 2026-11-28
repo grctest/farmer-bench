@@ -502,6 +502,24 @@ export interface ZoneHistoryContribution {
   readonly history: readonly FieldHistoryEntry[] | undefined;
 }
 
+export function zoneHistoryContributionsFromZones(
+  zones: readonly {
+    readonly id: string;
+    readonly priorCropHistory?: readonly FieldHistoryEntry[] | undefined;
+  }[],
+): readonly ZoneHistoryContribution[] {
+  return zones.flatMap((zone) =>
+    (zone.priorCropHistory?.length ?? 0) > 0
+      ? [
+          {
+            zoneId: zone.id,
+            history: zone.priorCropHistory,
+          },
+        ]
+      : [],
+  );
+}
+
 /**
  * Mirrors per-zone harvest histories into `field.zoneHistories` and refreshes
  * the legacy field merge. This makes the per-zone rotation store live for

@@ -6,6 +6,7 @@ import {
   extremeSeverityMidpoint,
 } from '../../engine/calibrated-weather.ts';
 import {
+  armCatalogEvent,
   armDisasterCampaign,
   compoundEventFactor,
   HEAT_DOME_MIN_DURATION_TICKS,
@@ -31,6 +32,7 @@ import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
@@ -205,10 +207,11 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'arm_disaster_campaign',
       phase: 'M/A/E',
       description:
-        'Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Only one campaign may be active.',
-      invoke: (state, args) => {
+        'Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const campaignId = stringArg(input, 'campaignId');
+        const eventId = stringArgAny(input, 'eventId', 'event_id');
         const startDay = input['startDay'];
         if (
           typeof startDay !== 'number' ||
@@ -219,7 +222,42 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { campaignId, startDay, field: 'startDay' },
+            data: { campaignId, eventId, startDay, field: 'startDay' },
+          };
+        }
+        if (eventId.length > 0) {
+          if (startDay <= state.clock.day) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { eventId, startDay, field: 'startDay' },
+            };
+          }
+          const definition = context?.catalog?.events.events.find(
+            (entry) => entry.id === eventId,
+          );
+          if (definition === undefined) {
+            return { state, code: 'UNKNOWN_ID', data: { eventId, startDay } };
+          }
+          const armedId = `EV-${state.clock.yearIndex}-armed-${eventId}-${startDay}`;
+          if (state.events.some((event) => event.id === armedId)) {
+            return {
+              state,
+              code: 'ALREADY_ACTIVE',
+              data: { eventId, startDay },
+            };
+          }
+          const armed = armCatalogEvent(state, definition, startDay);
+          return {
+            state: armed,
+            code: 'OK',
+            data: {
+              eventId,
+              startDay,
+              severity: definition.severity,
+              durationTicks: definition.duration_ticks,
+              enablingTool: 'get_events',
+            },
           };
         }
         const result = armDisasterCampaign(state, campaignId, startDay);

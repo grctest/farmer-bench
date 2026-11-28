@@ -40,9 +40,11 @@ import {
 } from '../../engine/negotiation.ts';
 import {
   grazingLeaseCents,
+  PARCEL_MAX_LTV_PCT,
   parcelCapitalGainCents,
   parcelClosingCostsCents,
   parcelCostBasisCents,
+  parcelMinimumDownPaymentCents,
   parcelSaleNetCashCents,
   parcelSaleQuoteCents,
   revaluedLandQuoteCents,
@@ -580,8 +582,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const closingCostsCents = parcelClosingCostsCents(priceCents);
         const totalCents = priceCents + closingCostsCents;
         const financed = input['financed'] === true;
+        const minimumDownPaymentCents = parcelMinimumDownPaymentCents({
+          marketValueCents: totalCents,
+          totalCents,
+        });
+        const suppliedAmountCents = numberArg(input, 'amountCents', 0);
+        const downPaymentOverridden =
+          financed &&
+          input['amountCents'] !== undefined &&
+          Math.round(suppliedAmountCents) < minimumDownPaymentCents;
         const downPaymentCents = financed
-          ? Math.round(numberArg(input, 'amountCents', 0))
+          ? Math.max(Math.round(suppliedAmountCents), minimumDownPaymentCents)
           : totalCents;
         if (
           !Number.isSafeInteger(downPaymentCents) ||
@@ -595,8 +606,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               field: 'amountCents',
               downPaymentCents,
               totalCents,
-              reason:
-                'down payment must be positive and cover at least part of the price',
+              minimumDownPaymentCents,
+              maxLtvPct: PARCEL_MAX_LTV_PCT,
+              reason: `financed down payment must meet the ${PARCEL_MAX_LTV_PCT}% LTV floor`,
             },
           };
         }
@@ -650,7 +662,11 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           soilClass: parcel.soil_class,
           tenure: 'owned' as const,
           annualRentCents: null,
-          marketValueCents: totalCents,
+          marketValueCents: revaluedLandQuoteCents({
+            bookMarketValueCents: totalCents,
+            acres,
+            yearIndex: state.clock.yearIndex,
+          }),
           ...(mortgageCents > 0 ? { mortgageBalanceCents: mortgageCents } : {}),
         };
         const retiredLeaseIds = isBuyout
@@ -725,6 +741,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             financed,
             downPaymentCents,
             mortgageCents,
+            minimumDownPaymentCents,
+            maxLtvPct: PARCEL_MAX_LTV_PCT,
+            downPaymentOverridden,
+            ignoredArgs: downPaymentOverridden ? ['amountCents'] : [],
             quoteSource: isBuyout
               ? 'catalog_minimum_published_price'
               : 'catalog_list_price',

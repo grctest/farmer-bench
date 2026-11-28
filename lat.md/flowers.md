@@ -36,6 +36,16 @@ Flower quality is derived once at harvest and decays monotonically in storage. A
 
 [[src/farmbench/engine/flower-quality.ts#flowerHarvestGrade]] scores cumulative quality minus infection, hail, frost, water stress, and four points per delayed day, assigning florist_a/b/c at 88/72/50 and cull below. The snapshot uses disease at 40% and physical damage at 60% weight, a 50 cm versus 65 cm stem base, 5 versus 2 blooms, and 7 versus 9 vase days for cut flowers versus ornamental sunflowers, clamped to 20–140 cm stems and 20–100% turgor. [[src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS]] charges 0 / 0.08 / 0.22 / 0.65 for florist_a / b / c / cull. Night decay defaults to 12°C and 70% RH, adds temperature and humidity penalties, downgrades at 35%/65% of initial vase life or 45%/25% damage, and forces cull at zero vase life or 75% damage. See [[crop-operations#Quality grading]].
 
+## Cooler capacity and enterprise budget
+
+A registered flower cooler is a buildable, capacity-bounded asset that gates bunch holding and funds a realised per-cut budget.
+
+`flower_cooler` joins the tracked [[src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS]] with a published inspection day and capital basis in [[src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay]]. [[src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure]] posts one construction entry and creates a bunch-denominated structure linked to a service-tracked asset; [[src/farmbench/engine/scenario.ts#flowerCoolerStructureTemplate]] publishes the same shape without changing the opening farm.
+
+[[src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate]] refuses holding with `COOLING_REQUIRED` when no serviceable cooler exists, and [[src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate]] refuses an over-capacity lot with `COOLER_FULL`. [[src/farmbench/tools/registry/storage.ts#holdFlowers]] writes the cooler's setpoints and the owning structure onto the lot; caller temperature, humidity, grade and price arguments stay ignored.
+
+Per-cut crew hours and wages come from [[src/farmbench/engine/labor.ts#postFlowerCutLabour]], which books published acre rates once per crop-year-cut key and posts a single wage liability. [[src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget]] aggregates ledger-settled bunch revenue and posted labour/cooler costs by crop; [[src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation]] publishes the same margin, cull share and enabling tools as a view for the observation layer.
+
 ## Markets and settlement
 
 Flower lots settle through crop-scoped, unit-aware direct channels. Capacity unit, accepted grade, lot unit, and price unit must all agree before cash moves.

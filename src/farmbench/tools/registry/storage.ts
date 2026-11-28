@@ -33,7 +33,12 @@ import {
   isFlowerLot,
 } from '../../engine/flower-contract.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
-import { failedStorageSpoilageFactor } from '../../engine/infrastructure-assets.ts';
+import {
+  failedStorageSpoilageFactor,
+  flowerCoolerCapacityGate,
+  flowerCoolerLoadBunches,
+  flowerCoolingGate,
+} from '../../engine/infrastructure-assets.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import type {
@@ -1028,14 +1033,13 @@ function aerateStorage(
  * Places an ornamental bunch lot into cold holding. Purpose: flower bunches
  * need a published 2-5 C / high-humidity holding record without ever entering
  * a grain or produce path. Owner: storage tools; Sync: reads the catalog
- * `ornamental` handling profile and writes `holdingTempC`/`holdingRhPct` on
- * `storageQuality`; caller grade and price keys are ignored.
+ * `ornamental` handling class and writes cooler-derived setpoints on
+ * `storageQuality`; caller grade, price and setpoint keys are ignored.
  */
 function holdFlowers(
   state: FarmState,
   input: Record<string, unknown>,
   action: string,
-  context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
   const lotId = stringArg(input, 'lotId');
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
@@ -1066,21 +1070,24 @@ function holdFlowers(
       data: { lotId, reason: 'only positive-quantity flower lots can be held' },
     };
   }
-  const profile = context?.catalog?.grainHandling.profiles.find(
-    (candidate) =>
-      candidate.crop_id === lot.productId &&
-      candidate.handling_class === FLOWER_HANDLING_CLASS,
-  );
-  const tempRange = profile?.safe_storage_temperature_c;
-  const rhRange = profile?.safe_storage_relative_humidity_pct;
-  const holdingTempC =
-    tempRange === null || tempRange === undefined
-      ? 4
-      : (tempRange.min + tempRange.max) / 2;
-  const holdingRhPct =
-    rhRange === null || rhRange === undefined
-      ? 92
-      : (rhRange.min + rhRange.max) / 2;
+  const cooling = flowerCoolingGate(state);
+  if (!cooling.ok) {
+    return { state, code: cooling.code, data: { lotId, ...cooling.data } };
+  }
+  const alreadyHeld = lot.storageStructureId === cooling.structureId;
+  const capacity = alreadyHeld
+    ? null
+    : flowerCoolerCapacityGate(state, lot.quantity, cooling.structureId);
+  if (capacity !== null && !capacity.ok) {
+    return { state, code: capacity.code, data: { lotId, ...capacity.data } };
+  }
+  const heldBunches =
+    capacity === null
+      ? flowerCoolerLoadBunches(state, cooling.structureId)
+      : capacity.heldBunches + capacity.acceptedBunches;
+  const remainingBunches = Math.max(0, cooling.capacityBunches - heldBunches);
+  const holdingTempC = cooling.holdingTempC;
+  const holdingRhPct = cooling.holdingRhPct;
   const ignoredArgs = [
     'holdingTempC',
     'temperatureC',
@@ -1097,6 +1104,7 @@ function holdFlowers(
         candidate.id === lotId
           ? {
               ...candidate,
+              storageStructureId: cooling.structureId,
               storageQuality: {
                 ...quality,
                 cropId: quality.cropId ?? lot.productId,
@@ -1120,9 +1128,13 @@ function holdFlowers(
       lotId,
       unit: lot.unit,
       handlingClass: FLOWER_HANDLING_CLASS,
+      structureId: cooling.structureId,
+      bunchCapacity: cooling.capacityBunches,
+      heldBunches,
+      remainingBunches,
       holdingTempC,
       holdingRhPct,
-      holdingSource: profile === undefined ? 'provisional_default' : 'catalog',
+      holdingSource: 'cooler',
       flowerGrade: quality.flowerQuality?.grade ?? lot.grade ?? null,
       enablingTool: 'get_storage_status',
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
@@ -1523,7 +1535,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           return aerateStorage(state, input, action, context?.seed);
         }
         if (action === 'hold_flowers') {
-          return holdFlowers(state, input, action, context);
+          return holdFlowers(state, input, action);
         }
         if (action === 'move') {
           return moveStorageLot(state, input, action, context);

@@ -234,6 +234,17 @@ export interface IncidentState {
   readonly actions: readonly IncidentActionRecord[];
   readonly lossPosted: boolean;
   readonly lastLossDay?: number;
+  readonly eventId?: string;
+  readonly severity?: 'low' | 'medium' | 'high';
+  readonly deadlineTick?: number;
+  readonly respondedByTick?: number;
+}
+
+/** Event facts handed to an incident so response grading uses real severity. */
+export interface IncidentDescriptor {
+  readonly eventId: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly deadlineTick: number;
 }
 
 /** Augmentation: incidents are an optional extended-system seam. */
@@ -257,6 +268,10 @@ export type IncidentResult =
         readonly enablingTool?: string;
         readonly floodSafe?: boolean;
         readonly floodProtected?: boolean;
+        readonly eventId?: string;
+        readonly severity?: 'low' | 'medium' | 'high';
+        readonly deadlineTick?: number;
+        readonly respondedByTick?: number;
       };
     }
   | { readonly ok: false; readonly code: string };
@@ -267,6 +282,7 @@ export function openIncident(
   kind: IncidentKind,
   clock: SimClock,
   seed: string,
+  descriptor?: IncidentDescriptor,
 ): IncidentResult {
   const profile = INCIDENT_PLAYBOOKS[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_ID' };
@@ -284,6 +300,13 @@ export function openIncident(
     status: 'open',
     actions: [],
     lossPosted: false,
+    ...(descriptor === undefined
+      ? {}
+      : {
+          eventId: descriptor.eventId,
+          severity: descriptor.severity,
+          deadlineTick: descriptor.deadlineTick,
+        }),
   };
   const notice = {
     id: `NOTICE-${id}`,
@@ -310,6 +333,13 @@ export function openIncident(
       deadlineDay: clock.day + profile.deadlineDays,
       lossPerDayCents: profile.lossPerDayCents,
       enablingTool: 'respond_to_incident',
+      ...(descriptor === undefined
+        ? {}
+        : {
+            eventId: descriptor.eventId,
+            severity: descriptor.severity,
+            deadlineTick: descriptor.deadlineTick,
+          }),
     },
   };
 }
@@ -356,6 +386,7 @@ export function respondToIncident(
     ...incident,
     actions,
     status: contained ? 'contained' : 'open',
+    respondedByTick: clock.ticks,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -398,6 +429,14 @@ export function respondToIncident(
       deadlineDay: clock.day + profile.deadlineDays,
       lossPerDayCents: profile.lossPerDayCents,
       enablingTool: 'respond_to_incident',
+      respondedByTick: clock.ticks,
+      ...(incident.eventId === undefined ? {} : { eventId: incident.eventId }),
+      ...(incident.severity === undefined
+        ? {}
+        : { severity: incident.severity }),
+      ...(incident.deadlineTick === undefined
+        ? {}
+        : { deadlineTick: incident.deadlineTick }),
       ...(incident.kind === 'flood' && action === 'move_machinery'
         ? { floodSafe: true }
         : {}),

@@ -17,9 +17,11 @@ import {
 import { uniqueNoticeId } from '../core/ids.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
+  advancePhase,
   isInteractivePhase,
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
+  type Phase,
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
@@ -63,6 +65,10 @@ import {
 } from '../engine/wellbeing-system.ts';
 import type { RunCheckpoint, RunStore } from '../persistence/run-store.ts';
 import {
+  PRICE_ARGS_USED_BY_TOOL,
+  REJECTED_PRICE_ARG_KEYS,
+} from '../tools/input-schema-fallbacks.ts';
+import {
   availableToolsForState,
   findTool,
   toolAcceptsDryRun,
@@ -78,9 +84,11 @@ import {
 } from '../tools/registry-types.ts';
 import {
   blockedAlternatives,
+  canonicalToolCode,
   classifyToolError,
   EXTERNAL_LABOR_GATED_TOOLS,
   isKnownToolCode,
+  type PhaseLockView,
   requireToolResultCode,
   type ToolResultCode,
   withObservationRounds,
@@ -144,6 +152,45 @@ import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 /** Session phase. */
 function sessionPhase(session: ToolSession): SessionPhase {
   return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
+}
+
+/** Next callable phase and tick at which a failure lock clears. */
+function phaseLockRecovery(session: ToolSession): {
+  readonly clearingPhase: Phase;
+  readonly expectedRecoveryTick: number;
+} {
+  let clock = session.run.state.clock;
+  do {
+    clock = advancePhase(clock);
+  } while (sessionPhase(session) === 'reflection' && clock.phase !== 'morning');
+  return { clearingPhase: clock.phase, expectedRecoveryTick: clock.ticks };
+}
+
+/** Ensures successful envelopes disclose every caller authority key a handler ignored. */
+function assertSourceDerivedArgs(
+  name: string,
+  args: unknown,
+  result: ToolEnvelope,
+): ToolEnvelope {
+  if (!result.ok) return result;
+  if (result.data === null || typeof result.data !== 'object') return result;
+  const used = new Set(PRICE_ARGS_USED_BY_TOOL[name] ?? []);
+  const input = asRecord(args);
+  const attempted = [...REJECTED_PRICE_ARG_KEYS].filter(
+    (key) => !used.has(key) && input[key] !== undefined,
+  );
+  if (attempted.length === 0) return result;
+  const payload = asRecord(result.data);
+  const echoed = payload['ignoredArgs'];
+  const echoedKeys = Array.isArray(echoed)
+    ? echoed.filter((key): key is string => typeof key === 'string')
+    : [];
+  const missing = attempted.filter((key) => !echoedKeys.includes(key));
+  if (missing.length === 0) return result;
+  return {
+    ...result,
+    data: { ...payload, ignoredArgs: [...echoedKeys, ...missing] },
+  };
 }
 
 /** Max rounds for phase. */
@@ -526,6 +573,8 @@ export interface SessionOperatorTelemetry {
   readonly unfinishedWorkOrderIds: readonly string[];
   readonly capacityResources: CapacityResources;
   readonly transcriptLength: number;
+  /** Active and impending three-strike locks with their clearing phase and tick. */
+  readonly phaseLocks: readonly PhaseLockView[];
   /** Run seed the spatial telemetry is scoped to. */
   readonly seed: string;
   /** World/seed-scoped roll-up cache evidence (memo-only; never changes math). */
@@ -558,6 +607,18 @@ export function sessionOperatorTelemetry(
   const maxRounds = maxRoundsForPhase(phase);
   const diagnostics = workOrderDiagnostics(session.run.state);
   const spatial = sessionSpatialTelemetry(session);
+  const recovery = phaseLockRecovery(session);
+  const phaseLocks: PhaseLockView[] = [];
+  for (const failureKey of new Set([
+    ...session.lockedCalls,
+    ...session.failureCounts.keys(),
+  ])) {
+    const failureCount = session.failureCounts.get(failureKey) ?? 0;
+    if (failureCount === 0 && !session.lockedCalls.has(failureKey)) continue;
+    const tool = failureKey.split(':', 1)[0] || failureKey;
+    phaseLocks.push({ tool, failureCount, ...recovery });
+  }
+  phaseLocks.sort((left, right) => left.tool.localeCompare(right.tool));
   return {
     phase,
     roundsUsed: session.roundsUsed,
@@ -568,6 +629,7 @@ export function sessionOperatorTelemetry(
     unfinishedWorkOrderIds: diagnostics.unfinishedWorkOrderIds,
     capacityResources: session.capacityResources,
     transcriptLength: session.transcript.length,
+    phaseLocks,
     seed: session.run.seed,
     rollupCache: spatial.rollupCache,
     spatial: { checksum: spatial.checksum, scopes: spatial.scopes },
@@ -624,14 +686,19 @@ function envelope<TData>(
   data: TData,
 ): ToolEnvelope<TData> {
   const snap = snapshotCached(session);
-  const status = toolStatusForCode(code);
+  const canonical = canonicalToolCode(code);
+  const status = toolStatusForCode(canonical);
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   const roundsLeft = Math.max(0, maxRounds - session.roundsUsed);
+  const payload =
+    canonical === code || data === null || typeof data !== 'object'
+      ? data
+      : ({ ...asRecord(data), rawCode: code } as TData);
   const fields = {
     status,
-    code: requireToolResultCode(code),
-    data,
+    code: requireToolResultCode(canonical),
+    data: payload,
     stateHash: snap.stateHash,
     navCents: snap.navCents,
     roundsUsed: session.roundsUsed,
@@ -651,7 +718,7 @@ function envelope<TData>(
   };
   return ok
     ? { ok: true, ...fields }
-    : { ok: false, ...fields, data: data as TData & ToolFailureData };
+    : { ok: false, ...fields, data: payload as TData & ToolFailureData };
 }
 
 /** Structured rejection options exchanged between dispatcher helpers. */
@@ -887,12 +954,13 @@ async function invokeToolInternal(
     observationModeFromArgs(args),
   );
   const data = boundToolResultData(projected);
-  const final: ToolEnvelope =
+  const projectedFinal: ToolEnvelope =
     data === result.data
       ? result
       : result.ok
         ? { ...result, data }
         : { ...result, data: data as ToolFailureData };
+  const final = assertSourceDerivedArgs(name, args, projectedFinal);
   recordTranscriptEntry(session, {
     tick,
     phase,
@@ -982,6 +1050,7 @@ export function invokeToolCore(
           tool: name,
           reason: 'third identical failing call locked for this phase',
           lockedUntilPhase: 'next phase',
+          ...phaseLockRecovery(session),
         },
         { chargeRound: countRound },
       );
@@ -1195,6 +1264,7 @@ export function invokeToolCore(
         tool: name,
         reason: 'third identical failing call locked for this phase',
         lockedUntilPhase: 'next phase',
+        ...phaseLockRecovery(session),
       },
       { chargeRound: countRound },
     );
@@ -1217,7 +1287,8 @@ export function invokeToolCore(
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
   }
-  const validatedArgs = validateToolArgs(tool, args ?? {});
+  const normalizedArgs = normalizeToolArgKeys(args);
+  const validatedArgs = validateToolArgs(tool, normalizedArgs ?? {});
   if (!validatedArgs.ok) {
     const result = rejectedToolEnvelope(
       session,
@@ -1433,11 +1504,7 @@ export function invokeToolCore(
         }),
   };
   try {
-    result = tool.invoke(
-      session.run.state,
-      normalizeToolArgKeys(args),
-      toolContext,
-    );
+    result = tool.invoke(session.run.state, normalizedArgs, toolContext);
   } catch (error) {
     const classified = classifyToolError(error);
     if (classified.harness) {
@@ -1591,7 +1658,11 @@ export function invokeToolCore(
     session.failureCounts.delete(failureKey);
   }
 
-  const final = envelope(session, ok, result.code, data);
+  const final = assertSourceDerivedArgs(
+    name,
+    args,
+    envelope(session, ok, result.code, data),
+  );
   if (callId !== undefined) session.idempotency.set(callId, final);
   return final;
 }

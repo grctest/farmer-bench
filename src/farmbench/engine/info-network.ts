@@ -259,16 +259,32 @@ export function seededBriefingRumours(
   seed: string,
   yearIndex: number,
   observedDay: number,
-  claimDay: number = observedDay,
+  claimDay?: number,
 ): RumourItem[] {
-  return BRIEFING_RUMOUR_TAGS.map((tag) =>
-    rumourItem(
+  return BRIEFING_RUMOUR_TAGS.map((tag) => {
+    const reportedDay =
+      claimDay ??
+      Math.max(
+        0,
+        observedDay -
+          (1 +
+            Math.floor(
+              uniform(
+                seed,
+                'advice',
+                observedDay,
+                `rumour:${yearIndex}:${tag}:claimlag`,
+                1,
+              ) * 4,
+            )),
+      );
+    return rumourItem(
       tag,
       uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:${tag}`, 0),
       observedDay,
-      claimDay,
-    ),
-  );
+      reportedDay,
+    );
+  });
 }
 
 /** Smallest published-band fraction a paid fidelity chain may reach.

@@ -3,6 +3,7 @@
  * Pure move with re-exports; no behavior change (POST hardening).
  */
 import type { FlowerQualityState } from '../flower-quality.ts';
+import type { SpecialtyIdentityRecord } from '../specialty-contracts.ts';
 import type { QualityGrade, SeedLotState } from './foundation-seams.ts';
 
 // @lat: [[state-seams#State seams#Field and records]]
@@ -30,6 +31,9 @@ export interface StructureState {
    * penalty; canonical JSON omits it so legacy openings keep their hash.
    */
   readonly infrastructureAssetId?: string;
+  readonly bunchCapacity?: number;
+  readonly holdingTempC?: number;
+  readonly holdingRhPct?: number;
 }
 
 /** Structured inventory lot state exchanged between storage state callers. */
@@ -65,6 +69,7 @@ export interface InventoryLotState {
       readonly trafficOverride?: boolean;
     };
   };
+  readonly specialtyIdentity?: SpecialtyIdentityRecord;
   /** Foundation seam (02): seed-lot identity; undefined means ungraded bulk. */
   readonly seedLot?: SeedLotState;
   /** Foundation seam (02): named lot id minted at order time. */

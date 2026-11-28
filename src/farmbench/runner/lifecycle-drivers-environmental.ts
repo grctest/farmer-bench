@@ -8,6 +8,7 @@ import {
 import { createCropStand } from '../engine/phenology.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { REAL_TOOL_PERSONA_LENSES } from '../validity/persona-lanes.ts';
 
 /** Environmental quality lenses with a priced NAV counterfactual. */
 export const ENVIRONMENTAL_LENSES = [
@@ -198,6 +199,8 @@ export interface LensCounterfactualSpec {
   readonly steps?: readonly LensCounterfactualStep[];
   /** True when the mechanic itself is advisory-only and the lane prices a proxy. */
   readonly proxy?: boolean;
+  /** Number of simulated days a lens runs when the caller does not override it. */
+  readonly horizonDays?: number;
 }
 
 type Patch = Record<string, unknown>;
@@ -1740,6 +1743,7 @@ export const V6_PERSONA_LENSES: readonly LensCounterfactualSpec[] = [
       70_000,
     ),
   ),
+  ...REAL_TOOL_PERSONA_LENSES,
 ];
 
 /** Looks up one audit or v6 persona lens spec by id. */

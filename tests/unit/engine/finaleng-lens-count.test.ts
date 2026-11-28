@@ -15,10 +15,10 @@ const NEW_LENS_IDS = [
 ] as const;
 
 describe('finaleng counterfactual lens count', () => {
-  test('the registry carries fourteen unique persona lenses', () => {
-    expect(V6_PERSONA_LENSES).toHaveLength(14);
-    expect(V6_PERSONA_LENS_IDS).toHaveLength(14);
-    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(14);
+  test('the registry carries twenty-four unique persona lenses', () => {
+    expect(V6_PERSONA_LENSES).toHaveLength(24);
+    expect(V6_PERSONA_LENS_IDS).toHaveLength(24);
+    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(24);
     for (const lens of V6_PERSONA_LENSES) {
       expect(V6_PERSONA_LENS_IDS).toContain(lens.id);
     }

@@ -77,6 +77,7 @@ import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   advanceWeedSeedbank,
+  applyErosionSoilDebit,
   applyNutrientFlux,
   DENITRIFICATION_ONSET_WFPS,
   decayHerbicideCarryover,
@@ -85,10 +86,8 @@ import {
   isTrafficable,
   phQualityFactor,
   preDrainWaterFilledPoreSpace,
-  type SoilState,
   updatePhosphorusStratification,
   waterStress,
-  withOrganicMatter,
 } from './soil.ts';
 import {
   amendmentUptakeFactor,
@@ -724,28 +723,6 @@ export function quarterlyCropGdd(
   );
 }
 
-/** Debits a fraction of each soil nutrient pool and organic matter after erosion. */
-function applyNightlyErosionLoss(
-  soil: SoilState,
-  lossFraction: number,
-): SoilState {
-  return applyNutrientFlux(
-    withOrganicMatter(
-      soil,
-      -Math.min(0.05, soil.organicMatterPct * lossFraction),
-    ),
-    {
-      applied: {},
-      cropUptake: {},
-      losses: {
-        nitrogenKgHa: soil.nitrogenKgHa * lossFraction,
-        phosphorusKgHa: soil.phosphorusKgHa * lossFraction,
-        potassiumKgHa: soil.potassiumKgHa * lossFraction,
-      },
-    },
-  );
-}
-
 /**
  * Croppable share of a field after land-enterprise enrollment. A
  * conservation easement removes only its committed acres from development;
@@ -1032,7 +1009,12 @@ export function createAgronomySystem(
         const lossFraction = Math.min(0.002, nightlySoilLossKgHa / 100_000);
         const erodedSoil =
           nightlySoilLossKgHa > 0
-            ? applyNightlyErosionLoss(cropNutrients.soil, lossFraction)
+            ? applyErosionSoilDebit(
+                cropNutrients.soil,
+                nightlySoilLossKgHa,
+                2,
+                lossFraction,
+              ).soil
             : cropNutrients.soil;
         const blightPressure =
           field.cropStand?.cropId === 'potato'

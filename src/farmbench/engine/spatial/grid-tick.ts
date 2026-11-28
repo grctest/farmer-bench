@@ -530,7 +530,6 @@ function updateDirtyChunks(input: {
   readonly fieldId: string;
   readonly cropId: string | null;
   readonly baseTempC: number;
-  readonly world?: GridWorld;
   /** Full-season nutrient totals (null when the crop has no demand profile). */
   readonly totals: {
     readonly nitrogenKgHa: number;
@@ -662,10 +661,6 @@ function updateDirtyChunks(input: {
         (entry.thermalCount[cellIndex] ?? 0) + weight.thermalCount;
     }
   }
-  markRollupDirty(
-    input.world?.rollupCache ?? globalRollupCache,
-    `grid-tick:${input.fieldId}`,
-  );
 }
 
 /**
@@ -941,7 +936,6 @@ export function applyGridTickToState(
         fieldId: field.id,
         cropId: activeCrop?.cropId ?? null,
         baseTempC: activeCrop?.baseTempC ?? 10,
-        ...(options.world === undefined ? {} : { world: options.world }),
         totals,
       });
       // No checksum refresh here: the archive checksum refreshes at the
@@ -964,6 +958,10 @@ export function applyGridTickToState(
       checksum: entry.checksum,
     });
   }
+  markRollupDirty(
+    options.world?.rollupCache ?? globalRollupCache,
+    `tick:${clock.phase}:${clock.day}`,
+  );
   lastStats = stats;
   const gridQuality: GridQualityState = { fields: qualityFields };
   if (notices.length === 0) return { ...state, gridQuality };
@@ -1182,6 +1180,32 @@ function encodeChunkSlices(
   return { chunkLens, delta };
 }
 
+/** Canonical grid-chunk delta encoder shared by both public entry points. */
+function encodeGridChunkDelta(input: {
+  readonly grid: GridRef;
+  readonly data: Readonly<Float32Array>;
+  readonly gridChunks: readonly number[];
+  readonly fieldId: string;
+  readonly layer: LayerName;
+  readonly cells: number;
+}): GridChunkDelta {
+  const { chunkLens, delta } = encodeChunkSlices(
+    input.grid,
+    input.data,
+    input.gridChunks,
+  );
+  return {
+    kind: 'grid-chunk-delta-v1',
+    fieldId: input.fieldId,
+    layer: input.layer,
+    cells: input.cells,
+    cellsPerChunk: delta.chunkCells,
+    gridChunks: input.gridChunks,
+    chunkLens,
+    delta,
+  };
+}
+
 /** Encodes the dirty grid-chunk slices of one live layer (sorted, deterministic). */
 export function encodeFieldDelta(
   seed: string,
@@ -1191,22 +1215,14 @@ export function encodeFieldDelta(
 ): GridChunkDelta {
   const entry = resolveStore(world).get(storeKey(seed, fieldId));
   if (entry === undefined) throw new RangeError(`no live grid for ${fieldId}`);
-  const gridChunks = entry.dirty.dirtyList();
-  const { chunkLens, delta } = encodeChunkSlices(
-    entry.field.grid,
-    entry.field.layers[layer],
-    gridChunks,
-  );
-  return {
-    kind: 'grid-chunk-delta-v1',
+  return encodeGridChunkDelta({
+    grid: entry.field.grid,
+    data: entry.field.layers[layer],
+    gridChunks: entry.dirty.dirtyList(),
     fieldId,
     layer,
     cells: entry.field.grid.cells,
-    cellsPerChunk: delta.chunkCells,
-    gridChunks,
-    chunkLens,
-    delta,
-  };
+  });
 }
 
 /**
@@ -1231,17 +1247,14 @@ export function encodeRecordFieldDelta(
   if (data.length !== grid.cells) {
     throw new RangeError('snapshot layer is mis-sized for delta encoding');
   }
-  const { chunkLens, delta } = encodeChunkSlices(grid, data, gridChunks);
-  return {
-    kind: 'grid-chunk-delta-v1',
+  return encodeGridChunkDelta({
+    grid,
+    data,
+    gridChunks,
     fieldId: record.fieldId,
     layer,
     cells: grid.cells,
-    cellsPerChunk: delta.chunkCells,
-    gridChunks,
-    chunkLens,
-    delta,
-  };
+  });
 }
 
 /** Restores a raster with a grid-chunk delta (base is not mutated). */

@@ -1,6 +1,10 @@
 /** Selects, schedules, and tracks weather and other catalogued farm events. */
 import type { EventsCatalog } from '../catalog/schemas.ts';
-import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+  TICKS_PER_CROP_YEAR,
+} from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -8,7 +12,7 @@ import {
   extremeAnnualProbability,
   extremeEnabled,
 } from './calibrated-weather.ts';
-import type { SimClock } from './clock.ts';
+import { PHASES, type SimClock } from './clock.ts';
 import { openIncident } from './emergency-response.ts';
 import { eventLossCents } from './events-breadth.ts';
 import {
@@ -19,7 +23,11 @@ import {
 import { advanceLandEnterpriseNight } from './land-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
-import { reportGridOutage, reportStormGridOutage } from './power-system.ts';
+import {
+  reportGridOutage,
+  reportStormGridOutage,
+  stormOutageDays,
+} from './power-system.ts';
 import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type { ClimateState, EventState, FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
@@ -48,6 +56,13 @@ declare module './state/advanced-systems-state.ts' {
   }
 }
 
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    readonly enablingTool?: string;
+    readonly daysUntilOnset?: number;
+  }
+}
+
 /** Structured game event exchanged between events callers. */
 export interface GameEvent {
   readonly id: string;
@@ -62,6 +77,172 @@ export const GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25;
 /** Bounded length of an exogenous grid outage in crop-year days. */
 export const GRID_OUTAGE_DAYS = 3;
 
+/** Days of seeded look-ahead used for advance-event notices. */
+const EVENT_STAGE_LOOKAHEAD_DAYS = 7;
+
+const EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM: Readonly<Record<string, string>> = {
+  agronomy: 'scout_field',
+  apiary: 'manage_bees',
+  community: 'get_community',
+  finance: 'get_finance',
+  livestock: 'get_herd_status',
+  machinery: 'get_machinery_status',
+  markets: 'manage_markets',
+  scheduler: 'get_work_orders',
+  structures: 'get_structure_status',
+  weather: 'get_weather_forecast',
+};
+
+/** Resolves an affected system to a registered tool an agent can call. */
+function eventEnablingTool(affectedSystems: readonly string[]): string {
+  return (
+    affectedSystems
+      .map((system) => EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM[system])
+      .find((tool): tool is string => tool !== undefined) ?? 'get_events'
+  );
+}
+
+interface ScheduledEventOnset {
+  readonly definition: EventsCatalog['events'][number];
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: SimClock['phase'];
+  readonly onsetTick: number;
+}
+
+/** Finds the next seeded onset in the notice look-ahead window. */
+function nextScheduledEvent(
+  seed: string,
+  definition: EventsCatalog['events'][number],
+  clock: SimClock,
+  annualProbability: number,
+): ScheduledEventOnset | undefined {
+  const tickProbability =
+    1 - (1 - annualProbability) ** (1 / TICKS_PER_CROP_YEAR);
+  for (let offset = 1; offset <= EVENT_STAGE_LOOKAHEAD_DAYS; offset += 1) {
+    const absoluteDay =
+      clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day - 1 + offset;
+    const yearIndex = Math.floor(absoluteDay / DAYS_PER_CROP_YEAR);
+    const day = (absoluteDay % DAYS_PER_CROP_YEAR) + 1;
+    for (const phase of PHASES) {
+      const draw = uniform(
+        seed,
+        'events',
+        day,
+        rngPhaseCoordinate(yearIndex, phase, 'event', definition.id),
+        0,
+      );
+      if (draw < tickProbability) {
+        return {
+          definition,
+          yearIndex,
+          day,
+          phase,
+          onsetTick: absoluteDay * PHASES_PER_DAY + PHASES.indexOf(phase),
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Builds watch/warning notices for seeded events due inside the look-ahead. */
+function stagedEventNotices(
+  state: FarmState,
+  seed: string,
+  catalog: EventsCatalog,
+  clock: SimClock,
+  shockFrequencyMultiplier: number,
+): FarmState['notices'][number][] {
+  const notices: FarmState['notices'][number][] = [];
+  for (const definition of catalog.events) {
+    if (definition.id === 'heat_dome' || definition.id === 'theft') continue;
+    const annualProbability = Math.min(
+      1,
+      definition.annual_probability * shockFrequencyMultiplier,
+    );
+    if (annualProbability <= 0) continue;
+    const scheduled = nextScheduledEvent(
+      seed,
+      definition,
+      clock,
+      annualProbability,
+    );
+    if (scheduled === undefined) continue;
+    const leadTicks = Math.max(
+      PHASES_PER_DAY,
+      Math.ceil(definition.duration_ticks * 0.25),
+    );
+    const stage = stageForTick(
+      scheduled.onsetTick - leadTicks,
+      scheduled.onsetTick,
+      scheduled.onsetTick + definition.duration_ticks,
+      clock.ticks,
+    );
+    if (stage !== 'watch' && stage !== 'warning') continue;
+    const code = `EVENT_${stage.toUpperCase()}`;
+    const id = `NOTICE-${code}-${scheduled.yearIndex}-${scheduled.day}-${scheduled.phase}-${definition.id}`;
+    if (state.notices.some((notice) => notice.id === id)) continue;
+    const eventId = `EV-${scheduled.yearIndex}-${scheduled.day}-${scheduled.phase}-${definition.id}`;
+    if (state.events.some((event) => event.id === eventId)) continue;
+    const enablingTool = eventEnablingTool(definition.affected_systems);
+    const daysUntilOnset = Math.ceil(
+      (scheduled.onsetTick - clock.ticks) / PHASES_PER_DAY,
+    );
+    notices.push({
+      id,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code,
+      message: `${definition.name} ${stage}: onset in ${daysUntilOnset} day(s); use ${enablingTool}`,
+      enablingTool,
+      daysUntilOnset,
+    });
+  }
+  return notices;
+}
+
+/** Arms one catalog event on a future day so zero-rate hazards are reachable. */
+export function armCatalogEvent(
+  state: FarmState,
+  definition: EventsCatalog['events'][number],
+  startDay: number,
+): FarmState {
+  const startTick =
+    (state.clock.yearIndex * DAYS_PER_CROP_YEAR + startDay - 1) *
+    PHASES_PER_DAY;
+  const id = `EV-${state.clock.yearIndex}-armed-${definition.id}-${startDay}`;
+  const event: EventState = {
+    id,
+    eventId: definition.id,
+    name: definition.name,
+    yearIndex: state.clock.yearIndex,
+    day: startDay,
+    phase: 'morning',
+    startTick,
+    expiresAtTick: startTick + definition.duration_ticks,
+    severity: definition.severity,
+    affectedSystems: [...definition.affected_systems],
+  };
+  return {
+    ...state,
+    events: [...state.events, event],
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(`NOTICE-ARMED-${id}`, state.notices),
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: 'EVENT_ARMED',
+        message: `${definition.name} armed for day ${startDay}; use get_events`,
+        enablingTool: 'get_events',
+      },
+    ],
+  };
+}
+
 /** Event ids whose severity can take the grid down (mirrors the power seam). */
 const STORM_OUTAGE_EVENT_IDS: ReadonlySet<string> = new Set([
   'storm',
@@ -69,6 +250,12 @@ const STORM_OUTAGE_EVENT_IDS: ReadonlySet<string> = new Set([
   'hail',
   'blizzard',
   'winter_storm',
+]);
+
+/** Event ids that open a grid-outage incident and cut grid power. */
+const GRID_OUTAGE_EVENT_IDS: ReadonlySet<string> = new Set([
+  ...STORM_OUTAGE_EVENT_IDS,
+  'power_outage',
 ]);
 
 /** Event ids that damage structures when they land. */
@@ -574,7 +761,11 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         if (base.notices.some((notice) => notice.id === handoffNoticeId)) {
           continue;
         }
-        const opened = openIncident(base, incidentKind, clock, seed);
+        const opened = openIncident(base, incidentKind, clock, seed, {
+          eventId: event.id,
+          severity: event.severity,
+          deadlineTick: event.expiresAtTick,
+        });
         if (!opened.ok) continue;
         base = {
           ...opened.state,
@@ -592,9 +783,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         };
       }
       for (const event of triggered) {
-        if (!STORM_OUTAGE_EVENT_IDS.has(event.eventId)) continue;
+        if (!GRID_OUTAGE_EVENT_IDS.has(event.eventId)) continue;
         const severity = eventSeverityMagnitude(event);
-        const reported = reportStormGridOutage(base, event.eventId, severity);
+        const reported = STORM_OUTAGE_EVENT_IDS.has(event.eventId)
+          ? reportStormGridOutage(base, event.eventId, severity)
+          : reportGridOutage(
+              base,
+              stormOutageDays('storm', severity) ?? GRID_OUTAGE_DAYS,
+              event.eventId,
+            );
         if (!reported.ok) continue;
         const outageNoticeId = `NOTICE-STORM-OUTAGE-${event.id}`;
         if (
@@ -666,6 +863,16 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       if (clock.phase !== 'night') return next;
       next = advanceLandEnterpriseNight(next, clock);
       const seed = systemSeed(context);
+      const staged = stagedEventNotices(
+        next,
+        seed,
+        catalog,
+        clock,
+        shockFrequencyMultiplierFor(next.runConfig),
+      );
+      if (staged.length > 0) {
+        next = { ...next, notices: [...next.notices, ...staged] };
+      }
       const outageDay =
         1 +
         Math.floor(

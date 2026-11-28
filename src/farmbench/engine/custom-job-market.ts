@@ -184,7 +184,7 @@ function customJobFieldEffect(
     field.acres,
     state.clock,
   );
-  const workOrder: WorkOrderState = { ...order, operation: 'till' };
+  const workOrder: WorkOrderState = order;
   return {
     state: applyFieldOperationCompletion(
       { ...state, workOrders: [...state.workOrders, workOrder] },

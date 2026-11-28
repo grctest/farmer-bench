@@ -28,10 +28,31 @@ const SCENARIO_MAX_TERMINAL_NAV_RATIO = 3;
 const artifact = readReferenceArtifact();
 const expected = await computeReferenceAttempts();
 
+const EXPLAIN = process.argv.includes('--explain');
+const differences: {
+  readonly field: string;
+  readonly committed: unknown;
+  readonly recomputed: unknown;
+}[] = [];
+const recordDifference = (
+  field: string,
+  committedValue: unknown,
+  recomputedValue: unknown,
+): void => {
+  if (committedValue !== recomputedValue) {
+    differences.push({
+      field,
+      committed: committedValue,
+      recomputed: recomputedValue,
+    });
+  }
+};
+
 const problems: string[] = [];
 if (artifact['kind'] !== 'reference-year-baseline') {
   problems.push('artifact kind is not reference-year-baseline');
 }
+recordDifference('years', artifact['years'], expected.years);
 if (artifact['years'] !== expected.years) {
   problems.push(
     `artifact years ${String(artifact['years'])} != ${expected.years}`,
@@ -71,12 +92,28 @@ if (
       problems.push(`missing attempt for seed ${attempt.seed}`);
       continue;
     }
+    const fieldPrefix = `attempts[${attempt.seed}]`;
+    recordDifference(
+      `${fieldPrefix}.finalHash`,
+      recorded['finalHash'],
+      attempt.finalHash,
+    );
     if (recorded['finalHash'] !== attempt.finalHash) {
       problems.push(`finalHash drift for seed ${attempt.seed}`);
     }
+    recordDifference(
+      `${fieldPrefix}.profitable`,
+      recorded['profitable'],
+      attempt.profitable,
+    );
     if (recorded['profitable'] !== attempt.profitable) {
       problems.push(`profitability drift for seed ${attempt.seed}`);
     }
+    recordDifference(
+      `${fieldPrefix}.outcome`,
+      recorded['outcome'],
+      attempt.outcome,
+    );
     if (recorded['outcome'] !== attempt.outcome) {
       problems.push(`outcome drift for seed ${attempt.seed}`);
     }
@@ -87,6 +124,11 @@ if (
       ['harvestedCropLots', attempt.harvestedCropLots],
     ];
     for (const [field, expectedValue] of numericFields) {
+      recordDifference(
+        `${fieldPrefix}.${field}`,
+        recorded[field],
+        expectedValue,
+      );
       if (recorded[field] !== expectedValue) {
         problems.push(
           `${field} drift for seed ${attempt.seed}: ${String(recorded[field])} != ${expectedValue}`,
@@ -215,6 +257,20 @@ if (
       problems.push(problem);
     }
   }
+}
+
+if (EXPLAIN) {
+  console.log(
+    JSON.stringify(
+      {
+        kind: 'reference-year-diff',
+        differences,
+        problemCount: problems.length,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 if (problems.length > 0) {

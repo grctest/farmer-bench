@@ -16,8 +16,8 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 export { inputSupplierSettlementKey };
 
 import {
-  COUNTERPARTY,
-  getReputationScore,
+  getInputSupplierReputationScore,
+  inputSupplierReputationKey,
   recordInputSupplierStanding,
   reputationServiceFeeMultiplier,
 } from './reputation.ts';
@@ -392,6 +392,7 @@ export function cancelInputOrder(
   const cancelMarker = `input_supplier_cancelled:${orderId}`;
   const applications = state.programsState?.applications ?? [];
   const docked = applications.includes(cancelMarker) ? 0 : -1;
+  const supplierId = order.supplierId;
   const standingState =
     docked === 0
       ? state
@@ -400,6 +401,7 @@ export function cancelInputOrder(
             state,
             docked,
             `input order cancelled: ${orderId}`,
+            supplierId,
           );
           return {
             ...written,
@@ -619,7 +621,8 @@ export function placeInputOrder(
     options?.supplierStockUnits === undefined ? [] : ['supplierStockUnits'];
   // The supplier's persisted standing is the availability authority: a neutral
   // record yields the published 0.9 factor, never the hard-coded full 1.0.
-  const supplierScore = getReputationScore(state, COUNTERPARTY.inputSupplier);
+  const supplierKey = inputSupplierReputationKey(supplier.id);
+  const supplierScore = getInputSupplierReputationScore(state, supplier.id);
   const supplierStandingFactor = supplierScore / 100;
   const supplierStandingPriceMultiplier =
     reputationServiceFeeMultiplier(supplierScore);
@@ -912,13 +915,19 @@ export function placeInputOrder(
   const settledCode = fulfillable < quantity ? 'PARTIAL_FILL' : 'OK';
   const supplierSettlement =
     settledCode === 'OK' || settledCode === 'PARTIAL_FILL'
-      ? withSupplierSettlementStanding(resultState, orderId, costCents)
+      ? withSupplierSettlementStanding(
+          resultState,
+          orderId,
+          costCents,
+          supplier.id,
+        )
       : { state: resultState, delta: 0 };
   return {
     state: supplierSettlement.state,
     code: settledCode,
     data: {
       ...scheduled,
+      supplierStandingKey: supplierKey,
       supplierStandingScore: supplierScore,
       supplierStandingPriceMultiplier,
       supplierStandingDelta: supplierSettlement.delta,

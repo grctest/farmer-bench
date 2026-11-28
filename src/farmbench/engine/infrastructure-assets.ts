@@ -3,11 +3,13 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import {
   applyInfrastructureServiceDerates,
   condition,
   DRAINAGE_ASSET_KINDS,
   drainageAssetServiceFactor,
+  FLOWER_COOLER_CAPITAL_CENTS,
   INFRASTRUCTURE_SERVICE_DERATES,
   type InfrastructureFieldGate,
   infrastructureAssetNavCents,
@@ -44,6 +46,7 @@ import {
   assetFullConditionValueCents,
   withRecomputedResale,
 } from './machinery.ts';
+import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -144,6 +147,7 @@ export const INFRASTRUCTURE_ASSET_KINDS = [
   'well',
   'pump',
   'generator',
+  'flower_cooler',
 ] as const;
 /** Named infrastructure asset kind variant used across infrastructure state. */
 export type InfrastructureAssetKind =
@@ -237,6 +241,250 @@ export const STRUCTURE_BUILD_SPECS: Readonly<
     provenance: { source: 'estimate', confidence: 'low' },
   },
 };
+
+export const FLOWER_COOLER_BUILD_SPEC = {
+  id: 'flower_cooler',
+  name: 'Flower cooler',
+  assetId: 'flower_cooler_asset',
+  capacityBunches: 2_400,
+  costCents: FLOWER_COOLER_CAPITAL_CENTS,
+  ownerHours: 24,
+  fullResaleValueCents: 500_000,
+  holdingTempC: 3.5,
+  holdingRhPct: 92.5,
+} as const;
+
+export const COOLER_FULL_CODE = 'COOLER_FULL';
+export const COOLING_REQUIRED_CODE = 'COOLING_REQUIRED';
+
+export function flowerCoolerStructures(
+  state: FarmState,
+): readonly StructureState[] {
+  return state.structures.filter(
+    (structure) =>
+      structure.capacityUnit === FLOWER_SALE_UNIT &&
+      Number.isFinite(structure.bunchCapacity) &&
+      (structure.bunchCapacity ?? 0) > 0,
+  );
+}
+
+export function flowerCoolerLoadBunches(
+  state: FarmState,
+  structureId: string,
+): number {
+  return state.inventory.reduce(
+    (total, lot) =>
+      total +
+      (lot.storageStructureId === structureId &&
+      lot.unit === FLOWER_SALE_UNIT &&
+      isFlowerLot(lot)
+        ? Math.max(0, lot.quantity)
+        : 0),
+    0,
+  );
+}
+
+export type FlowerCoolingGate =
+  | {
+      readonly ok: true;
+      readonly structureId: string;
+      readonly capacityBunches: number;
+      readonly holdingTempC: number;
+      readonly holdingRhPct: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: typeof COOLING_REQUIRED_CODE;
+      readonly data: {
+        readonly reason: string;
+        readonly enablingTool: string;
+        readonly structureId?: string;
+      };
+    };
+
+export function flowerCoolingGate(
+  state: FarmState,
+  structureId?: string,
+): FlowerCoolingGate {
+  const coolers = flowerCoolerStructures(state);
+  const structure =
+    structureId === undefined
+      ? coolers[0]
+      : coolers.find((candidate) => candidate.id === structureId);
+  if (structure === undefined) {
+    return {
+      ok: false,
+      code: COOLING_REQUIRED_CODE,
+      data: {
+        reason: 'no flower cooler is available',
+        enablingTool: 'build_structure',
+      },
+    };
+  }
+  const assetId = structure.infrastructureAssetId ?? structure.id;
+  const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+    (candidate) => candidate.id === assetId,
+  );
+  if (
+    asset?.failed === true ||
+    structure.condition <= STRUCTURE_FAILED_CONDITION_PCT
+  ) {
+    return {
+      ok: false,
+      code: COOLING_REQUIRED_CODE,
+      data: {
+        reason: 'flower cooler is not serviceable',
+        structureId: structure.id,
+        enablingTool:
+          asset === undefined
+            ? 'build_structure'
+            : 'repair_infrastructure_asset',
+      },
+    };
+  }
+  return {
+    ok: true,
+    structureId: structure.id,
+    capacityBunches: structure.bunchCapacity ?? structure.capacity,
+    holdingTempC:
+      structure.holdingTempC ?? FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+    holdingRhPct:
+      structure.holdingRhPct ?? FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+  };
+}
+
+export type FlowerCoolerCapacityGate =
+  | {
+      readonly ok: true;
+      readonly structureId: string;
+      readonly capacityBunches: number;
+      readonly heldBunches: number;
+      readonly remainingBunches: number;
+      readonly acceptedBunches: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: typeof COOLER_FULL_CODE | typeof COOLING_REQUIRED_CODE;
+      readonly data: {
+        readonly reason: string;
+        readonly enablingTool: string;
+        readonly structureId?: string;
+        readonly requestedBunches: number;
+        readonly capacityBunches?: number;
+        readonly heldBunches?: number;
+        readonly remainingBunches?: number;
+      };
+    };
+
+export function flowerCoolerCapacityGate(
+  state: FarmState,
+  requestedBunches: number,
+  structureId?: string,
+): FlowerCoolerCapacityGate {
+  const cooling = flowerCoolingGate(state, structureId);
+  if (!cooling.ok) {
+    return {
+      ok: false,
+      code: cooling.code,
+      data: { ...cooling.data, requestedBunches },
+    };
+  }
+  const heldBunches = flowerCoolerLoadBunches(state, cooling.structureId);
+  const remainingBunches = Math.max(0, cooling.capacityBunches - heldBunches);
+  if (
+    !Number.isSafeInteger(requestedBunches) ||
+    requestedBunches <= 0 ||
+    requestedBunches > remainingBunches
+  ) {
+    return {
+      ok: false,
+      code: COOLER_FULL_CODE,
+      data: {
+        reason: 'flower cooler has insufficient remaining bunch capacity',
+        enablingTool: 'sell_product',
+        structureId: cooling.structureId,
+        requestedBunches,
+        capacityBunches: cooling.capacityBunches,
+        heldBunches,
+        remainingBunches,
+      },
+    };
+  }
+  return {
+    ok: true,
+    structureId: cooling.structureId,
+    capacityBunches: cooling.capacityBunches,
+    heldBunches,
+    remainingBunches,
+    acceptedBunches: requestedBunches,
+  };
+}
+
+export function buildFlowerCoolerStructure(
+  state: FarmState,
+  input: { readonly id?: string; readonly clock: SimClock },
+): FarmState {
+  const id = input.id ?? FLOWER_COOLER_BUILD_SPEC.id;
+  const assetId = `${id}_asset`;
+  if (
+    state.structures.some((structure) => structure.id === id) ||
+    (state.extendedSystems?.infrastructure?.assets ?? []).some(
+      (asset) => asset.id === assetId,
+    )
+  ) {
+    throw new RangeError(`duplicate structure ${id}`);
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    input.clock,
+    `Build flower cooler ${id}`,
+    [
+      {
+        accountId: 'structures',
+        direction: 'debit',
+        amountCents: FLOWER_COOLER_BUILD_SPEC.costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: FLOWER_COOLER_BUILD_SPEC.costCents,
+      },
+    ],
+  );
+  const funded: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+  const withAsset = addInfrastructureAsset(funded, {
+    id: assetId,
+    kind: 'flower_cooler',
+    conditionPct: 100,
+    repairCostCents: Math.round(FLOWER_COOLER_BUILD_SPEC.costCents * 0.15),
+  });
+  return {
+    ...withAsset,
+    structures: [
+      ...withAsset.structures,
+      {
+        id,
+        name: FLOWER_COOLER_BUILD_SPEC.name,
+        capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+        capacityUnit: FLOWER_SALE_UNIT,
+        condition: 100,
+        resaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+        fullResaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+        bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+        holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+        holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+        infrastructureAssetId: assetId,
+      },
+    ],
+  };
+}
 
 /** Adds one infrastructure asset to state. */
 export function addInfrastructureAsset(
@@ -709,7 +957,9 @@ export function failedStorageSpoilageFactor(
     );
     const failed =
       asset?.failed === true &&
-      (asset.kind === 'grain_bin' || asset.kind === 'silo');
+      (asset.kind === 'grain_bin' ||
+        asset.kind === 'silo' ||
+        asset.kind === 'flower_cooler');
     return failed ? Math.min(2, 1 + FAILED_BIN_SPOILAGE_STEP) : 1;
   }
   const failed =

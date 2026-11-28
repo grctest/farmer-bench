@@ -986,8 +986,13 @@ function enforceFuturesMaintenance(
   let next = state;
   for (const position of positions) {
     const mark =
-      marketPrice(next.market ?? createMarketState(), position.crop) ??
-      position.entryPriceCents;
+      position.markCents ??
+      futuresMarkPriceCents(
+        next.market ?? createMarketState(),
+        position,
+        clock.yearIndex,
+        clock.day,
+      );
     const direction = position.side === 'long' ? 1 : -1;
     const unrealized = Math.round(
       (mark - position.entryPriceCents) * position.quantityBu * direction,

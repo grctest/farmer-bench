@@ -450,7 +450,7 @@ export function recordBlockYield(
         ...block.yieldHistory,
         {
           year: clock.yearIndex,
-          score: Math.round(yieldScore * 100) / 100,
+          score: Math.min(1, Math.round(yieldScore * 100) / 100),
           ...(advisory ? { advisory: true as const } : {}),
         },
       ].slice(-MAX_BLOCK_YIELD_HISTORY),

@@ -19,7 +19,7 @@ import {
   advanceFlowerQuality,
   evaluateFlowerQuality,
 } from './flower-quality.ts';
-import { FORAGE_STORAGE } from './forage.ts';
+import { FORAGE_STORAGE } from './forage-constants.ts';
 import { GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
