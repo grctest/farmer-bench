@@ -64,15 +64,15 @@ export async function evaluatePublicationGate(
   };
 }
 
-/** Adds V10 rankability evidence from a supplied leaderboard file. */
+/** Adds V10 rankability evidence; a missing board fails closed with zero attempts. */
 function evidenceFromInput(
   input: ValidityEvidenceInput,
   rankedAttemptCount: number | undefined,
 ): ValidityEvidence {
-  const evidence = buildValidityEvidence(input);
-  return rankedAttemptCount === undefined
-    ? evidence
-    : { ...evidence, v10: { rankedAttemptCount } };
+  return {
+    ...buildValidityEvidence(input),
+    v10: { rankedAttemptCount: rankedAttemptCount ?? 0 },
+  };
 }
 
 /** Reads the smallest ranked-attempt count from an optional board file. */

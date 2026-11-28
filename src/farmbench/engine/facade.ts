@@ -382,6 +382,7 @@ export function navSnapshot(run: FarmRun): RunNavSnapshot {
   return snap;
 }
 
+// @lat: [[design-decisions#Design decisions#Immutable state]]
 export function snapshot(run: FarmRun): RunSnapshot {
   const nav = navSnapshot(run);
   return {

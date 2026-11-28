@@ -39,7 +39,11 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
-import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
+import {
+  shouldDryOff,
+  tankDumpNotice,
+  tankDumpShare,
+} from './dairy-operations.ts';
 import {
   isRegisteredToolReference,
   validateRegisteredToolReference,
@@ -579,6 +583,7 @@ export function namedDeadlines(
       yearIndex,
       lease.noticeDay,
       null,
+      'give_lease_notice',
     );
     push(
       `lease:${lease.leaseId}:renewal`,
@@ -586,6 +591,7 @@ export function namedDeadlines(
       yearIndex,
       lease.renewalDay,
       null,
+      'get_lease_status',
     );
   }
   for (const session of state.negotiation?.sessions ?? []) {
@@ -1313,11 +1319,11 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         isDairy: true,
         night: true,
         coolerFailure,
-        dumpShare: 0,
+        dumpShare: tankDumpShare(herd.tankTempC ?? 3),
         productUnits: herd.productUnits ?? 0,
         tankTempC: herd.tankTempC ?? 3,
       });
-      if (dump !== null && ((herd.tankTempC ?? 3) > 3 || coolerFailure)) {
+      if (dump !== null) {
         alerts.push({
           id: `dairy:${herd.id}:${dump.idSuffix}`,
           kind: 'finance',
@@ -2300,6 +2306,8 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   CRITICAL_TASK_REVIEW_FAILED: 'verify_task',
   MANURE_OVERFLOW: 'manage_manure',
   MMP_ANNUAL_UPDATE_LATE: 'file_report',
+  CONSTRUCTION_REVIEW_OVERDUE: 'file_report',
+  CONSTRUCTION_REVIEW_REQUIRED: 'file_report',
   COLLECTION_MISSED: 'collect_waste',
   SPILL_PENALTY: 'contain_spill',
   NOTICE_FINE: 'get_waste_status',

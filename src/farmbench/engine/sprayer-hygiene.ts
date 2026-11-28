@@ -29,7 +29,7 @@ export function productMode(productId: string): string | undefined {
 
 /** Upper bounds on retained hygiene records. */
 export const MAX_SPRAYER_MACHINES = 12;
-export const MAX_RINSATE_RECORDS = 12;
+export const MAX_RINSATE_RECORDS = 24;
 export const MAX_POLLINATOR_NOTICES = 12;
 export const MAX_STORAGE_RECORDS = 24;
 
@@ -489,7 +489,7 @@ export function disposeRinsate(
       0,
     );
   const fineCents = detected ? ILLEGAL_RINSATE_FINE_CENTS : 0;
-  const costCents = legal ? RINSATE_DISPOSAL_COST_CENTS : 0;
+  const costCents = RINSATE_DISPOSAL_COST_CENTS;
   if (state.finance.cashCents < costCents + fineCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }

@@ -55,6 +55,8 @@ const NO_OP_EFFECT_CODES: ReadonlySet<string> = new Set([
   'AUTOMATION_NO_FEED',
   'AUTOMATION_NO_PIVOT',
   'AUTOMATION_NO_CASH',
+  'AUTOMATION_SECURITY_MONITORED',
+  'AUTOMATION_GENERATOR_READY',
 ]);
 
 /** Appends a bounded, uniquely identified notice to a state. */

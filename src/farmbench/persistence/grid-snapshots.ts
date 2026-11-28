@@ -175,7 +175,7 @@ export function restoreGridSnapshotsForReplay(
     const persisted = isGridDeltaSnapshotRecord(record) ? record : null;
     for (const delta of persisted?.deltas ?? []) {
       const data = decodeFieldDelta(
-        new Float32Array(entry.field.grid.cells),
+        entry.field.layers[delta.layer],
         entry.field.grid,
         delta,
       );

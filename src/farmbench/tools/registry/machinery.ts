@@ -502,11 +502,23 @@ function bookedCrewDaysForWeek(
       (item) =>
         item.kind === 'contractor_booking' &&
         item.productId === service &&
-        (item.dueYearIndex ?? state.clock.yearIndex) ===
-          state.clock.yearIndex &&
-        Math.floor(((item.dueDay ?? 1) - 1) / 7) === weekIndex,
+        (item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex,
     )
-    .reduce((total, item) => total + (item.quantity ?? 0), 0);
+    .reduce((total, item) => {
+      const spec = item.contractorSpec as
+        | { readonly startDay?: number; readonly endDay?: number }
+        | undefined;
+      const startDay = spec?.startDay ?? item.dueDay ?? 1;
+      const endDay = spec?.endDay ?? startDay;
+      const firstWeek = Math.floor((startDay - 1) / 7);
+      const lastWeek = Math.floor((endDay - 1) / 7);
+      if (weekIndex < firstWeek || weekIndex > lastWeek) return total;
+      const weekCount = lastWeek - firstWeek + 1;
+      const quantity = Math.max(0, item.quantity ?? 0);
+      const perWeek = Math.floor(quantity / weekCount);
+      const remainder = quantity % weekCount;
+      return total + perWeek + (weekIndex - firstWeek < remainder ? 1 : 0);
+    }, 0);
 }
 
 /** Agent-specific contractor capacity context derived from state. */
@@ -2239,6 +2251,38 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const overlappingBooking = state.scheduled.find((item) => {
+            if (
+              item.kind !== 'contractor_booking' ||
+              item.productId !== service
+            ) {
+              return false;
+            }
+            const spec = item.contractorSpec as
+              | {
+                  readonly fieldId?: string;
+                  readonly startDay?: number;
+                  readonly endDay?: number;
+                }
+              | undefined;
+            if (spec === undefined || spec.fieldId !== fieldId) return false;
+            const otherStart = spec.startDay ?? item.dueDay ?? 1;
+            const otherEnd = spec.endDay ?? otherStart;
+            return startDay <= otherEnd && endDay >= otherStart;
+          });
+          if (overlappingBooking !== undefined) {
+            return {
+              state,
+              code: 'WINDOW_OVERLAP',
+              data: {
+                service,
+                fieldId,
+                startDay,
+                endDay,
+                conflictingBookingId: overlappingBooking.id,
+              },
+            };
+          }
           const cancellationRaw =
             input['cancellationPct'] ?? input['cancellation_pct'];
           if (
@@ -2421,6 +2465,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               weekIndex: startWeek,
               crewDays,
               acres,
+              startDay,
               endDay,
               ratePerAcreCents: ratePerAcre,
               ...(boundaryId.length === 0 ? {} : { boundaryId }),

@@ -11,22 +11,33 @@ export function publicNegotiationSessions(
 ) {
   return (state.negotiation?.sessions ?? [])
     .filter((session) => sessionId === undefined || session.id === sessionId)
-    .map((session) => ({
-      id: session.id,
-      counterpartyId: session.counterpartyId,
-      counterpartyKind: session.counterpartyKind,
-      subjectKind: session.subjectKind,
-      subjectId: session.subjectId,
-      status: session.status,
-      openedYearIndex: session.openedYearIndex,
-      openedDay: session.openedDay,
-      expiresYearIndex: session.expiresYearIndex,
-      expiresDay: session.expiresDay,
-      maxRounds: session.maxRounds,
-      relationshipScore: session.relationshipScore,
-      relationshipFactor: (session as { readonly relationshipFactor?: number })
-        .relationshipFactor,
-      offers: session.offers,
-      agreedPriceCents: negotiationAgreedPriceCents(session),
-    }));
+    .map((session) => {
+      const latestCounterpartyRound = session.offers.reduce(
+        (latest, offer) =>
+          offer.by === 'counterparty' ? Math.max(latest, offer.round) : latest,
+        -1,
+      );
+      return {
+        id: session.id,
+        counterpartyId: session.counterpartyId,
+        counterpartyKind: session.counterpartyKind,
+        subjectKind: session.subjectKind,
+        subjectId: session.subjectId,
+        status: session.status,
+        openedYearIndex: session.openedYearIndex,
+        openedDay: session.openedDay,
+        expiresYearIndex: session.expiresYearIndex,
+        expiresDay: session.expiresDay,
+        maxRounds: session.maxRounds,
+        relationshipScore: session.relationshipScore,
+        relationshipFactor: (
+          session as { readonly relationshipFactor?: number }
+        ).relationshipFactor,
+        offers: session.offers.filter(
+          (offer) =>
+            offer.by === 'farmer' || offer.round === latestCounterpartyRound,
+        ),
+        agreedPriceCents: negotiationAgreedPriceCents(session),
+      };
+    });
 }

@@ -7,14 +7,22 @@
  *   (Float64Array, `herd.individual` draws). No engine behavior; measures
  *   the kernel budget Agents B/F/H must fit inside.
  *
- * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json] [--budget]
+ * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json] [--budget] [--realism-1m]
  *
  * --budget (Phase 2 §H/H2, RFC 0002 shape): exit 1 when the standard p95
  * exceeds baseline x1.1 or the synthetic realism p95 exceeds 500ms.
  * Without the flag the script only reports (PRE-frozen default unchanged).
  */
 import { uniform } from '../../src/farmbench/core/rng.ts';
-import { createRun, endPhase } from '../../src/farmbench/engine/facade.ts';
+import {
+  createRun,
+  endPhase,
+  snapshot,
+} from '../../src/farmbench/engine/facade.ts';
+import {
+  gridTickEnabled,
+  resetGridTickStore,
+} from '../../src/farmbench/engine/spatial/grid-tick.ts';
 
 const CELLS_PER_FIELD = 162_000;
 const FIELDS = 2;
@@ -125,6 +133,48 @@ function syntheticTick(
   return acc / (CELLS_PER_FIELD * FIELDS) + herdSum / herdWeights.length / 1000;
 }
 
+async function benchmarkRealismOneDay(seedKey: string): Promise<{
+  readonly ticks: number;
+  readonly totalMs: number;
+  readonly perTickMs: readonly number[];
+  readonly gridEnabled: boolean;
+  readonly cellM: number | null;
+  readonly cells: number | null;
+  readonly finalStateHash: string;
+}> {
+  resetGridTickStore();
+  try {
+    const realism = await createRun({
+      seed: seedKey,
+      rulesetId: 'realism_v1',
+      spatial: { cellM: 1 },
+    });
+    let current = realism;
+    const perTickMs: number[] = [];
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
+      const start = performance.now();
+      current = endPhase(current);
+      perTickMs.push(performance.now() - start);
+    }
+    const field = current.state.fields[0];
+    const cellM = field?.gridRef?.cellM ?? null;
+    return {
+      ticks: 4,
+      totalMs: perTickMs.reduce((sum, sample) => sum + sample, 0),
+      perTickMs,
+      gridEnabled: gridTickEnabled(current.state),
+      cellM,
+      cells:
+        cellM === null || field === undefined
+          ? null
+          : Math.round((field.widthM * field.lengthM) / (cellM * cellM)),
+      finalStateHash: snapshot(current).stateHash,
+    };
+  } finally {
+    resetGridTickStore();
+  }
+}
+
 const ticks = Number(parseArg('--ticks', '40'));
 const seed = parseArg('--seed', '1');
 const jsonPath = process.argv.includes('--json')
@@ -136,6 +186,9 @@ if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 1460) {
   throw new Error('--ticks must be an integer in 1..1460');
 }
 
+const realismOneDay = process.argv.includes('--realism-1m')
+  ? await benchmarkRealismOneDay(seed)
+  : null;
 const memBefore = process.memoryUsage().heapUsed / 1_048_576;
 
 // --- standard engine ticks ---
@@ -188,6 +241,7 @@ const result = {
     rasterMb: Number(rasterMb.toFixed(2)),
     checksum: Number(checksum.toFixed(6)),
   },
+  ...(realismOneDay === null ? {} : { realismOneDay }),
   memory: {
     heapBeforeMb: Number(memBefore.toFixed(2)),
     heapAfterMb: Number(memAfter.toFixed(2)),
@@ -201,6 +255,11 @@ console.log(
 console.log(
   `synthetic realism_v1 (${FIELDS}x${CELLS_PER_FIELD.toLocaleString()} cells x${LAYERS} + ${HERD} head): n=${synthStats.n} p50=${synthStats.p50.toFixed(3)}ms p95=${synthStats.p95.toFixed(3)}ms mean=${synthStats.mean.toFixed(3)}ms max=${synthStats.max.toFixed(3)}ms raster=${rasterMb.toFixed(1)}MB checksum=${checksum.toFixed(4)}`,
 );
+if (realismOneDay !== null) {
+  console.log(
+    `realism_v1 1m one-day engine ticks: n=${realismOneDay.ticks} total=${realismOneDay.totalMs.toFixed(3)}ms per-tick=[${realismOneDay.perTickMs.map((sample) => sample.toFixed(3)).join(', ')}] grid=${realismOneDay.gridEnabled} cellM=${realismOneDay.cellM ?? 'n/a'} cells=${realismOneDay.cells ?? 'n/a'} hash=${realismOneDay.finalStateHash.slice(0, 12)}`,
+  );
+}
 console.log(
   `memory heap ${memBefore.toFixed(1)}MB -> ${memAfter.toFixed(1)}MB (delta ${memDeltaMb.toFixed(2)}MB)`,
 );

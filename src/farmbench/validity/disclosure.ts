@@ -95,7 +95,10 @@ export function promptParityGate(
     parity,
     firstTranscriptHash: canonicalHash(first),
     secondTranscriptHash: canonicalHash(second),
-    pass: parity.parityHeld && parity.mismatchedPrompts.length === 0,
+    pass:
+      parity.compared > 0 &&
+      parity.parityHeld &&
+      parity.mismatchedPrompts.length === 0,
   };
 }
 

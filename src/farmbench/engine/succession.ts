@@ -49,33 +49,30 @@ export function planSuccession(
   }
   if (
     !Number.isSafeInteger(input.estateCostCents) ||
-    input.estateCostCents < 0
+    input.estateCostCents < 1
   ) {
-    throw new RangeError('estate cost must be non-negative whole cents');
+    throw new RangeError('estate cost must be positive whole cents');
   }
   if (state.finance.cashCents < input.estateCostCents) {
     throw new RangeError('insufficient cash for estate liquidity');
   }
-  const ledger =
-    input.estateCostCents > 0
-      ? postLedgerEntry(
-          state.ledger,
-          state.clock,
-          `Succession plan ${input.planKind}`,
-          [
-            {
-              accountId: 'professional_fees',
-              direction: 'debit',
-              amountCents: input.estateCostCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: input.estateCostCents,
-            },
-          ],
-        )
-      : state.ledger;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Succession plan ${input.planKind}`,
+    [
+      {
+        accountId: 'professional_fees',
+        direction: 'debit',
+        amountCents: input.estateCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: input.estateCostCents,
+      },
+    ],
+  );
   const plan: SuccessionPlanState = {
     successorId: input.successorId,
     planKind: input.planKind,

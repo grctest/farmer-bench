@@ -18,10 +18,10 @@ function isMissingArtifact(error: unknown): boolean {
 function warnSmallBoard(
   leaderboard: unknown,
   reportError: (text: string) => void,
-): void {
-  if (leaderboard === null || typeof leaderboard !== 'object') return;
+): boolean {
+  if (leaderboard === null || typeof leaderboard !== 'object') return false;
   const entries = (leaderboard as { entries?: unknown }).entries;
-  if (!Array.isArray(entries)) return;
+  if (!Array.isArray(entries)) return false;
   const counts = entries.flatMap((entry) => {
     if (entry === null || typeof entry !== 'object') return [];
     const record = entry as {
@@ -38,7 +38,9 @@ function warnSmallBoard(
       `rankability: board has an entry with ${Math.min(...counts)} ranked attempts; ` +
         `${MIN_RANKED_ATTEMPTS} are required to publish (V10)`,
     );
+    return true;
   }
+  return false;
 }
 
 // @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
@@ -61,7 +63,7 @@ export async function runLeaderboard(
         allowUnsealed: false,
       });
       const leaderboard = buildSeasonLeaderboard(manifest.attempts);
-      warnSmallBoard(leaderboard, writeError);
+      if (warnSmallBoard(leaderboard, writeError)) return 2;
       await writeLeaderboard(settings.dataDir, leaderboard, seasonId);
       writeOutput(JSON.stringify(leaderboard, null, 2));
       return 0;
@@ -69,7 +71,7 @@ export async function runLeaderboard(
       if (!isMissingArtifact(error)) throw error;
     }
     const leaderboard = await exportLeaderboard(settings.dataDir, seasonId);
-    warnSmallBoard(leaderboard, writeError);
+    if (warnSmallBoard(leaderboard, writeError)) return 2;
     writeOutput(JSON.stringify(leaderboard, null, 2));
     return 0;
   } catch (error) {

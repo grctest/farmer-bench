@@ -8,6 +8,7 @@ import {
   extremeAnnualProbability,
   extremeEnabled,
 } from './calibrated-weather.ts';
+import type { SimClock } from './clock.ts';
 import { openIncident } from './emergency-response.ts';
 import { eventLossCents } from './events-breadth.ts';
 import {
@@ -109,6 +110,17 @@ export function isEventActive(
       event.eventId === eventId &&
       event.startTick <= tick &&
       tick < event.expiresAtTick,
+  );
+}
+
+/** True when a declared drought event or the current climate regime makes drought active. */
+export function droughtActiveForState(
+  state: FarmState,
+  clock: SimClock,
+): boolean {
+  return (
+    isEventActive(state.events, 'drought', clock.ticks) ||
+    state.climate?.regime?.kind === 'drought'
   );
 }
 

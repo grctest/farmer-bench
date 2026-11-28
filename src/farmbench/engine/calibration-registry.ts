@@ -88,6 +88,7 @@ export interface CalibrationReport {
 export interface CalibrationGateOptions {
   /** Explicit operator acceptance of a low-confidence/provisional report. */
   readonly acceptProvisional?: boolean;
+  readonly reviewId?: string;
 }
 
 /** Structured calibration gate result exchanged between calibration registry callers. */
@@ -235,18 +236,27 @@ export function calibrationReleaseGate(
       reason: 'all calibration values meet the confidence gate',
     };
   }
-  if (options.acceptProvisional === true) {
+  const hardBlockers = report.blockers.filter(
+    (blocker) => blocker.reason !== 'low-confidence',
+  );
+  if (options.acceptProvisional === true && hardBlockers.length === 0) {
     return {
       ok: true,
       status: 'provisional-accepted',
       blockers: report.blockers,
-      reason: 'operator accepted a provisional calibration report',
+      reason:
+        options.reviewId === undefined
+          ? 'operator accepted a provisional calibration report'
+          : `operator ${options.reviewId} accepted a provisional calibration report`,
     };
   }
   return {
     ok: false,
     status: 'blocked',
     blockers: report.blockers,
-    reason: `${report.blockers.length} calibration value(s) block publication`,
+    reason:
+      hardBlockers.length > 0
+        ? `${hardBlockers.length} hard calibration blocker(s) cannot be provisionally accepted`
+        : `${report.blockers.length} calibration value(s) block publication`,
   };
 }

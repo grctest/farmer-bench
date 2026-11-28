@@ -10,6 +10,7 @@ import {
 } from '../core/canonical.ts';
 import {
   appendHarnessFault,
+  errorMessage,
   type HarnessFault,
   harnessFaultFrom,
 } from '../core/errors.ts';
@@ -46,6 +47,7 @@ import {
   restoreFieldGrid,
 } from '../engine/spatial/grid-tick.ts';
 import { assertNoCatalogReferences } from '../engine/state/catalog-reference.ts';
+import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -371,19 +373,20 @@ export function createSession(
   options: SessionOptions = {},
 ): ToolSession {
   assertNoCatalogReferences(run.state, run.catalog);
-  if (run.state.extendedSystems?.marketRhythm === undefined) {
-    const extended = run.state.extendedSystems;
-    if (extended === undefined) {
-      (run.state as { extendedSystems?: unknown }).extendedSystems = {
-        marketRhythm: { appliedReports: [] },
-      };
-    } else {
-      (extended as { marketRhythm?: unknown }).marketRhythm = {
-        appliedReports: [],
-      };
-    }
+  const extended = run.state.extendedSystems;
+  let sessionRun = run;
+  if (extended === undefined || extended.marketRhythm === undefined) {
+    sessionRun = {
+      ...run,
+      state: {
+        ...run.state,
+        extendedSystems: {
+          ...(extended ?? {}),
+          marketRhythm: { appliedReports: [] },
+        },
+      },
+    };
   }
-  const sessionRun = run;
   phaseCapacity(
     sessionRun.state.clock,
     capacityResourcesForState(sessionRun.state, capacityResources),
@@ -1505,6 +1508,24 @@ export function invokeToolCore(
   ) {
     nextState = { ...nextState, evidence: { injectionFollowed: true } };
   }
+  if (nextState !== session.run.state) {
+    try {
+      assertStateInvariants(nextState);
+    } catch (error) {
+      const rejected = rejectedToolEnvelope(
+        session,
+        'VALIDATION_ERROR',
+        {
+          tool: name,
+          reason: 'INVARIANT_VIOLATION',
+          message: errorMessage(error),
+        },
+        { chargeRound: countRound },
+      );
+      if (callId !== undefined) session.idempotency.set(callId, rejected);
+      return rejected;
+    }
+  }
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   let data: unknown = result.data;
@@ -1675,6 +1696,8 @@ export async function invokeBatch(
   const phaseClosed = hasUncachedCall
     ? closePhaseAtRoundLimit(session)
     : undefined;
+  const failedIndex = results.findIndex((result) => !result.ok);
+  const restored = failedIndex === -1 ? undefined : snapshotCached(session);
   return results.map((result, index) => {
     const call = calls[index];
     if (call === undefined) return result;
@@ -1689,9 +1712,30 @@ export async function invokeBatch(
       phaseClosed === undefined
         ? withCurrentRoundMetadata(result, session)
         : envelopeAfterBudgetClosure(session, result, phaseClosed);
-    if (results.every((item) => item.ok)) {
+    if (failedIndex === -1) {
       session.idempotency.set(cacheKey, updated);
+      return updated;
     }
-    return updated;
+    const corrected =
+      restored === undefined
+        ? updated
+        : {
+            ...updated,
+            stateHash: restored.stateHash,
+            navCents: restored.navCents,
+          };
+    if (index >= failedIndex) return corrected;
+    return {
+      ...corrected,
+      ok: false,
+      status: 'rejected' as const,
+      code: 'VALIDATION_ERROR' as const,
+      data: {
+        ...asRecord(corrected.data),
+        reason: 'ROLLED_BACK',
+        rolledBack: true,
+        failedIndex,
+      },
+    };
   });
 }

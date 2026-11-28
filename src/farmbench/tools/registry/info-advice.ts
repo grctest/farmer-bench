@@ -120,7 +120,7 @@ function weatherAdviceGround(
     const hot = dailyWeather(seed, day).tMaxC;
     return {
       truth: hot,
-      topicData: { heatIndex: hot, heatRisk: hot >= ADVICE_HEAT_TRIGGER_C },
+      topicData: { heatRisk: hot >= ADVICE_HEAT_TRIGGER_C },
     };
   }
   const targetDay = Math.min(365, day + 1);

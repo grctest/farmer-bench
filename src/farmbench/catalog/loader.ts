@@ -31,6 +31,7 @@ import { loadNegotiationCatalog } from './negotiation.ts';
 import { loadOptionsCatalog } from './options.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
+import { PROVISIONAL_REGISTER } from './provisional.ts';
 import { loadRealismCatalogs } from './realism.ts';
 import { loadRunModesCatalog } from './run-modes.ts';
 import {
@@ -62,6 +63,12 @@ import {
   type WaterCatalog,
 } from './schemas.ts';
 import { loadSensorCatalog } from './sensors.ts';
+import {
+  aggregateCoverage,
+  assertSourceRegister,
+  REQUIRED_SOURCE_CONSTANT_IDS,
+  SOURCE_REGISTER,
+} from './source-register.ts';
 import { loadSupplyShockCatalog } from './supply-shocks.ts';
 import { loadVarietyCatalog } from './varieties.ts';
 import { loadWaterCatalog } from './water.ts';
@@ -107,6 +114,7 @@ export interface CatalogBundle {
 /** A validated catalog bundle plus its stable content hash. */
 export interface LoadedCatalogBundle extends CatalogBundle {
   readonly hash: string;
+  readonly provenance: string;
 }
 
 const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
@@ -282,8 +290,26 @@ export async function loadCatalogBundle(
   return bundle;
 }
 
+export function hashCatalogProvenance(): string {
+  return canonicalHash({
+    sourceRegister: SOURCE_REGISTER,
+    provisionalRegister: PROVISIONAL_REGISTER,
+    requiredSourceConstantIds: REQUIRED_SOURCE_CONSTANT_IDS,
+  });
+}
+
 /** Validates cross-catalog references and attaches a deterministic content hash. */
 export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
+  assertSourceRegister(SOURCE_REGISTER);
+  const coverage = aggregateCoverage(
+    SOURCE_REGISTER,
+    REQUIRED_SOURCE_CONSTANT_IDS,
+  );
+  if (coverage.missing.length > 0) {
+    throw new TypeError(
+      `source register is missing required constants: ${coverage.missing.join(', ')}`,
+    );
+  }
   validateCrossReferences(bundle);
   return {
     calendar: bundle.calendar,
@@ -329,6 +355,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
       ? {}
       : { supplyShocks: bundle.supplyShocks }),
     ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
+    provenance: hashCatalogProvenance(),
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -367,6 +394,7 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     ecosystemMarkets: bundle.ecosystemMarkets,
     supplyShocks: bundle.supplyShocks,
     chains: bundle.chains,
+    provenance: hashCatalogProvenance(),
   });
 }
 

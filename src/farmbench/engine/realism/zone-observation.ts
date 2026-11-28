@@ -44,6 +44,10 @@ export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
         : alert.severity === 'warn'
           ? ('medium' as const)
           : ('low' as const),
+    requires: alert.requires,
+    ...(alert.enablingTool === undefined
+      ? {}
+      : { enablingTool: alert.enablingTool }),
   }));
 }
 

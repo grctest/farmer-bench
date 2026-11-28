@@ -112,7 +112,7 @@
       "id": "pollinator_friendly",
       "name": "Pollinator Friendly",
       "category": "pollinator",
-      "transition_years": 2,
+      "transition_years": 0,
       "audit_probability_pct": 15,
       "premium_pct": 6,
       "fee_cents_per_acre": 1000,

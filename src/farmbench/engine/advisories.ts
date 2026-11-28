@@ -22,6 +22,8 @@ export interface AdvisorReport {
   readonly lines: readonly string[];
   readonly cashCents: number;
   readonly fieldCount: number;
+  readonly standing: StandingBand;
+  readonly standingWeight: number;
 }
 
 /** Negative-cash advisory band: cash deficits and near-term debt service. */
@@ -48,15 +50,38 @@ export function standingRating(state: {
   return { standing: band, cashCents, debtCents, operatingLineCents };
 }
 
+const STANDING_WEIGHT: Readonly<Record<StandingBand, number>> = {
+  good: 1,
+  watch: 1.25,
+  poor: 1.5,
+};
+
 /** Derives the advisor guidance lines for the settled position. */
 export function advisorAdvice(state: {
   readonly cashCents: number;
   readonly fieldCount: number;
+  readonly debtCents?: number;
+  readonly operatingLineCents?: number;
+  readonly standing?: StandingBand;
 }): AdvisorReport {
   const cashCents = state.cashCents;
   const band = cashBand(cashCents);
-  const lines =
-    band === 'clear'
+  const standing =
+    state.standing ??
+    standingRating({
+      cashCents,
+      debtCents: state.debtCents ?? 0,
+      operatingLineCents: state.operatingLineCents ?? 0,
+    }).standing;
+  const weight = STANDING_WEIGHT[standing];
+  const qualifier =
+    standing === 'good'
+      ? `Standing is good (weight ${weight.toFixed(2)}): normal credit terms apply.`
+      : standing === 'watch'
+        ? `Standing is on watch (weight ${weight.toFixed(2)}): confirm credit headroom before committing cash.`
+        : `Standing is poor (weight ${weight.toFixed(2)}): prioritize repayment and tighten discretionary spend.`;
+  const lines = [
+    ...(band === 'clear'
       ? [
           'Monitor weather, fields, and equipment condition.',
           'Keep the overhead reserve funded before the next planting or harvest.',
@@ -66,6 +91,14 @@ export function advisorAdvice(state: {
           band === 'short'
             ? 'Debt exceeds the outstanding line; prioritize repayment or credit replenishment.'
             : 'Hold cash-low actions in check until the operating line is refreshed.',
-        ];
-  return { lines, cashCents, fieldCount: state.fieldCount };
+        ]),
+    qualifier,
+  ];
+  return {
+    lines,
+    cashCents,
+    fieldCount: state.fieldCount,
+    standing,
+    standingWeight: weight,
+  };
 }

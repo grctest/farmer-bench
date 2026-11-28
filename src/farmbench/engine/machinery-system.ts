@@ -58,6 +58,7 @@ import {
 } from './scheduler/work-orders.ts';
 import { soilTrafficabilityReason } from './soil.ts';
 import { drainSprayerForLayUp, hygieneFor } from './sprayer-hygiene.ts';
+import { TILL_SETTINGS_DEFAULTS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import { haulDistanceKmForDest } from './task-assignments.ts';
@@ -332,8 +333,12 @@ export function createMachinerySystem(
           const terrainUplift = terrainFuelUplift(weather);
           fuelUplift = Math.min(
             1,
-            regimeFuelUplift(machine, operatingOrder.operation, clock) +
-              terrainUplift,
+            regimeFuelUplift(
+              machine,
+              operatingOrder.operation,
+              clock,
+              operatingOrder.effectData,
+            ) + terrainUplift,
           );
           const roadBurnL = roadHaulBurnL(
             machine,
@@ -734,7 +739,8 @@ export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
   if (roadBurnL !== null) return roadBurnL;
   const uplift = Math.min(
     1,
-    regimeFuelUplift(machine, operation, clock) + terrainUplift,
+    regimeFuelUplift(machine, operation, clock, input.effectData) +
+      terrainUplift,
   );
   return machineFuelBurnL(hours, fuelRateLPerHour(machine, equipment), uplift);
 }
@@ -763,11 +769,41 @@ function isCatalogCombine(
   return entry.kind === 'combine' || machine.grainTankCapacityBu !== undefined;
 }
 
+/** Published cap on the extra draft burn a validated deep-rip setting can add. */
+const DEEP_TILL_FUEL_UPLIFT_MAX_PCT = 0.15;
+
+/** Draft fuel uplift from a validated deep-rip pass; legacy and shallow passes stay zero. */
+function deepTillFuelUpliftPct(
+  effectData: WorkOrderEffectData | undefined,
+): number {
+  if (effectData?.kind !== 'deep_till') return 0;
+  const depthCm = effectData.workingDepthCm;
+  const spacingCm = effectData.shankSpacingCm;
+  if (!Number.isFinite(depthCm) || !Number.isFinite(spacingCm)) return 0;
+  const deepReach = Math.max(0, Math.min(1, (depthCm - 25) / 20));
+  const spacingFactor = Math.max(
+    0.5,
+    Math.min(
+      1.5,
+      TILL_SETTINGS_DEFAULTS.shankSpacingCm / Math.max(1, spacingCm),
+    ),
+  );
+  return (
+    Math.round(
+      Math.min(
+        DEEP_TILL_FUEL_UPLIFT_MAX_PCT,
+        deepReach * spacingFactor * DEEP_TILL_FUEL_UPLIFT_MAX_PCT,
+      ) * 10_000,
+    ) / 10_000
+  );
+}
+
 /** Combined calibration fuel uplift for an active order's operation. */
 function regimeFuelUplift(
   machine: FarmState['machinery']['machines'][number],
   operation: string,
   clock: SimClock,
+  effectData?: WorkOrderEffectData,
 ): number {
   const now = dayOrdinal(clock.yearIndex, clock.day);
   const overdue = (kind: CalibrationKind): boolean =>
@@ -792,7 +828,12 @@ function regimeFuelUplift(
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
   });
-  return Math.round(Math.min(1, calibration + weight) * 10_000) / 10_000;
+  return (
+    Math.round(
+      Math.min(1, calibration + weight + deepTillFuelUpliftPct(effectData)) *
+        10_000,
+    ) / 10_000
+  );
 }
 
 /** Returns machines whose repair downtime elapsed back to service. */

@@ -56,6 +56,7 @@
       "channel_type": "direct",
       "crop_ids": ["pumpkin", "potato", "sunflower"],
       "delivery_slots": ["afternoon"],
+      "unit_by_crop": { "sunflower": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -80,6 +81,7 @@
       "price_premium_pct": 22,
       "daily_capacity_units": 600,
       "labour_minutes_per_unit": 1.5,
+      "unit_by_crop": { "sunflower": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -96,23 +98,6 @@
       "capacity_unit": "bunch",
       "accepted_grades": ["florist_a", "florist_b", "florist_c"],
       "labour_minutes_per_unit": 2,
-      "buyer_contact_id": "elevator-staff",
-      "provenance": {
-        "source": "estimate",
-        "confidence": "low"
-      }
-    },
-    {
-      "id": "flower_cull",
-      "name": "Flower cull / compost outlet",
-      "channel_type": "direct",
-      "crop_ids": ["cut_flowers", "sunflower_flowers"],
-      "delivery_slots": ["afternoon"],
-      "price_premium_pct": -60,
-      "daily_capacity_units": 900,
-      "capacity_unit": "bunch",
-      "accepted_grades": ["cull"],
-      "labour_minutes_per_unit": 0.5,
       "buyer_contact_id": "elevator-staff",
       "provenance": {
         "source": "estimate",
@@ -158,6 +143,7 @@
       "daily_capacity_units": 2500,
       "labour_minutes_per_unit": 0.25,
       "requires_certification": "local_csa",
+      "unit_by_crop": { "sunflower": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"

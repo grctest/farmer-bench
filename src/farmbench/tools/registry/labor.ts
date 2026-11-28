@@ -314,7 +314,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       available: externalLaborAllowed,
       description:
-        'Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands; optional certifications like sprayer_applicator, cdl, equipment_training). $50 hiring cost, 14-day onboarding ramp for skill<0.8.',
+        'Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. $50 hiring cost, 14-day onboarding ramp for skill<0.8.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const existing = state.labour?.workers ?? [];

@@ -488,7 +488,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_lender_package',
       phase: 'M/A/E',
       description:
-        'File the annual lender-review document package; these markers activate covenant checking at the covenant review day. cash_flow_projection requires a verified accountant artifact id (lender_doc:cash_flow_projection:<consultId>) instead of a bare name.',
+        'File the annual lender-review document package. Year-stamped markers, including a verified accountant artifact id for cash_flow_projection (lender_doc:cash_flow_projection:<consultId>) instead of a bare name, are recorded and used to recompute the operating line limit and spread from borrowing base, package completeness and standing band; a complete package in the review window improves those terms. Covenant checking is a separate nightly check at the covenant review day and is not enabled by filing.',
       inputSchema: schemaWithExtraArgs('file_lender_package', 'finance', {
         projectionArtifactId: { type: 'string' },
       }),

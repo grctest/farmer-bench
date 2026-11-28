@@ -23,12 +23,17 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   calculateManureNutrients,
   isWithinProvisionalWinterManureBan,
+  MANURE_PROFILES,
+  manureProfileIdForSpecies,
   manureSetbackCheck,
+  manureVarianceActive,
+  manureWinterSpreadAssessment,
 } from './manure-application.ts';
 import {
   MMP_ANNUAL_FEE_CAP_CENTS,
   MMP_ANNUAL_FEE_CENTS_PER_AU,
   MMP_ANNUAL_FEE_MIN_CENTS,
+  manureStorageAnimalUnits,
 } from './manure-management.ts';
 import { applyNutrients, type NutrientApplication } from './soil.ts';
 import { applySoilAmendment } from './soil-amendments.ts';
@@ -36,6 +41,7 @@ import type { ManureApplicationRecord } from './state/manure-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { manureStorageSafe } from './waste-system.ts';
+import { dailyWeather } from './weather.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -844,7 +850,24 @@ export function applyFinishedCompost(
       fieldId,
     });
   }
-  if (isWithinProvisionalWinterManureBan(clock.day)) {
+  const profileId = manureProfileIdForSpecies(windrow.feedstockSpeciesId);
+  const varianceActive = manureVarianceActive(state, clock.yearIndex);
+  const winterWeather = dailyWeather('farmbench', clock.day);
+  const winterAssessment = manureWinterSpreadAssessment({
+    cropYearDay: clock.day,
+    nutrientBasis:
+      profileId === null
+        ? 'short_ton'
+        : MANURE_PROFILES[profileId].nutrientBasis,
+    animalUnitCapacity: manureStorageAnimalUnits(state),
+    snowCoverCm: winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0,
+    groundFrozen: winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0,
+    ...(varianceActive ? { emergencyDnrVariance: true } : {}),
+  });
+  const winterProhibited = winterAssessment.applicable
+    ? winterAssessment.prohibited
+    : isWithinProvisionalWinterManureBan(clock.day);
+  if (winterProhibited && !varianceActive) {
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, { kind: 'manure_window', fieldId });
   }

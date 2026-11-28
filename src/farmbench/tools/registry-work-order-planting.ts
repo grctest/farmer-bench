@@ -593,7 +593,9 @@ export function createPlantingWorkOrder(
     input['replant'] === true ||
     input['replant'] === 'true' ||
     input['replant'] === 1;
-  const failedStand = field.cropStand?.stage === 'failed';
+  const failedStand =
+    field.cropStand?.stage === 'failed' ||
+    field.cropStand?.replantRecommended === true;
   if (field.cropStand !== undefined && !failedStand) {
     return {
       state,

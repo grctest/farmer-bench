@@ -413,6 +413,7 @@ export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
   'rejected',
   'condemned',
   'contaminated',
+  'cull',
 ]);
 
 /** Specific, non-destructive rejection for a lot leaving the farm. */

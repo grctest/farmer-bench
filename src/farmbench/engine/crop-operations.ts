@@ -107,6 +107,8 @@ export const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
 /** Provisional straw-bedding price (cents/kg); mirrors products/bedding.json. */
 export const STRAW_BEDDING_CENTS_PER_KG = 12;
 
+export const CULTIVATOR_DEPTH_SEEDBED_FACTOR = 0.8;
+
 /** Provisional cost per rebook hour when a spray works through a stop cutoff. */
 const SPRAY_STOP_HOURLY_COST_CENTS = 1500;
 
@@ -554,25 +556,28 @@ function applySprayWorkOrderCore(
       : state.machinery.machines.find(
           (machine) => machine.machineId === boundMachineId,
         );
+  const stampedOverapplyPct =
+    effectData.overapplyPct === undefined
+      ? undefined
+      : Math.max(0, effectData.overapplyPct);
   const appliedRateLPerAcre =
-    boundMachine?.calibrationDays !== undefined &&
-    calibrationOverdue(
-      'sprayer',
-      boundMachine.calibrationDays['sprayer'],
-      cropOrdinal(completedClock.yearIndex, completedClock.day),
-    )
-      ? effectData.rateLPerAcre *
-        (1 +
-          sprayerAppliedRateErrorPct({
-            targetRateLbPerAcre: effectData.rateLPerAcre,
-            actualRateLbPerAcre:
-              effectData.rateLPerAcre * (1 + sprayerOverapplyPct(true)),
-          }))
-      : effectData.rateLPerAcre;
-  const quantityL = Math.max(
-    0,
-    Math.round(effectData.rateLPerAcre * order.acres),
-  );
+    stampedOverapplyPct !== undefined
+      ? effectData.rateLPerAcre * (1 + stampedOverapplyPct)
+      : boundMachine?.calibrationDays !== undefined &&
+          calibrationOverdue(
+            'sprayer',
+            boundMachine.calibrationDays['sprayer'],
+            cropOrdinal(completedClock.yearIndex, completedClock.day),
+          )
+        ? effectData.rateLPerAcre *
+          (1 +
+            sprayerAppliedRateErrorPct({
+              targetRateLbPerAcre: effectData.rateLPerAcre,
+              actualRateLbPerAcre:
+                effectData.rateLPerAcre * (1 + sprayerOverapplyPct(true)),
+            }))
+        : effectData.rateLPerAcre;
+  const quantityL = Math.max(0, Math.round(appliedRateLPerAcre * order.acres));
   let remaining = quantityL;
   let valueTaken = 0;
   const inventory: InventoryLotState[] = [];
@@ -1350,8 +1355,38 @@ export function applyFieldOperationCompletion(
       effectData?.kind === 'till_soil' ? effectData : undefined;
     const depthCm = tillEffect?.depthCm ?? 10;
     const passes = tillEffect?.passes ?? 1;
+    const boundMachineId = order.lastMachineId ?? order.machineId;
+    const boundMachine =
+      boundMachineId === null || boundMachineId === undefined
+        ? undefined
+        : state.machinery.machines.find(
+            (candidate) => candidate.machineId === boundMachineId,
+          );
+    const workingMachineId =
+      order.configuredAttachmentId ?? boundMachine?.attachmentId;
+    const tillMachine =
+      workingMachineId === undefined
+        ? boundMachine
+        : (state.machinery.machines.find(
+            (candidate) =>
+              candidate.machineId === workingMachineId ||
+              candidate.equipmentId === workingMachineId,
+          ) ?? boundMachine);
+    const depthGaugeOverdue =
+      tillMachine !== undefined &&
+      calibrationOverdue(
+        'cultivator_depth',
+        tillMachine.calibrationDays?.['cultivator_depth'],
+        cropOrdinal(completedClock.yearIndex, completedClock.day),
+      );
     const seedbedQuality =
-      tillEffect === undefined ? 0 : tillPassQuality(depthCm, passes);
+      tillEffect === undefined
+        ? 0
+        : Math.round(
+            tillPassQuality(depthCm, passes) *
+              (depthGaugeOverdue ? CULTIVATOR_DEPTH_SEEDBED_FACTOR : 1) *
+              10_000,
+          ) / 10_000;
     const conditionFactor =
       typeof physics.conditionFactor === 'number' ? physics.conditionFactor : 1;
     const weedMultiplier = Math.min(

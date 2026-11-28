@@ -16,6 +16,7 @@ import {
   sellSpotLot,
 } from './markets.ts';
 import {
+  CROP_SHARE_FIFTY_FIFTY_PCT,
   cropShareFiftyFiftyCents,
   flexLeaseRentWithTriggerCents,
 } from './parcel-transfers.ts';
@@ -1037,26 +1038,21 @@ export function settleDueCropShare(
       (candidate) => candidate.leaseId === leaseId,
     );
     if (agreement === undefined || leaseId === undefined) continue;
-    const funds = next.programsState?.funds ?? {};
     if (item.unit === 'flex') {
-      const cycle =
-        funds[`cropshare_${item.id}_cycle`] ?? commodityCycleIndex(next.market);
-      const flexPct = funds[`cropshare_${item.id}_flexPct`] ?? 50;
-      const revenueCents =
-        funds[`cropshare_${item.id}_revenueCents`] ??
-        Math.max(0, accountBalanceCents(next.ledger, 'crop_sales'));
-      const triggerCents =
-        funds[`cropshare_${item.id}_triggerCents`] ?? agreement.annualRentCents;
+      const cycle = commodityCycleIndex(next.market);
+      const revenueCents = Math.max(
+        0,
+        accountBalanceCents(next.ledger, 'crop_sales'),
+      );
+      const triggerCents = agreement.annualRentCents;
       let settlement: { readonly landlordCents: number };
       try {
         settlement = leaseStructureSettlement({
           structure: 'flex',
           annualRentCents: agreement.annualRentCents,
           commodityCycleIndex: cycle,
-          flexSharePct: flexPct,
           revenueCents,
           triggerCents,
-          bonusSharePct: funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
         });
       } catch {
         continue;
@@ -1098,7 +1094,7 @@ export function settleDueCropShare(
               (candidate) => candidate.id === lotId && candidate.unit === 'bu',
             );
       const delivered = Math.round(item.quantity ?? 0);
-      const sharePct = funds[`cropshare_${item.id}_sharePct`] ?? 0.5;
+      const sharePct = CROP_SHARE_FIFTY_FIFTY_PCT / 100;
       if (
         lot === undefined ||
         !Number.isSafeInteger(delivered) ||

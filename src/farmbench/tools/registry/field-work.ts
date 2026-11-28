@@ -1,4 +1,5 @@
 /** Defines agent tools for field operations and crop work-order management. */
+import { errorMessage } from '../../core/errors.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   fieldPestQuality,
@@ -40,7 +41,9 @@ import {
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
+  assessSoilTestSamplingConditions,
   createSoilTestRecord,
+  type SoilTestSamplingConditions,
   soilTestNitrateCredit,
   soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
@@ -79,6 +82,7 @@ import {
   sprayThresholdBlock,
   withRecordedSprayMode,
 } from './field-work-resistance.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 export { assertIrrigationOrderGates };
 
@@ -101,6 +105,40 @@ declare module '../../engine/state/field-state.ts' {
  * derived soil-test record, never from caller-supplied hours.
  */
 export const SOIL_TEST_WORKER_HOURS_PER_COMPOSITE = 0.5;
+
+function soilTestConditionsArg(
+  value: unknown,
+): SoilTestSamplingConditions | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TypeError('samplingConditions must be an object');
+  }
+  const input = value as Record<string, unknown>;
+  const allowed: readonly string[] = [
+    'daysSinceFertilizerApplication',
+    'daysSinceManureApplication',
+    'waterContentFraction',
+    'saturationFraction',
+    'waterFilledPoreSpace',
+    'precipitationPastSevenDaysMm',
+    'precipitationHistoryDays',
+  ];
+  for (const key of Object.keys(input)) {
+    const entry = input[key];
+    if (!allowed.includes(key)) {
+      throw new TypeError(`unknown sampling condition: ${key}`);
+    }
+    if (
+      entry !== null &&
+      (typeof entry !== 'number' || !Number.isFinite(entry))
+    ) {
+      throw new TypeError(`sampling condition ${key} must be a number`);
+    }
+  }
+  const conditions = input as unknown as SoilTestSamplingConditions;
+  assessSoilTestSamplingConditions(conditions);
+  return conditions;
+}
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
@@ -617,6 +655,35 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time.',
+      inputSchema: schemaWithExtraArgs('soil_test', 'field_work', {
+        samplingConditions: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            daysSinceFertilizerApplication: {
+              type: ['number', 'null'],
+              minimum: 0,
+            },
+            daysSinceManureApplication: {
+              type: ['number', 'null'],
+              minimum: 0,
+            },
+            waterContentFraction: { type: 'number', minimum: 0, maximum: 1 },
+            saturationFraction: {
+              type: 'number',
+              exclusiveMinimum: 0,
+              maximum: 1,
+            },
+            waterFilledPoreSpace: { type: 'number', minimum: 0, maximum: 1 },
+            precipitationPastSevenDaysMm: { type: 'number', minimum: 0 },
+            precipitationHistoryDays: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 7,
+            },
+          },
+        },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -676,6 +743,22 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        let samplingConditions: SoilTestSamplingConditions | undefined;
+        if (input['samplingConditions'] !== undefined) {
+          try {
+            samplingConditions =
+              soilTestConditionsArg(input['samplingConditions']) ?? undefined;
+          } catch (error) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'samplingConditions',
+                reason: errorMessage(error),
+              },
+            };
+          }
+        }
         const testId = `ST-${field.id}-${state.clock.yearIndex}-${state.clock.day}-${(field.soilTests?.length ?? 0) + 1}`;
         const test = createSoilTestRecord({
           id: testId,
@@ -687,12 +770,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           samplingMode,
           widthM: field.widthM,
           lengthM: field.lengthM,
-          samplingConditions: soilTestSamplingConditions(
-            state,
-            field.id,
-            field.soil,
-            context.seed,
-          ),
+          samplingConditions:
+            samplingConditions ??
+            soilTestSamplingConditions(
+              state,
+              field.id,
+              field.soil,
+              context.seed,
+            ),
         });
         const boundWorkerId = stringArgAny(input, 'workerId', 'worker_id');
         const workerHours =

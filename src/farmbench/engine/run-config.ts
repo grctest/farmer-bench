@@ -138,8 +138,8 @@ export function parseLivestockDetail(value: string): LivestockDetail {
 /**
  * Resolves spatial config with legacy-identical defaults:
  * `standard` forces zones/grid off; `realism_v1` defaults to 1m + enabled.
- * An explicit cellM is honored in both rulesets but changes no behavior yet
- * (no engine system reads spatial config in PRE).
+ * An explicit cellM is honored only for `realism_v1`; standard always keeps
+ * the canonical 10 m so an explicit flag stays bit-identical to the default.
  */
 export function resolveSpatialConfig(
   ruleset: RulesetId,
@@ -151,7 +151,11 @@ export function resolveSpatialConfig(
     throw new RangeError('spatial.cellM must be one of 1, 5, 10.');
   }
   if (ruleset === 'standard') {
-    return { cellM, zonesEnabled: false, gridEnabled: false };
+    return {
+      cellM: STANDARD_SPATIAL.cellM,
+      zonesEnabled: false,
+      gridEnabled: false,
+    };
   }
   return {
     cellM,

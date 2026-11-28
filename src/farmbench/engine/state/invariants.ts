@@ -29,9 +29,11 @@ import { isFlowerCropId } from '../flower-contract.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
+  assertCoverageInvariants,
   boundAttachmentIds,
   boundMachineIds,
   boundOperatorIds,
+  WORK_ORDER_OPERATIONS,
   WORK_ORDER_STATUSES,
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
@@ -149,6 +151,16 @@ export function assertStateInvariants(state: FarmState): void {
   assertWasteState(state);
   assertScheduledItems(state);
   assertWorkOrders(state);
+  for (const order of state.workOrders) {
+    if (order.coverage === undefined) continue;
+    try {
+      assertCoverageInvariants(order);
+    } catch (error) {
+      throw new TypeError(
+        `work order ${order.id} coverage is invalid: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   assertSoils(state);
   assertFieldChemicalState(state);
   assertCropStands(state);
@@ -691,6 +703,9 @@ function assertWorkOrders(state: FarmState): void {
   for (const order of state.workOrders) {
     if (!WORK_ORDER_STATUSES.includes(order.status)) {
       throw new TypeError(`work order ${order.id} has an invalid status`);
+    }
+    if (!WORK_ORDER_OPERATIONS.includes(order.operation)) {
+      throw new TypeError(`work order ${order.id} has an invalid operation`);
     }
     if (
       order.lastProgressHours !== undefined &&

@@ -310,7 +310,7 @@ export const LIME_AUDIT_HORIZON_DAYS = 365;
  * disclosure instead of an unreachable branch.
  */
 export const LIME_STALE_DAYS_WITHIN_HORIZON = Math.round(
-  LIME_AUDIT_HORIZON_DAYS * 1.5,
+  LIME_AUDIT_HORIZON_DAYS * 0.75,
 );
 
 /** Structured lime staleness input exchanged between soil grading callers. */

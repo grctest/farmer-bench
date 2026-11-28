@@ -45,6 +45,7 @@ import type { WorkerInjuryState } from './labor.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
 import { landEnterpriseStatusView } from './land-enterprises.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
+import { assessCopperRisk } from './livestock-nutrition.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
 import {
   dieselQuoteCentsPerL,
@@ -731,6 +732,8 @@ export interface FieldObservation {
   readonly tillageSystem?: string;
   readonly compaction?: number;
   readonly soilNitrateKgHa?: number;
+  readonly soilAmmoniumKgHa?: number;
+  readonly activeOrganicNKgHa?: number;
   readonly residueKgHa?: number;
   readonly amendmentCount?: number;
   readonly intercropCompanion?: string;
@@ -777,7 +780,7 @@ export interface FieldObservation {
   readonly rainMmLast24h?: number;
   readonly rainMmLast48h?: number;
   readonly seasonPrecipMm?: number;
-  readonly amesAnchorGapMm?: number;
+  readonly seasonAnchorGapMm?: number;
   readonly solarMjToday?: number;
   readonly locationM?: { readonly xM: number; readonly yM: number };
   readonly microclimate?: {
@@ -909,6 +912,8 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly coolerCapacityCPerTick?: number;
     readonly dumpShare?: number;
     readonly predationRiskBand?: string;
+    readonly daysToPeak?: number;
+    readonly historicalEvents?: number;
     readonly droughtForageFactor?: number;
     readonly processorPickupRisk?: string;
     readonly flyRiskBand?: string;
@@ -1910,7 +1915,8 @@ export interface Observation {
     readonly isWetDay?: boolean;
     readonly pWetTomorrow?: number;
     readonly meteorologicalSeason?: string;
-    readonly amesAnchorGapMm?: number;
+    readonly dailyAnchorGapMm?: number;
+    readonly seasonAnchorGapMm?: number;
     readonly solarAnchorGapMj?: number;
     readonly smokeIndex?: number;
     readonly lightningWindow?: boolean;
@@ -2264,6 +2270,42 @@ export {
   NEAR_TERM_DEADLINE_DAYS,
   TERMINAL_WORK_ORDER_STATUSES,
 } from './observe-views.ts';
+
+function copperRiskAlerts(state: FarmState): AlertObservation[] {
+  const mineralMix = state.inventory.find(
+    (lot) => lot.productId === 'mineral-mix' && lot.quantity > 0,
+  );
+  if (mineralMix === undefined) return [];
+  const enabling = validateRegisteredToolReference('assess_copper_risk');
+  return state.livestock.flatMap((herd) => {
+    if (herd.speciesId !== 'sheep') return [];
+    const risk = assessCopperRisk({
+      speciesId: herd.speciesId,
+      productId: mineralMix.productId,
+      quantityKg: Math.min(1, mineralMix.quantity),
+      head: Math.max(1, herd.head),
+    });
+    if (!risk.poisoned) return [];
+    return [
+      {
+        id: `copper-risk:${herd.id}`,
+        kind: 'event' as const,
+        severity: 'high' as const,
+        message: `COPPER_RISK: sheep herd ${herd.id} is fed cattle mineral-mix, which carries copper sheep cannot excrete (${risk.band} band); switch to sheep-mineral`,
+        requires: 'assess_copper_risk',
+        ...(enabling.ok ? { enablingTool: enabling.tool } : {}),
+        data: {
+          code: 'COPPER_RISK',
+          band: risk.band,
+          severity: risk.severity,
+          doseMgPerHead: risk.doseMgPerHead,
+          recommendedProductId: risk.recommendedProductId,
+          provisional: risk.provisional,
+        },
+      },
+    ];
+  });
+}
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
 /**
@@ -2657,6 +2699,7 @@ export function buildObservation(
       ...allAlerts,
       ...cashFlowAlerts,
       ...domainObservationAlerts(state, options.seed),
+      ...copperRiskAlerts(state),
     ],
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),

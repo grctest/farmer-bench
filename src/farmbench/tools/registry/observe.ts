@@ -84,6 +84,7 @@ import type { FarmState } from '../../engine/state/types.ts';
 import { stateDerivedTaxPosition } from '../../engine/tax.ts';
 import { rankVarieties } from '../../engine/varieties.ts';
 import {
+  dailyWeather,
   forecastWeatherWithConfidence,
   tightenForecastInterval,
 } from '../../engine/weather.ts';
@@ -1362,18 +1363,16 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.',
-      invoke: (state) => {
+      invoke: (state, _args, context) => {
         const safety = state.safety as
           | { readonly incidents: number; readonly ppeStock?: number }
           | undefined;
         const ppeStock = safety?.ppeStock ?? 0;
         const ppeFactor = ppeStock > 0 ? 0.75 : 1;
-        const temperatureC =
-          (
-            state as unknown as {
-              readonly weather?: { readonly tMaxC?: number };
-            }
-          ).weather?.tMaxC ?? 0;
+        const temperatureC = dailyWeather(
+          context?.seed ?? 'farmbench',
+          state.clock.day,
+        ).tMaxC;
         return {
           state,
           code: 'OK',

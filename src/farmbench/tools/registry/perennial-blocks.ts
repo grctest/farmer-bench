@@ -384,6 +384,18 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const yieldScore = numberArg(input, 'yieldScore', Number.NaN);
+        if (!Number.isFinite(yieldScore) || yieldScore < 0 || yieldScore > 1) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              fieldId,
+              yieldScore,
+              advisory: true,
+              reason: 'yieldScore must be a finite value between 0 and 1',
+            },
+          };
+        }
         const next = recordBlockYield(
           state,
           fieldId,

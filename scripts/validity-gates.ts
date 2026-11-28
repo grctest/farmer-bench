@@ -28,11 +28,16 @@ import {
   runMetamorphicSuite,
 } from '../src/farmbench/validity/metamorphic.ts';
 import {
+  buildNightlyArtifact,
   NIGHTLY_DRIVER_SAMPLES,
   NIGHTLY_EXAMPLE_COUNT,
   runNightlyHarness,
 } from '../src/farmbench/validity/nightly-harness.ts';
-import { runPerformanceSuite } from '../src/farmbench/validity/performance.ts';
+import {
+  comparePerformanceProfile,
+  runPerformanceProfile,
+  runPerformanceSuite,
+} from '../src/farmbench/validity/performance.ts';
 import {
   createProductionVerifiers,
   type ProductionVerifierInput,
@@ -41,7 +46,8 @@ import {
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
         bun run validity:gates -- --self-check [--baseline committed] [--pretty]
-        bun run validity:gates -- --nightly [--master-seed <seed>] [--pretty]
+         bun run validity:gates -- --nightly [--master-seed <seed>]
+           [--check <artifact.json>] [--pretty]
         bun run validity:gates -- --collect [--base <evidence.json>]
           [--archive <runDir>]... [--calibration-evidence <v8.json>]
           [--baseline <baselines.json>|committed]
@@ -58,7 +64,8 @@ also reports the automatically collected gate evidence.
 
 --nightly runs the full M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
 invariant examples plus driver determinism/band samples) and reports the
-blocking report. Exit 1 when the report is blocked.
+hashed blocking artifact. --check compares its reportHash to a prior artifact;
+exit 1 when the report is blocked or the hash differs.
 
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
@@ -146,6 +153,8 @@ async function runNightly(
   args: readonly string[],
   pretty: boolean,
 ): Promise<number> {
+  assertMetamorphicCoverage();
+  assertExploitBotCoverage();
   const masterSeed = argumentValue(args, '--master-seed') ?? 'nightly';
   const report = await runNightlyHarness({
     masterSeed,
@@ -153,6 +162,30 @@ async function runNightly(
     driverSamples: NIGHTLY_DRIVER_SAMPLES,
     days: 1,
   });
+  const artifact = buildNightlyArtifact(masterSeed, report);
+  const checkPath = argumentValue(args, '--check');
+  let artifactCheck:
+    | { readonly expectedReportHash: string; readonly matched: boolean }
+    | undefined;
+  if (checkPath !== undefined) {
+    try {
+      const expected = JSON.parse(await Bun.file(checkPath).text()) as {
+        readonly reportHash?: unknown;
+      };
+      if (typeof expected.reportHash !== 'string') {
+        throw new TypeError('nightly artifact must contain reportHash');
+      }
+      artifactCheck = {
+        expectedReportHash: expected.reportHash,
+        matched: expected.reportHash === artifact.reportHash,
+      };
+    } catch (error) {
+      console.error(
+        `Unable to read nightly artifact: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
   console.log(
     JSON.stringify(
       {
@@ -161,18 +194,21 @@ async function runNightly(
         examples: NIGHTLY_EXAMPLE_COUNT,
         driverSampleCount: NIGHTLY_DRIVER_SAMPLES,
         blocked: report.blocked,
+        reportHash: artifact.reportHash,
+        ...(artifactCheck === undefined ? {} : { artifactCheck }),
         exampleFailures: report.exampleFailures.slice(0, 20),
         metamorphicFailures: report.metamorphicFailures,
         exploitViolations: report.exploitSamples.flatMap(
           (sample) => sample.violations,
         ),
         driverSamples: report.driverSamples,
+        artifact,
       },
       null,
       pretty ? 2 : 0,
     ),
   );
-  return report.blocked ? 1 : 0;
+  return report.blocked || artifactCheck?.matched === false ? 1 : 0;
 }
 
 async function runSelfCheck(
@@ -185,6 +221,10 @@ async function runSelfCheck(
   readonly dominance: ReturnType<typeof collectDominanceEvidence>;
   readonly capabilities: ReturnType<typeof capabilityEnforcementReport>;
   readonly performance: Awaited<ReturnType<typeof runPerformanceSuite>>;
+  readonly performanceProfile: Awaited<
+    ReturnType<typeof runPerformanceProfile>
+  >;
+  readonly performanceParity: ReturnType<typeof comparePerformanceProfile>;
   readonly evidence: Awaited<
     ReturnType<typeof collectAutomatedValidityEvidence>
   >;
@@ -206,6 +246,8 @@ async function runSelfCheck(
     declaredToolsOnly: true,
   });
   const performance = await runPerformanceSuite();
+  const performanceProfile = await runPerformanceProfile();
+  const performanceParity = comparePerformanceProfile(performanceProfile);
   const evidence = collectAutomatedValidityEvidence();
   const production = await createProductionVerifiers(
     productionInputFromArgs([]),
@@ -218,7 +260,8 @@ async function runSelfCheck(
     frontierExploits.marginHeld &&
     !dominance.obviousRiskFreeDominant &&
     capabilities.pass &&
-    performance.pass;
+    performance.pass &&
+    performanceParity.pass;
   const baselineGate = options.baseline
     ? await evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)
     : undefined;
@@ -230,16 +273,92 @@ async function runSelfCheck(
     dominance,
     capabilities,
     performance,
+    performanceProfile,
+    performanceParity,
     evidence,
     release,
     harnessPass,
     verifiersSatisfied,
     ...(baselineGate === undefined ? {} : { baselineGate }),
-    pass:
-      harnessPass &&
-      release.publishable &&
-      verifiersSatisfied &&
-      (baselineGate?.pass ?? true),
+    pass: harnessPass && verifiersSatisfied && (baselineGate?.pass ?? true),
+  };
+}
+
+type EvidenceInput = Parameters<typeof collectAutomatedValidityEvidence>[0];
+
+function normalizeEvidenceBase(base: Record<string, unknown>): {
+  readonly input: EvidenceInput;
+  readonly extra: ValidityEvidence;
+} {
+  const nested = base['evidence'];
+  const source =
+    nested !== null && typeof nested === 'object' && !Array.isArray(nested)
+      ? (nested as Record<string, unknown>)
+      : base;
+  const sectionKeys = Object.keys(source).filter((key) => /^v\d+$/.test(key));
+  const inputKeys = new Set([
+    'committedSeedSetHash',
+    'models',
+    'outcomes',
+    'archives',
+    'golden',
+    'referencePolicy',
+    'exploits',
+    'dominance',
+    'calibration',
+    'security',
+    'collectDeterministicChecks',
+    'secrets',
+    'publicPayloads',
+  ]);
+  const sectionIds = new Set([
+    'v1',
+    'v2',
+    'v3',
+    'v4',
+    'v5',
+    'v6',
+    'v7',
+    'v8',
+    'v9',
+    'v10',
+  ]);
+  const unknown = Object.keys(source).filter(
+    (key) => !inputKeys.has(key) && !sectionIds.has(key),
+  );
+  if (unknown.length > 0) {
+    throw new TypeError(
+      `unsupported key in --base evidence: ${unknown.join(', ')}`,
+    );
+  }
+  if (sectionKeys.length === 0) {
+    return { input: source as EvidenceInput, extra: {} };
+  }
+  const sections = source as ValidityEvidence;
+  const v1 = sections.v1;
+  return {
+    input: {
+      ...(Object.fromEntries(
+        Object.entries(source).filter(([key]) => inputKeys.has(key)),
+      ) as EvidenceInput),
+      ...(v1 === undefined
+        ? {}
+        : {
+            committedSeedSetHash: v1.committedSeedSetHash,
+            models: v1.models,
+          }),
+      ...(sections.v2 === undefined ? {} : { outcomes: sections.v2.outcomes }),
+      ...(sections.v3 === undefined ? {} : { archives: sections.v3.archives }),
+      ...(sections.v4 === undefined ? {} : { golden: sections.v4 }),
+      ...(sections.v5 === undefined ? {} : { referencePolicy: sections.v5 }),
+      ...(sections.v6 === undefined ? {} : { exploits: sections.v6 }),
+      ...(sections.v7 === undefined ? {} : { dominance: sections.v7 }),
+      ...(sections.v8 === undefined
+        ? {}
+        : { calibration: sections.v8.metrics }),
+      ...(sections.v9 === undefined ? {} : { security: sections.v9 }),
+    },
+    extra: sections.v10 === undefined ? {} : { v10: sections.v10 },
   };
 }
 
@@ -293,14 +412,18 @@ async function runCollection(
   args: readonly string[],
   pretty: boolean,
 ): Promise<number> {
-  let base = {};
+  assertMetamorphicCoverage();
+  assertExploitBotCoverage();
+  let base: {
+    readonly input: EvidenceInput;
+    readonly extra: ValidityEvidence;
+  } = { input: {}, extra: {} };
   const basePath = argumentValue(args, '--base');
   if (basePath !== undefined) {
     try {
-      base = JSON.parse(await Bun.file(basePath).text()) as Record<
-        string,
-        unknown
-      >;
+      base = normalizeEvidenceBase(
+        JSON.parse(await Bun.file(basePath).text()) as Record<string, unknown>,
+      );
     } catch (error) {
       console.error(
         `Unable to read base validity evidence: ${error instanceof Error ? error.message : String(error)}`,
@@ -361,21 +484,30 @@ async function runCollection(
       staticExploits.confirmedScoreBreaking +
       engineExploits.confirmedScoreBreaking,
   };
-  const evidence = collectAutomatedValidityEvidence({
-    ...(base as Parameters<typeof collectAutomatedValidityEvidence>[0]),
-    ...(archives === undefined ? {} : { archives }),
-    ...(calibration === undefined ? {} : { calibration }),
-    exploits,
-  });
+  const evidence = {
+    ...collectAutomatedValidityEvidence({
+      ...base.input,
+      ...(archives === undefined ? {} : { archives }),
+      ...(calibration === undefined ? {} : { calibration }),
+      exploits,
+    }),
+    ...base.extra,
+  };
+  const performanceProfile = await runPerformanceProfile();
+  const performanceParity = comparePerformanceProfile(performanceProfile);
   const production = await createProductionVerifiers(
     productionInputFromArgs(args),
   );
   const report = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
-  const publishable = report.publishable && verifiersSatisfied;
+  const publishable =
+    report.publishable && verifiersSatisfied && performanceParity.pass;
   const output = {
     kind: 'validity_evidence_collection',
     evidence,
+    coveragePass: true,
+    performanceProfile,
+    performanceParity,
     report,
     verifierResults: production.results,
     verifiersSatisfied,

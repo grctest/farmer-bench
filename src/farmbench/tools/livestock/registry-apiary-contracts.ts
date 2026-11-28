@@ -465,7 +465,11 @@ export function manageApiaryContracts(
           : { apiarySeams: seams }),
       },
       code: 'OK',
-      data: { contract, apiarySeams: seams },
+      data: {
+        contract,
+        apiarySeams: seams,
+        settlementDueDay: offer.endDay,
+      },
     };
   }
   return { state, code: 'VALIDATION_ERROR', data: { action } };

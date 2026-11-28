@@ -1,5 +1,5 @@
 import { uniqueNoticeId } from '../core/ids.ts';
-import { isEventActive } from './events.ts';
+import { droughtActiveForState, isEventActive } from './events.ts';
 
 export {
   feedForGainKg,
@@ -351,11 +351,7 @@ export function createLivestockSystem(
   return {
     name: 'livestock',
     run: (state, context) => {
-      const drought = isEventActive(
-        state.events,
-        'drought',
-        context.completedClock.ticks,
-      );
+      const drought = droughtActiveForState(state, context.completedClock);
       const wildlife = isEventActive(
         state.events,
         'wildlife',

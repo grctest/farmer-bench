@@ -21,6 +21,7 @@ const BASELINE = resolve(import.meta.dir, 'file-size-baseline.json');
 
 /** Prompt/agent audit output is generated analysis, not shippable source. */
 const AUDIT_OUTPUT_PREFIXES = [
+  'prompt_results/',
   'agent-readiness/',
   'agent-readiness-v2/',
   'agent-readiness-v3/',

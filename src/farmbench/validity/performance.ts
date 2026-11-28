@@ -6,6 +6,7 @@ import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import { hashF32 } from '../engine/spatial/parallel/kernels.ts';
 import {
   type NightCloseInput,
   nightCloseShardedInline,
@@ -190,6 +191,20 @@ export async function runPerformanceSuite(): Promise<PerformanceSuiteResult> {
   return { checks, pass: summary.pass, failures: summary.failures };
 }
 
+/** Published two-implementation verdict for the grid Night-close sample. */
+export interface NightCloseParity {
+  readonly syncValue: number;
+  readonly shardedValue: number;
+  readonly bitIdentical: boolean;
+  readonly syncDigest: string;
+  readonly shardedDigest: string;
+  readonly workerCounts: {
+    readonly sync: number;
+    readonly sharded: number;
+  };
+  readonly pass: boolean;
+}
+
 /** One benchmark-shaped workload sample with wall/CPU/heap evidence. */
 export interface PerformanceSample {
   readonly label: string;
@@ -204,6 +219,7 @@ export interface PerformanceSample {
   readonly heapDeltaBytes: number;
   readonly heapPeakBytes?: number;
   readonly category: 'engine' | 'persistence' | 'provider' | 'archive';
+  readonly parity?: NightCloseParity;
 }
 
 /** Benchmark-shaped profile result: percentiles, CPU, heap, and machine metadata. */
@@ -367,19 +383,28 @@ export async function runPerformanceProfile(
     const nightCloseInput = syntheticNightCloseInput();
     const syncClose = nightCloseSync(nightCloseInput);
     const shardedClose = nightCloseShardedInline(nightCloseInput);
-    if (Math.abs(syncClose.value - shardedClose.value) > 1e-9) {
-      throw new Error('sharded Night close diverged from the reference close');
-    }
-    rows.push(
-      await measureProfile(
-        'grid_night_close',
-        'engine',
-        () => {
-          nightCloseShardedInline(nightCloseInput);
-        },
-        { warmupSamples, samples },
-      ),
+    const bitIdentical = Object.is(syncClose.value, shardedClose.value);
+    const parity: NightCloseParity = {
+      syncValue: syncClose.value,
+      shardedValue: shardedClose.value,
+      bitIdentical,
+      syncDigest: hashF32([syncClose.value]),
+      shardedDigest: hashF32([shardedClose.value]),
+      workerCounts: {
+        sync: syncClose.workers,
+        sharded: shardedClose.workers,
+      },
+      pass: bitIdentical,
+    };
+    const gridSample = await measureProfile(
+      'grid_night_close',
+      'engine',
+      () => {
+        nightCloseShardedInline(nightCloseInput);
+      },
+      { warmupSamples, samples },
     );
+    rows.push({ ...gridSample, parity });
     // Prepare one fresh store per timed call OUTSIDE the timing window: the
     // sample must measure commit cost, not store creation or WAL growth.
     const commitStores: {
@@ -519,6 +544,11 @@ export function comparePerformanceProfile(
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
   const failures: string[] = [];
   for (const sample of profile.samples) {
+    if (sample.parity !== undefined && sample.parity.pass !== true) {
+      failures.push(
+        `${sample.label}: parity mismatch (sync ${sample.parity.syncValue} vs sharded ${sample.parity.shardedValue})`,
+      );
+    }
     const expected =
       baseline.expectedP95Ms[
         sample.label as keyof typeof baseline.expectedP95Ms

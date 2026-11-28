@@ -6,6 +6,8 @@
  * downside of a "hero schedule" through a six-week peak. The agent sees coarse
  * bands rather than the underlying numbers.
  */
+import { isOwnerAvailableForWork } from './owner-health.ts';
+import type { OwnerLifecycleState } from './owner-lifecycle.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published sustainable load in owner hours per day over a week. */
@@ -417,10 +419,9 @@ export function createOwnerInjurySeam(
 /** True when owner injury or illness blocks W-owner bookings. */
 export function isOwnerUnavailable(
   seam: OwnerInjurySeam | undefined,
-  lifecycle?: { readonly status?: string },
+  lifecycle?: OwnerLifecycleState,
 ): boolean {
-  if (seam?.unavailable === true) return true;
-  return lifecycle?.status === 'ill';
+  return !isOwnerAvailableForWork(seam, lifecycle);
 }
 
 /**

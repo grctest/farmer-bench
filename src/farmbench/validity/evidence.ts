@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
+import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
@@ -42,6 +43,7 @@ export interface ValidityEvidenceInput {
   };
   readonly calibration?: readonly CalibrationMetricEvidence[];
   readonly security?: SecurityGateEvidence;
+  readonly stanceSeparability?: StanceSeparabilityReport;
 }
 
 // @lat: [[validity-evidence#Validity evidence#Automated evidence assembly]]
@@ -74,6 +76,9 @@ export function buildValidityEvidence(
       ? {}
       : { v8: { metrics: input.calibration } }),
     ...(input.security === undefined ? {} : { v9: input.security }),
+    ...(input.stanceSeparability === undefined
+      ? {}
+      : { stanceSeparability: input.stanceSeparability }),
   };
 }
 

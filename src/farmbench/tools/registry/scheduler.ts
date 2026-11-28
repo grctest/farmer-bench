@@ -95,6 +95,7 @@ import {
   missingRecordFindings,
   priceMissingRecord,
 } from './scheduler-verification.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /**
  * Work-order id acceptance: canonical `id` plus the alias spellings the
@@ -305,6 +306,12 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Create a proposed field work order. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory.',
+      inputSchema: schemaWithExtraArgs('start_work_order', 'scheduler', {
+        requiredAttachmentId: { type: 'string' },
+        required_attachment_id: { type: 'string' },
+        attachmentKind: { type: 'string' },
+        attachment_kind: { type: 'string' },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const operation = stringArg(input, 'operation') || 'till';

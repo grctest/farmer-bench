@@ -44,14 +44,16 @@ export function canonicalHash(value: unknown): string {
   );
 }
 
-/** Hashes canonical bytes with no identity cache, so in-place mutations are visible.
+/** Hashes canonical bytes with an identity-keyed subtree cache.
  *
- * Runs must not reuse a stale digest after a session mutates a state object in
- * place. The output stays byte-identical to `canonicalHash`; only the caching
- * strategy differs.
+ * The output stays byte-identical to `canonicalHash`; unchanged subtrees are
+ * not re-serialized when a new state references them. Callers must treat
+ * cached objects as immutable, as the engine does.
  */
 export function canonicalHashCached(value: unknown): string {
-  return canonicalHash(value);
+  return sha256HexUtf8(
+    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringifyCached(value)}`,
+  );
 }
 
 /** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */

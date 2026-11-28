@@ -2,8 +2,8 @@
  * Deterministic Night-close sharding (parallel execution — realism/).
  *
  * Pure engine surface only: single-threaded reference (`nightCloseSync`)
- * and the inline sharded path (`nightCloseShardedInline`, workers=1
- * semantics with no threads). Threaded fan-out lives in
+ * and the inline sharded path (`nightCloseShardedInline`, caller-selected
+ * shard count with no threads). Threaded fan-out lives in
  * `scripts/bench/parallel-workers.ts` so `engine/` stays free of
  * `node:`/`bun:` imports per the architecture gate (POST hardening;
  * engine behavior unchanged).
@@ -27,6 +27,7 @@ export interface NightCloseInput {
   readonly cellsPerField: number;
   readonly fieldIds?: readonly string[];
   readonly herdId?: string;
+  readonly shardCount?: number;
 }
 
 /** Structured night close result exchanged between pool callers. */
@@ -56,15 +57,19 @@ function fieldIdAt(input: NightCloseInput, i: number): string {
   return input.fieldIds?.[i] ?? `field-${i}`;
 }
 
-/** Inline sharded path (workers=1): same plan + sorted merge, no threads. */
+/** Inline sharded path with a caller-selected shard count and no threads. */
 export function nightCloseShardedInline(
   input: NightCloseInput,
 ): NightCloseResult {
+  const shardCount = input.shardCount ?? 1;
+  if (!Number.isSafeInteger(shardCount) || shardCount < 1) {
+    throw new RangeError('shardCount must be a positive safe integer');
+  }
   const partials: { readonly key: string; readonly value: number }[] = [];
   const herdId = input.herdId ?? 'herd-0';
   input.rasters.forEach((raster, fi) => {
     const fieldId = fieldIdAt(input, fi);
-    for (const shard of planGridShards(fieldId, raster.length, 1)) {
+    for (const shard of planGridShards(fieldId, raster.length, shardCount)) {
       partials.push({
         key: shard.key,
         value: gridShardSum({
@@ -76,7 +81,7 @@ export function nightCloseShardedInline(
       });
     }
   });
-  for (const shard of planHerdShards(herdId, input.herd.length, 1)) {
+  for (const shard of planHerdShards(herdId, input.herd.length, shardCount)) {
     partials.push({
       key: shard.key,
       value: herdShardSum({
@@ -88,7 +93,7 @@ export function nightCloseShardedInline(
   }
   return {
     value: recombineNightClose(input, partials),
-    workers: 1,
+    workers: shardCount,
     fallback: false,
   };
 }

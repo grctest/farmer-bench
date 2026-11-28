@@ -1484,6 +1484,8 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
 /** Review baseline date used when callers do not pass an artifact date. */
 export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
 
+export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
+
 /**
  * Finds the review that actually covers this observed deviation.
  *
@@ -1492,13 +1494,20 @@ export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
  * the deviation fails closed instead of being auto-accepted forever.
  */
 export function deviationReviewFor(
-  result: Pick<CalibrationBandResult, 'id' | 'observed'>,
+  result: Pick<CalibrationBandResult, 'id' | 'observed' | 'sourceId'>,
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
   asOf: string = CALIBRATION_REVIEW_AS_OF,
 ): CalibrationDeviationReview | null {
   return (
     reviews.find((review) => {
       if (review.bandId !== result.id) return false;
+      if (review.sourceId !== result.sourceId) return false;
+      if (
+        review.sourceVersion !== undefined &&
+        review.sourceVersion !== CALIBRATION_REVIEW_SOURCE_VERSION
+      ) {
+        return false;
+      }
       if (
         review.observedMin !== undefined &&
         (result.observed === null || result.observed < review.observedMin)

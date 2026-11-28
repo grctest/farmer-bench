@@ -611,7 +611,7 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
           ...wrapped,
           acceptsDryRun,
           inputSchema,
-          validationInputSchema: validationSchemaFor(wrapped.domain),
+          validationInputSchema: validationSchemaFor(wrapped.domain, true),
           inputSchemaGenerated: true,
         }
       : {

@@ -223,6 +223,43 @@ function herdStatus(
           return undefined;
         }
       })();
+      const nextProcessorPickup = state.scheduled
+        .filter(
+          (item) =>
+            item.kind === 'processing' && item.productId === herd.speciesId,
+        )
+        .filter((item) => {
+          const dueOrdinal =
+            (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay;
+          return dueOrdinal >= state.clock.yearIndex * 365 + state.clock.day;
+        })
+        .sort((a, b) => {
+          const aOrdinal =
+            (a.dueYearIndex ?? state.clock.yearIndex) * 365 + a.dueDay;
+          const bOrdinal =
+            (b.dueYearIndex ?? state.clock.yearIndex) * 365 + b.dueDay;
+          return aOrdinal - bOrdinal;
+        })[0];
+      const processorPickupRisk = (() => {
+        if (nextProcessorPickup === undefined) return 'low';
+        try {
+          const forecast = dailyWeather(
+            context?.seed ?? state.configId,
+            nextProcessorPickup.dueDay,
+          );
+          const precipExcess = Math.max(0, (forecast.precipMm - 8) / 20);
+          const heatExcess = Math.max(0, (forecast.tMaxC - 32) / 8);
+          const severity = Math.min(1, Math.max(precipExcess, heatExcess));
+          const forced = forecast.precipMm >= 28 || forecast.tMaxC >= 35;
+          return forced || severity >= 0.5
+            ? 'high'
+            : severity > 0
+              ? 'medium'
+              : 'low';
+        } catch {
+          return 'low';
+        }
+      })();
       const tMinC = herdWeather?.tMinC ?? 10;
       const reserves = reserveQualityReport({
         feedReserveKg,
@@ -494,7 +531,16 @@ function herdStatus(
         droughtForageFactor: droughtForageFactor(
           state.climate?.regime?.kind === 'drought',
         ),
-        processorPickupRisk: (herd.pickupMisses ?? 0) >= 2 ? 'high' : 'low',
+        processorPickupRisk,
+        processorPickupDue:
+          nextProcessorPickup === undefined
+            ? null
+            : {
+                id: nextProcessorPickup.id,
+                dueDay: nextProcessorPickup.dueDay,
+                dueYearIndex:
+                  nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex,
+              },
         missedMilkings: herd.missedMilkings ?? null,
         milkingsPerDay: herd.milkingsPerDay ?? null,
         gestationDays:

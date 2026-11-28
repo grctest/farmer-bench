@@ -1,5 +1,6 @@
 /** Agent-invocable food-safety residue-lab service (test, cancel, clear). */
 
+import { recordViolation } from '../../engine/compliance.ts';
 import {
   clearApiaryResidueViolation,
   matchingWithdrawalActive,
@@ -105,21 +106,6 @@ const runResidueTest: OrderedToolDefinition = {
         state.clock.ticks,
         sourceHerdIdsOf(lot),
       );
-      if (withdrawalActive) {
-        return {
-          state,
-          code: 'WITHDRAWAL_ACTIVE',
-          data: {
-            lotId,
-            productId,
-            sampleId,
-            feeCents: 0,
-            feePosted: false,
-            enablingTool: 'get_food_safety_status',
-            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
-          },
-        };
-      }
       const persisted = (lot as { residueTestResult?: ResidueTestResult })
         .residueTestResult;
       if (persisted?.tested === true) {
@@ -153,12 +139,12 @@ const runResidueTest: OrderedToolDefinition = {
         testedLotIds: [lotId],
         failedLotIds: result.passed ? [] : [lotId],
         reason: result.reason,
-        fineCents: 0,
+        fineCents: result.fineCents,
         results: [{ lotId, result }],
       };
       const feeCents = RESIDUE_TEST_FEE_CENTS;
       const persistedState = withPersistedResidueResults(state, outcome);
-      const ledger = postLedgerEntry(
+      const feeLedger = postLedgerEntry(
         persistedState.ledger,
         persistedState.clock,
         `Residue lab screen: ${productId} (${testKind})`,
@@ -171,13 +157,73 @@ const runResidueTest: OrderedToolDefinition = {
           { accountId: 'cash', direction: 'credit', amountCents: feeCents },
         ],
       );
-      const next: FarmState = {
+      const feeState: FarmState = {
         ...persistedState,
-        ledger,
+        ledger: feeLedger,
         finance: {
           ...persistedState.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
+          cashCents: accountBalanceCents(feeLedger, 'cash'),
         },
+      };
+      const rawFineCents = result.fineCents;
+      const fineCents = Number.isSafeInteger(rawFineCents)
+        ? Math.max(0, rawFineCents)
+        : 0;
+      const fineKey = `${productId}:${lotId}:${feeState.clock.yearIndex}`;
+      const prior = feeState.extendedSystems?.marketSalePaths;
+      const shouldFine = fineCents > 0;
+      const alreadyFined = prior?.residueFinePosted?.[fineKey] === true;
+      const violationState =
+        alreadyFined || !shouldFine
+          ? feeState
+          : recordViolation(feeState, { kind: 'residue_test' });
+      const fineLedger =
+        !alreadyFined &&
+        shouldFine &&
+        violationState.finance.cashCents >= fineCents
+          ? postLedgerEntry(
+              violationState.ledger,
+              violationState.clock,
+              `Residue test fine: ${productId}`,
+              [
+                {
+                  accountId: 'fines',
+                  direction: 'debit',
+                  amountCents: fineCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: fineCents,
+                },
+              ],
+            )
+          : null;
+      const next: FarmState = {
+        ...violationState,
+        ledger: fineLedger ?? violationState.ledger,
+        finance: {
+          ...violationState.finance,
+          cashCents:
+            fineLedger === null
+              ? violationState.finance.cashCents
+              : accountBalanceCents(fineLedger, 'cash'),
+        },
+        ...(fineLedger === null
+          ? {}
+          : {
+              extendedSystems: {
+                ...violationState.extendedSystems,
+                marketSalePaths: {
+                  contracts: prior?.contracts ?? 0,
+                  ...prior,
+                  residueFinePosted: {
+                    ...(prior?.residueFinePosted ?? {}),
+                    [fineKey]: true as const,
+                  },
+                },
+              },
+            }),
       };
       return {
         state: next,
@@ -191,6 +237,9 @@ const runResidueTest: OrderedToolDefinition = {
           alreadyTested: false,
           feeCents,
           feePosted: true,
+          fineCents,
+          finePosted: fineLedger !== null,
+          fineKey,
           enablingTool: 'get_residue_status',
           outcome,
           ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),

@@ -358,9 +358,10 @@ function pondDroughtSeverity(seed: string, day: number): number {
 }
 
 /**
- * Delivered litres for one pond. An absent water system means an unmetered
- * natural catchment that meets demand; explicit rights or wells are metered,
- * curtailed and drought-cut so a real shortfall can reach growth and health.
+ * Delivered litres for one pond. An absent water system is an unmetered
+ * catchment bounded by demand and curtailed by drought; explicit rights or
+ * wells are metered, curtailed and drought-cut so a real shortfall can reach
+ * growth and health.
  */
 function pondWaterDeliveredL(
   state: FarmState,
@@ -371,7 +372,9 @@ function pondWaterDeliveredL(
   const water = state.water;
   const wells = water?.wells ?? [];
   const rights = water?.rights ?? [];
-  if (wells.length === 0 && rights.length === 0) return demandL;
+  if (wells.length === 0 && rights.length === 0) {
+    return demandL * (1 - droughtSeverity * 0.75);
+  }
   let delivered = 0;
   if (wells.length > 0) {
     for (const well of wells) {

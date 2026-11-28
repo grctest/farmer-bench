@@ -229,7 +229,7 @@ export function applyPromptPerturbation(
   }
   if (profile.areaUnit === 'hectares') {
     lines.push(
-      'Interface variant: report and submit areas in hectares using area_hectares; money stays in cents.',
+      'Interface variant: areas are displayed in hectares; submit areas in acres (convert hectares to acres) using the existing acres argument name; money stays in cents.',
     );
   }
   return lines.length === 0 ? perturbed : `${lines.join('\n')}\n${perturbed}`;

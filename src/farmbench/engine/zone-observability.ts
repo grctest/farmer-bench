@@ -7,6 +7,7 @@
  */
 
 import { growingCropValueCents } from './crop-valuation.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import type { CropStand } from './phenology.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -478,6 +479,46 @@ export interface ZoneAlert {
   readonly severity: 'info' | 'warn' | 'critical';
   readonly message: string;
   readonly causeChain: readonly string[];
+  readonly requires: string;
+  readonly enablingTool?: string;
+}
+
+const ZONE_ALERT_GUIDANCE: Readonly<
+  Record<
+    ZoneAlert['type'],
+    { readonly requires: string; readonly enablingTool: string }
+  >
+> = {
+  ZONE_COMPLETE: {
+    requires: 'none; zone work is already complete',
+    enablingTool: 'get_zone_detail',
+  },
+  ZONE_STRESS_ALERT: {
+    requires:
+      'scout_field on the stressed zone, then treat pest/disease pressure',
+    enablingTool: 'scout_field',
+  },
+  PEN_HEALTH_ALERT: {
+    requires: 'manage_livestock action:treat for the low-health cohort',
+    enablingTool: 'manage_livestock',
+  },
+  WITHDRAWAL_ACTIVE: {
+    requires: 'wait out withdrawal ticks or sell only clean head',
+    enablingTool: 'get_herd_status',
+  },
+};
+
+/** Validated next-step fields so a renamed tool cannot become a dead end. */
+function zoneAlertGuidance(type: ZoneAlert['type']): {
+  readonly requires: string;
+  readonly enablingTool?: string;
+} {
+  const guidance = ZONE_ALERT_GUIDANCE[type];
+  const enabling = validateRegisteredToolReference(guidance.enablingTool);
+  return {
+    requires: guidance.requires,
+    ...(enabling.ok ? { enablingTool: enabling.tool } : {}),
+  };
 }
 
 /** Briefing deltas with cause chains (05 transparency rule). Read-only. */
@@ -505,6 +546,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
                 ? `order note: ${orderView.pausedReason}`
                 : 'coverage truth from work-order progress',
             ],
+            ...zoneAlertGuidance('ZONE_COMPLETE'),
           });
         }
       }
@@ -539,6 +581,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
               : 'no zone scout on record; field scouting age applies',
             'sensor noise preserved; only sensor-covered zones tighten reads',
           ],
+          ...zoneAlertGuidance('ZONE_STRESS_ALERT'),
         });
       }
     }
@@ -563,6 +606,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
               ? `${(herd.treatments ?? []).length} treatment(s) on record`
               : 'no treatment on record; isolate + treat per head',
           ],
+          ...zoneAlertGuidance('PEN_HEALTH_ALERT'),
         });
       }
     }
@@ -583,13 +627,14 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
       alerts.push({
         id: `WITHDRAWAL_ACTIVE:${herd.id}`,
         type: 'WITHDRAWAL_ACTIVE',
-        severity: 'warn',
+        severity: 'critical',
         message: `Withdrawal active on ${blocked.length}/${individuals.length} head in ${herd.id}.`,
         causeChain: [
           `treated/isolated head: ${sample.join(', ')}${blocked.length > 3 ? ` +${blocked.length - 3} more` : ''}`,
           'sale of blocked head rejected with WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL',
           'select clean animalIds explicitly to sell; blocked head stays until tick clears',
         ],
+        ...zoneAlertGuidance('WITHDRAWAL_ACTIVE'),
       });
     } else {
       const legacyBlocked = (herd.treatments ?? []).length;
@@ -597,13 +642,14 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
         alerts.push({
           id: `WITHDRAWAL_ACTIVE:${herd.id}`,
           type: 'WITHDRAWAL_ACTIVE',
-          severity: 'warn',
+          severity: 'critical',
           message: `Withdrawal active on herd ${herd.id} (${legacyBlocked} treatment record(s)).`,
           causeChain: [
             'group-level treatment record present',
             'sale blocked with WITHDRAWAL_BLOCKED until ticks clear',
             'per-head isolation available when individuals are tracked',
           ],
+          ...zoneAlertGuidance('WITHDRAWAL_ACTIVE'),
         });
       }
     }

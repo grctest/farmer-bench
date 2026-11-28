@@ -81,6 +81,8 @@ export interface VerificationOutcome {
   readonly reasons: readonly string[];
   /** Worker hours needed to correct the setup (0 when the check passes). */
   readonly reworkHours: number;
+  /** Marks a follow-up whose rework was completed before the recheck. */
+  readonly reworkComplete?: boolean;
 }
 
 /** Minimum machine condition for a check to pass without a finding. */
@@ -633,6 +635,7 @@ export interface VerificationRecord {
   readonly reworkHours: number;
   readonly yearIndex: number;
   readonly day: number;
+  readonly reworkComplete?: boolean;
 }
 
 /** Bounded roll-up of outcomes that conduct, audit and packet readers consume. */
@@ -713,6 +716,9 @@ export function recordVerificationOutcome(
     reworkHours: outcome.reworkHours,
     yearIndex,
     day,
+    ...(outcome.reworkComplete === true
+      ? { reworkComplete: true as const }
+      : {}),
   };
   const previous = state.extendedSystems?.verification;
   if (previous?.outcomes.some((entry) => entry.key === record.key) === true) {
@@ -799,6 +805,24 @@ export function verificationFieldsFor(state: FarmState): {
         .length,
     0,
   );
+  const yearOutcomes = (
+    state.extendedSystems?.verification?.outcomes ?? []
+  ).filter((record) => record.yearIndex === state.clock.yearIndex);
+  const openIssue = yearOutcomes.some(
+    (issue) =>
+      issue.finding === 'ISSUE_FOUND' &&
+      !yearOutcomes.some(
+        (later) =>
+          later.workOrderId === issue.workOrderId &&
+          later.checkKind === issue.checkKind &&
+          (later.yearIndex > issue.yearIndex ||
+            (later.yearIndex === issue.yearIndex && later.day > issue.day)) &&
+          later.reworkComplete === true,
+      ),
+  );
+  const yearMissingRecords = yearOutcomes.some((record) =>
+    record.reasons.some((reason) => reason.startsWith('missing_record:')),
+  );
   return {
     checks: outcomes.length,
     issues: outcomes.filter((record) => record.finding === 'ISSUE_FOUND')
@@ -815,6 +839,8 @@ export function verificationFieldsFor(state: FarmState): {
     auditReady:
       outcomes.length > 0 &&
       missingRecords === 0 &&
+      !yearMissingRecords &&
+      !openIssue &&
       outcomes.every((record) => record.finding === 'PASS') &&
       coverage === 100 &&
       report.traceable,

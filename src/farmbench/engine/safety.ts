@@ -1,4 +1,5 @@
 /** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Certified-operator discount factor shared with the recurring safety tick. */
@@ -152,10 +153,12 @@ export interface SafetyIncidentInput {
   readonly detail: string;
 }
 
+export const SAFETY_INCIDENT_COST_CENTS = 5_000;
+
 /**
  * Records a safety incident: bumps the incident count surfaced by
- * get_safety_status and files a SAFETY_INCIDENT notice on the standard
- * notice path. The count is the tool surfacing — no new event types.
+ * get_safety_status, files a SAFETY_INCIDENT notice and books the published
+ * incident cost, bounded by available cash. The count is the tool surfacing.
  */
 export function recordSafetyIncident(
   state: FarmState,
@@ -165,8 +168,36 @@ export function recordSafetyIncident(
     throw new RangeError('incident category must not be blank');
   }
   const incidents = (state.safety?.incidents ?? 0) + 1;
+  const costCents = Math.min(
+    SAFETY_INCIDENT_COST_CENTS,
+    Math.max(0, state.finance.cashCents),
+  );
+  const ledger =
+    costCents === 0
+      ? state.ledger
+      : postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Safety incident: ${input.category}`,
+          [
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
   return {
     ...state,
+    ledger,
+    finance:
+      costCents === 0
+        ? state.finance
+        : {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
     safety: { incidents },
     notices: [
       ...state.notices,

@@ -30,7 +30,6 @@ import { fishPondStatus } from './animal-enterprises.ts';
 import { splitGate } from './apiary-gates.ts';
 import {
   buyerStandingPremiumPct,
-  buyerStandingPriceMultiplier,
   forageIndex,
   honeyGradeFromHiveState,
   varroaSeasonFactor,
@@ -110,6 +109,7 @@ import {
 } from './elevator.ts';
 import { INCIDENT_PLAYBOOKS, incidentAlerts } from './emergency-response.ts';
 import {
+  droughtActiveForState,
   HEAT_DOME_REQUIRED_HOT_DAYS,
   HEAT_DOME_TRIGGER_TEMP_C,
   heatDomeArmedForYear,
@@ -145,6 +145,7 @@ import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
 import { lettersAlerts } from './letters.ts';
+import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import {
   coldStressIndex,
@@ -159,7 +160,7 @@ import {
   FLY_WINDOW_DAYS,
   isFlySeason,
 } from './livestock-husbandry.ts';
-import { assessColdWetNewborn } from './livestock-ration.ts';
+import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
 import {
   auctionHammerWithReserve,
   lowFuelReserveObservation,
@@ -235,7 +236,7 @@ import {
   lowGeneratorReserveAlert,
   powerExportQuoteCents,
 } from './power-system.ts';
-import { predationAlerts } from './predation.ts';
+import { predationAlerts, predationRiskView } from './predation.ts';
 import { visibleValidatedProfitOpportunities } from './profit-opportunities.ts';
 import {
   zoneBriefingAlerts,
@@ -852,23 +853,33 @@ export function buildSalesObservationSlices(
     .sort((left, right) => byId(left.herd, right.herd))
     .slice(0, SALES_SLICE_LIMIT);
   if (culls.length > 0) {
-    const processorScore = state.reputation?.counterparties['processor']?.score;
-    const band =
-      processorScore === undefined ? undefined : reputationBand(processorScore);
-    const standing = buyerStandingPriceMultiplier(band);
-    slices.culls = culls.map(({ herd, assessment }) => ({
-      herdId: herd.id,
-      speciesId: herd.speciesId,
-      head: herd.head,
-      cullClass: assessment.cullClass,
-      monthsLate: assessment.monthsLate,
-      reason: assessment.reason,
-      readQuoteCentsPerHead: Math.max(
-        1,
-        Math.round(standing * (100 - assessment.monthsLate)),
-      ),
-      enablingTool: 'send_to_processing',
-    }));
+    slices.culls = culls.map(({ herd, assessment }) => {
+      const listed = defaultCullPriceCentsPerHead({
+        speciesId: herd.speciesId,
+        ...(herd.avgWeightKg === undefined
+          ? {}
+          : { avgWeightKg: herd.avgWeightKg }),
+        ...(herd.conditionScore === undefined
+          ? {}
+          : { conditionScore: herd.conditionScore }),
+      });
+      const curve = cullPriceCurve({
+        cullClass: assessment.cullClass,
+        basePriceCentsPerHead: Math.max(0, listed),
+        monthsLate: assessment.monthsLate,
+      });
+      return {
+        herdId: herd.id,
+        speciesId: herd.speciesId,
+        head: herd.head,
+        cullClass: assessment.cullClass,
+        monthsLate: assessment.monthsLate,
+        reason: assessment.reason,
+        readQuoteCentsPerHead:
+          curve.cullClass === 'prime' ? listed : curve.priceCentsPerHead,
+        enablingTool: 'manage_livestock action:sell',
+      };
+    });
   }
 
   const disposal = state.livestock.flatMap((herd) => {
@@ -1426,6 +1437,25 @@ function projectExternalities(state: FarmState) {
   };
 }
 
+function seasonToDatePrecipMm(state: FarmState, seed: string): number {
+  let total = 0;
+  for (let day = 1; day <= state.clock.day; day += 1) {
+    let precipMm: number;
+    try {
+      precipMm = weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: state.clock.yearIndex,
+        day,
+      }).precipMm;
+    } catch {
+      precipMm = dailyWeather(seed, day).precipMm;
+    }
+    total += precipMm;
+  }
+  return Math.round(total * 10) / 10;
+}
+
 function projectWeatherView(
   state: FarmState,
   seed: ObservationOptions['seed'],
@@ -1469,8 +1499,12 @@ function projectWeatherView(
     ...(todayWeather === undefined
       ? {}
       : {
-          amesAnchorGapMm: amesPrecipitationAnchorGapForSeason(
+          dailyAnchorGapMm: amesPrecipitationAnchorGapForSeason(
             todayWeather.precipMm,
+            1,
+          ),
+          seasonAnchorGapMm: amesPrecipitationAnchorGapForSeason(
+            seasonToDatePrecipMm(state, seed ?? 'farmbench'),
             clock.day,
           ),
           solarAnchorGapMj: amesSolarAnchorGapMm(todayWeather.solarMj),
@@ -1659,6 +1693,8 @@ function projectFieldBlocks(
       ...(field.soil.nitrateNitrogenKgHa === undefined
         ? {}
         : { soilNitrateKgHa: field.soil.nitrateNitrogenKgHa }),
+      soilAmmoniumKgHa: field.soil.ammoniumNitrogenKgHa,
+      activeOrganicNKgHa: field.soil.activeOrganicNitrogenKgHa,
       ...(field.residueKgHa === undefined
         ? {}
         : { residueKgHa: field.residueKgHa }),
@@ -1796,12 +1832,20 @@ function projectFieldBlocks(
         return soilLost === undefined ? {} : { soilLostKgHa: soilLost };
       })(),
       ...(() => {
+        const slopePct = field.soilClass.startsWith('C')
+          ? 6
+          : field.soilClass.startsWith('B')
+            ? 3
+            : 1;
+        const coverPct =
+          (field.cropStand === undefined ? 0.1 : 0.6) +
+          Math.min(0.2, (field.residueKgHa ?? 0) / 20000);
         const runoff = phosphorusPotassiumRunoffKgHa({
           phosphorusKgHa: field.soil.phosphorusKgHa,
           potassiumKgHa: field.soil.potassiumKgHa,
           precipMm: weatherView.precipMm,
-          slopePct: 0,
-          coverPct: (field.residueKgHa ?? 0) > 0 ? 60 : 0,
+          slopePct,
+          coverPct,
         });
         return {
           runoffPKgHa: Math.round(runoff.phosphorusKgHa * 100) / 100,
@@ -1835,7 +1879,7 @@ function projectFieldBlocks(
       rainMmLast48h: (field as { rainMmLast48h?: number }).rainMmLast48h ?? 0,
       seasonPrecipMm:
         (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
-      amesAnchorGapMm:
+      seasonAnchorGapMm:
         Math.round(
           amesPrecipitationAnchorGapForSeason(
             (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
@@ -2054,9 +2098,10 @@ function projectHerdBlocks(
   state: FarmState,
   todayWeather: ReturnType<typeof dailyWeather> | undefined,
   weatherView: ReturnType<typeof projectWeatherView>,
+  seed: ObservationOptions['seed'],
 ) {
   const { clock } = state;
-  const climateRegime = state.climate?.regime;
+  const riskViews = predationRiskView(state, seed ?? 'farmbench');
   return state.livestock
     .map((herd) => ({
       id: herd.id,
@@ -2198,20 +2243,21 @@ function projectHerdBlocks(
           })()
         : {}),
       ...(() => {
-        const events = herd.predation?.events ?? [];
-        return events.length === 0
-          ? {}
-          : {
-              predationRiskBand:
-                events.length >= 3
-                  ? 'high'
-                  : events.length >= 1
-                    ? 'medium'
-                    : 'low',
-            };
+        const risk = riskViews.find((view) => view.herdId === herd.id);
+        if (risk === undefined) return {};
+        return {
+          predationRiskBand:
+            risk.nightlyRiskPct >= 2
+              ? 'high'
+              : risk.nightlyRiskPct >= 1
+                ? 'medium'
+                : 'low',
+          daysToPeak: risk.daysToPeak,
+          historicalEvents: herd.predation?.events.length ?? 0,
+        };
       })(),
       droughtForageFactor: droughtForageFactor(
-        climateRegime?.kind === 'drought',
+        droughtActiveForState(state, clock),
       ),
       ...(herd.tankTempC === undefined ? {} : { tankTempC: herd.tankTempC }),
       ...(todayWeather === undefined
@@ -2237,7 +2283,7 @@ function projectApiaryBlocks(
   weatherView: ReturnType<typeof projectWeatherView>,
 ): readonly ApiaryObservation[] {
   const { clock } = state;
-  const climateRegime = state.climate?.regime;
+  const droughtActive = droughtActiveForState(state, clock);
   return state.apiary.map((entry) => ({
     colonyId: entry.colony.id,
     healthPct: entry.colony.healthPct,
@@ -2303,9 +2349,7 @@ function projectApiaryBlocks(
           ...(weatherView.smokeIndex === undefined
             ? {}
             : { smokeIndex: weatherView.smokeIndex }),
-          ...(climateRegime?.kind === 'drought'
-            ? { droughtSeverity: 0.5 }
-            : {}),
+          ...(droughtActive ? { droughtSeverity: 0.5 } : {}),
         }) * 1000,
       ) / 1000,
     bloomCalendar: APIARY_BLOOM_CALENDAR.map((window) => {
@@ -2403,7 +2447,12 @@ export function buildObservationContext(
     weatherView,
   );
   const fields = projectFieldBlocks(state, seedForWeather, weatherView);
-  const herds = projectHerdBlocks(state, todayWeather, weatherView);
+  const herds = projectHerdBlocks(
+    state,
+    todayWeather,
+    weatherView,
+    seedForWeather,
+  );
   const apiary = projectApiaryBlocks(state, weatherView);
   const pendingInputs = state.scheduled
     .filter(
@@ -2930,6 +2979,11 @@ export function buildObservationTail(
         alertPriority(left) - alertPriority(right) || byId(left, right),
     );
   const dec10CutoffDay = RMA_INSURANCE_DEADLINES.dec10CutoffDay;
+  const named = namedDeadlines(state, clock.yearIndex, clock.day).filter(
+    (deadline) =>
+      deadline.daysUntil >= -7 &&
+      deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS,
+  );
   const deadlines = [
     ...[
       ...state.obligations.map((obligation) =>
@@ -2939,25 +2993,25 @@ export function buildObservationTail(
         scheduledDeadline(item, clock.yearIndex, clock.day),
       ),
     ].filter((deadline) => deadline.daysUntil <= NEAR_TERM_DEADLINE_DAYS),
-    ...namedDeadlines(state, clock.yearIndex, clock.day).filter(
-      (deadline) =>
-        deadline.daysUntil >= -7 &&
-        deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS,
-    ),
-    {
-      id: 'insurance:rma:dec10_cutoff',
-      kind: 'insurance_claim_cutoff',
-      dueYearIndex: clock.yearIndex,
-      dueDay: dec10CutoffDay,
-      daysUntil: daysUntilYearDay(
-        clock.yearIndex,
-        dec10CutoffDay,
-        clock.yearIndex,
-        clock.day,
-      ),
-      amountCents: null,
-      enablingTool: 'report_crop_loss',
-    },
+    ...named,
+    ...(named.some((deadline) => deadline.id === 'insurance:rma:dec10_cutoff')
+      ? []
+      : [
+          {
+            id: 'insurance:rma:dec10_cutoff',
+            kind: 'insurance_claim_cutoff',
+            dueYearIndex: clock.yearIndex,
+            dueDay: dec10CutoffDay,
+            daysUntil: daysUntilYearDay(
+              clock.yearIndex,
+              dec10CutoffDay,
+              clock.yearIndex,
+              clock.day,
+            ),
+            amountCents: null,
+            enablingTool: 'report_crop_loss',
+          },
+        ]),
   ].sort(
     (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
   );

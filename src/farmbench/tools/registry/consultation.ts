@@ -310,6 +310,18 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'consult_union_rep',
       phase: 'M/A/E',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          brief: { type: 'string' },
+          question: { type: 'string' },
+          requestKey: { type: 'string' },
+          key: { type: 'string' },
+          letterId: { type: 'string' },
+        },
+        anyOf: [{ required: ['brief'] }, { required: ['question'] }],
+      },
       description:
         'Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.',
       invoke: (state: FarmState, args: unknown): ToolInvocationResult => {

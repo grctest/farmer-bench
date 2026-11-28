@@ -185,11 +185,10 @@ export function isYardOnlyMachine(
  *
  * Crew follows headcount (owner plus employed hands) and machines/trucks
  * follow the delivered, serviceable fleet, so buying kit or hiring crew
- * actually raises the slots both reporting and dispatch see. `base` is kept
- * as a floor and as the fallback when a session supplies no resources of its
- * own; with the published default a farm with no delivered machines still
- * gets one slot. A supplied catalog excludes yard-only specialists from the
- * generic field-machine count.
+ * actually raises the slots both reporting and dispatch see. `base` is a
+ * fallback only when a farm owns no machines; a grounded fleet binds zero
+ * slots. A supplied catalog excludes yard-only specialists from the generic
+ * field-machine count.
  */
 export function capacityResourcesForState(
   state: FarmState,
@@ -229,7 +228,8 @@ export function capacityResourcesForState(
     ...(base.effectiveCrewHoursFactor === undefined
       ? { effectiveCrewHoursFactor }
       : {}),
-    machines: Math.max(base.machines, serviceable.length),
+    machines:
+      state.machinery.machines.length > 0 ? serviceable.length : base.machines,
     // Truck slots follow the serviceable truck fleet only. A phantom-slot
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.

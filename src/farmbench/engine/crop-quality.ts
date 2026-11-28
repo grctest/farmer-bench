@@ -1309,6 +1309,7 @@ export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
   rye: 'sorghum_small_grain',
   sunflower: 'sclerotinia',
   dry_bean: 'sclerotinia',
+  sunflower_flowers: 'sclerotinia',
 };
 
 /** Minimum years between host crops for soilborne pathogens and cysts. */

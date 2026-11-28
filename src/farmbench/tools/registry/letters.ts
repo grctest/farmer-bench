@@ -76,6 +76,20 @@ export const lettersToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'manage_mail',
       phase: 'M/A/E',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          verb: { type: 'string' },
+          letterId: { type: 'string' },
+          letter_id: { type: 'string' },
+          toolName: { type: 'string' },
+          tool_name: { type: 'string' },
+          count: { type: 'integer', minimum: 1 },
+          flagged: { type: 'boolean' },
+        },
+      },
       description:
         'Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and route an opened letter to the registered tool named by its requiredAction (route). Receive -> open -> route is required; open reports requiredAction, args and the prerequisite chain. A union_notice routes to the registered consult_union_rep tool. No inbox, reply, thread or obligation extraction is created.',
       invoke: (

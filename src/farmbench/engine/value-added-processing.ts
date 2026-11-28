@@ -589,16 +589,10 @@ export function processValueAddedBatch(
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const flowerSource = isFlowerLot(source) && source.unit === FLOWER_SALE_UNIT;
-  // One finished batch per still-live source lineage. A second pass on the
-  // same raw lot would mint another batch/lot pair and re-post the cost; if the
-  // first output has been fully sold the raw remainder may be processed again.
+  // One finished batch per source lineage: a second pass would mint another
+  // batch/lot pair and re-post the labour and energy cost.
   const duplicate = (valueAdded?.batches ?? []).some(
-    (batch) =>
-      batch.sourceLotId === source.id &&
-      state.inventory.some(
-        (candidate) =>
-          candidate.id === batch.outputLotId && candidate.quantity > 0,
-      ),
+    (batch) => batch.sourceLotId === source.id,
   );
   if (duplicate) return { ok: false, code: 'DUPLICATE_BATCH' };
   const sourceQuantityKg = rawLotQuantityKg(

@@ -361,7 +361,7 @@ export function requestConsultation(
       item.brief === trimmed.slice(0, 500) &&
       Math.abs(
         requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
-      ) > 0 &&
+      ) >= 0 &&
       Math.abs(
         requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
       ) <= DUPLICATE_BRIEF_WINDOW_DAYS,

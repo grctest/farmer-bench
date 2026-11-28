@@ -1,6 +1,7 @@
 /** Deterministic V1-V9 publication gates evaluated from explicit evidence. */
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { PHASES } from '../engine/clock.ts';
+import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import {
   isSmallRankedSample,
   MIN_RANKED_ATTEMPTS,
@@ -161,6 +162,7 @@ export interface ValidityEvidence {
   readonly v7?: DominanceEvidence;
   readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
   readonly v9?: SecurityGateEvidence;
+  readonly stanceSeparability?: StanceSeparabilityReport;
   /** Ranking sample evidence; a small ranked sample blocks publication (V10). */
   readonly v10?: { readonly rankedAttemptCount: number };
 }
@@ -197,6 +199,7 @@ export function evaluateValidityGates(
         : evaluateFairness(
             evidence.v1,
             verifiers.recomputeCommittedSeedSetHash,
+            evidence.stanceSeparability,
           ),
     ),
     gate(
@@ -278,6 +281,7 @@ function evaluateFairness(
     readonly models: readonly FairnessModelEvidence[];
   },
   recomputeCommittedSeedSetHash?: () => string | null,
+  stanceSeparability?: StanceSeparabilityReport,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const models = evidence.models;
   const mismatches = models.filter(
@@ -313,17 +317,24 @@ function evaluateFairness(
     model.perturbation !== null &&
     model.perturbation !== undefined;
   const knobsPresent = models.length > 0 && models.every(knobsSet);
+  const stanceSeparable =
+    stanceSeparability === undefined || stanceSeparability.separable === true;
+  const stanceVerdict =
+    stanceSeparability === undefined
+      ? 'not supplied'
+      : String(stanceSeparability.separable);
   const pass =
     evidence.committedSeedSetHash.length > 0 &&
     models.length > 0 &&
     mismatches.length === 0 &&
     knobsPresent &&
-    commitmentVerified;
+    commitmentVerified &&
+    stanceSeparable;
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment independently recomputed`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment independently recomputed; stanceSeparable=${stanceVerdict}`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
   };
 }
 

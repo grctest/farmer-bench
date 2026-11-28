@@ -1,0 +1,95 @@
+import type {
+  ToolInvocationContext,
+  ToolInvocationResult,
+} from '../../tools/registry-types.ts';
+import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
+import { clearHerdDisease } from '../livestock-disease.ts';
+import { vetScriptFor } from '../livestock-husbandry.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  getReputationScore,
+  reputationServiceFeeMultiplier,
+} from '../reputation.ts';
+import type { FarmState, HerdState } from '../state/types.ts';
+
+const FEE_CENTS = 8000;
+
+export function callVetLivestock(
+  state: FarmState,
+  _input: Record<string, unknown>,
+  herd: HerdState,
+  index: number,
+  _context: ToolInvocationContext | undefined,
+): ToolInvocationResult {
+  const herdId = herd.id;
+  if (vetScriptFor(state, herdId, 'vet_visit') === undefined) {
+    return {
+      state,
+      code: 'VET_SCRIPT_REQUIRED',
+      data: { herdId, enablingTool: 'issue_vet_script' },
+    };
+  }
+  if ((herd.healthPct ?? 100) >= 100 && herd.disease === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { herdId, reason: 'herd is already at full health' },
+    };
+  }
+  const feeCents = Math.max(
+    1,
+    Math.round(
+      FEE_CENTS *
+        reputationServiceFeeMultiplier(
+          getReputationScore(state, COUNTERPARTY.vet),
+        ),
+    ),
+  );
+  if (state.finance.cashCents < feeCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: feeCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Vet visit: ${herd.id}`,
+    [
+      { accountId: 'veterinary', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+    ],
+  );
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...clearHerdDisease(herd),
+    healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
+  };
+  return {
+    state: adjustReputation(
+      {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
+      },
+      COUNTERPARTY.vet,
+      1,
+      'vet visit settled',
+      state.clock,
+    ),
+    code: 'OK',
+    data: {
+      herdId,
+      feeCents,
+      ...(herd.disease === undefined
+        ? {}
+        : { clearedDisease: herd.disease.pathogen }),
+    },
+  };
+}

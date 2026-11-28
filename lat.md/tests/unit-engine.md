@@ -1,3 +1,7 @@
+---
+lat:
+  require-code-mention: true
+---
 # Engine unit tests
 
 Unit tests for engine systems: agronomy, livestock, finance, markets, spatial behavior, scheduling, compliance, and state.

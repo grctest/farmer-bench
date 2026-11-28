@@ -272,7 +272,7 @@ export async function collectSeasonEvidence(
     readonly requiredRecordsPresent?: boolean;
     readonly reportMatchesSavedScore?: boolean;
   }>,
-  dominanceSeeds = 2,
+  dominanceSeeds = 4,
 ): Promise<SeasonValidityEvidence> {
   const archives = await checkSeasonAttemptArchives(attempts);
   const exploits = collectExploitSuiteEvidence();

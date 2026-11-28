@@ -1130,6 +1130,16 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
+        const collateralIds = applications
+          .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+          .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length));
+        const pledgedCollateral = collateralIds.map((collateralId) => ({
+          collateralId,
+          valueCents: resolveCollateralValueCents(state, collateralId),
+          lienRelease: hasLienRelease(applications, collateralId),
+          lienPayoff: hasLienPayoff(applications, collateralId),
+          pledged: isCollateralPledged(applications, collateralId),
+        }));
         return {
           state,
           code: 'OK',
@@ -1179,16 +1189,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               DEFAULT_PRIME_PCT,
             ),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
-            pledgedCollateral: applications
-              .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
-              .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length))
-              .map((collateralId) => ({
-                collateralId,
-                valueCents: resolveCollateralValueCents(state, collateralId),
-                lienRelease: hasLienRelease(applications, collateralId),
-                lienPayoff: hasLienPayoff(applications, collateralId),
-                pledged: isCollateralPledged(applications, collateralId),
-              })),
+            pledgedCollateral,
+            pledgedCollateralIds: collateralIds,
+            payoffReadyIds: collateralIds.filter((collateralId) =>
+              hasLienPayoff(applications, collateralId),
+            ),
+            releasedLienIds: collateralIds.filter((collateralId) =>
+              hasLienRelease(applications, collateralId),
+            ),
+            enforcementActive:
+              effectiveBreached ||
+              effectiveOpenBreaches > 0 ||
+              state.finance?.defaultedLoanId != null,
+            nextCovenantCheckDay: COVENANT_CHECK_DAY,
           },
         };
       },

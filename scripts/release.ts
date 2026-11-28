@@ -2,6 +2,10 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  ERRATA_VERSION_POLICY,
+  requiresRerunForRuleChange,
+} from '../src/farmbench/validity/errata.ts';
+import {
   ENGINE_VERSION,
   SCHEMA_VERSION,
   VERSION,
@@ -24,6 +28,64 @@ export interface ReleaseWorkflowResult {
   readonly results: readonly ReleaseCommandResult[];
   /** First gate that returned non-zero, when the workflow stopped early. */
   readonly blockedBy?: string;
+  readonly rerun?: {
+    readonly required: boolean;
+    readonly freshRunIds: readonly string[];
+    readonly staleRunIds: readonly string[];
+  };
+}
+
+export interface ReleaseRerunManifest {
+  readonly runId: string;
+  readonly seed?: string;
+  readonly baseSeed?: string;
+  readonly runNumber?: number;
+  readonly rulesHash?: string;
+}
+
+export interface ReleaseRerunEvidence {
+  readonly changedRules: readonly string[];
+  readonly committedRulesHash?: string;
+  readonly manifests: readonly ReleaseRerunManifest[];
+}
+
+export interface ReleaseRerunDecision {
+  readonly required: boolean;
+  readonly fresh: readonly ReleaseRerunManifest[];
+  readonly stale: readonly ReleaseRerunManifest[];
+  readonly pass: boolean;
+}
+
+export const RULE_CHANGE_RERUN_GATE = 'rule-change-rerun';
+
+export function evaluateRuleChangeRerun(
+  evidence: ReleaseRerunEvidence,
+): ReleaseRerunDecision {
+  const required =
+    ERRATA_VERSION_POLICY.requiresRerunForRuleChange &&
+    requiresRerunForRuleChange(evidence.changedRules);
+  if (!required) {
+    return {
+      required: false,
+      fresh: evidence.manifests,
+      stale: [],
+      pass: true,
+    };
+  }
+  const isFresh = (manifest: ReleaseRerunManifest): boolean => {
+    const seed = manifest.baseSeed ?? manifest.seed;
+    if (seed === undefined || seed.length === 0) {
+      return false;
+    }
+    return (
+      (evidence.committedRulesHash !== undefined &&
+        manifest.rulesHash === evidence.committedRulesHash) ||
+      (manifest.runNumber !== undefined && manifest.runNumber > 1)
+    );
+  };
+  const fresh = evidence.manifests.filter(isFresh);
+  const stale = evidence.manifests.filter((manifest) => !isFresh(manifest));
+  return { required: true, fresh, stale, pass: fresh.length > 0 };
 }
 
 /** Ordered pre-release checks: validity/baseline, goldens, integrity, smoke. */
@@ -60,6 +122,10 @@ export async function runReleaseWorkflow(
     readonly cwd?: string;
     readonly execute?: (command: readonly string[]) => Promise<number>;
     readonly write?: (line: string) => void;
+    readonly changedRules?: readonly string[];
+    readonly committedRulesHash?: string;
+    readonly manifests?: readonly ReleaseRerunManifest[];
+    readonly rerun?: ReleaseRerunEvidence;
   } = {},
 ): Promise<ReleaseWorkflowResult> {
   const cwd = options.cwd ?? process.cwd();
@@ -74,15 +140,43 @@ export async function runReleaseWorkflow(
       });
       return child.exited;
     });
+  const rerunEvidence =
+    options.rerun ??
+    (options.changedRules === undefined
+      ? undefined
+      : {
+          changedRules: options.changedRules,
+          ...(options.committedRulesHash === undefined
+            ? {}
+            : { committedRulesHash: options.committedRulesHash }),
+          manifests: options.manifests ?? [],
+        });
+  const rerun =
+    rerunEvidence === undefined
+      ? undefined
+      : evaluateRuleChangeRerun(rerunEvidence);
+  const rerunSummary =
+    rerun === undefined
+      ? undefined
+      : {
+          required: rerun.required,
+          freshRunIds: rerun.fresh.map((manifest) => manifest.runId),
+          staleRunIds: rerun.stale.map((manifest) => manifest.runId),
+        };
   const results: ReleaseCommandResult[] = [];
   let blockedBy: string | undefined;
-  for (const step of RELEASE_COMMANDS) {
-    write(`release: ${step.name}`);
-    const exitCode = await execute(step.command);
-    results.push({ ...step, exitCode });
-    if (exitCode !== 0) {
-      blockedBy = step.name;
-      break;
+  if (rerun !== undefined && !rerun.pass) {
+    write(`release: ${RULE_CHANGE_RERUN_GATE}`);
+    blockedBy = RULE_CHANGE_RERUN_GATE;
+  } else {
+    for (const step of RELEASE_COMMANDS) {
+      write(`release: ${step.name}`);
+      const exitCode = await execute(step.command);
+      results.push({ ...step, exitCode });
+      if (exitCode !== 0) {
+        blockedBy = step.name;
+        break;
+      }
     }
   }
   const revision = await readRevision(cwd);
@@ -93,6 +187,7 @@ export async function runReleaseWorkflow(
     revision,
     results,
     ...(blockedBy === undefined ? {} : { blockedBy }),
+    ...(rerunSummary === undefined ? {} : { rerun: rerunSummary }),
   };
   await writeReleaseJson(cwd, result);
   return result;
@@ -138,6 +233,8 @@ async function writeReleaseJson(
       name: step.name,
       exitCode: step.exitCode,
     })),
+    ...(result.blockedBy === undefined ? {} : { blockedBy: result.blockedBy }),
+    ...(result.rerun === undefined ? {} : { ruleChangeRerun: result.rerun }),
   };
   await mkdir(join(cwd, 'dist'), { recursive: true });
   await Bun.write(

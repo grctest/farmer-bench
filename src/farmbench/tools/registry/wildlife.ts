@@ -106,7 +106,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'install_wildlife_control',
       phase: 'M/A/E',
       description:
-        'Buy and install one physical or deterrent wildlife control on a field. Returns cost and the bounded record; efficacy decays and controls expire.',
+        'Buy and install one physical or deterrent wildlife control on a field. Returns cost and the bounded record; efficacy decays and controls expire. Pass enforcePayback=true to refuse purchases below the economic threshold.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -119,6 +119,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           controlId,
           state.clock,
+          { requireEconomicPayback: input['enforcePayback'] === true },
         );
         return result.ok
           ? {

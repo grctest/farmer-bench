@@ -254,6 +254,7 @@ export function applyObservability(
   return {
     ...observation,
     fields,
+    fieldCount: fields.length,
     herds,
     workOrders,
     workOrderIds: workOrders.map((order) => order.id),

@@ -115,21 +115,21 @@ export const COMMITTED_BASELINE_GATE_INPUT: {
     {
       driverId: 'null',
       seed: '1',
-      navCents: 19_358_948,
+      navCents: 12_083_605,
       finalHash:
-        'f7cc8a0ef9ffeb29bc80518202ba0f2758889c5c65ac52faab4adf55785d5d85',
+        '26d5020f7abf0caa62da1f36b2cfd9dcd1f8d08f30ae40147633cbe1999dcdbf',
       outcome: 'completed',
     },
     {
       driverId: 'cash_out',
       seed: '1',
-      navCents: 15_653_920,
+      navCents: 17_243_161,
       finalHash:
-        'ea7b2eb623de47ea4667b6d4b5d29a2ea5a6586933bcde02dac9078a80584e36',
+        'ccf2fa4d498432da23c65641f657b9f351476e00df4e92b617dc0bbed2d35f61',
       outcome: 'completed',
     },
   ],
-  survivalistNavBySeed: { '1': 21_840_453 },
+  survivalistNavBySeed: { '1': 15_075_711 },
 };
 
 /** Structured baseline release gate exchanged between baselines callers. */

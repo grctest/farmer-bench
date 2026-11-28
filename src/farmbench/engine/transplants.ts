@@ -45,6 +45,22 @@ export const TRANSPLANT_CROPS = {
     costPerCellCents: 10,
     establishmentBonusPct: 0.02,
   },
+  cut_flowers: {
+    cropId: 'cut_flowers',
+    label: 'Cut flowers',
+    daysToReady: 28,
+    windowDays: 14,
+    costPerCellCents: 12,
+    establishmentBonusPct: 0.02,
+  },
+  sunflower_flowers: {
+    cropId: 'sunflower_flowers',
+    label: 'Sunflower flowers',
+    daysToReady: 35,
+    windowDays: 21,
+    costPerCellCents: 15,
+    establishmentBonusPct: 0.025,
+  },
 } as const;
 
 /** One supported transplant crop. */

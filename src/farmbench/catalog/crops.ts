@@ -1,7 +1,10 @@
 /** Loads crop definitions and validates their planting and harvest windows. */
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runDayFromCalendarDate } from '../core/calendar.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  runDayFromCalendarDate,
+} from '../core/calendar.ts';
 import {
   type CropCatalog,
   CropCatalogSchema,
@@ -253,7 +256,8 @@ export function cropCalendarWindow(
   }
   const startDay = runDayFromCalendarDate(window.start.month, window.start.day);
   const endDay =
-    runDayFromCalendarDate(window.end.month, window.end.day) + yearOffset * 365;
+    runDayFromCalendarDate(window.end.month, window.end.day) +
+    yearOffset * DAYS_PER_CROP_YEAR;
   return { startDay, endDay };
 }
 
@@ -262,8 +266,10 @@ export function withinPlantingWindow(
   crop: CropCatalog['crops'][number],
   day: number,
 ): boolean {
-  if (!Number.isInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be an integer within 1-365');
+  if (!Number.isInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(
+      `day must be an integer within 1-${String(DAYS_PER_CROP_YEAR)}`,
+    );
   }
   const window = cropCalendarWindow(crop.planting.window);
   return day >= window.startDay && day <= window.endDay;

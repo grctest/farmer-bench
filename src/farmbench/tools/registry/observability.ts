@@ -13,7 +13,10 @@ import {
   isSpecialtyCrop,
 } from '../../catalog/crops.ts';
 import { cropEconomicIndicators } from '../../catalog/economics.ts';
-import { runDayFromJanDayOfYear } from '../../core/calendar.ts';
+import {
+  janDayOfYearFromRunDay,
+  runDayFromJanDayOfYear,
+} from '../../core/calendar.ts';
 import { WINTER_WHEAT_CHILLING_HOURS } from '../../engine/agronomy.ts';
 import {
   DEFAULT_WEED_SEEDBANK,
@@ -57,7 +60,10 @@ import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { herdWithdrawalActive } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
-import { cropUptakeBaseline } from '../../engine/nutrient-demand.ts';
+import {
+  cropUptakeBaseline,
+  nutrientUptakeProfile,
+} from '../../engine/nutrient-demand.ts';
 import {
   SMALL_GRAIN_N_CROPS,
   smallGrainNitrogenRecommendation,
@@ -2351,6 +2357,21 @@ const getNutrientStatus: OrderedToolDefinition = {
         typeof input['growthStageAtApplication'] === 'string'
           ? input['growthStageAtApplication']
           : null;
+      const stand = field.cropStand;
+      const uptake =
+        stand === undefined || cropId === undefined
+          ? null
+          : nutrientUptakeProfile({
+              cropId,
+              actualUptakeKgHa: {
+                nitrogen: stand.soilNutrientUptakeKgHa?.nitrogenKgHa ?? 0,
+                phosphorus: stand.soilNutrientUptakeKgHa?.phosphorusKgHa ?? 0,
+                potassium: stand.soilNutrientUptakeKgHa?.potassiumKgHa ?? 0,
+              },
+              gddAccrued: stand.gddAccrued,
+              gddTarget: stand.gddTarget,
+              soilPh: field.soil.ph,
+            });
       return {
         state,
         code: 'OK',
@@ -2374,6 +2395,7 @@ const getNutrientStatus: OrderedToolDefinition = {
               field.soil.phosphorusKgHa >= 12 ? 'excessive' : 'adequate',
             potassium:
               field.soil.potassiumKgHa >= 90 ? 'excessive' : 'adequate',
+            ...(uptake === null ? {} : { profile: uptake }),
           },
           enablingTool: 'fertilise_field',
         },
@@ -2450,8 +2472,15 @@ const getReplantAdvice: OrderedToolDefinition = {
         : (stand?.plantingDay ?? NaN);
       const plants = stand?.emergedPlantsPerAcre;
       const trigger =
-        supported && Number.isFinite(plants ?? NaN)
-          ? replantTriggered(cropId, plants as number, plantingDay)
+        supported &&
+        Number.isFinite(plants ?? NaN) &&
+        Number.isSafeInteger(plantingDay) &&
+        plantingDay >= 1
+          ? replantTriggered(
+              cropId,
+              plants as number,
+              janDayOfYearFromRunDay(plantingDay),
+            )
           : false;
       const crustLoss = crustingEmergenceLossFraction(
         (field as { rainMmLast48h?: number }).rainMmLast48h ??
