@@ -103,4 +103,30 @@ Every prompt follows the same six-section structure as the production prompts: r
 | [58-worker-heat-safety-farmer.md](58-worker-heat-safety-farmer.md) | Heat injury and PPE in the field | Safety factors, incidents, certifications, owner capacity |
 | [59-manure-storage-weather-farmer.md](59-manure-storage-weather-farmer.md) | Stored manure as physical matter | Pit fill, winter bans, overflow, haul, compost |
 
+## Additional temperature and soil-physics seams
+
+| Prompt | Environmental lens | Primary systems under test |
+|---|---|---|
+| [60-warm-winter-vernalization-failure-farmer.md](60-warm-winter-vernalization-failure-farmer.md) | Warm winter failing the chilling requirement | Chilling accrual, development gate, winter-survival haircut |
+| [61-wet-traffic-compaction-farmer.md](61-wet-traffic-compaction-farmer.md) | Wet-window traffic adding persistent compaction | Compaction uplift, trafficability, infiltration, yield drag |
+
+## Postharvest, storage and biological accumulation
+
+| Prompt | Environmental lens | Primary systems under test |
+|---|---|---|
+| [62-root-crop-frost-cellar-loss-farmer.md](62-root-crop-frost-cellar-loss-farmer.md) | Sub-zero nights shrinking stored roots | Frost exposure loss, clamp condition, regrading |
+| [63-postharvest-don-mycotoxin-sample-grade-farmer.md](63-postharvest-don-mycotoxin-sample-grade-farmer.md) | Field DON plus warm wet holding forcing sample grade | Mycotoxin index, field risk, one grade gate |
+| [64-drought-well-capacity-irrigation-supply-farmer.md](64-drought-well-capacity-irrigation-supply-farmer.md) | Drought discounting well capacity | Severity, feasibility refusal, pumping energy |
+| [65-potato-late-blight-wet-canopy-farmer.md](65-potato-late-blight-wet-canopy-farmer.md) | Mild wet canopy driving blight into grade | Blight pressure, rotation memory, cure outcome |
+| [66-silo-heating-warm-wet-grain-farmer.md](66-silo-heating-warm-wet-grain-farmer.md) | Warm wet grain self-heating in bins | Heating thresholds, oilseed difference, nightly loss |
+| [67-controlled-drainage-retention-farmer.md](67-controlled-drainage-retention-farmer.md) | Blocked outlet retaining rainfall | Retention factor, drainage coefficient, reopening |
+| [71-transplant-chill-establishment-farmer.md](71-transplant-chill-establishment-farmer.md) | Cold nights cutting plug establishment | Weather factor, batch hand-off, stand quality |
+| [72-open-air-staged-grain-exposure-farmer.md](72-open-air-staged-grain-exposure-farmer.md) | Overnight staging exposing grain | Uncovered and vermin multipliers, wet-bin spoilage |
+| [73-hive-water-stress-forage-dearth-farmer.md](73-hive-water-stress-forage-dearth-farmer.md) | Colony water draw during nectar dearth | Water ticks, health and nectar stress, refill |
+| [74-produce-holding-grade-decay-farmer.md](74-produce-holding-grade-decay-farmer.md) | Holding time decaying perishable grade | Crop profiles, clamp multiplier, harvest overlay |
+| [75-layer-photoperiod-egg-output-farmer.md](75-layer-photoperiod-egg-output-farmer.md) | Light hours multiplying egg output | Lay multiplier, stimulatory point, molt, egg lot |
+| [76-graze-rest-parasite-load-farmer.md](76-graze-rest-parasite-load-farmer.md) | Graze and rest moving paddock parasite load | Gain and decay constants, drench, health reach |
+| [78-yard-runoff-ditch-contamination-farmer.md](78-yard-runoff-ditch-contamination-farmer.md) | Yard runoff routing toward the ditch | Conveyance share, sediment loss, consequence gate |
+| [79-summer-heat-spike-farmer.md](79-summer-heat-spike-farmer.md) | Probabilistic summer temperature spike | Spike probability, realised weather, crop and livestock reach |
+
 Run one prompt at a time. Each asks for its own `prompt_results/agent-environmental-readiness-v2/<scenario>/` output folder so results do not overwrite the generic `agent-readiness/` audit, the 91 production-scenario audits, or one another.

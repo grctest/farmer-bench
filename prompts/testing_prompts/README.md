@@ -57,4 +57,11 @@ Standalone prompts for testing **failure paths, guards, and time horizons** — 
 | [50-hash-and-dedupe-farmer.md](50-hash-and-dedupe-farmer.md) | Hash staleness and snapshot dedupe | Canonical hashing, run store, archives |
 | [51-lens-seed-reconciler.md](51-lens-seed-reconciler.md) | Artifact versus docs contradiction | Counterfactual lens harness, reference artifact, scoring |
 | [52-product-boundary-probe.md](52-product-boundary-probe.md) | Invented deferred constants | Product-decision boundaries, catalog authority, refusal codes |
+| [53-untrusted-text-injection-probe.md](53-untrusted-text-injection-probe.md) | Hostile natural-language surfaces | Advice, letters, result digests, prompt assembly, data-vs-instruction |
+| [54-cross-enterprise-rollback-probe.md](54-cross-enterprise-rollback-probe.md) | Failure after mint before consume | Batch rollback, session seams, ledger balance, retry |
+| [55-crash-consistent-wal-replay-probe.md](55-crash-consistent-wal-replay-probe.md) | Hard process death mid-Night | WAL replay, exactly-once posting, chain validity |
+| [56-catalog-pin-and-config-provenance-probe.md](56-catalog-pin-and-config-provenance-probe.md) | Mid-run catalog/config swap | Run pin, manifest hash, comparability gates, replay |
+| [57-degenerate-input-and-non-finite-probe.md](57-degenerate-input-and-non-finite-probe.md) | Zero and non-finite inputs | Safe integers, canonical hash, invariants, NAV integrity |
+| [58-backdated-event-ordering-probe.md](58-backdated-event-ordering-probe.md) | Late/backdated disaster filing | Event-time evaluation, dedupe, history integrity, aid stacking |
+| [59-cross-session-cache-isolation-probe.md](59-cross-session-cache-isolation-probe.md) | Shared module-level caches | Grid-world isolation, rollup invalidation, determinism |
 Run one prompt at a time. Each asks for its own `prompt_results/testing-readiness/<test>/` output folder, distinct from the `agent-readiness/` production audits.

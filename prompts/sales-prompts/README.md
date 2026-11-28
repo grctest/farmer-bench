@@ -94,3 +94,11 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [67-hunting-lease-easement-farmer.md](67-hunting-lease-easement-farmer.md) | Easement and hunting-lease income | Enrollment, committed acres, duties, clawback |
 | [68-noncrop-insurance-claim-farmer.md](68-noncrop-insurance-claim-farmer.md) | Non-crop indemnity integrity | Policy codec, coinsurance, notice window, recovery cap |
 | [69-prevented-planting-indemnity-farmer.md](69-prevented-planting-indemnity-farmer.md) | APH-based prevented planting | Yield history, subsidy split, claim dedupe |
+
+## Additional settlement-authority seams
+
+| Prompt | Sales lens | Primary systems under test |
+|---|---|---|
+| [70-revenue-protection-guarantee-farmer.md](70-revenue-protection-guarantee-farmer.md) | RMA revenue-protection indemnity | Profile, APH, harvest price, timeliness, one cash posting |
+| [71-warehouse-receipt-collateral-farmer.md](71-warehouse-receipt-collateral-farmer.md) | Receipt-backed pledged grain | Eligibility, borrowing base, lien sale guard, release |
+| [72-deferred-payment-fee-farmer.md](72-deferred-payment-fee-farmer.md) | Deferred-payment storage fee | Published fee authority, receivable, default haircut, collection |

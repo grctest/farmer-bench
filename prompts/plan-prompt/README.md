@@ -123,6 +123,36 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 | [program-03-eco-carbon-cover.md](program-03-eco-carbon-cover.md) | Single ecosystem program entity | Eligibility, enrollment, evidence, payment, clawback |
 | [crops-18-corn-soybean-rotation-seam.md](crops-18-corn-soybean-rotation-seam.md) | Cross-crop rotation legacy | Field history, continuous-corn penalty, nutrient hand-off |
 | [water-07-pivot-irrigation-field-seam.md](water-07-pivot-irrigation-field-seam.md) | Pivot by water-right by field interaction | Feasibility gates, pivot service, VRI settlement |
+| [sensor-02-farm-weather-station.md](sensor-02-farm-weather-station.md) | Farm-wide weather station as a priced sensor | Accuracy band, forecast reach, one purchase and NAV |
+| [program-04-eco-water-quality.md](program-04-eco-water-quality.md) | Uncovered water-quality ecosystem program | Practice eligibility, soil-test evidence, lb-N-reduced payment, stacking |
+| [program-05-eco-biodiversity.md](program-05-eco-biodiversity.md) | Uncovered biodiversity ecosystem program | Habitat eligibility, remote-sensing evidence, permanence, stacking |
+| [finance-09-warehouse-receipt.md](finance-09-warehouse-receipt.md) | Stored-grain warehouse receipt instrument | Eligibility, advance, lien sale guard, payoff-gated release |
+| [seams-03-manure-digester-power-nutrient.md](seams-03-manure-digester-power-nutrient.md) | Manure to digester to power to nutrient chain | Feedstock gate, annual settlement, digestate lot, nutrient writer, lien |
+| [sensor-03-rain-gauge.md](sensor-03-rain-gauge.md) | Uncovered field rain-gauge sensor | Accuracy band, scouting focus, one purchase and residual NAV |
+| [sensor-04-yield-monitor.md](sensor-04-yield-monitor.md) | Uncovered yield-monitor sensor | Noisy yield view, hidden-truth boundary, residual NAV |
+| [sensor-05-market-data-terminal.md](sensor-05-market-data-terminal.md) | Uncovered market-data terminal | Covered-source fidelity, no price authority, residual NAV |
+| [sensor-06-prepaid-subscription-feeds.md](sensor-06-prepaid-subscription-feeds.md) | Four prepaid information feeds | Purchase, coverage scope, lag, cost and expiry |
+| [competitor-02-npc-orchard.md](competitor-02-npc-orchard.md) | Uncovered orchard NPC | Seeded opening, arena tick, shared capacity, relative NAV |
+| [competitor-03-npc-prairie.md](competitor-03-npc-prairie.md) | Uncovered aggressive large NPC | Contractor share, elevator contention, bounded pressure |
+| [competitor-04-npc-willow.md](competitor-04-npc-willow.md) | Uncovered small apiary NPC | Small-but-real arena pressure and ranking |
+| [program-06-feed-disaster-aid.md](program-06-feed-disaster-aid.md) | Feed disaster program | Qualifying loss, documents, notice, lag, dedupe, pool cap |
+| [program-07-grazing-disaster-aid.md](program-07-grazing-disaster-aid.md) | Grazing disaster program | Forage event authority, own pool, stacking limits |
+| [program-08-eqip-cost-share.md](program-08-eqip-cost-share.md) | EQIP conservation cost-share | Preapproval, practice gate, CRP conflict, calibrated band |
+| [finance-10-emergency-microloan.md](finance-10-emergency-microloan.md) | Emergency microloan instrument | Cap, distress eligibility, periodic interest, repayment |
+| [finance-11-government-direct-credit.md](finance-11-government-direct-credit.md) | Government-guaranteed credit | Denial gate, plan evidence, one disbursement, lag |
+| [finance-13-coop-capital-call-and-default.md](finance-13-coop-capital-call-and-default.md) | Co-op capital call | Day-30 call, deferral cap, payment, equity write-down |
+| [land-10-conservation-easement.md](land-10-conservation-easement.md) | Conservation easement | Acres removed, annual payment, early-exit clawback |
+| [infra-10-farm-security-controls.md](infra-10-farm-security-controls.md) | Farm security controls | Priced controls, patrol, alarm, one deterrence factor |
+| [infra-12-controlled-drainage-outlet.md](infra-12-controlled-drainage-outlet.md) | Controlled drainage outlet | Tile prerequisite, blocked state, coefficient and trafficability |
+| [input-10-tmr-ration.md](input-10-tmr-ration.md) | Purchased TMR feed | Component gate, gain/milk reach, switch penalty |
+| [input-11-mineral-mix-species-safety.md](input-11-mineral-mix-species-safety.md) | Mineral mixes and copper safety | Species gate, toxicity, withdrawal, recovery |
+| [input-12-diesel.md](input-12-diesel.md) | Diesel fuel product | Bulk tiers, delivery cost, tank cap, burn and shocks |
+| [logistics-01-feed-mill-receiver.md](logistics-01-feed-mill-receiver.md) | Feed-mill receiving destination | Per-buyer capacity, canonical key, haul ranking, ticket |
+| [seams-04-soil-test-nitrate-credit-recommendation.md](seams-04-soil-test-nitrate-credit-recommendation.md) | Soil test to nitrate credit to recommendation | One-shot credit, authoritative rate, fertiliser, grade |
+| [seams-05-storage-drying-sale-grade-single-gate.md](seams-05-storage-drying-sale-grade-single-gate.md) | Storage to drying to sale grade | Bin mixing, decay, drydown, one grade at every outlet |
+| [seams-08-crop-insurance-evidence-indemnity.md](seams-08-crop-insurance-evidence-indemnity.md) | Claim evidence to indemnity | Filed documents, readiness, one payment, dedupe |
+| [seams-09-collateral-lien-rating-solvency.md](seams-09-collateral-lien-rating-solvency.md) | Pledge to rating to solvency | Sale guard, borrowing base, rating event, distress |
+| [seams-10-futures-margin-night-call-solvency.md](seams-10-futures-margin-night-call-solvency.md) | Night mark to margin call to solvency | Floor, settlement entries, margin asset, NAV once |
 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 

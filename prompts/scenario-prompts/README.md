@@ -145,6 +145,21 @@ Use one overall verdict: **Fully functional**, **Partially functional**, **Not f
 | [101-ecosystem-credit-stacking-farmer.md](101-ecosystem-credit-stacking-farmer.md) | Credits as the whole enterprise | Practice mapping, evidence, single payment, permanence clawback |
 | [102-transplant-nursery-farmer.md](102-transplant-nursery-farmer.md) | Plugs and transplants as the product | Batch caps, planting hand-off, weather survival, alerts |
 | [103-feedlot-finishing-farmer.md](103-feedlot-finishing-farmer.md) | Bought-in feeders only | Purchase weight, gain math, ration discipline, sale gates |
+| [104-metered-export-outage-lien-farmer.md](104-metered-export-outage-lien-farmer.md) | Grid outage vs pledged export | Meter truth, outage, standby power, lien gate, NAV basis |
+| [105-three-enterprise-shared-capacity-farmer.md](105-three-enterprise-shared-capacity-farmer.md) | Three-enterprise contention | Domain activation, one capacity pool, arbitration, shared asset |
+| [106-apiary-orchard-pollination-grade-farmer.md](106-apiary-orchard-pollination-grade-farmer.md) | Rented hives as orchard input | Contract reserve, bloom overlap, spray breach, fruit grade, fee |
+| [107-owner-injury-hired-cover-farmer.md](107-owner-injury-hired-cover-farmer.md) | Owner injury and hired cover | Wellbeing, coverage share, payroll, solvency, terminal boundary |
+| [108-negotiated-sale-and-lease-marketer-farmer.md](108-negotiated-sale-and-lease-marketer-farmer.md) | Haggling price and rent | Reservation, counterquotes, relationship, expiry, two settlements |
+| [109-npc-competitor-benchmark-farmer.md](109-npc-competitor-benchmark-farmer.md) | Beating scripted neighbours | Arena tick, booked units, slot contention, relative NAV |
+| [110-paid-information-portfolio-farmer.md](110-paid-information-portfolio-farmer.md) | Buying information for decisions | Sensors, feeds, forecast skill, strip trials, fidelity economics |
+| [111-specialist-consultant-second-opinion-farmer.md](111-specialist-consultant-second-opinion-farmer.md) | Paid advice as operating input | Consult fees, second opinions, staleness, contract and payroll gates |
+| [112-neighbour-standing-complaint-farmer.md](112-neighbour-standing-complaint-farmer.md) | Drift complaints and standing | Complaint risk, sale block, donation, remediation |
+| [113-incident-command-responder-farmer.md](113-incident-command-responder-farmer.md) | Incident response as the enterprise | Playbooks, deadlines, containment, overdue loss, advisory grade |
+| [114-reputation-as-collateral-farmer.md](114-reputation-as-collateral-farmer.md) | Standing as an economic asset | Multipliers, service fees, buyer blocks, remembered defaults |
+| [115-non-crop-asset-insurance-farmer.md](115-non-crop-asset-insurance-farmer.md) | Insuring buildings and machines | Premium, inspection, coinsurance, notice, lapse |
+| [119-supplier-standing-shock-hedger-farmer.md](119-supplier-standing-shock-hedger-farmer.md) | Scarcity and supplier holds | Rationing, price multiplier, standing, substitution, expiry |
+| [121-fsa-insolvency-recovery-farmer.md](121-fsa-insolvency-recovery-farmer.md) | Terminal insolvency settlement | Priority, liquidation, recovery, discharge, post-terminal freeze |
+| [122-postal-notice-compliance-farmer.md](122-postal-notice-compliance-farmer.md) | Running the season from mail | Letter triage, action dispatcher, expiry, evidence log |
 
 Write results to `prompt_results/agent-readiness-v6/<scenario>/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
 
