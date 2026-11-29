@@ -26,6 +26,11 @@ export const DISASTER_AID_RATES_CENTS: Readonly<
   grazing: 6_000,
 };
 
+/** Highest per-acre rate, used as the shared per-event recovery ceiling. */
+export const DISASTER_AID_MAX_RATE_CENTS = Math.max(
+  ...Object.values(DISASTER_AID_RATES_CENTS),
+);
+
 /** Provisional fund pools (cents) by aid kind. */
 export const DISASTER_AID_POOLS_CENTS: Readonly<
   Record<DisasterAidKind, number>
@@ -113,6 +118,57 @@ export function farmAcreageForAid(state: FarmState): number {
   );
 }
 
+/** True when a qualifying event covers the claimed loss day. */
+export function disasterEventActiveOnDay(
+  state: FarmState,
+  eventId: string,
+  day: number,
+): boolean {
+  const event = state.events.find(
+    (candidate) =>
+      candidate.eventId === eventId &&
+      candidate.yearIndex === state.clock.yearIndex,
+  );
+  if (
+    event === undefined ||
+    !(FORAGE_DISASTER_EVENTS as readonly string[]).includes(eventId)
+  ) {
+    return false;
+  }
+  const tick = state.clock.ticks - (state.clock.day - day) * PHASES_PER_DAY;
+  const dayStart =
+    tick - (((tick % PHASES_PER_DAY) + PHASES_PER_DAY) % PHASES_PER_DAY);
+  return (
+    event.startTick <= dayStart + PHASES_PER_DAY - 1 &&
+    event.expiresAtTick >= dayStart
+  );
+}
+
+/** Persisted key for total disaster recovery on one event, field and year. */
+export function disasterRecoveryKey(
+  eventId: string,
+  fieldId: string | undefined,
+  yearIndex: number,
+): string {
+  return `disaster_recovery:${encodeURIComponent(eventId)}:${encodeURIComponent(fieldId ?? 'farm')}:${yearIndex}`;
+}
+
+/** Prior aid cents already recovered on one event, field and year. */
+export function disasterRecoveryPaidCents(
+  state: FarmState,
+  eventId: string,
+  fieldId: string | undefined,
+  yearIndex: number,
+): number {
+  const value =
+    state.programsState?.funds[
+      disasterRecoveryKey(eventId, fieldId, yearIndex)
+    ];
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
 /** Structured input for a feed or grazing disaster-aid claim. */
 export interface DisasterAidInput {
   readonly kind: DisasterAidKind;
@@ -121,6 +177,7 @@ export interface DisasterAidInput {
   readonly reportedDay: number;
   readonly acres: number;
   readonly maxAcres?: number;
+  readonly fieldId?: string | undefined;
   readonly filedDocuments: readonly string[];
   readonly requiredDocuments: readonly string[];
 }
@@ -136,10 +193,15 @@ export interface DisasterAidDecision {
     | 'UNVERIFIED_DOCUMENT'
     | 'INVALID_ACRES'
     | 'INVALID_LOSS'
+    | 'NO_FILING'
+    | 'RECOVERY_CAP_EXCEEDED'
     | 'FUNDS_EXHAUSTED';
   readonly paymentCents: number;
   readonly poolRemainingCents: number;
   readonly dueDay: number;
+  readonly recoveryKey?: string;
+  readonly priorRecoveryCents?: number;
+  readonly recoveryCapCents?: number;
 }
 
 // @lat: [[information-programs#Programs]]
@@ -154,25 +216,7 @@ export function evaluateDisasterAid(
       throw new RangeError('disaster-aid days must be integers from 1 to 365');
     }
   }
-  const event = state.events.find(
-    (candidate) =>
-      candidate.eventId === input.eventId &&
-      candidate.yearIndex === state.clock.yearIndex,
-  );
-  const lossTick =
-    state.clock.ticks - (state.clock.day - input.lossDay) * PHASES_PER_DAY;
-  const lossDayStart =
-    lossTick -
-    (((lossTick % PHASES_PER_DAY) + PHASES_PER_DAY) % PHASES_PER_DAY);
-  const lossDayEnd = lossDayStart + PHASES_PER_DAY - 1;
-  const active =
-    event !== undefined &&
-    event.startTick <= lossDayEnd &&
-    event.expiresAtTick >= lossDayStart;
-  if (
-    !active ||
-    !(FORAGE_DISASTER_EVENTS as readonly string[]).includes(input.eventId)
-  ) {
+  if (!disasterEventActiveOnDay(state, input.eventId, input.lossDay)) {
     return {
       eligible: false,
       code: 'UNLINKED_EVENT',
@@ -255,10 +299,50 @@ export function evaluateDisasterAid(
       dueDay: input.reportedDay,
     };
   }
+  if (filing === undefined) {
+    return {
+      eligible: false,
+      code: 'NO_FILING',
+      paymentCents: 0,
+      poolRemainingCents,
+      dueDay: input.reportedDay,
+    };
+  }
+  const recoveryKey = disasterRecoveryKey(
+    input.eventId,
+    input.fieldId,
+    state.clock.yearIndex,
+  );
+  const priorRecoveryCents = disasterRecoveryPaidCents(
+    state,
+    input.eventId,
+    input.fieldId,
+    state.clock.yearIndex,
+  );
+  const recoveryCapCents = Math.round(
+    input.acres * DISASTER_AID_MAX_RATE_CENTS,
+  );
+  const remainingRecovery = Math.max(0, recoveryCapCents - priorRecoveryCents);
+  if (remainingRecovery <= 0) {
+    return {
+      eligible: false,
+      code: 'RECOVERY_CAP_EXCEEDED',
+      paymentCents: 0,
+      poolRemainingCents,
+      dueDay: input.reportedDay,
+      recoveryKey,
+      priorRecoveryCents,
+      recoveryCapCents,
+    };
+  }
   const requested = Math.round(
     input.acres * DISASTER_AID_RATES_CENTS[input.kind],
   );
-  const paymentCents = Math.min(requested, Math.max(0, poolRemainingCents));
+  const paymentCents = Math.min(
+    requested,
+    Math.max(0, poolRemainingCents),
+    remainingRecovery,
+  );
   if (paymentCents <= 0) {
     return {
       eligible: false,
@@ -266,6 +350,9 @@ export function evaluateDisasterAid(
       paymentCents: 0,
       poolRemainingCents,
       dueDay: input.reportedDay,
+      recoveryKey,
+      priorRecoveryCents,
+      recoveryCapCents,
     };
   }
   return {
@@ -274,5 +361,8 @@ export function evaluateDisasterAid(
     paymentCents,
     poolRemainingCents: poolRemainingCents - paymentCents,
     dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS),
+    recoveryKey,
+    priorRecoveryCents,
+    recoveryCapCents,
   };
 }

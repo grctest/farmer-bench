@@ -19,6 +19,7 @@ import { applyLeaseClawback } from '../lease-engine.ts';
 import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
+import { postUncoveredObligation } from './obligations-night.ts';
 
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /**
@@ -172,30 +173,44 @@ export function theftNight(
     const rawLossCents = Math.round(
       lossBySeverity * theftDeterrenceFactor(next),
     );
-    const lossCents = Math.min(next.finance.cashCents, rawLossCents);
-    if (lossCents <= 0) continue;
-    next = applyEffects(
-      next,
-      [
-        {
-          type: 'post',
-          memo: `Theft loss: ${event.id}`,
-          entries: [
-            {
-              accountId: 'losses',
-              direction: 'debit',
-              amountCents: lossCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: lossCents,
-            },
-          ],
-        },
-      ],
-      clock,
+    const lossCents = Math.min(
+      Math.max(0, next.finance.cashCents),
+      rawLossCents,
     );
+    if (lossCents > 0) {
+      next = applyEffects(
+        next,
+        [
+          {
+            type: 'post',
+            memo: `Theft loss: ${event.id}`,
+            entries: [
+              {
+                accountId: 'losses',
+                direction: 'debit',
+                amountCents: lossCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: lossCents,
+              },
+            ],
+          },
+        ],
+        clock,
+      );
+    }
+    const uncoveredCents = rawLossCents - lossCents;
+    if (uncoveredCents > 0) {
+      next = postUncoveredObligation(
+        next,
+        clock,
+        `theft:${event.id}`,
+        uncoveredCents,
+        'losses',
+      );
+    }
   }
   return next;
 }
@@ -319,7 +334,21 @@ export function crpRentalNight(
       );
       if (breached) {
         if (activeLease !== undefined) {
+          const cashBefore = next.finance.cashCents;
+          const requestedClawbackCents =
+            activeLease.conservationRestriction?.clawbackCents ?? 0;
           next = applyLeaseClawback(next, activeLease.leaseId, clock);
+          const coveredClawbackCents = Math.max(
+            0,
+            cashBefore - next.finance.cashCents,
+          );
+          next = postUncoveredObligation(
+            next,
+            clock,
+            `crp_clawback:${parcelId}`,
+            requestedClawbackCents - coveredClawbackCents,
+            'fines',
+          );
         }
         const fine = 25000;
         if (activeLease === undefined) {

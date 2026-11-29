@@ -1,6 +1,7 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
+  balerCalibrationLossPct,
   type CalibrationKind,
   calibrationFuelUpliftPct,
   calibrationOverdue,
@@ -65,6 +66,12 @@ import { haulDistanceKmForDest } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepDebtByCategory } from './upkeep.ts';
 import { weatherForRunDay } from './weather.ts';
+
+declare module './scheduler/work-orders.ts' {
+  interface WorkOrderState {
+    readonly chargedDistanceKm?: number;
+  }
+}
 
 /** Catalog view the machinery system needs for fuel rates. */
 export interface MachineryEquipmentView {
@@ -344,7 +351,7 @@ export function createMachinerySystem(
             machine,
             options.equipment,
             operatingOrder.operation,
-            operatingOrder.effectData,
+            operatingOrder,
             terrainUplift,
           );
           burnL =
@@ -483,11 +490,28 @@ export function createMachinerySystem(
         }
         return order;
       });
+      const stampedWorkOrders = nextWorkOrders.map((order) => {
+        if (
+          order.lastProgressTick !== clock.ticks ||
+          (order.lastProgressHours ?? 0) <= 0 ||
+          (order.operation !== 'haul' &&
+            order.operation !== 'transport_machine')
+        ) {
+          return order;
+        }
+        const delta = chargedRoadKm(order);
+        if (delta <= 0) return order;
+        return {
+          ...order,
+          chargedDistanceKm:
+            Math.round(((order.chargedDistanceKm ?? 0) + delta) * 100) / 100,
+        };
+      });
 
       next = {
         ...next,
         machinery: { machines: nextMachines },
-        workOrders: nextWorkOrders,
+        workOrders: stampedWorkOrders,
       };
       for (const orderId of frozenPaused) {
         next = addNoticeOnce(next, {
@@ -630,7 +654,7 @@ function roadHaulBurnL(
   machine: FarmState['machinery']['machines'][number],
   equipment: MachineryEquipmentView | undefined,
   operation: string,
-  effectData: WorkOrderEffectData | undefined,
+  order: WorkOrderState | undefined,
   terrainUplift: number,
 ): number | null {
   if (operation !== 'haul' && operation !== 'transport_machine') return null;
@@ -646,18 +670,29 @@ function roadHaulBurnL(
   ) {
     return null;
   }
+  const effectData = order?.effectData;
   const dest = effectData?.kind === 'haul_grain' ? effectData.dest : 'elevator';
   const loads =
     effectData?.kind === 'haul_grain'
       ? truckLoadsForBushels(effectData.bushels)
       : 1;
   if (loads <= 0) return 0;
+  const distanceKm =
+    order === undefined ? haulDistanceKmForDest(dest) : chargedRoadKm(order);
+  if (distanceKm <= 0) return 0;
   return (
     Math.round(
-      haulDistanceKmForDest(dest) *
-        rate *
-        loads *
-        (1 + Math.max(0, terrainUplift)) *
+      distanceKm * rate * loads * (1 + Math.max(0, terrainUplift)) * 100,
+    ) / 100
+  );
+}
+
+function chargedRoadKm(order: WorkOrderState): number {
+  return (
+    Math.round(
+      (order.totalDistanceKm -
+        order.remainingDistanceKm -
+        (order.chargedDistanceKm ?? 0)) *
         100,
     ) / 100
   );
@@ -729,11 +764,20 @@ export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
     return 0;
   }
   const terrainUplift = terrainFuelUplift(weather);
+  const progressedOrder = state.workOrders.find(
+    (candidate) =>
+      candidate.machineId === machineId &&
+      candidate.operation === operation &&
+      candidate.lastProgressTick === clock.ticks &&
+      (candidate.lastProgressHours ?? 0) > 0 &&
+      (input.effectData === undefined ||
+        candidate.effectData?.kind === input.effectData.kind),
+  );
   const roadBurnL = roadHaulBurnL(
     machine,
     equipment,
     operation,
-    input.effectData,
+    progressedOrder,
     terrainUplift,
   );
   if (roadBurnL !== null) return roadBurnL;
@@ -999,7 +1043,10 @@ function applyCalibrationConsequences(
     );
     if (
       machine === undefined ||
-      (machine.calibrationDays === undefined && order.operation !== 'plant')
+      (machine.calibrationDays === undefined &&
+        order.operation !== 'plant' &&
+        order.operation !== 'bale_forage' &&
+        order.operation !== 'bale_straw')
     ) {
       // A never-calibrated planter is overdue by construction: calibrationOverdue
       // treats a missing stamp as never calibrated, so the debit must be visible
@@ -1152,6 +1199,50 @@ function applyCalibrationConsequences(
         message:
           `Uncalibrated mower took ${qualityLossPct.toFixed(1)}% forage quality ` +
           'from out-of-tolerance cutting height/conditioner setup; calibrate_equipment with kind mower',
+      });
+    }
+    if (
+      (order.operation === 'bale_forage' || order.operation === 'bale_straw') &&
+      overdue('baler')
+    ) {
+      const lossPct = balerCalibrationLossPct(true);
+      const forage = next.extendedSystems?.forage;
+      const lotIndex =
+        forage?.lots.findIndex(
+          (candidate) => candidate.inventoryLotId === `L-${order.id}`,
+        ) ?? -1;
+      const lot = lotIndex >= 0 ? forage?.lots[lotIndex] : undefined;
+      if (forage !== undefined && lot !== undefined && lossPct > 0) {
+        next = {
+          ...next,
+          extendedSystems: {
+            ...next.extendedSystems,
+            forage: {
+              ...forage,
+              lots: forage.lots.map((entry, index) =>
+                index === lotIndex
+                  ? {
+                      ...entry,
+                      qualityPct:
+                        Math.round(
+                          entry.qualityPct * (1 - lossPct / 100) * 100,
+                        ) / 100,
+                    }
+                  : entry,
+              ),
+            },
+          },
+        };
+      }
+      next = addNoticeOnce(next, {
+        id: `NOTICE-BALER-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'BALER_UNCALIBRATED',
+        message:
+          `Uncalibrated baler took ${lossPct.toFixed(1)}% bale quality ` +
+          'from an overdue pickup/density setting; calibrate_equipment with kind baler',
       });
     }
     if (overdue('tyres')) {

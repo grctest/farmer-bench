@@ -250,14 +250,23 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               candidate.status === 'complete' &&
               candidate.operation === 'construct',
           );
-          if (order === undefined) {
+          const constructEffect = order?.effectData as
+            | { readonly kind?: string; readonly assetId?: string }
+            | undefined;
+          const boundToAsset =
+            constructEffect?.kind === 'construct_infrastructure' &&
+            constructEffect.assetId === assetId;
+          if (order === undefined || !boundToAsset) {
             return {
               state,
               code: 'PRECONDITION_FAILED',
               data: {
                 assetId,
                 workOrderId,
-                reason: 'no completed construct work order',
+                reason:
+                  order === undefined
+                    ? 'no completed construct work order'
+                    : 'construct work order is not bound to this asset',
                 enablingTool: 'start_work_order',
               },
             };
@@ -745,6 +754,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         const knownIds = new Set([
           ...state.structures.map((structure) => structure.id),
           ...state.machinery.machines.map((machine) => machine.machineId),
+          ...(state.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) => asset.id,
+          ),
         ]);
         const unknown = assetIds.filter((id) => !knownIds.has(id));
         if (unknown.length > 0) {
@@ -806,6 +818,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             protectedMachineIds: result.protectedMachineIds,
             protectedStructureIds: result.protectedStructureIds,
+            protectedInfrastructureAssetIds:
+              result.protectedInfrastructureAssetIds,
             sandbaggingCostCents: floodWindow ? 0 : SANDBAGGING_COST_CENTS,
           },
         };

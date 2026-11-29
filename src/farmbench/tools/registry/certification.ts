@@ -261,12 +261,22 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
                 kind,
               }
             : undefined;
+        if (evidence === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              applicationId,
+              reason:
+                'log_certification_record requires fieldId or herdId, kind, day and yearIndex evidence',
+            },
+          };
+        }
         if (
-          evidence !== undefined &&
-          ((fieldId.length > 0 &&
+          (fieldId.length > 0 &&
             !state.fields.some((field) => field.id === fieldId)) ||
-            (herdId.length > 0 &&
-              !state.livestock.some((herd) => herd.id === herdId)))
+          (herdId.length > 0 &&
+            !state.livestock.some((herd) => herd.id === herdId))
         ) {
           return {
             state,
@@ -277,10 +287,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (
-          evidence !== undefined &&
-          !certificationEvidenceCorroborated(state, evidence)
-        ) {
+        if (!certificationEvidenceCorroborated(state, evidence)) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -359,6 +366,10 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               category: definition.category,
               transitionYears: definition.transition_years,
               premiumPct: definition.premium_pct,
+              premiumCarryoverOnly: certificationUnreachableThisRun(
+                definition,
+                state.clock,
+              ),
               feeCentsPerAcre: definition.fee_cents_per_acre,
               auditProbabilityPct: definition.audit_probability_pct,
               annualRecordRequirement: definition.annual_record_requirement,

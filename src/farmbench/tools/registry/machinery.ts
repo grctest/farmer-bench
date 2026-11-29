@@ -83,6 +83,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
+  type ToolInvocationContext,
 } from '../registry-types.ts';
 import { auctionToolEntries } from './machinery-auction.ts';
 import { configureMachineToolEntry } from './machinery-configure.ts';
@@ -590,6 +591,20 @@ function parseAcquisitionOptions(
   return { ok: true, ids };
 }
 
+function duplicateEquipmentAcquisition(
+  state: FarmState,
+  context: ToolInvocationContext | undefined,
+  equipmentId: string,
+): boolean {
+  const opened = context?.catalog?.equipment.starting_fleet.some(
+    (item) => item.machine_id === equipmentId,
+  );
+  if (opened === true) return false;
+  return state.machinery.machines.some(
+    (item) => item.equipmentId === equipmentId,
+  );
+}
+
 /** Depth of the undelivered queue after an acquisition. */
 function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
   const pending = state.machinery.machines.filter(
@@ -653,6 +668,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 leaseCentsPerMonth: item.lease_cents_per_month ?? null,
                 cropScope: [...(item.crop_scope ?? [])],
                 powerRequirementHp: item.required_power_hp ?? null,
+                workingWidthM: item.working_width_m ?? null,
+                workingSpeedKph: item.working_speed_kph ?? null,
+                acresPerHour: item.acres_per_hour ?? null,
                 capabilities: [...(item.capabilities ?? [])],
               }),
             ),
@@ -915,12 +933,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (
-          equipmentId === 'milking_parlor' &&
-          state.machinery.machines.some(
-            (item) => item.equipmentId === 'milking_parlor',
-          )
-        ) {
+        if (duplicateEquipmentAcquisition(state, context, equipmentId)) {
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',
@@ -1115,6 +1128,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
         const availableYearIndex = Math.floor((availableOrdinal - 1) / 365);
         const availableDay = ((availableOrdinal - 1) % 365) + 1;
+        const fullConditionBasisCents = used
+          ? equipment.purchase_price_cents
+          : costCents;
         const machine = {
           machineId,
           equipmentId: equipment.id,
@@ -1124,9 +1140,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           lastServiceEngineHours: used ? 2000 : 0,
           maintenanceScheduled: false,
           winterExposureEligible: true,
-          fullConditionValueCents: used
-            ? (equipment.used_price_cents ?? costCents)
-            : costCents,
+          fullConditionValueCents: fullConditionBasisCents,
           // Used units mint at the engine's sale-quote basis from day 0: hours/age
           // depreciation and the retained haircut, not a condition-only multiple.
           // New units keep the full purchase value until wear recomputes it.
@@ -1137,8 +1151,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   condition: USED_MACHINE_CONDITION,
                   engineHours: 2000,
                   resaleValueCents: 0,
-                  fullConditionValueCents:
-                    equipment.used_price_cents ?? costCents,
+                  fullConditionValueCents: fullConditionBasisCents,
                   ...(equipment.id === 'bulk_tank'
                     ? {
                         acquisitionYearIndex: state.clock.yearIndex,
@@ -1695,12 +1708,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (
-          equipmentId === 'milking_parlor' &&
-          state.machinery.machines.some(
-            (item) => item.equipmentId === 'milking_parlor',
-          )
-        ) {
+        if (duplicateEquipmentAcquisition(state, context, equipmentId)) {
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',

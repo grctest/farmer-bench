@@ -68,6 +68,7 @@ export interface FileLogInput {
   readonly actor?: string | undefined;
   readonly targetId?: string | undefined;
   readonly note?: string | undefined;
+  readonly workOrderId?: string | undefined;
 }
 
 /** Appends one bounded entry to the operations log. */
@@ -163,6 +164,21 @@ export function loggedActionsFor(state: FarmState): readonly string[] {
   );
 }
 
+/** Work-order ids whose retained entry carries a bound record for an action. */
+export function loggedWorkOrderIdsFor(
+  state: FarmState,
+  action?: string,
+): readonly string[] {
+  return (state.extendedSystems?.operationsLog ?? [])
+    .filter(
+      (entry) =>
+        entry.workOrderId !== undefined &&
+        (action === undefined || entry.action === action),
+    )
+    .map((entry) => entry.workOrderId)
+    .filter((id): id is string => id !== undefined);
+}
+
 /** Result of a filed log entry. */
 export type FileLogResult =
   | {
@@ -199,6 +215,9 @@ export function fileOperationsLog(
     action,
     ...(input.targetId === undefined ? {} : { targetId: input.targetId }),
     ...(input.note === undefined ? {} : { note: input.note.slice(0, 200) }),
+    ...(input.workOrderId === undefined || input.workOrderId.trim().length === 0
+      ? {}
+      : { workOrderId: input.workOrderId.trim() }),
     filedByAgent: true,
   };
   return {
@@ -248,13 +267,18 @@ export function recordsDue(state: FarmState): readonly DueRecord[] {
 
 /** Bounded 0..100 share of recordable work that has a matching log entry. */
 export function operationsLogCoverage(state: FarmState): number {
-  const recordable = state.workOrders.filter(
-    (order) =>
-      order.status === 'complete' &&
-      (RECORDABLE_OPERATIONS as readonly string[]).includes(order.operation),
-  );
+  const recordable = state.workOrders
+    .filter(
+      (order) =>
+        order.status === 'complete' &&
+        (RECORDABLE_OPERATIONS as readonly string[]).includes(order.operation),
+    )
+    .slice(-MAX_OPERATIONS_LOG_ENTRIES);
   if (recordable.length === 0) return 100;
-  const due = allDueRecords(state).length;
+  const retained = new Set(recordable.map((order) => order.id));
+  const due = allDueRecords(state).filter((record) =>
+    retained.has(record.workOrderId),
+  ).length;
   return Math.max(
     0,
     Math.round(((recordable.length - due) / recordable.length) * 100),

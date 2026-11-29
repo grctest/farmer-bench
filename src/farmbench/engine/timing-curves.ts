@@ -650,6 +650,20 @@ export const FLOWERING_HEAT_RULES = {
     minimumHotDays: 1,
     stage: 'flowering',
   },
+  cut_flowers: {
+    thresholdC: 30,
+    minimumLossPctPerDay: 2,
+    maximumLossPctPerDay: 4,
+    minimumHotDays: 1,
+    stage: 'flowering',
+  },
+  sunflower_flowers: {
+    thresholdC: 32,
+    minimumLossPctPerDay: 2,
+    maximumLossPctPerDay: 4,
+    minimumHotDays: 1,
+    stage: 'flowering',
+  },
 } as const;
 
 /** Yield factor for flowering heat; neutral outside the sensitive stage. */

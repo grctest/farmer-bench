@@ -12,6 +12,21 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 
+function nextLandEnrollmentSequence(state: FarmState): number {
+  const fromIds = (
+    state.extendedSystems?.landEnterprises?.enrollments ?? []
+  ).reduce((highest, entry) => {
+    const suffix = Number(entry.id.slice(entry.id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix) ? Math.max(highest, suffix) : highest;
+  }, 0);
+  const prior = state.programsState?.funds?.['land_enrollment_seq'];
+  const fromCounter =
+    typeof prior === 'number' && Number.isSafeInteger(prior) && prior >= 0
+      ? prior
+      : 0;
+  return Math.max(fromIds, fromCounter) + 1;
+}
+
 // @lat: [[land-water#Reconsidered land enterprises]]
 declare module './state/field-state.ts' {
   interface FieldState {
@@ -168,8 +183,9 @@ export function enrollLandEnterprise(
   const annualPaymentCents = Math.round(
     acres * profile.annualPaymentCentsPerAcre,
   );
+  const sequence = nextLandEnrollmentSequence(swept);
   const enrollment: LandEnrollment = {
-    id: `LAND-${kind}-${clock.yearIndex}-${enrollments.length + 1}`,
+    id: `LAND-${kind}-${clock.yearIndex}-${sequence}`,
     kind,
     fieldId,
     acres: Math.round(acres * 100) / 100,
@@ -223,6 +239,13 @@ export function enrollLandEnterprise(
       finance: {
         ...swept.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      programsState: {
+        applications: swept.programsState?.applications ?? [],
+        funds: {
+          ...(swept.programsState?.funds ?? {}),
+          land_enrollment_seq: sequence,
+        },
       },
       notices: [
         ...swept.notices,

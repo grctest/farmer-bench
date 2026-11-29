@@ -5,7 +5,7 @@
  * equipment that turns an intent into reliable execution. Eligibility is a
  * scale gate, so a small operation cannot buy automation it could not justify.
  */
-import { uniqueNoticeId } from '../core/ids.ts';
+import { nextSequenceAfter, uniqueNoticeId } from '../core/ids.ts';
 import {
   AUTOMATION_ASSET_PROFILES,
   type AutomationAssetKind,
@@ -168,8 +168,13 @@ export function buyAutomationAsset(
   if (state.finance.cashCents < profile.capitalCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  const sequence = nextSequenceAfter(
+    'AUTO-ASSET',
+    assets,
+    state.programsState?.funds?.['automation_asset_seq'],
+  );
   const asset: AutomationAssetState = {
-    id: `AUTO-ASSET-${assets.length + 1}`,
+    id: `AUTO-ASSET-${sequence}`,
     kind,
     ...(linkedId === undefined ? {} : { linkedId }),
     installedYearIndex: clock.yearIndex,
@@ -199,6 +204,13 @@ export function buyAutomationAsset(
     finance: {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: {
+        ...(state.programsState?.funds ?? {}),
+        automation_asset_seq: sequence,
+      },
     },
     extendedSystems: {
       ...state.extendedSystems,

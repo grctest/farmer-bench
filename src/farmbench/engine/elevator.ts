@@ -6,7 +6,10 @@ import {
   DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
+import {
+  bushelOnlyLotBlock,
+  gradeDiscountFromPriceCents,
+} from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
@@ -932,6 +935,65 @@ export function buildSettlementTicket(
   }
   const netCents = Math.max(0, grossCents + deductionsCents);
   return { lines, grossCents, deductionsCents, netCents };
+}
+
+export interface SettledTicketLotInput {
+  readonly productId: string;
+  readonly grade?: string | null;
+  readonly moisturePct?: number | null;
+  readonly wetHoldingHours?: number;
+  readonly donRiskPct?: number | null;
+  readonly unit?: string;
+  readonly id?: string;
+  readonly storageQuality?: { readonly handlingClass?: string | null };
+}
+
+export interface SettledTicketForLot {
+  readonly grade: string;
+  readonly failClosed: boolean;
+  readonly ticket: SettlementTicket;
+}
+
+export function settlementTicketForLot(
+  lot: SettledTicketLotInput,
+  effectiveGrade: string,
+  quantityBu: number,
+  priceCentsPerBu: number,
+  extras: Omit<
+    SettlementTicketInput,
+    'quantityBu' | 'priceCentsPerBu' | 'gradeDiscountCents'
+  > = {},
+): SettledTicketForLot {
+  const hasGrade =
+    typeof lot.grade === 'string' &&
+    lot.grade.length > 0 &&
+    typeof effectiveGrade === 'string' &&
+    effectiveGrade.length > 0;
+  const bushelLot = lot.unit === undefined || lot.unit === 'bu';
+  const hasMoisture = typeof lot.moisturePct === 'number';
+  const failClosed =
+    !hasGrade ||
+    (bushelLot &&
+      !hasMoisture &&
+      ((lot.wetHoldingHours ?? 0) > 0 || (lot.donRiskPct ?? 0) > 0));
+  const grade = failClosed ? 'sample' : effectiveGrade;
+  const { gradeDiscountCents: _ignored, ...lineItems } =
+    extras as SettlementTicketInput;
+  void _ignored;
+  return {
+    grade,
+    failClosed,
+    ticket: buildSettlementTicket({
+      ...lineItems,
+      quantityBu,
+      priceCentsPerBu,
+      gradeDiscountCents: gradeDiscountFromPriceCents(
+        grade,
+        priceCentsPerBu,
+        quantityBu,
+      ),
+    }),
+  };
 }
 
 /**

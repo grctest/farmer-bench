@@ -74,6 +74,13 @@ import {
 } from '../registry-types.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
+function nextCreditSequence(funds: Record<string, number> | undefined): number {
+  const prior = funds?.['credit_request_seq'];
+  return typeof prior === 'number' && Number.isSafeInteger(prior) && prior >= 0
+    ? prior + 1
+    : 1;
+}
+
 /**
  * Builds an alias handler that forwards to one canonical credit handler.
  * Purpose: the prompt-cited `record_collateral_pledge`/`record_lien_release`
@@ -720,9 +727,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         const applications = state.programsState?.applications ?? [];
         const alreadyPledged = isCollateralPledged(applications, collateralId);
+        const sequence = nextCreditSequence(state.programsState?.funds);
         const funds: Record<string, number> = {
           ...deriveCollateralFunds(state),
           [collateralValueKey(collateralId)]: collateralValueCents,
+          credit_request_seq: sequence,
         };
         const borrowingHeadroomCents = Math.min(
           pledgedCollateralHeadroomCents(funds),
@@ -738,7 +747,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-PLEDGE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
+                id: uniqueNoticeId(
+                  `NOTICE-PLEDGE-${state.clock.yearIndex}-${state.clock.day}-${sequence}`,
+                  state.notices,
+                ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
@@ -790,6 +802,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             data: { collateralId, released: false },
           };
         }
+        const sequence = nextCreditSequence(state.programsState?.funds);
         if (!hasLienPayoff(applications, collateralId)) {
           return {
             state,
@@ -820,12 +833,18 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ...state,
             programsState: {
               applications: nextApplications,
-              funds: state.programsState?.funds ?? {},
+              funds: {
+                ...(state.programsState?.funds ?? {}),
+                credit_request_seq: sequence,
+              },
             },
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-LIEN-RELEASE-${state.clock.yearIndex}-${state.clock.day}-${applications.length}`,
+                id: uniqueNoticeId(
+                  `NOTICE-LIEN-RELEASE-${state.clock.yearIndex}-${state.clock.day}-${sequence}`,
+                  state.notices,
+                ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,

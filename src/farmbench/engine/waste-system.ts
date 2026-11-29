@@ -22,6 +22,15 @@ declare module './state/record-state.ts' {
   }
 }
 
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly pollutionRider?: {
+      readonly active: boolean;
+      readonly capCents: number;
+    };
+  }
+}
+
 // @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /** Provisional weekly collection cadence assumed when no hauler schedule is on file. */
 export const WASTE_COLLECTION_INTERVAL_DAYS = 7;
@@ -394,10 +403,12 @@ export function advanceWasteNightTick(
     if (spill.containedAt !== undefined) continue;
     const marker = `waste_spill_penalized:${spill.id}`;
     if (applications.includes(marker)) continue;
-    const penalty = spillPenaltyCents(
-      spill.quantity,
-      WASTE_SPILL_BASE_PENALTY_CENTS,
-    );
+    const rider = pollutionRiderFor(next);
+    const penalty = pollutionLiabilityCents({
+      spillSize: spill.quantity,
+      riderActive: rider.riderActive,
+      riderCapCents: rider.riderCapCents,
+    });
     if (penalty > 0) {
       next = applyEffects(
         next,
@@ -667,6 +678,37 @@ export function pollutionLiabilityCents(input: {
   }
   if (!input.riderActive) return penalty;
   return Math.max(0, penalty - cap);
+}
+
+/** Persists a pollution rider; cover is a state fact, never a caller argument. */
+export function activatePollutionRider(
+  state: FarmState,
+  capCents: number,
+): FarmState {
+  if (!Number.isSafeInteger(capCents) || capCents < 0) {
+    throw new RangeError('rider cap must be non-negative whole cents');
+  }
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      pollutionRider: { active: true, capCents },
+    },
+  };
+}
+
+/** Reads the persisted pollution rider from state for liability math. */
+export function pollutionRiderFor(state: FarmState): {
+  readonly riderActive: boolean;
+  readonly riderCapCents: number;
+} {
+  const rider = state.extendedSystems?.pollutionRider;
+  return rider === undefined
+    ? {
+        riderActive: false,
+        riderCapCents: POLLUTION_RIDER_DEFAULT_CAP_CENTS,
+      }
+    : { riderActive: rider.active, riderCapCents: rider.capCents };
 }
 
 /** Outcome of a waste inspection over a sampled duty set. */

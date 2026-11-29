@@ -248,10 +248,17 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const years = yearsRaw;
+        const ignoredArgs = [
+          ...(input['acres'] === undefined ? [] : ['acres']),
+          ...(input['energyCostCentsPerKwh'] !== undefined ||
+          input['energy_cost_cents_per_kwh'] !== undefined
+            ? ['energyCostCentsPerKwh']
+            : []),
+        ];
         const costCents = Math.round(
           source.annual_limit_ml * 2_500 * years +
             source.max_flow_lpm * 100 * years +
-            acres * 1_000,
+            field.acres * 1_000,
         );
         if (!Number.isSafeInteger(costCents) || costCents <= 0) {
           return {
@@ -375,10 +382,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             availabilityFactor,
             droughtAdjustedCapacityLpm: deliverableCapacityLpm,
             energyCostCentsPerKwh: source.energy_cost_cents_per_kwh,
-            ...(input['energyCostCentsPerKwh'] !== undefined ||
-            input['energy_cost_cents_per_kwh'] !== undefined
-              ? { ignoredArgs: ['energyCostCentsPerKwh'] }
-              : {}),
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
             ...(capacityRegression && input['allowCapacityRegression'] !== true
               ? {
                   warnings: [

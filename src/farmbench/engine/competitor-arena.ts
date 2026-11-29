@@ -24,15 +24,20 @@ const ELEVATOR_DAILY_CAPACITY_UNITS = 5_000;
 /** Published NAV return (bps) at full contractor capacity of one elevator day. */
 export const NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20;
 
+function bookedUnitsForContractorPct(pct: number): number {
+  const bounded = Math.max(0, Math.min(100, pct));
+  return Math.round((ELEVATOR_DAILY_CAPACITY_UNITS * bounded) / 100);
+}
+
 /** Booked elevator units for one definition: its published contractor share. */
 export function competitorBookedUnits(
   definition: CompetitorDefinition,
 ): number {
-  const pct = Math.max(0, Math.min(100, definition.contractor_capacity_pct));
-  return Math.round((ELEVATOR_DAILY_CAPACITY_UNITS * pct) / 100);
+  return bookedUnitsForContractorPct(definition.contractor_capacity_pct);
 }
 
-const DAILY_RETURN_BPS: Readonly<
+/** Single canonical daily NAV return table shared by the engine and runner. */
+export const DAILY_RETURN_BPS: Readonly<
   Record<CompetitorDefinition['behaviour'], number>
 > = {
   conservative: 2,
@@ -107,10 +112,16 @@ function elevatorSlots(
   startDay: number,
   previous: readonly SharedElevatorSlotState[] = [],
 ): SharedElevatorSlotState[] {
-  const firstDefinition = catalog.competitors[0];
-  const first = firstDefinition?.id;
-  const bookedUnits =
-    firstDefinition === undefined ? 0 : competitorBookedUnits(firstDefinition);
+  const competitors = catalog.competitors;
+  const ownerBookedUnits = competitors.map((definition) => ({
+    ownerId: definition.id,
+    bookedUnits: competitorBookedUnits(definition),
+  }));
+  const bookedUnits = Math.min(
+    ELEVATOR_DAILY_CAPACITY_UNITS,
+    ownerBookedUnits.reduce((total, owner) => total + owner.bookedUnits, 0),
+  );
+  const first = competitors[0]?.id;
   const absoluteDays = Array.from(
     { length: ELEVATOR_SLOT_DAYS },
     (_unused, index) => startDay + index,
@@ -253,9 +264,31 @@ export function competitorArenaSummary(
   readonly contractorSource: 'npc_arena' | 'seeded_regional_market';
   readonly elevatorCapacityUnits: number;
   readonly elevatorBookedUnits: number;
+  readonly bookedUnitsByOwner: readonly {
+    readonly ownerId: string;
+    readonly bookedUnits: number;
+    readonly sharePct: number;
+  }[];
 } {
   const competitors = arena?.competitors ?? [];
   const slots = arena?.elevatorSlots ?? [];
+  const ownerBookedUnits = competitors.map((competitor) => ({
+    ownerId: competitor.id,
+    bookedUnits: bookedUnitsForContractorPct(
+      competitor.contractorCapacityPct ?? 0,
+    ),
+  }));
+  const declaredUnits = ownerBookedUnits.reduce(
+    (total, owner) => total + owner.bookedUnits,
+    0,
+  );
+  const bookedUnitsByOwner = ownerBookedUnits.map((owner) => ({
+    ...owner,
+    sharePct:
+      declaredUnits === 0
+        ? 0
+        : Math.round((owner.bookedUnits / declaredUnits) * 10_000) / 100,
+  }));
   return {
     sharedMarketId: arena?.sharedMarketId ?? null,
     competitorCount: competitors.length,
@@ -281,6 +314,7 @@ export function competitorArenaSummary(
       (total, slot) => total + slot.bookedUnits,
       0,
     ),
+    bookedUnitsByOwner,
   };
 }
 

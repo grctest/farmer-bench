@@ -2,7 +2,10 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { type ImageryOrder, imageryFresh } from './imagery.ts';
+import { infoDate } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { type SoilTestRecord, soilTestResultAvailable } from './soil-test.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
 import {
   evaluatePracticeEvidence,
@@ -15,6 +18,10 @@ declare module './state/advanced-systems-state.ts' {
     readonly settlementQuoteCents?: number;
     /** Contract years used for this enrollment (catalog or season short-term). */
     readonly contractYears?: number;
+    /** Year a verified record's credits were settled, for once-only dedupe. */
+    readonly settledYearIndex?: number;
+    /** Day a verified record's credits were settled, for once-only dedupe. */
+    readonly settledDay?: number;
   }
 }
 
@@ -243,6 +250,96 @@ export function ecosystemFieldPracticeEligible(
   return { ok: reasons.length === 0, reasons };
 }
 
+/** True while a record still occupies an acre-year or settlement slot. */
+function ecosystemRecordActive(record: EcosystemMarketRecordState): boolean {
+  return (
+    record.status === 'pending' ||
+    record.status === 'enrolled' ||
+    record.status === 'verified'
+  );
+}
+
+/** Finds the active ecosystem record already claiming a field-year. */
+export function ecosystemStackingConflict(
+  records: readonly EcosystemMarketRecordState[] | undefined,
+  fieldId: string,
+  yearIndex: number,
+): EcosystemMarketRecordState | undefined {
+  return (records ?? []).find(
+    (record) =>
+      ecosystemRecordActive(record) &&
+      record.fieldId === fieldId &&
+      record.startedYearIndex === yearIndex,
+  );
+}
+
+/** Finds the active duplicate for one program, field and crop year. */
+export function ecosystemEnrollmentDuplicate(
+  records: readonly EcosystemMarketRecordState[] | undefined,
+  programId: string,
+  fieldId: string,
+  yearIndex: number,
+): EcosystemMarketRecordState | undefined {
+  return (records ?? []).find(
+    (record) =>
+      ecosystemRecordActive(record) &&
+      record.programId === programId &&
+      record.fieldId === fieldId &&
+      record.startedYearIndex === yearIndex,
+  );
+}
+
+/** Persisted evidence kinds a program measurement can require. */
+export type EcosystemEvidenceKind =
+  | 'operations_log'
+  | 'soil_test'
+  | 'remote_sensing';
+
+/** Discriminates the persisted evidence a program measurement requires. */
+export function ecosystemEvidenceKind(
+  program: EcosystemProgram,
+): EcosystemEvidenceKind {
+  if (program.measurement === 'soil_test') return 'soil_test';
+  if (program.measurement === 'remote_sensing') return 'remote_sensing';
+  return 'operations_log';
+}
+
+/** Finds a current-year, available soil test backing a field claim. */
+function ecosystemSoilTestEvidence(
+  state: FarmState,
+  fieldId: string,
+): SoilTestRecord | undefined {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  return (field?.soilTests ?? []).find(
+    (test) =>
+      test.sampledAt.yearIndex === state.clock.yearIndex &&
+      soilTestResultAvailable(test, state.clock),
+  );
+}
+
+/** Finds a current-year, unexpired imagery order backing a field claim. */
+function ecosystemImageryEvidence(
+  state: FarmState,
+  fieldId: string,
+): ImageryOrder | undefined {
+  const current = infoDate(state.clock.yearIndex, state.clock.day);
+  return (state.extendedSystems?.imagery?.orders ?? []).find(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.orderedYearIndex === state.clock.yearIndex &&
+      imageryFresh(order, current),
+  );
+}
+
+/** True when a record's verified credits have already been settled. */
+function ecosystemCreditsSettled(record: EcosystemMarketRecordState): boolean {
+  return (
+    (record.settledYearIndex !== undefined &&
+      record.settledDay !== undefined) ||
+    (record.note ?? '') === 'credits settled'
+  );
+}
+
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */
 export function verifyEcosystemCredits(
   input: EcosystemVerificationInput,
@@ -368,6 +465,28 @@ export function verifyEcosystemCreditsFromState(
       reasons: claim.reasons,
     };
   }
+  const evidenceKind = ecosystemEvidenceKind(program);
+  const claimFieldId = evidence?.fieldId ?? '';
+  if (
+    evidenceKind === 'soil_test' &&
+    ecosystemSoilTestEvidence(state, claimFieldId) === undefined
+  ) {
+    return {
+      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: ['missing_soil_test'],
+    };
+  }
+  if (
+    evidenceKind === 'remote_sensing' &&
+    ecosystemImageryEvidence(state, claimFieldId) === undefined
+  ) {
+    return {
+      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: ['missing_remote_sensing'],
+    };
+  }
   const uncertainty =
     record.measurementUncertaintyPct ??
     (program.measurement === 'remote_sensing' ? 5 : 0);
@@ -395,8 +514,7 @@ export function ecosystemCreditsNavCents(
   return (state.ecosystemMarkets?.records ?? [])
     .filter(
       (record) =>
-        record.status === 'verified' &&
-        (record.note ?? '') !== 'credits settled',
+        record.status === 'verified' && !ecosystemCreditsSettled(record),
     )
     .reduce((sum, record) => {
       const program = programs.find(
@@ -492,7 +610,7 @@ export function expireEcosystemRecordsForState(
   const updated = expired.map((record) => {
     if (
       record.status !== 'expired' ||
-      (record.note ?? '') === 'credits settled' ||
+      ecosystemCreditsSettled(record) ||
       records.find((candidate) => candidate.id === record.id)?.status !==
         'verified'
     ) {
@@ -530,7 +648,12 @@ export function expireEcosystemRecordsForState(
       code: 'ECOSYSTEM_CREDITS_SETTLED',
       message: `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
     });
-    return { ...record, note: 'credits settled' };
+    return {
+      ...record,
+      note: 'credits settled',
+      settledYearIndex: clock.yearIndex,
+      settledDay: clock.day,
+    };
   });
   return {
     ...state,

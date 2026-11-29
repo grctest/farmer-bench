@@ -61,6 +61,24 @@ export function pestQuality(pressure: PestPressure): number {
   return Math.max(0, 1 - maxPressure);
 }
 
+export function pestQualityFloor(
+  profile?: PestProfile,
+  outbreak = false,
+): number {
+  const maxLoss = Math.min(1, Math.max(0, profile?.maxYieldLossPct ?? 0.45));
+  return 1 - Math.min(1, maxLoss + (outbreak ? 0.25 : 0));
+}
+
+export function pestTreatmentChargeCents(
+  profile: PestProfile,
+  acres: number,
+): number {
+  if (!Number.isFinite(acres) || acres < 0) {
+    throw new RangeError('treatment acres must be finite and non-negative');
+  }
+  return Math.round(profile.treatmentCostCentsPerAcre * acres);
+}
+
 /** Kind of organism a profile describes. */
 export type PestKind = 'weed' | 'insect' | 'disease';
 

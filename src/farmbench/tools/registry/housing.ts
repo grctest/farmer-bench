@@ -7,6 +7,7 @@
  * moves through a broken paddock fence fail with FENCE_DOWN.
  */
 
+import { nextSequenceAfter } from '../../core/ids.ts';
 import {
   checkRotation,
   grazePaddock,
@@ -132,10 +133,15 @@ function invokeCreateHousing(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const sequence = nextSequenceAfter(
+    'HSG',
+    state.housings ?? [],
+    state.programsState?.funds?.['housing_seq'],
+  );
   const id =
     stringArg(input, 'housingId') ||
     stringArg(input, 'id') ||
-    `HSG-${(state.housings ?? []).length + 1}`;
+    `HSG-${sequence}`;
   const kindValue = stringArg(input, 'kind');
   if (!isHousingKind(kindValue)) {
     return {
@@ -250,7 +256,17 @@ function invokeCreateHousing(
     };
   }
   return {
-    state: { ...state, housings: [...(state.housings ?? []), candidate] },
+    state: {
+      ...state,
+      housings: [...(state.housings ?? []), candidate],
+      programsState: {
+        applications: state.programsState?.applications ?? [],
+        funds: {
+          ...(state.programsState?.funds ?? {}),
+          housing_seq: sequence,
+        },
+      },
+    },
     code: 'OK',
     data: {
       housingId: id,
@@ -817,9 +833,14 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const paddocks = state.paddocks ?? [];
+        const sequence = nextSequenceAfter(
+          `PADDOCK-${state.clock.yearIndex}`,
+          paddocks,
+          state.programsState?.funds?.['paddock_seq'],
+        );
         const id =
           stringArgAny(input, 'paddockId', 'id') ||
-          `PADDOCK-${state.clock.yearIndex}-${paddocks.length + 1}`;
+          `PADDOCK-${state.clock.yearIndex}-${sequence}`;
         const acres = numberArg(input, 'acres', 0);
         const forageKgHa = numberArg(input, 'forageKgHa', 1_200);
         try {
@@ -832,7 +853,20 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
               ? { residualCm: numberArg(input, 'residualCm', 0) }
               : {}),
           });
-          return { state: next, code: 'OK', data: { paddockId: id } };
+          return {
+            state: {
+              ...next,
+              programsState: {
+                applications: next.programsState?.applications ?? [],
+                funds: {
+                  ...(next.programsState?.funds ?? {}),
+                  paddock_seq: sequence,
+                },
+              },
+            },
+            code: 'OK',
+            data: { paddockId: id },
+          };
         } catch (error) {
           return {
             state,

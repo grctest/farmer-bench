@@ -21,11 +21,14 @@ import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
+import { effectiveGradeForLot } from '../../engine/drying.ts';
 import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
+  lotConsumptionBlock,
   matchingWithdrawalActive,
   residueTestAcrossLots,
+  residueTestRequired,
   withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
 import { forageLotSaleBlockReason } from '../../engine/forage.ts';
@@ -65,6 +68,7 @@ import {
   type FuturesPosition,
   futuresMarkPriceCents,
   futuresQuoteCents,
+  IGNORED_SALE_PRICE_ARGS,
   marketCrop as marketCropId,
   marketPrice,
   sellSpotLot,
@@ -566,6 +570,21 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, lotId, quantity },
           };
         }
+        const holdBlock = lotConsumptionBlock(lot, state.clock, {
+          ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
+          requireTraceability: residueTestRequired(lot.productId),
+        });
+        if (holdBlock !== null) {
+          return {
+            state,
+            code: holdBlock.code,
+            data: {
+              product,
+              lotId: lot.id,
+              enablingTool: holdBlock.enablingTool,
+            },
+          };
+        }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
           lot.id,
@@ -613,7 +632,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           quantity,
           valueCents: lot.valueCents,
           valueCentsPerUnit: lot.valueCents / Math.max(1, lot.quantity),
-          grade: lot.grade,
+          grade: effectiveGradeForLot(lot),
           marketPriceCentsPerUnit: Math.max(
             1,
             Math.round(
@@ -663,6 +682,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             revenueCents: sold.revenueCents,
             certificationPremiumPct,
             certificationProrationBasis: certificationOutcome.prorationBasis,
+            ignoredArgs: Object.keys(input).filter(
+              (key) =>
+                FINISHED_GOOD_PRICE_ARGS.has(key) ||
+                IGNORED_SALE_PRICE_ARGS.includes(key) ||
+                key === 'grade',
+            ),
           },
         };
       },
@@ -701,8 +726,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           if (!sold.ok) {
             return { state, code: sold.code, data: { product, quantity } };
           }
-          const ignoredArgs = Object.keys(input).filter((key) =>
-            FINISHED_GOOD_PRICE_ARGS.has(key),
+          const ignoredArgs = Object.keys(input).filter(
+            (key) =>
+              FINISHED_GOOD_PRICE_ARGS.has(key) ||
+              IGNORED_SALE_PRICE_ARGS.includes(key) ||
+              key === 'grade',
           );
           return {
             state: sold.state,

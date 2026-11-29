@@ -4,6 +4,9 @@
  * Amendments are paid, bounded field records with slow or conditional effects.
  * Fields without records return neutral factors, so standard runs are unchanged.
  */
+import soilAmendmentCatalog from '../catalog/data/products/soil_amendment.json' with {
+  type: 'json',
+};
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { AmendmentRecord, FieldState } from './state/field-state.ts';
@@ -73,6 +76,68 @@ export const MAX_AMENDMENT_UPTAKE_FACTOR = 1.2;
 /** True when a string names a published amendment. */
 export function isAmendmentId(value: string): value is AmendmentId {
   return Object.hasOwn(AMENDMENT_PROFILES, value);
+}
+
+function catalogAmendmentPriceCentsPerAcre(
+  amendmentId: AmendmentId,
+): number | undefined {
+  return soilAmendmentCatalog.products.find(
+    (product) =>
+      product.id === amendmentId && product.base_price.unit === 'acre',
+  )?.base_price.amount_cents;
+}
+
+export const AMENDMENT_OUT_OF_WINDOW_STAGES: readonly string[] = [
+  'flowering',
+  'grain_fill',
+  'mature',
+];
+
+export function amendmentApplicationInWindow(field: FieldState): boolean {
+  const stage = field.cropStand?.stage;
+  return stage === undefined || !AMENDMENT_OUT_OF_WINDOW_STAGES.includes(stage);
+}
+
+function consumeAmendmentInventory(
+  state: FarmState,
+  amendmentId: AmendmentId,
+  requiredUnits: number,
+): {
+  readonly inventory: FarmState['inventory'];
+  readonly valueCents: number;
+} | null {
+  let remaining = requiredUnits;
+  let valueCents = 0;
+  let matched = false;
+  const inventory: FarmState['inventory'][number][] = [];
+  for (const lot of state.inventory) {
+    if (
+      lot.productId !== amendmentId ||
+      lot.unit !== 'acre' ||
+      lot.quantity <= 1e-9 ||
+      remaining <= 1e-9
+    ) {
+      inventory.push(lot);
+      continue;
+    }
+    matched = true;
+    const takesAll = remaining >= lot.quantity - 1e-9;
+    const taken = takesAll ? lot.quantity : Math.min(lot.quantity, remaining);
+    const takenValue = takesAll
+      ? lot.valueCents
+      : Math.round((lot.valueCents * taken) / lot.quantity);
+    remaining = Math.max(0, remaining - taken);
+    valueCents += takenValue;
+    const left = lot.quantity - taken;
+    if (left > 1e-9) {
+      inventory.push({
+        ...lot,
+        quantity: left,
+        valueCents: lot.valueCents - takenValue,
+      });
+    }
+  }
+  return matched && remaining <= 1e-7 ? { inventory, valueCents } : null;
 }
 
 /** Result of an amendment purchase. */
@@ -148,8 +213,15 @@ export function applySoilAmendment(
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (!amendmentApplicationInWindow(field)) {
+    return { ok: false, code: 'OUT_OF_WINDOW' };
+  }
   const profile = AMENDMENT_PROFILES[amendmentId];
-  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const catalogPriceCentsPerAcre =
+    catalogAmendmentPriceCentsPerAcre(amendmentId);
+  if (profile === undefined || catalogPriceCentsPerAcre === undefined) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
   const records = field.amendments ?? [];
   if (records.length >= MAX_AMENDMENTS_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -180,10 +252,22 @@ export function applySoilAmendment(
           ),
         )
       : 0;
-  const costCents =
-    Math.max(1, Math.round(field.acres * profile.costCentsPerAcre)) +
+  const cashCostCents =
+    Math.max(1, Math.round(field.acres * catalogPriceCentsPerAcre)) +
     overApplicationPenaltyCents;
-  if (state.finance.cashCents < costCents) {
+  const consumedLot = consumeAmendmentInventory(
+    state,
+    amendmentId,
+    field.acres,
+  );
+  const consumed =
+    consumedLot !== null && consumedLot.valueCents > 0 ? consumedLot : null;
+  const costCents =
+    (consumed === null ? cashCostCents : consumed.valueCents) +
+    overApplicationPenaltyCents;
+  const cashRequiredCents =
+    consumed === null ? cashCostCents : overApplicationPenaltyCents;
+  if (state.finance.cashCents < cashRequiredCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   // The persisted expiry-day stamp stays inside the 730-day invariant while
@@ -213,7 +297,30 @@ export function applySoilAmendment(
         direction: 'debit',
         amountCents: costCents,
       },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ...(consumed === null
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: costCents,
+            },
+          ]
+        : [
+            {
+              accountId: 'inventory',
+              direction: 'credit' as const,
+              amountCents: consumed.valueCents,
+            },
+            ...(overApplicationPenaltyCents > 0
+              ? [
+                  {
+                    accountId: 'cash',
+                    direction: 'credit' as const,
+                    amountCents: overApplicationPenaltyCents,
+                  },
+                ]
+              : []),
+          ]),
     ],
   );
   const fields = [...state.fields];
@@ -224,6 +331,7 @@ export function applySoilAmendment(
       ...state,
       fields,
       ledger,
+      inventory: consumed === null ? state.inventory : consumed.inventory,
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -276,7 +384,7 @@ export function amendmentAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `${field.id} over-applied ${record.amendmentId}; waste penalty charged`,
           severity: 'medium',
-          enablingTool: 'apply_amendment',
+          enablingTool: 'apply_soil_amendment',
         });
       }
       if (remaining <= AMENDMENT_EXPIRY_ALERT_DAYS) {
@@ -285,7 +393,7 @@ export function amendmentAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `${field.id} ${record.amendmentId} expires in ${Math.max(0, remaining)} days`,
           severity: 'low',
-          enablingTool: 'apply_amendment',
+          enablingTool: 'apply_soil_amendment',
         });
       }
     }

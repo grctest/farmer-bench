@@ -1,5 +1,10 @@
 /** Validates retained manure-application records. */
 import { clockAtTick, PHASES, type SimClock } from '../clock.ts';
+import {
+  MAX_COMPOST_WINDROWS,
+  MAX_MANURE_FACILITIES,
+  MAX_MANURE_HAULS,
+} from '../manure-storage.ts';
 import type {
   FarmState,
   ManureApplicationRecord,
@@ -329,5 +334,22 @@ export function assertManureStorageMassConservation(state: FarmState): void {
     Math.abs(actual - expected) > 1
   ) {
     throw new TypeError('manure storage mass is not conserved');
+  }
+  if (
+    storage.facilities.length > MAX_MANURE_FACILITIES ||
+    storage.windrows.length > MAX_COMPOST_WINDROWS ||
+    storage.hauls.length > MAX_MANURE_HAULS
+  ) {
+    throw new TypeError('manure storage collections exceed their caps');
+  }
+  const windrowFeedKg = storage.windrows.reduce(
+    (sum, windrow) => sum + windrow.feedstockKg,
+    0,
+  );
+  if (
+    !Number.isFinite(windrowFeedKg) ||
+    windrowFeedKg > ledger.windrowFeedKg + 1
+  ) {
+    throw new TypeError('manure windrow feedstock is not reconciled');
   }
 }

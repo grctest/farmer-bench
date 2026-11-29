@@ -415,9 +415,17 @@ export function predationRisk(
   const carcasses =
     method === undefined ? 1 : DISPOSAL_METHODS[method].predationFactor;
   const attractant = 1 + Math.min(0.5, uncollectedCarcassCount(herd) * 0.1);
+  const bedding = Math.max(
+    0,
+    Math.min(100, herd.predation?.beddingConditionPct ?? 90),
+  );
+  const hygiene = 1 + Math.max(0, 90 - bedding) / 200;
   return {
     predatorId: chosen,
-    probability: Math.min(0.2, risk * (1 - reduction) * carcasses * attractant),
+    probability: Math.min(
+      0.2,
+      risk * (1 - reduction) * carcasses * attractant * hygiene,
+    ),
   };
 }
 

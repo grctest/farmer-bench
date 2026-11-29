@@ -19,6 +19,7 @@ import {
   applyFloodAssetExposure,
   applyMachineStormDamage,
   applyStructureWeatherDamage,
+  STRUCTURE_DAMAGE_EVENT_IDS,
 } from './infrastructure-assets.ts';
 import { advanceLandEnterpriseNight } from './land-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -815,11 +816,22 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ],
         };
       }
+      const exposedInfrastructureAssetIds = (
+        base.extendedSystems?.infrastructure?.assets ?? []
+      ).map((asset) => asset.id);
       for (const event of triggered) {
-        if (!STORM_DAMAGE_EVENT_IDS.has(event.eventId)) continue;
+        if (
+          !STORM_DAMAGE_EVENT_IDS.has(event.eventId) &&
+          !(STRUCTURE_DAMAGE_EVENT_IDS as readonly string[]).includes(
+            event.eventId,
+          )
+        ) {
+          continue;
+        }
         base = applyStructureWeatherDamage(base, {
           eventId: event.eventId,
           severity: eventSeverityMagnitude(event),
+          assetIds: exposedInfrastructureAssetIds,
           clock,
           seed,
         }).state;

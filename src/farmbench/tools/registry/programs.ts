@@ -290,6 +290,21 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (programId !== 'arc_plc') {
           const baseProgram = programId.split(':')[0] ?? programId;
+          if (
+            baseProgram === 'feed_disaster' ||
+            baseProgram === 'grazing_disaster'
+          ) {
+            return {
+              state,
+              code: 'UNSUPPORTED',
+              data: {
+                programId: baseProgram,
+                reason:
+                  'feed and grazing disaster aid require an event-linked claim',
+                enablingTool: 'claim_disaster_aid',
+              },
+            };
+          }
           const disasterDefinition = DISASTER_PROGRAMS[baseProgram];
           if (disasterDefinition !== undefined) {
             const acres = numberArg(input, 'acres', 0);

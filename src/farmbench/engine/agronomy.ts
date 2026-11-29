@@ -62,8 +62,11 @@ import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
 import {
   advancePestPressure,
+  PEST_PROFILES,
   type PestProfile,
   pestQuality,
+  pestQualityFloor,
+  pestTreatmentChargeCents,
   profileForCropState,
   projectResistanceTrajectory,
 } from './pests.ts';
@@ -431,7 +434,21 @@ export function weedCompletionCharges(
     const tool: WeedTool = chemistry
       ? 'herbicide'
       : weedToolForOrder(state, order);
-    const cents = weedPassChargeCents(tool, order.acres);
+    const settledProfileId = state.fields.find(
+      (field) => field.id === order.fieldId,
+    )?.cropQuality?.settledPestProfileId;
+    const candidate =
+      settledProfileId === undefined
+        ? undefined
+        : PEST_PROFILES[settledProfileId];
+    const profile =
+      candidate !== undefined && (chemistry || candidate.kind === 'weed')
+        ? candidate
+        : undefined;
+    const cents =
+      profile === undefined
+        ? weedPassChargeCents(tool, order.acres)
+        : pestTreatmentChargeCents(profile, order.acres);
     if (cents > 0) charges.push({ orderId: order.id, cents });
   }
   return charges;
@@ -587,12 +604,19 @@ export function fieldPestQuality(
     Math.max(0, 1 - (1 - quality) * beneficialFactor);
   const withWildlife = (quality: number): number =>
     Math.max(0, Math.min(1, quality * wildlifeFactor));
+  const selectedProfile =
+    profile ??
+    profileForCropState(
+      cropId,
+      undefined,
+      stage === undefined ? {} : { stage },
+    );
   if (recentlySprayed || recentlyWeeded) {
     // Mechanical control resets weed pressure like chemistry; under an active
     // outbreak the ceiling drops (resistance narrative; provisional).
     // Drifted sprays lose part of the canopy deposit. Repeated chemistry
     // selects for resistance, dragging the reset toward the untreated floor.
-    const floor = pestOutbreakActive ? 0.3 : 0.55;
+    const floor = pestQualityFloor(selectedProfile, pestOutbreakActive);
     const ceiling = pestOutbreakActive ? 0.85 : 1;
     const efficacy = recentlySprayed
       ? Math.max(0.5, 1 - Math.max(0, Math.min(0.5, sprayResistance))) *
@@ -606,13 +630,6 @@ export function fieldPestQuality(
       withWildlife(withBeneficials(Math.max(0, controlled - seedbankPenalty))),
     );
   }
-  const selectedProfile =
-    profile ??
-    profileForCropState(
-      cropId,
-      undefined,
-      stage === undefined ? {} : { stage },
-    );
   const pressure = pestPressureComponents(
     seed,
     day,
@@ -622,7 +639,7 @@ export function fieldPestQuality(
     selectedProfile,
     stage,
   );
-  const floor = pestOutbreakActive ? 0.3 : 0.55;
+  const floor = pestQualityFloor(selectedProfile, pestOutbreakActive);
   return withDisease(
     withWildlife(
       withBeneficials(
@@ -1117,6 +1134,32 @@ export function createAgronomySystem(
           field.id,
           context.completedClock,
         );
+        const pressureComponents =
+          field.cropStand === undefined
+            ? undefined
+            : pestPressureComponents(
+                seed,
+                context.completedClock.day,
+                field.id,
+                field.cropStand.cropId,
+                plantedDays,
+              );
+        const settledProfile =
+          pressureComponents === undefined || field.cropStand === undefined
+            ? undefined
+            : profileForCropState(
+                field.cropStand.cropId,
+                {
+                  ...pressureComponents,
+                  disease: Math.max(
+                    pressureComponents.disease,
+                    infectionPressure,
+                  ),
+                },
+                field.cropStand.stage === undefined
+                  ? {}
+                  : { stage: field.cropStand.stage },
+              );
         const pestQ =
           (field.cropStand === undefined
             ? 1
@@ -1160,7 +1203,7 @@ export function createAgronomySystem(
                     )) *
                   (1 + 0.5 * infectionPressure),
                 sprayEfficacy,
-                undefined,
+                settledProfile,
                 field.cropStand.stage,
               )) *
           (blightPressure === undefined
@@ -1524,12 +1567,26 @@ export function createAgronomySystem(
           coverStand?.cropId === 'cover_mix'
             ? coverMixBiomassKgHa(coverStand)
             : undefined;
-        return withStandTelemetry(
+        const advancedField =
           biomass === undefined
             ? advanced
-            : { ...advanced, forageKgHa: biomass },
-          telemetry,
-        );
+            : { ...advanced, forageKgHa: biomass };
+        const settledField =
+          settledProfile === undefined ||
+          context.completedClock.phase !== 'night'
+            ? advancedField
+            : {
+                ...advancedField,
+                cropQuality: {
+                  ...advancedField.cropQuality,
+                  cropId:
+                    advancedField.cropQuality?.cropId ??
+                    field.cropStand?.cropId ??
+                    '',
+                  settledPestProfileId: settledProfile.id,
+                },
+              };
+        return withStandTelemetry(settledField, telemetry);
       });
       const advancedFields = fields.map((field) => {
         if (

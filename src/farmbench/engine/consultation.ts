@@ -588,6 +588,13 @@ export function advanceConsultationNight(
             ? 'no_action'
             : 'change_plan';
     }
+    if (
+      specialist.conflict &&
+      request.topic === 'crop' &&
+      (suggestion === 'treat' || suggestion === 'change_plan')
+    ) {
+      suggestion = 'seek_second_opinion';
+    }
     return {
       ...request,
       confidence,
@@ -981,7 +988,7 @@ export function resolveSecondOpinion(
               secondOpinion: {
                 sourceId: source.id,
                 confidence,
-                cleared: confidence >= 0.6,
+                cleared: !source.sellsRecommendation && confidence >= 0.6,
               },
             }
           : request,
@@ -1293,9 +1300,8 @@ export function consultationAlerts(
 /**
  * Cancels one unreplied consult by id.
  * Purpose: gives a booked-but-unused engagement a recovery path before arrival.
- * Owner: consultation domain. Sync: accountant and union-rep reversals use a
- * balanced posting and re-derive cash from the ledger; other specialists keep
- * the legacy no-refund policy so committed standing tests stay valid.
+ * Owner: consultation domain. Sync: every cancel posts a balanced fee outcome
+ * (refund or cash-neutral forfeiture) and reverses standing in one pass.
  */
 export function cancelConsultation(
   state: FarmState,
@@ -1313,31 +1319,47 @@ export function cancelConsultation(
     (target.specialistId === 'accountant' ||
       target.specialistId === 'union_rep') &&
     target.costCents > 0;
-  const ledger = refundable
-    ? postLedgerEntry(
-        state.ledger,
-        state.clock,
-        `Consultation cancel: ${SPECIALISTS[target.specialistId].label}`,
-        [
-          {
-            accountId: 'professional_fees',
-            direction: 'credit',
-            amountCents: target.costCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'debit',
-            amountCents: target.costCents,
-          },
-        ],
-      )
-    : state.ledger;
+  const feeCents = target.costCents;
+  const label = SPECIALISTS[target.specialistId].label;
+  const ledger =
+    feeCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Consultation cancel ${refundable ? 'refund' : 'forfeiture'}: ${label}`,
+          refundable
+            ? [
+                {
+                  accountId: 'professional_fees',
+                  direction: 'credit',
+                  amountCents: feeCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'debit',
+                  amountCents: feeCents,
+                },
+              ]
+            : [
+                {
+                  accountId: 'losses',
+                  direction: 'debit',
+                  amountCents: feeCents,
+                },
+                {
+                  accountId: 'professional_fees',
+                  direction: 'credit',
+                  amountCents: feeCents,
+                },
+              ],
+        )
+      : state.ledger;
   let cancelled: FarmState = {
     ...withConsultations(
       state,
       requests.filter((request) => request.id !== id),
     ),
-    ...(refundable
+    ...(ledger !== state.ledger
       ? {
           ledger,
           finance: {
@@ -1346,6 +1368,17 @@ export function cancelConsultation(
           },
         }
       : {}),
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-CONSULT-CANCEL-${id}`,
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: 'CONSULTATION_CANCELLED',
+        message: `Consultation ${id} cancelled; ${refundable ? `refund ${feeCents}c` : `fee ${feeCents}c forfeited`}`,
+      },
+    ],
   };
   const reversalReason = 'consultation cancelled';
   if (target.specialistId === 'vet') {
@@ -1385,7 +1418,7 @@ export function cancelConsultation(
   return {
     ok: true,
     state: cancelled,
-    data: { id, costCents: refundable ? target.costCents : 0 },
+    data: { id, costCents: refundable ? feeCents : 0 },
   };
 }
 

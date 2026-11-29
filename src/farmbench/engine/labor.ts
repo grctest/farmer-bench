@@ -3,6 +3,10 @@ import labourCatalog from '../catalog/data/labour/labour.json' with {
   type: 'json',
 };
 import { absoluteRunDay } from '../core/calendar.ts';
+import {
+  FLOWER_STEMS_PER_BUNCH,
+  type FlowerCropId,
+} from './flower-contract.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -16,6 +20,23 @@ export const FLOWER_CUT_HOURS_PER_ACRE: Readonly<Record<string, number>> = {
   cut_flowers: 12,
   sunflower_flowers: 8,
 };
+
+export const FLOWER_CUT_STEM_CUT_RATE = 2500;
+
+export function flowerCutBookedHours(
+  cropId: FlowerCropId,
+  acres: number,
+  bunchesPerAcre: number,
+): number {
+  const stems =
+    Math.max(0, acres) *
+    Math.max(0, bunchesPerAcre) *
+    FLOWER_STEMS_PER_BUNCH[cropId];
+  const hours = stems / FLOWER_CUT_STEM_CUT_RATE;
+  return Number.isFinite(hours) && hours > 0
+    ? Math.round(Math.min(24, hours) * 100) / 100
+    : 0;
+}
 
 export interface FlowerCutLabourPosting {
   readonly key: string;

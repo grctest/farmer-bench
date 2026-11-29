@@ -115,7 +115,11 @@ export type TransplantResult =
       readonly batch?: TransplantBatchState;
       readonly costCents: number;
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly enablingTool?: string;
+    };
 
 /** Raises a batch of seedlings in a nursery or greenhouse. */
 export function raiseTransplants(
@@ -133,7 +137,11 @@ export function raiseTransplants(
     field.protectedStructure?.kind !== 'nursery' &&
     field.protectedStructure?.kind !== 'greenhouse'
   ) {
-    return { ok: false, code: 'TRANSPLANT_REQUIRES_NURSERY' };
+    return {
+      ok: false,
+      code: 'TRANSPLANT_REQUIRES_NURSERY',
+      enablingTool: 'manage_greenhouse action=enable',
+    };
   }
   if (
     !Number.isSafeInteger(cells) ||
@@ -216,12 +224,20 @@ export function useTransplantBatch(
   if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const now = absoluteDay(clock.yearIndex, clock.day);
   if (now < absoluteDay(batch.readyYearIndex, batch.readyDay)) {
-    return { ok: false, code: 'TRANSPLANT_NOT_READY' };
+    return {
+      ok: false,
+      code: 'TRANSPLANT_NOT_READY',
+      enablingTool: 'manage_greenhouse action=climate',
+    };
   }
   if (now > absoluteDay(batch.readyThroughYearIndex, batch.readyThroughDay)) {
-    return { ok: false, code: 'TRANSPLANT_EXPIRED' };
+    return {
+      ok: false,
+      code: 'TRANSPLANT_EXPIRED',
+      enablingTool: 'raise_transplants',
+    };
   }
-  const index = state.fields.findIndex((field) => field.id === fieldId);
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   if (field.cropStand !== undefined || field.energyUse !== undefined) {
@@ -263,6 +279,8 @@ export function transplantAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly requires: string;
+  readonly enablingTool: string;
 }[] {
   const now = absoluteDay(state.clock.yearIndex, state.clock.day);
   return batches(state)
@@ -279,9 +297,11 @@ export function transplantAlerts(state: FarmState): readonly {
         id: `transplant:${batch.id}`,
         kind: 'event' as const,
         message: expired
-          ? `Transplant batch ${batch.id} (${batch.cropId}) is past its planting window`
-          : `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s)`,
+          ? `Transplant batch ${batch.id} (${batch.cropId}) is past its planting window; call raise_transplants`
+          : `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`,
         severity: (expired ? 'high' : 'low') as 'high' | 'low',
+        requires: expired ? 'raise_transplants' : 'plant_transplants',
+        enablingTool: expired ? 'raise_transplants' : 'plant_transplants',
       };
     });
 }

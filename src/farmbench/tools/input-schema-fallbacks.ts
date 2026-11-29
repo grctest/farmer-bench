@@ -220,12 +220,17 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
   thin_perennial_fruit: ['cropLoadPct'],
 };
 
+const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  spray_field: ['rateLPerAc', 'strict', 'strictLabelMode', 'strict_label_mode'],
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
   CROSSFIX_HANDLER_ARG_KEYS,
   COMMUNITY_COUNTERPARTY_ARG_KEYS,
   CROSS_CUTTING_HANDLER_ARG_KEYS,
+  SPRAY_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -873,16 +878,6 @@ const DEALER_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   lease_machine: ['options', 'optionIds', 'option_ids'],
 };
 
-/**
- * Spray-handler aliases added after the generated fallback table was cut.
- * `strict`/`strictLabelMode` are read by the shared zone label context, and
- * `rateLPerAc` is the published camelCase alias for the per-acre rate.
- * @lat: [[tool-domains#Tool domains#Schema fallbacks]]
- */
-const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
-  spray_field: ['rateLPerAc', 'strict', 'strictLabelMode'],
-};
-
 const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
@@ -1294,6 +1289,26 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
       ],
     },
   },
+  legal: { type: 'boolean' },
+  strict_label_mode: { type: 'boolean' },
+  rateLPerAc: { type: 'number', minimum: 0 },
+  rate_l_ac: { type: 'number', minimum: 0 },
+  rateLPerAcre: { type: 'number', minimum: 0 },
+  meterSetting: { type: 'string' },
+  meter_setting: { type: 'string' },
+  tenderCleanoutVerified: {
+    anyOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'number' }],
+  },
+  tender_cleanout_verified: {
+    anyOf: [{ type: 'boolean' }, { type: 'string' }, { type: 'number' }],
+  },
+  targetPopulationPerAcre: { type: 'number', minimum: 0 },
+  target_population: { type: 'number', minimum: 0 },
+  downForcePsi: { type: 'number', minimum: 0 },
+  down_force_psi: { type: 'number', minimum: 0 },
+  planterDepthIn: { type: 'number', minimum: 0 },
+  depthIn: { type: 'number', minimum: 0 },
+  depth_in: { type: 'number', minimum: 0 },
 };
 
 const UNTYPED_TOOL_ARG_SCHEMA: Record<string, unknown> = {

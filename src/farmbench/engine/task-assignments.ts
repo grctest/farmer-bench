@@ -52,7 +52,9 @@ export interface ChoreSpec {
 
 // @lat: [[engine-support#Engine support utilities#Timing and task assignment]]
 /** Shared task kind specs constant used across task assignments calculations. */
-export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
+export const TASK_KIND_SPECS: Readonly<
+  Record<TaskKind, ChoreSpec> & { flower_cut?: ChoreSpec }
+> = {
   night_check: {
     label: 'Night stock check',
     baseHours: 2,
@@ -152,6 +154,12 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     label: 'Water rounds',
     baseHours: 1,
     minSkill: 0.3,
+    critical: false,
+  },
+  flower_cut: {
+    label: 'Flower cut',
+    baseHours: 4,
+    minSkill: 0.6,
     critical: false,
   },
 };
@@ -435,8 +443,9 @@ export function noShowProbFor(state: FarmState, workerId: string): number {
  * Sync: specialty ids must stay members of `WORKER_SPECIALTIES`.
  */
 export const SPECIALTY_TASK_REQUIREMENTS: Readonly<
-  Partial<Record<TaskKind, string>>
+  Partial<Record<TaskKind | 'flower_cut', string>>
 > = {
+  flower_cut: 'flower_cutter',
   night_check: 'stockperson',
   lambing_watch: 'stockperson',
   feeding_assist: 'stockperson',

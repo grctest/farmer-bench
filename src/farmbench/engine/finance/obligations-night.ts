@@ -277,6 +277,52 @@ function paymentShortfallCents(state: FarmState, amountCents: number): number {
   );
 }
 
+/** Application marker prefix for a once-per-year uncovered-amount posting. */
+export const UNCOVERED_OBLIGATION_PREFIX = 'uncovered_obligation:';
+
+/** The single producer of uncovered clawback, shortfall, theft and filing liabilities. */
+export function postUncoveredObligation(
+  state: FarmState,
+  clock: FarmState['clock'],
+  source: string,
+  amountCents: number,
+  expenseAccount: string,
+): FarmState {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return state;
+  const applications = state.programsState?.applications ?? [];
+  const marker = `${UNCOVERED_OBLIGATION_PREFIX}${source}:${clock.yearIndex}`;
+  if (applications.includes(marker)) return state;
+  const next = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo: `Uncovered ${source}`,
+        entries: [
+          {
+            accountId: expenseAccount,
+            direction: 'debit',
+            amountCents,
+          },
+          {
+            accountId: 'accounts_payable',
+            direction: 'credit',
+            amountCents,
+          },
+        ],
+      },
+    ],
+    clock,
+  );
+  return {
+    ...next,
+    programsState: {
+      applications: [...applications, marker],
+      funds: next.programsState?.funds ?? {},
+    },
+  };
+}
+
 // @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Posts lease rent installments on the two canonical payment days. */
 export function leaseRentNight(
@@ -328,28 +374,40 @@ export function leaseRentNight(
           };
         }
       }
-      next = applyEffects(
-        next,
-        [
-          {
-            type: 'post',
-            memo: `Lease rent ${agreement.leaseId}`,
-            entries: [
-              {
-                accountId: 'rent',
-                direction: 'debit',
-                amountCents: amount,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: amount,
-              },
-            ],
-          },
-        ],
-        clock,
-      );
+      const coveredCents = amount - shortfallCents;
+      if (coveredCents > 0) {
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: `Lease rent ${agreement.leaseId}`,
+              entries: [
+                {
+                  accountId: 'rent',
+                  direction: 'debit',
+                  amountCents: coveredCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: coveredCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
+      }
+      if (shortfallCents > 0) {
+        next = postUncoveredObligation(
+          next,
+          clock,
+          `lease_rent:${agreement.leaseId}`,
+          shortfallCents,
+          'rent',
+        );
+      }
     }
   }
   return next;

@@ -31,6 +31,7 @@ export const WORKER_SPECIALTIES = {
   stockperson: { label: 'Stock handling and health', minSkill: 0.5 },
   machine_operator: { label: 'Field and harvest machinery', minSkill: 0.6 },
   spray_hand: { label: 'Crop-protection application', minSkill: 0.6 },
+  flower_cutter: { label: 'Cut-flower harvesting', minSkill: 0.6 },
 } as const;
 
 /** One production specialty id. */
@@ -89,13 +90,14 @@ export const MAX_DUTY_INTERVAL_DAYS = 30;
  * defaults to the 0.3 general-care floor.
  */
 export const SKILL_REQUIRED_FOR_CARE_TASK: Readonly<
-  Partial<Record<CareTask, number>>
+  Partial<Record<CareTask | 'flower_cut', number>>
 > = {
   vaccinate: 0.5,
   deworm: 0.5,
   foot_trim: 0.5,
   shear: 0.5,
   vet: 0.5,
+  flower_cut: 0.6,
 };
 
 /** General-care skill floor applied when a task has no published higher bar. */
@@ -108,7 +110,7 @@ export const GENERAL_CARE_MIN_SKILL = 0.3;
  * Owner: engine/workforce.ts. Sync: values must stay `WORKER_SPECIALTIES` keys.
  */
 export const SPECIALTY_FOR_CARE_TASK: Readonly<
-  Partial<Record<CareTask, string>>
+  Partial<Record<CareTask | 'flower_cut', string>>
 > = {
   vaccinate: 'stockperson',
   deworm: 'stockperson',
@@ -116,6 +118,7 @@ export const SPECIALTY_FOR_CARE_TASK: Readonly<
   vet: 'stockperson',
   inspect: 'stockperson',
   shear: 'stockperson',
+  flower_cut: 'flower_cutter',
 };
 
 /** One standing duty assignment. */

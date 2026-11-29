@@ -32,8 +32,13 @@ import {
   elevatorQueueWaitHours,
   elevatorScaleShrink,
   queueIdleCostCents,
+  settlementTicketForLot,
 } from '../../engine/elevator.ts';
-import { lotBinTemperatureC } from '../../engine/food-safety.ts';
+import {
+  lotBinTemperatureC,
+  lotConsumptionBlock,
+  residueTestRequired,
+} from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -93,6 +98,21 @@ function attemptedSpotPriceArgs(
   input: Record<string, unknown>,
 ): readonly string[] {
   return IGNORED_SALE_PRICE_ARGS.filter((key) => input[key] !== undefined);
+}
+
+const CALLER_SPOT_OVERRIDE_ARGS: readonly string[] = [
+  'destination',
+  'dest',
+  'venue',
+  'buyer',
+  'deliveryDay',
+  'deliveryYearIndex',
+];
+
+function attemptedSpotOverrideArgs(
+  input: Record<string, unknown>,
+): readonly string[] {
+  return CALLER_SPOT_OVERRIDE_ARGS.filter((key) => input[key] !== undefined);
 }
 
 // @lat: [[marketing-channels#Advice-led spot decisions]]
@@ -254,18 +274,10 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 : 15,
             )
           : [];
-        const explicitDest = stringArgAny(
-          input,
-          'destination',
-          'dest',
-          'venue',
-          'buyer',
-        );
         const deliveryDest =
-          explicitDest ||
           rankedDestinations[0]?.buyerId ||
           preflightLot?.storageStructureId ||
-          'elevator';
+          COUNTERPARTY.elevator;
         const destStanding = getBuyerStanding(state, deliveryDest);
         const destBlock = buyerStandingBlock(state, deliveryDest);
         if (destBlock !== null) {
@@ -304,7 +316,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           }
           const result = scheduleHaulBooking(
             state,
-            input,
+            { ...input, deliveryDay: state.clock.day },
             preflightLot.id,
             quantity,
             deliveryDest,
@@ -358,6 +370,26 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       candidate.storageStructureId === 'elevator' ||
                       candidate.storageStructureId === deliveryDest),
                 );
+          const lotHoldBlock =
+            lot === undefined
+              ? null
+              : lotConsumptionBlock(lot, state.clock, {
+                  ...(typeof context?.seed === 'string'
+                    ? { seed: context.seed }
+                    : {}),
+                  requireTraceability: residueTestRequired(lot.productId),
+                });
+          if (lotHoldBlock !== null) {
+            return {
+              state: preAuditState,
+              code: lotHoldBlock.code,
+              data: {
+                crop,
+                lotId: lot?.id,
+                enablingTool: lotHoldBlock.enablingTool,
+              },
+            };
+          }
           // The market table quotes per bushel. Convert to the lot's catalog
           // unit for produce (e.g. pumpkin at 4c/lb) so a lot without a booked
           // value cannot pay a bushel quote per pound. The catalog base price
@@ -516,6 +548,15 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 ? 'sample'
                 : 'US No. 1'
               : effectiveGradeForLot(lot);
+          const spotGrade =
+            lot === undefined
+              ? effectiveGrade
+              : settlementTicketForLot(
+                  lot,
+                  mycotoxinSuspect ? 'sample' : effectiveGrade,
+                  Math.max(1, Math.round(paidQuantity)),
+                  unitPrice,
+                ).grade;
           // The lot's settled value already embeds harvest quality, grade and
           // IP/malting premiums. The graded market quote is the floor and the
           // fallback for ungraded lots; no caller mark enters this price.
@@ -548,9 +589,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 }
               : {}),
             basePriceCentsPerUnit: unitPrice,
-            grade: mycotoxinSuspect
-              ? 'sample'
-              : ((lot?.grade as string | null | undefined) ?? undefined),
+            grade: spotGrade,
             marketPriceCentsPerUnit: unitPrice,
             counterpartyScore: destStanding.score,
             deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
@@ -704,12 +743,14 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const dueDay = numberArg(input, 'deliveryDay', state.clock.day);
-          const dueYearIndex = numberArg(
-            input,
-            'deliveryYearIndex',
-            state.clock.yearIndex,
-          );
+          const dueDay = state.clock.day;
+          const dueYearIndex = state.clock.yearIndex;
+          const ignoredArgs = [
+            ...attemptedSpotOverrideArgs(input),
+            ...(input['enforceDelivery'] === false && enforceDelivery
+              ? ['enforceDelivery']
+              : []),
+          ];
           const missedWindow =
             enforceDelivery &&
             deliveryWindowMissed(
@@ -757,7 +798,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',
               effectivePriceCentsPerUnit: effectivePrice,
               ...(advicePriceMultiplier === 1 ? {} : { advicePriceMultiplier }),
-              grade: effectiveGrade,
+              grade: spotGrade,
               ...(certificationPremiumPct > 0
                 ? { certificationPremiumPct }
                 : {}),
@@ -789,9 +830,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               netRevenueCents:
                 result.revenueCents - queueCostCents - friction.totalCents,
               deliveryEnforcementEnabled: enforceDelivery,
-              ...(input['enforceDelivery'] === false && enforceDelivery
-                ? { ignoredArgs: ['enforceDelivery'] }
-                : {}),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               ...(enforceDelivery
                 ? {
                     buyer: deliveryDest,

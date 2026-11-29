@@ -433,6 +433,8 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly requires: string;
+  readonly enablingTool: string;
 }[] {
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const alerts: {
@@ -440,6 +442,8 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    requires: string;
+    enablingTool: string;
   }[] = [];
   for (const herd of state.livestock) {
     for (const protocol of herd.advancedReproduction?.protocols ?? []) {
@@ -448,8 +452,11 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
       alerts.push({
         id: `repro:${protocol.id}`,
         kind: 'event',
-        message: `Timed AI due on ${herd.id}${now > due ? ' (overdue)' : ''}`,
+        message: `Timed AI due on ${herd.id}${now > due ? ' (overdue)' : ''}; call get_advanced_reproduction_status`,
         severity: now > due ? 'high' : 'medium',
+        requires:
+          'timed AI resolves at Night; get_advanced_reproduction_status to confirm',
+        enablingTool: 'get_advanced_reproduction_status',
       });
     }
   }

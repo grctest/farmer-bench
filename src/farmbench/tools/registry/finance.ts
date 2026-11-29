@@ -1,4 +1,5 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
@@ -44,7 +45,9 @@ import {
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroLoanDrawCents,
+  hasPendingCreditDisbursement,
   isCreditProduct,
+  pledgedCollateralHeadroomCents,
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
@@ -65,6 +68,7 @@ import {
   covenantBreached,
   covenantInputsFromState,
   covenantResults,
+  deriveCollateralFunds,
   hasLienPayoff,
   hasLienRelease,
   isCollateralPledged,
@@ -96,7 +100,11 @@ import {
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
-import { computeNav } from '../../engine/scoring.ts';
+import {
+  bankruptcyReason,
+  computeNav,
+  terminalSettlementPayout,
+} from '../../engine/scoring.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   completeUpkeepItem,
@@ -249,6 +257,40 @@ function upcomingNamedDeadlines(
   return deadlines;
 }
 
+const guardedFinanceCreditToolEntries: readonly OrderedToolDefinition[] =
+  financeCreditToolEntries.map((entry) =>
+    entry.tool.name === 'request_credit'
+      ? {
+          order: entry.order,
+          tool: {
+            ...entry.tool,
+            invoke: (state, args, context) => {
+              const product = stringArg(asRecord(args), 'product');
+              if (
+                hasPendingCreditDisbursement(
+                  state.scheduled,
+                  product.length > 0 ? product : undefined,
+                )
+              ) {
+                return {
+                  state,
+                  code: 'DUPLICATE_FINANCING',
+                  data: {
+                    product,
+                    pendingIds: state.scheduled
+                      .filter((item) => item.kind === CREDIT_DISBURSEMENT_KIND)
+                      .map((item) => item.id),
+                    enablingTool: 'get_credit_status',
+                  },
+                };
+              }
+              return entry.tool.invoke(state, args, context);
+            },
+          },
+        }
+      : entry,
+  );
+
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared finance tool entries constant used across finance calculations. */
@@ -288,6 +330,25 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               amountCents: amount,
               limitCents,
+              outstandingCents: state.finance.debtCents,
+              enablingTool: 'get_lender_status',
+            },
+          };
+        }
+        const collateralHeadroomCents = pledgedCollateralHeadroomCents(
+          deriveCollateralFunds(state),
+          applications,
+        );
+        if (
+          state.finance.debtCents + amount >
+          state.finance.operatingLineCents + collateralHeadroomCents
+        ) {
+          return {
+            state,
+            code: 'LOAN_LIMIT_EXCEEDED',
+            data: {
+              amountCents: amount,
+              collateralHeadroomCents,
               outstandingCents: state.finance.debtCents,
               enablingTool: 'get_lender_status',
             },
@@ -442,7 +503,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  ...financeCreditToolEntries,
+  ...guardedFinanceCreditToolEntries,
   ...financeFilingsToolEntries,
   ...financeTaxToolEntries,
   {
@@ -1233,6 +1294,53 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               effectiveOpenBreaches > 0 ||
               state.finance?.defaultedLoanId != null,
             nextCovenantCheckDay: COVENANT_CHECK_DAY,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 36.5,
+    tool: {
+      name: 'get_insolvency_status',
+      domain: 'finance',
+      action: 'get_insolvency_status',
+      phase: '*',
+      description:
+        'Read-only solvency view: bankruptcy reason plus forced-basis liquidation order, recovery, discharge and remaining debt. Advisory and neutral while solvent.',
+      readOnly: true,
+      invoke: (state) => {
+        const reason = bankruptcyReason(state);
+        let settlement: ReturnType<typeof terminalSettlementPayout> | undefined;
+        try {
+          settlement = terminalSettlementPayout(
+            state,
+            undefined,
+            absoluteRunDay(state.clock.yearIndex, state.clock.day),
+          );
+        } catch {
+          settlement = undefined;
+        }
+        const recovery = reason === null ? undefined : settlement?.insolvency;
+        let navCents = 0;
+        try {
+          navCents = computeNav(state).total;
+        } catch {
+          navCents = state.finance.cashCents;
+        }
+        return {
+          state,
+          code: 'OK',
+          data: {
+            insolvent: reason !== null,
+            reason,
+            navCents,
+            liquidationOrder: recovery?.liquidationOrder ?? [],
+            recoveredCents: recovery?.recoveredCents ?? 0,
+            dischargedCents: recovery?.dischargedCents ?? 0,
+            remainingDebtCents: recovery?.remainingDebtCents ?? 0,
+            payoutCents: settlement?.settled ? settlement.payoutCents : 0,
+            advisoryOnly: true,
           },
         };
       },

@@ -44,6 +44,7 @@ import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
 import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
+  lotConsumptionBlock,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -682,6 +683,26 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 lotId: lot.id,
                 reason: `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
                 enablingTool: 'process_value_added_batch',
+              },
+            };
+          }
+        }
+        if (finishedPrice === undefined && !livestockProduct && !graded) {
+          const holdBlock = lotConsumptionBlock(lot, state.clock, {
+            ...(typeof context?.seed === 'string'
+              ? { seed: context.seed }
+              : {}),
+            requireTraceability: false,
+          });
+          if (holdBlock !== null) {
+            return {
+              state,
+              code: holdBlock.code,
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                enablingTool: holdBlock.enablingTool,
               },
             };
           }

@@ -869,6 +869,7 @@ export interface ZoneCommodityLot extends InventoryLot {
   readonly fieldId: string;
   readonly zoneId: string;
   readonly storageQuality?: InventoryStorageQualityState;
+  readonly cutNumber?: number;
 }
 
 /**
@@ -924,6 +925,17 @@ export function harvestZone(
     stand.flowerCutting === undefined
       ? undefined
       : flowerCutCycleForYear(stand.flowerCutting, input.yearIndex, input.day);
+  const cutNumber =
+    flowerCycle === undefined ? undefined : flowerCycle.cutsThisYear + 1;
+  if (
+    flowerCycle !== undefined &&
+    cutNumber !== undefined &&
+    cutNumber > flowerCycle.expectedCutsPerYear
+  ) {
+    throw new TypeError(
+      `ZONE_NOT_MATURE: zone ${input.zoneId} has completed all ${flowerCycle.expectedCutsPerYear} cuts`,
+    );
+  }
   const flowerQuality = input.flowerQuality;
   if (
     isFlower &&
@@ -998,7 +1010,7 @@ export function harvestZone(
     0,
     Math.round(input.referencePriceCentsPerUnit * (1 - dockRate)),
   );
-  const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}`;
+  const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}${cutNumber === undefined ? '' : `-cut${cutNumber}`}`;
   const base = harvestToInventory({
     id: lotId,
     cropId: stand.cropId,
@@ -1027,6 +1039,7 @@ export function harvestZone(
     ...base,
     fieldId: input.fieldId,
     zoneId: input.zoneId,
+    ...(cutNumber === undefined ? {} : { cutNumber }),
   };
   const finalFlowerCut =
     flowerCycle === undefined ||
@@ -1034,7 +1047,6 @@ export function harvestZone(
   const nextZones = zones
     .map((candidate) => {
       if (candidate.id !== input.zoneId) return candidate;
-      if (isFlower && !finalFlowerCut) return candidate;
       return appendZoneHistory(
         candidate,
         stand.cropId,
@@ -1373,6 +1385,9 @@ export function floweringHeatGroup(
       crop: 'small_grain',
       stage: FLOWERING_HEAT_RULES.small_grain.stage,
     };
+  }
+  if (isFlowerCropId(cropId)) {
+    return { crop: cropId, stage: FLOWERING_HEAT_RULES[cropId].stage };
   }
   return undefined;
 }

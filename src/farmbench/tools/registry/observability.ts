@@ -549,6 +549,7 @@ const getFieldStatus: OrderedToolDefinition = {
                   : {}),
               }),
           landRightsAdvisory: {
+            advisory: true,
             drainageAssessmentCents: drainageAssessmentCents(
               field.drainage?.tileInstalled === true ? field.acres : 0,
             ),
@@ -1241,12 +1242,21 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
   };
 }
 
+function memoOnlyNavLines(nav: NavBreakdown) {
+  return {
+    landEnterpriseReceivableCents: nav.landEnterpriseReceivable ?? 0,
+    leaseRentLiabilityCents: nav.leaseRentLiability ?? 0,
+    note: 'audited at haircut basis but excluded from totalCents: annual land-enterprise payment is already in cash; contracted lease rent is already in obligations',
+  };
+}
+
 /** One labelled NAV basis with a reconciled, named-component breakdown. */
 function navBasisSection(nav: NavBreakdown, basis: 'holding' | 'forced') {
   return {
     basis,
     totalCents: nav.total,
     components: navComponents(nav),
+    memoOnly: memoOnlyNavLines(nav),
     reconciliation: reconcileNavBreakdown(nav),
   };
 }
@@ -1293,6 +1303,7 @@ const getNavBreakdown: OrderedToolDefinition = {
           basis: 'holding',
           totalCents: nav.total,
           components: navComponents(nav),
+          memoOnly: memoOnlyNavLines(nav),
           reconciliation: reconcileNavBreakdown(nav),
           holding: navBasisSection(nav, 'holding'),
           forced: navBasisSection(forcedNav, 'forced'),

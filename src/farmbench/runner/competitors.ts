@@ -11,9 +11,15 @@ import type {
   CompetitorCatalog,
   CompetitorDefinition,
 } from '../catalog/schemas.ts';
-import { competitorOpeningEconomics } from '../engine/competitor-arena.ts';
+import {
+  competitorOpeningEconomics,
+  DAILY_RETURN_BPS,
+} from '../engine/competitor-arena.ts';
 
-export { competitorJitter } from '../engine/competitor-arena.ts';
+export {
+  competitorJitter,
+  DAILY_RETURN_BPS,
+} from '../engine/competitor-arena.ts';
 
 /** Named competitor behaviour variant used across competitors. */
 export type CompetitorBehaviour = CompetitorDefinition['behaviour'];
@@ -81,12 +87,6 @@ export function createCompetitorArena(
     ),
   };
 }
-
-const DAILY_RETURN_BPS: Readonly<Record<CompetitorBehaviour, number>> = {
-  conservative: 1,
-  balanced: 2,
-  aggressive: 4,
-};
 
 // @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**

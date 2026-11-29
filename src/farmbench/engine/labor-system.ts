@@ -12,6 +12,7 @@ import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { resignationRisk } from './crew-morale.ts';
 import { advanceDelegationNight, ORG_OWNER_ID } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
+import { isFlowerCropId } from './flower-contract.ts';
 import { advanceForageNight } from './forage.ts';
 import { advanceGreenhouseNight } from './greenhouse-climate.ts';
 import { advanceHerdWorkNight } from './herd-work.ts';
@@ -26,6 +27,7 @@ import type { WorkerInjuryState, WorkerState } from './labor.ts';
 import {
   failedReviewWithholdingCents,
   fatigueGainForHours,
+  flowerCutBookedHours,
   HOURS_PER_ORDER_PHASE_TICK,
   NIGHT_FATIGUE_RECOVERY_POINTS,
   OWNER_OPERATOR_BANDS,
@@ -135,10 +137,12 @@ export function dailyLaborCycle(
   worker: WorkerState,
   bookedHours: number,
 ): DailyLaborCycle {
+  if (!Number.isFinite(bookedHours) || bookedHours <= 0) {
+    throw new RangeError('booked hours must be positive');
+  }
   const cap = Math.max(0, worker.shiftHours * DAILY_SHIFT_CAP_MULTIPLIER);
-  const requested = Number.isFinite(bookedHours) ? Math.max(0, bookedHours) : 0;
-  const cappedHours = Math.min(requested, cap);
-  const excessHoursIgnored = Math.max(0, requested - cappedHours);
+  const cappedHours = Math.min(bookedHours, cap);
+  const excessHoursIgnored = Math.max(0, bookedHours - cappedHours);
   const fatigue = Math.min(
     100,
     worker.fatigue + fatigueGainForHours(cappedHours),
@@ -740,10 +744,24 @@ export function createLaborSystem(
           order.operatorId !== null &&
           order.operatorId !== 'CONTRACTOR'
         ) {
+          const field = state.fields.find(
+            (candidate) => candidate.id === order.fieldId,
+          );
+          const cropId = field?.cropStand?.cropId;
+          const cutHours =
+            cropId !== undefined &&
+            isFlowerCropId(cropId) &&
+            order.effectData?.kind === 'harvest_crop'
+              ? flowerCutBookedHours(
+                  cropId,
+                  order.acres,
+                  field?.cropStand?.biologicalYieldPerAcre ?? 0,
+                )
+              : 0;
           orderHoursByOperator.set(
             order.operatorId,
             (orderHoursByOperator.get(order.operatorId) ?? 0) +
-              HOURS_PER_ORDER_PHASE_TICK,
+              (cutHours > 0 ? cutHours : HOURS_PER_ORDER_PHASE_TICK),
           );
         }
       }
@@ -836,7 +854,13 @@ export function createLaborSystem(
           return {
             ...worker,
             payAccruedCents: 0,
-            lastSettledPayCents: ownerLaborCostCents(0),
+            lastSettledPayCents: ownerLaborCostCents(
+              operatorHoursWorkedOnDay(
+                state,
+                worker.id,
+                absoluteRunDay(clock.yearIndex, clock.day),
+              ),
+            ),
           };
         }
         if (!worker.employed) {
@@ -888,7 +912,7 @@ export function createLaborSystem(
           rawHours,
         );
         const cycle =
-          isNight && injury === undefined
+          isNight && injury === undefined && bookedHours > 0
             ? dailyLaborCycle(worker, bookedHours)
             : undefined;
         const updated = updateWorkerDay(cycle?.worker ?? worker, {
@@ -1019,15 +1043,14 @@ export function createLaborSystem(
         // night. Owner capability tools never read this seam.
         const nightExposure = worker.nightWorkExposure ?? 0;
         const recoveryDue = isNight && (worker.nightWorkRecoveryDays ?? 0) > 0;
-        const nightFatigueDelta =
+        const exposureDebit =
           recoveryDue && nightExposure > 0
             ? nightExposure * NIGHT_WORK_FATIGUE_PER_CHORE
-            : isNight &&
-                orderHours === 0 &&
-                injury === undefined &&
-                (cycle === undefined || cycle.overtimeHours === 0)
-              ? -NIGHT_FATIGUE_RECOVERY_POINTS
-              : 0;
+            : 0;
+        const nightFatigueDelta =
+          isNight && employed
+            ? exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS
+            : 0;
         const next: WorkerState = {
           ...workerRest,
           ...(nightFatigueDelta !== 0

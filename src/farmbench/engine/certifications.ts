@@ -415,11 +415,21 @@ export function certificationEvidenceCorroborated(
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return false;
   return (
-    (field.fieldHistory ?? []).some(
-      (entry) => entry.yearIndex === evidence.yearIndex,
-    ) ||
+    (field.fieldHistory ?? []).some((entry) => {
+      const day = (entry as { day?: number }).day;
+      return (
+        entry.yearIndex === evidence.yearIndex &&
+        (day === undefined || day === evidence.day)
+      );
+    }) ||
     state.workOrders.some(
-      (order) => order.fieldId === fieldId && order.status === 'complete',
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        (order.dueDay === null ||
+          order.dueDay === undefined ||
+          (order.dueDay === evidence.day &&
+            (order.dueYearIndex ?? 0) === evidence.yearIndex)),
     )
   );
 }

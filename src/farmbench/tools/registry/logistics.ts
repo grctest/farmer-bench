@@ -24,6 +24,8 @@ import { MALTING_DON_REJECT_RISK_PCT } from '../../engine/crop-quality.ts';
 import { directCapacityRemaining } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
+  disasterEventActiveOnDay,
+  farmAcreageForAid,
   REQUIRED_AID_DOCUMENTS,
   recordAidFiling,
 } from '../../engine/disaster-aid.ts';
@@ -2048,6 +2050,24 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           )
         ) {
           return { state, code: 'VALIDATION_ERROR', data: { eventId } };
+        }
+        if (acres > farmAcreageForAid(state)) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: { eventId, acres, maxAcres: farmAcreageForAid(state) },
+          };
+        }
+        if (!disasterEventActiveOnDay(state, eventId, lossDay)) {
+          return {
+            state,
+            code: 'UNLINKED_EVENT',
+            data: {
+              eventId,
+              lossDay,
+              enablingTool: 'get_disaster_aid_status',
+            },
+          };
         }
         const missing = REQUIRED_AID_DOCUMENTS.filter(
           (id) => !documents.includes(id),

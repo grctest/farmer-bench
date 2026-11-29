@@ -400,6 +400,12 @@ export const OVERDRAFT_DISTRESS_FEE_CENTS = 10_000;
 /** Consecutive negativeCashDays required before the distress fee fires. */
 export const OVERDRAFT_DISTRESS_DAYS = 3;
 
+/** Application marker prefix for the once-per-year overdraft distress fee. */
+export const OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX = 'distress_fee:';
+
+/** Marker recording a lender's released lien on a collateral id. */
+export const CREDIT_LIEN_RELEASE_PREFIX = 'lien_release:';
+
 /** Prefix recording the farm's current credit rating for rating events. */
 export const CREDIT_RATING_PREFIX = 'credit_rating:';
 
@@ -541,6 +547,11 @@ export function applyOverdraftDistress(
   if ((state.finance.negativeCashDays ?? 0) < OVERDRAFT_DISTRESS_DAYS) {
     return state;
   }
+  const applications = state.programsState?.applications ?? [];
+  const feeMarker = `${OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(feeMarker)) {
+    return state;
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -566,13 +577,13 @@ export function applyOverdraftDistress(
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
   };
-  const applications = next.programsState?.applications ?? [];
   next = withApplications(next, [
     ...applications.filter((entry) => !entry.startsWith(CREDIT_RATING_PREFIX)),
     `${CREDIT_RATING_PREFIX}${applyRatingEvent(
       creditRatingFromApplications(applications),
       'overdraft',
     )}`,
+    feeMarker,
   ]);
   return {
     ...next,
@@ -734,28 +745,60 @@ export function collateralValueKey(collateralId: string): string {
 /** Advance rate applied to pledged collateral when sizing the borrowing base. */
 export const COLLATERAL_ADVANCE_PCT = 60;
 
-/** Sum of stated values for all pledged collateral in the funds seam. */
+/** Sum of stated values for pledged collateral whose lien is still active. */
 export function pledgedCollateralValueCents(
   funds: Readonly<Record<string, number>> | undefined,
+  applications?: readonly string[],
 ): number {
   if (funds === undefined) return 0;
+  const released = new Set(
+    (applications ?? [])
+      .filter((entry) => entry.startsWith(CREDIT_LIEN_RELEASE_PREFIX))
+      .map((entry) => entry.slice(CREDIT_LIEN_RELEASE_PREFIX.length)),
+  );
   return Object.entries(funds)
-    .filter(([key]) => key.startsWith('collateral_value:'))
+    .filter(([key]) => {
+      if (!key.startsWith('collateral_value:')) return false;
+      return !released.has(key.slice('collateral_value:'.length));
+    })
     .reduce(
       (total, [, value]) => total + (Number.isFinite(value) ? value : 0),
       0,
     );
 }
 
-/** Additional borrowing capacity created by pledged collateral. */
+/** Additional borrowing capacity created by active pledged collateral. */
 export function pledgedCollateralHeadroomCents(
   funds: Readonly<Record<string, number>> | undefined,
-  advancePct: number = COLLATERAL_ADVANCE_PCT,
+  advancePctOrApplications?: number | readonly string[],
+  applications?: readonly string[],
 ): number {
+  const advancePct =
+    typeof advancePctOrApplications === 'number'
+      ? advancePctOrApplications
+      : COLLATERAL_ADVANCE_PCT;
+  const activeApplications =
+    typeof advancePctOrApplications === 'object'
+      ? advancePctOrApplications
+      : applications;
   if (!Number.isFinite(advancePct) || advancePct < 0 || advancePct > 100) {
     throw new RangeError('collateral advance percentage must be in [0, 100]');
   }
-  return Math.round((pledgedCollateralValueCents(funds) * advancePct) / 100);
+  return Math.round(
+    (pledgedCollateralValueCents(funds, activeApplications) * advancePct) / 100,
+  );
+}
+
+/** True when a pending credit disbursement already occupies the product. */
+export function hasPendingCreditDisbursement(
+  scheduled: FarmState['scheduled'],
+  product?: string,
+): boolean {
+  return scheduled.some(
+    (item) =>
+      item.kind === CREDIT_DISBURSEMENT_KIND &&
+      (product === undefined || item.productId === product),
+  );
 }
 
 /** Splits an absolute crop-day index back into a year index and crop day. */

@@ -81,7 +81,7 @@ import {
 } from '../../engine/livestock-reserves.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import { weatherForStateRead } from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import {
   isSeasonManifestBundle,
@@ -216,13 +216,12 @@ function herdStatus(
       const animal = context?.catalog?.animals.animals.find(
         (candidate) => candidate.id === herd.speciesId,
       );
-      const herdWeather = (() => {
-        try {
-          return dailyWeather(context?.seed ?? state.configId, state.clock.day);
-        } catch {
-          return undefined;
-        }
-      })();
+      const herdWeather = weatherForStateRead({
+        seed: context?.seed ?? state.configId,
+        climate: state.climate,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      });
       const nextProcessorPickup = state.scheduled
         .filter(
           (item) =>
@@ -243,10 +242,14 @@ function herdStatus(
       const processorPickupRisk = (() => {
         if (nextProcessorPickup === undefined) return 'low';
         try {
-          const forecast = dailyWeather(
-            context?.seed ?? state.configId,
-            nextProcessorPickup.dueDay,
-          );
+          const forecast = weatherForStateRead({
+            seed: context?.seed ?? state.configId,
+            climate: state.climate,
+            yearIndex:
+              nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex,
+            day: nextProcessorPickup.dueDay,
+          });
+          if (forecast === undefined) return 'low';
           const precipExcess = Math.max(0, (forecast.precipMm - 8) / 20);
           const heatExcess = Math.max(0, (forecast.tMaxC - 32) / 8);
           const severity = Math.min(1, Math.max(precipExcess, heatExcess));

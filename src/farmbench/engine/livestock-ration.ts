@@ -843,6 +843,74 @@ export function heatIntakeFactor(
   }
   return Math.round(Math.max(0.35, Math.min(1, factor)) * 1000) / 1000;
 }
+
+export const SPECIES_HEAT_RECOVERY_SHARE: Readonly<Record<string, number>> = {
+  sheep: 0.5,
+  dairy_cow: 0.5,
+  beef_cow_calf: 0.4,
+  feedlot: 0.4,
+  layer: 0.35,
+  broiler: 0.35,
+  swine: 0.3,
+};
+
+export interface HerdHeatInput {
+  readonly speciesId: string;
+  readonly tMaxC: number;
+  readonly relativeHumidityPct?: number;
+  readonly airflowHours?: number;
+  readonly densityRatio?: number;
+  readonly waterAvailable?: boolean;
+  readonly shelterKind?: string;
+  readonly shorn?: boolean;
+}
+
+export interface HerdHeatFactor {
+  readonly baseline: number;
+  readonly levered: number;
+  readonly factor: number;
+  readonly reliefNote: string | null;
+}
+
+export function heatFactorForHerd(input: HerdHeatInput): HerdHeatFactor {
+  const weather: HeatIntakeInput = {
+    tMaxC: input.tMaxC,
+    ...(input.relativeHumidityPct === undefined
+      ? {}
+      : { relativeHumidityPct: input.relativeHumidityPct }),
+  };
+  const baseline = heatIntakeFactor(weather);
+  const leveredFactor: HeatIntakeInput = {
+    ...weather,
+    ...(Number.isFinite(input.airflowHours)
+      ? { airflowHours: input.airflowHours as number }
+      : {}),
+    ...(Number.isFinite(input.densityRatio)
+      ? { densityRatio: input.densityRatio as number }
+      : {}),
+    ...(input.waterAvailable === undefined
+      ? {}
+      : { waterAvailable: input.waterAvailable }),
+  };
+  const levered = heatIntakeFactor(leveredFactor);
+  if (baseline >= 1) {
+    return { baseline, levered, factor: levered, reliefNote: null };
+  }
+  const relief = shelterThermalRelief(input.shelterKind);
+  const shorn = input.shorn === true;
+  if (!relief.applied && !shorn) {
+    return { baseline, levered, factor: levered, reliefNote: null };
+  }
+  const share = SPECIES_HEAT_RECOVERY_SHARE[input.speciesId] ?? 0.4;
+  const factor = Math.round((1 - (1 - levered) * (1 - share)) * 1000) / 1000;
+  return {
+    baseline,
+    levered,
+    factor,
+    reliefNote: shorn ? 'shorn fleece off: heat intake recovered' : relief.note,
+  };
+}
+
 /** Structured mitigated thermal load exchanged between ration callers. */
 export interface MitigatedThermalLoad {
   readonly thermalMortality: number;

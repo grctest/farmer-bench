@@ -26,6 +26,10 @@ export const HERD_PATHOGENS = [
  */
 export const DAIRY_ADDED_PATHOGENS = ['high_path_ai'] as const;
 
+export const POULTRY_HPAI_ANNUAL_RISK = 0.001;
+
+export const POULTRY_HPAI_SPECIES = ['layer', 'broiler'] as const;
+
 /** Named herd pathogen variant used across livestock disease. */
 export type HerdPathogen =
   | (typeof HERD_PATHOGENS)[number]
@@ -165,6 +169,7 @@ export function advanceHerdDisease(
     readonly vaccineEfficacy?: number;
     /** Optional current tick, used to date a dairy HPAI milk hold. */
     readonly currentTick?: number;
+    readonly poultryHpaiDrawEnabled?: boolean;
   },
 ): { readonly herd: HerdState; readonly newInfection: HerdPathogen | null } {
   const current = herd.disease;
@@ -216,7 +221,41 @@ export function advanceHerdDisease(
     rngPhaseCoordinate(input.yearIndex, input.phase, 'disease', herd.id),
     0,
   );
-  if (draw >= dailyRisk) return { herd, newInfection: null };
+  if (draw >= dailyRisk) {
+    if (
+      input.poultryHpaiDrawEnabled === true &&
+      POULTRY_HPAI_SPECIES.includes(
+        herd.speciesId as (typeof POULTRY_HPAI_SPECIES)[number],
+      )
+    ) {
+      const hpaiDailyRisk = 1 - (1 - POULTRY_HPAI_ANNUAL_RISK) ** (1 / 365);
+      const hpaiDraw = uniform(
+        input.seed,
+        'livestock',
+        input.day,
+        rngPhaseCoordinate(
+          input.yearIndex,
+          input.phase,
+          'poultry_hpai',
+          herd.id,
+        ),
+        0,
+      );
+      if (hpaiDraw < hpaiDailyRisk) {
+        const hpai: HerdDiseaseState = {
+          pathogen: 'high_path_ai',
+          severity: 0.6,
+          daysRemaining: 14,
+          quarantined: true,
+        };
+        return {
+          herd: { ...herd, disease: hpai },
+          newInfection: 'high_path_ai',
+        };
+      }
+    }
+    return { herd, newInfection: null };
+  }
   const disease: HerdDiseaseState = {
     pathogen,
     severity: 0.3,

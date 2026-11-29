@@ -77,11 +77,19 @@ import {
   getCounterpartyReputation,
   getReputationScore,
 } from '../../engine/reputation.ts';
+import { computeNav } from '../../engine/scoring.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
   OptionsPositionState,
 } from '../../engine/state/types.ts';
+import {
+  type CompetitorArena,
+  type CompetitorFarm,
+  clearSharedMarket,
+  relativeNavRanking,
+  shareArenaCapacity,
+} from '../../runner/competitors.ts';
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type {
   OrderedToolDefinition,
@@ -2009,9 +2017,71 @@ const competitorsTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report scripted NPC competitor farms and elevator slots when an arena exists, plus seeded regional contractor capacity and rates as input-cost context; no competitor NPC sale price is published.',
+      'Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price and NAV ranks beside the farm; no hidden NAV or sale price is exposed.',
     invoke: (state: FarmState, _args, context) => {
       const seed = context?.seed ?? 'farmbench';
+      const definitions = new Map(
+        (context?.catalog?.competitors?.competitors ?? []).map((definition) => [
+          definition.id,
+          definition,
+        ]),
+      );
+      const arena: CompetitorArena = {
+        sharedMarketId:
+          state.competitors?.sharedMarketId ??
+          context?.catalog?.competitors?.shared_market_id ??
+          'arena',
+        seed,
+        day: state.competitors?.lastUpdateDay ?? state.clock.day,
+        competitors: (state.competitors?.competitors ?? []).map(
+          (row): CompetitorFarm => ({
+            id: row.id,
+            name: row.name,
+            behaviour: definitions.get(row.id)?.behaviour ?? 'balanced',
+            acres: row.acres,
+            cropIds: [...(row.cropIds ?? [])],
+            labourCrew: row.labourCrew ?? 0,
+            machineCount: row.machineCount ?? 0,
+            contractorCapacityPct: row.contractorCapacityPct ?? 0,
+            standing: row.standing ?? 50,
+            navCents: row.navCents ?? 0,
+            cashCents: row.cashCents ?? 0,
+            lastActionDay: row.lastActionDay ?? 0,
+          }),
+        ),
+      };
+      const sharedCapacity = shareArenaCapacity({
+        arena,
+        baseLabourCrew: state.extendedSystems?.labourManagement?.workers ?? 0,
+        baseContractorCapacityPct: state.contractorCapacityPct ?? 100,
+      });
+      const summary = competitorArenaSummary(state.competitors);
+      const contractorSharePct =
+        summary.contractorSource === 'npc_arena'
+          ? sharedCapacity.farmContractorSharePct
+          : 100;
+      const market = state.market ?? createMarketState();
+      const bushelLot = state.inventory.find(
+        (lot) => lot.unit === 'bu' && lot.quantity > 0 && lot.valueCents > 0,
+      );
+      const basePriceCents =
+        bushelLot === undefined
+          ? 0
+          : marketPrice(market, marketCrop(bushelLot.productId)) ||
+            Math.round(bushelLot.valueCents / bushelLot.quantity);
+      const farmSupplyBu = state.inventory
+        .filter((lot) => lot.unit === 'bu' && lot.quantity > 0)
+        .reduce((total, lot) => total + lot.quantity, 0);
+      const sharedMarketClearing = clearSharedMarket({
+        arena,
+        basePriceCents,
+        farmSupplyBu,
+        elevatorCapacityBu: summary.elevatorCapacityUnits,
+      });
+      const relativeNavRows = relativeNavRanking(
+        computeNav(state).total,
+        arena,
+      );
       const contractorWeekIndex = Math.max(
         0,
         Math.floor((state.clock.day - 1) / 7),
@@ -2035,11 +2105,14 @@ const competitorsTool: OrderedToolDefinition = {
         state,
         code: 'OK',
         data: {
-          ...competitorArenaSummary(state.competitors),
+          ...summary,
           competitors: publicCompetitorRows(state.competitors),
           lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
           lastUpdateDay: state.competitors?.lastUpdateDay,
           contractorWeekIndex,
+          sharedCapacity,
+          sharedMarketClearing,
+          relativeNavRows,
           contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) => {
             const quote = contractorWeekQuote(
               seed,
@@ -2047,10 +2120,13 @@ const competitorsTool: OrderedToolDefinition = {
               contractorWeekIndex,
               state.clock.yearIndex,
             );
-            const remainingCapacityPct = contractorAdjustedRemainingPct(quote, {
-              bookedCrewDays: bookedCrewDaysForWeek(service),
-              contractorScore,
-            });
+            const remainingCapacityPct = Math.round(
+              contractorAdjustedRemainingPct(quote, {
+                bookedCrewDays: bookedCrewDaysForWeek(service),
+                contractorScore,
+              }) *
+                (contractorSharePct / 100),
+            );
             return {
               ...quote,
               remainingCapacityPct,

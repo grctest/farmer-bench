@@ -31,10 +31,9 @@ import {
   cattlePhaseGainFactor,
   dystociaRisk,
   evaluateRation,
-  heatIntakeFactor,
+  heatFactorForHerd,
   rationSwitchPenalty,
   SPECIES_RATIONS,
-  shelterThermalRelief,
 } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
@@ -207,11 +206,9 @@ export function herdDiscipline(
   const heatNotices: string[] = [];
   let heatFactor = 1;
   if (weather.tMaxC >= 32) {
-    // Thermal levers are persisted seams only: microclimate airflow and the
-    // housing cap are state-owned, so a caller `ventilation: 1` tool argument
-    // can never alter the heat term without actually setting the herd seam.
     const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
-    const intake = heatIntakeFactor({
+    const heat = heatFactorForHerd({
+      speciesId: herd.speciesId,
       tMaxC: weather.tMaxC,
       relativeHumidityPct: weather.relativeHumidityPct,
       ...(Number.isFinite(herd.ventilationAirflowHours)
@@ -219,38 +216,24 @@ export function herdDiscipline(
         : {}),
       densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
       waterAvailable: (herd.waterReserveL ?? 0) > 0,
+      ...(herd.shelterKind === undefined
+        ? {}
+        : { shelterKind: herd.shelterKind }),
+      shorn:
+        herd.speciesId === 'sheep' &&
+        shearReliefActive(herd, input.clockOrdinal),
     });
-    const shorn =
-      herd.speciesId === 'sheep' && shearReliefActive(herd, input.clockOrdinal);
-    const dairyShelter =
-      herd.speciesId === 'dairy_cow'
-        ? shelterThermalRelief(herd.shelterKind)
-        : null;
-    let effective = intake;
-    if (shorn && intake < 1) {
-      effective =
-        Math.round(
-          (1 - (1 - intake) * (1 - SHEAR_HEAT_RECOVERY_SHARE)) * 1000,
-        ) / 1000;
-    } else if (dairyShelter?.applied === true && intake < 1) {
-      effective =
-        Math.round((1 - (1 - intake) * dairyShelter.heatFactor) * 1000) / 1000;
-    }
-    heatFactor = effective;
-    const reliefNote =
-      effective > intake && dairyShelter !== null
-        ? ` (${dairyShelter.note} intake recovered)`
-        : '';
+    heatFactor = heat.factor;
     heatNotices.push(
-      shorn
-        ? `heat stress at ${weather.tMaxC} C: intake down to ${effective}x (shorn fleece off) before fertility or lives move`
-        : `heat stress at ${weather.tMaxC} C: intake down to ${effective}x${reliefNote} before fertility or lives move`,
+      heat.reliefNote !== null
+        ? `heat stress at ${weather.tMaxC} C: intake down to ${heat.factor}x (${heat.reliefNote}) before fertility or lives move`
+        : `heat stress at ${weather.tMaxC} C: intake down to ${heat.factor}x before fertility or lives move`,
     );
   }
   // Flystrike is not opt-in: an unmanaged sheep flock in a hot spell still
   // carries strike pressure, so it cannot take the legacy quiet path.
-  const sheepFlySeason =
-    herd.speciesId === 'sheep' && isFlySeason(weather.tMaxC);
+  const unmanagedFlySeason =
+    ruminantSpecies(herd.speciesId) && isFlySeason(weather.tMaxC);
   // Neonatal exposure is never opt-in: an unmanaged newborn herd still
   // suffers cold/wet and creep losses. Herds with no newborns and no
   // management seam keep the legacy quiet path bit-for-bit.
@@ -258,7 +241,7 @@ export function herdDiscipline(
     !herdUnderManagement(herd) &&
     !newborn &&
     !calvedSwine &&
-    !sheepFlySeason
+    !unmanagedFlySeason
   ) {
     // A purchased herd with no feed seam still has a published ration card.
     // Publish the missing seam instead of silently implying a complete ration.
@@ -381,8 +364,16 @@ export function herdDiscipline(
 
   // Parasite and chronic-care programmes.
   const programme = herd.parasiteProgramme;
+  const programmeActive =
+    programme !== undefined &&
+    (programme.lastFecYearIndex !== undefined ||
+      programme.fecEpg !== undefined ||
+      programme.drenchPlanId !== undefined ||
+      programme.flyControlWindowId !== undefined ||
+      programme.flyControlDay !== undefined);
   if (programme !== undefined) {
     const penalties = programmePenalties({
+      activeProgramme: programmeActive,
       speciesId: herd.speciesId,
       lastFecOrdinal:
         programme.lastFecYearIndex !== undefined &&
@@ -413,13 +404,10 @@ export function herdDiscipline(
     healthPenalty += penalties.healthPenaltyPerDay;
     mortalityRate += penalties.mortalityRate;
     notices.push(...penalties.notices);
-  } else if (sheepFlySeason) {
-    // Worst-case parasite discipline for an unmanaged flock in fly season:
-    // no FEC, no fly control, no footbath and no housing check. The published
-    // strike bands (0.4 unshorn / 0.15 shorn) therefore apply without requiring
-    // the agent to opt into a parasite programme first.
+  } else if (unmanagedFlySeason) {
     const penalties = programmePenalties({
-      speciesId: 'sheep',
+      activeProgramme: true,
+      speciesId: herd.speciesId,
       lastFecOrdinal: null,
       fecEpg: null,
       lastDrenchProduct: null,
@@ -655,6 +643,7 @@ export interface ParasiteProgrammeInput {
   readonly currentDay?: number | undefined;
   /** Recent shearing (sheep-gated tick relief; ignored for other species). */
   readonly shornSheep?: boolean;
+  readonly activeProgramme?: boolean;
 }
 
 /** Days a bedding refresh stays dry; shared by cold-wet and care readouts. */
@@ -694,18 +683,47 @@ export function effectiveWaterHeated(
   );
 }
 
-/**
- * True when the species carries the winter bedding burden.
- * Purpose: a cold wet lying area pulls condition off poultry as well as
- * ruminants, so layers share the cold-weather bedding penalty.
- * Owner: livestock husbandry; Sync: keep in step with `BEDDING_DRY_DAYS`.
- */
+export interface WelfareSpeciesBand {
+  readonly beddingSensitive: boolean;
+  readonly flyStrike: number;
+  readonly flyMortality: number;
+}
+
+export const WELFARE_SPECIES_BANDS: Readonly<
+  Record<string, WelfareSpeciesBand>
+> = {
+  sheep: { beddingSensitive: true, flyStrike: 0.4, flyMortality: 0.001 },
+  beef_cow_calf: {
+    beddingSensitive: true,
+    flyStrike: 0.2,
+    flyMortality: 0.0004,
+  },
+  dairy_cow: { beddingSensitive: true, flyStrike: 0.2, flyMortality: 0.0004 },
+  layer: { beddingSensitive: true, flyStrike: 0.2, flyMortality: 0.0004 },
+  broiler: { beddingSensitive: false, flyStrike: 0.2, flyMortality: 0.0004 },
+  feedlot: { beddingSensitive: false, flyStrike: 0.2, flyMortality: 0.0004 },
+  swine: { beddingSensitive: false, flyStrike: 0, flyMortality: 0 },
+};
+
+function welfareBandFor(speciesId: string): WelfareSpeciesBand {
+  return (
+    WELFARE_SPECIES_BANDS[speciesId] ?? {
+      beddingSensitive: false,
+      flyStrike: 0.2,
+      flyMortality: 0.0004,
+    }
+  );
+}
+
 function beddingSensitiveSpecies(speciesId: string): boolean {
+  return welfareBandFor(speciesId).beddingSensitive;
+}
+
+function ruminantSpecies(speciesId: string): boolean {
   return (
     speciesId === 'sheep' ||
     speciesId === 'beef_cow_calf' ||
-    speciesId === 'dairy_cow' ||
-    speciesId === 'layer'
+    speciesId === 'dairy_cow'
   );
 }
 
@@ -786,15 +804,17 @@ export function programmePenalties(
   const notices: string[] = [];
   let healthPenaltyPerDay = 0;
   let mortalityRate = 0;
-  const ruminant =
-    input.speciesId === 'sheep' ||
-    input.speciesId === 'beef_cow_calf' ||
-    input.speciesId === 'dairy_cow';
+  const ruminant = ruminantSpecies(input.speciesId);
+  const programmeActive = input.activeProgramme !== false;
   const daysSinceFec =
     input.lastFecOrdinal === null
       ? null
       : input.clockOrdinal - input.lastFecOrdinal;
-  if (ruminant && (daysSinceFec === null || daysSinceFec > 120)) {
+  if (
+    programmeActive &&
+    ruminant &&
+    (daysSinceFec === null || daysSinceFec > 120)
+  ) {
     healthPenaltyPerDay += 0.15;
     notices.push('no FEC-driven drench plan: barber-pole builds silently');
   }
@@ -804,16 +824,15 @@ export function programmePenalties(
     input.currentDay - input.flyControlDay >= 0 &&
     input.currentDay - input.flyControlDay < FLY_WINDOW_DAYS;
   if (
+    programmeActive &&
     input.flySeason &&
     input.flyWindowId !== input.currentFlyWindowId &&
     !flyControlFresh
   ) {
-    // Sheep-gated shear relief: a shorn fleece cuts strike habitat, so the
-    // no-fly-control penalty eases (other species are byte-identical).
+    const band = welfareBandFor(input.speciesId);
     const shorn = input.speciesId === 'sheep' && input.shornSheep === true;
-    const strike = input.speciesId === 'sheep' ? (shorn ? 0.15 : 0.4) : 0.2;
-    healthPenaltyPerDay += strike;
-    mortalityRate += input.speciesId === 'sheep' ? (shorn ? 0 : 0.001) : 0.0004;
+    healthPenaltyPerDay += shorn ? 0.15 : band.flyStrike;
+    mortalityRate += shorn ? 0 : band.flyMortality;
     notices.push('fly control not set for the season: strike and stress');
     if (shorn) {
       notices.push('shorn fleece off: strike habitat down, pressure eased');
@@ -835,6 +854,7 @@ export function programmePenalties(
     }
   }
   if (
+    programmeActive &&
     (input.speciesId === 'sheep' || input.speciesId === 'dairy_cow') &&
     (input.housingCheckOrdinal === null ||
       input.clockOrdinal - input.housingCheckOrdinal > 180)
@@ -902,6 +922,49 @@ export function drenchEfficacy(input: {
     note: refugia
       ? 'blind drench with refugia held: survivors dilute, risk contained'
       : 'blind drench with no fresh FEC: under-dosed survivors keep the worms',
+  };
+}
+
+export interface PaddockParasiteLoad {
+  readonly paddockId: string | null;
+  readonly load: number;
+  readonly intakeFactor: number;
+  readonly healthPenaltyPerDay: number;
+  readonly fecTargetEpg: number;
+}
+
+export function parasiteLoadForHerd(
+  state: FarmState,
+  herd: HerdState,
+): PaddockParasiteLoad {
+  const none: PaddockParasiteLoad = {
+    paddockId: null,
+    load: 0,
+    intakeFactor: 1,
+    healthPenaltyPerDay: 0,
+    fecTargetEpg: 0,
+  };
+  const paddocks = state.paddocks ?? [];
+  if (paddocks.length === 0) return none;
+  const assignedId = (herd as HerdState & { paddockId?: string }).paddockId;
+  const id =
+    assignedId !== undefined &&
+    paddocks.some((entry) => entry.id === assignedId)
+      ? assignedId
+      : paddocks.some((entry) => entry.id === herd.housingId)
+        ? herd.housingId
+        : undefined;
+  const paddock =
+    id === undefined ? undefined : paddocks.find((p) => p.id === id);
+  const persisted = paddock?.parasiteLoad;
+  if (paddock === undefined || !Number.isFinite(persisted)) return none;
+  const load = Math.max(0, Math.min(1, persisted as number));
+  return {
+    paddockId: paddock.id,
+    load: Math.round(load * 1000) / 1000,
+    intakeFactor: Math.round((1 - 0.25 * load) * 1000) / 1000,
+    healthPenaltyPerDay: Math.round(load * 0.3 * 100) / 100,
+    fecTargetEpg: Math.round(load * 1500),
   };
 }
 

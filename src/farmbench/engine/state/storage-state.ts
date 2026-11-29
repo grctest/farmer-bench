@@ -173,6 +173,7 @@ export interface InventoryLotState {
   readonly milkProteinPct?: number;
   readonly scc?: number;
   readonly netPriceMultiplier?: number;
+  readonly expiryDay?: number;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */

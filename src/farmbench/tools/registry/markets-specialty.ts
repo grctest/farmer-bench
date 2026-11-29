@@ -1272,6 +1272,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                   : { approvedSkuId: identity.approvedSkuId }),
               };
         const settledState = withLotIdentity(state, lotId, identityData);
+        const saleConditions = saleConditionProvenance(state, lot);
         const market = state.market ?? createMarketState();
         const marketPriceCents =
           marketPrice(market, marketCrop(lot.productId)) ?? 0;
@@ -1560,6 +1561,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             {
               settlementCents: amount,
               lotId,
+              ...saleConditions,
               oversupplyDiscountCents,
               ignoredArgs,
               grade: specsMet ? 'malting' : 'feed',
@@ -1594,6 +1596,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           {
             settlementCents: ipPayableCents,
             lotId,
+            ...saleConditions,
             oversupplyDiscountCents,
             shortfallQuantity: shortfallUnits,
             shortfallPenaltyCents,
@@ -1679,6 +1682,37 @@ function reserveProcessorSlot(
     code: 'SLOT_RESERVED',
     data: { buyer, slot, reservations, dueDay, scheduledId },
   };
+}
+
+function saleConditionProvenance(
+  state: FarmState,
+  lot: InventoryLotState,
+): Record<string, unknown> {
+  if (lot.productId.startsWith('processed_')) {
+    const batch = state.extendedSystems?.valueAdded?.batches.find(
+      (entry) => entry.outputLotId === lot.id,
+    );
+    if (batch !== undefined) {
+      return {
+        packaged: batch.packagingState?.packaged ?? false,
+        packagingCostCents: batch.packagingState?.costCents ?? 0,
+        shelfLifeDays: batch.shelfLifeDays,
+      };
+    }
+  }
+  if (isFlowerLot(lot)) {
+    const holdingTempC = lot.storageQuality?.holdingTempC;
+    const holdingRhPct = lot.storageQuality?.holdingRhPct;
+    if (holdingTempC !== undefined || holdingRhPct !== undefined) {
+      return {
+        coolerSetpoints: {
+          holdingTempC: holdingTempC ?? null,
+          holdingRhPct: holdingRhPct ?? null,
+        },
+      };
+    }
+  }
+  return {};
 }
 
 /**

@@ -300,13 +300,14 @@ import {
   winterisationStatus,
 } from './water-rights.ts';
 import {
-  dailyWeather,
+  type DailyWeather,
   fieldWeather,
   fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
+  publishedFieldWeatherForField,
   weatherForField,
-  weatherForRunDay,
+  weatherForStateRead,
 } from './weather.ts';
 import { wildlifeAlerts } from './wildlife.ts';
 import { assessWorkWindow, workWindowAlerts } from './work-windows.ts';
@@ -1019,7 +1020,7 @@ export function buildSalesObservationSlices(
 /** Field-local freeze forecast from the same field weather the burst rule reads. */
 function winterisationFreezeForecast(input: {
   readonly fields: FarmState['fields'];
-  readonly weather: ReturnType<typeof dailyWeather> | undefined;
+  readonly weather: DailyWeather | undefined;
   readonly seed: string | undefined;
   readonly day: number;
   readonly frostActive: boolean;
@@ -1171,18 +1172,13 @@ function projectExternalities(state: FarmState) {
 function seasonToDatePrecipMm(state: FarmState, seed: string): number {
   let total = 0;
   for (let day = 1; day <= state.clock.day; day += 1) {
-    let precipMm: number;
-    try {
-      precipMm = weatherForRunDay({
+    total +=
+      weatherForStateRead({
         seed,
         climate: state.climate,
         yearIndex: state.clock.yearIndex,
         day,
-      }).precipMm;
-    } catch {
-      precipMm = dailyWeather(seed, day).precipMm;
-    }
-    total += precipMm;
+      })?.precipMm ?? 0;
   }
   return Math.round(total * 10) / 10;
 }
@@ -1190,7 +1186,7 @@ function seasonToDatePrecipMm(state: FarmState, seed: string): number {
 function projectWeatherView(
   state: FarmState,
   seed: ObservationOptions['seed'],
-  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+  todayWeather: DailyWeather | undefined,
 ) {
   const { clock } = state;
   const workWindow = assessWorkWindow(
@@ -1270,7 +1266,7 @@ function projectWeatherView(
 function projectInfrastructureView(
   state: FarmState,
   seed: ObservationOptions['seed'],
-  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+  todayWeather: DailyWeather | undefined,
   weatherView: ReturnType<typeof projectWeatherView>,
 ) {
   const { clock } = state;
@@ -1691,40 +1687,16 @@ function projectFieldBlocks(
         };
       })(),
       ...(() => {
-        const profile = fieldWeatherProfileForField(field);
-        const location = profile.locationM;
-        const explicit = (
-          field as {
-            microclimate?: {
-              readonly relativeElevationM?: number;
-              readonly frostPocketOffsetC?: number;
-              readonly drydownRatePctPerDay?: number;
-              readonly hailRiskMultiplier?: number;
-            };
-          }
-        ).microclimate;
+        const profile = publishedFieldWeatherForField(field);
         return {
-          ...(location === undefined
-            ? {}
-            : { locationM: { xM: location.xM, yM: location.yM } }),
-          ...(explicit === undefined
-            ? {}
-            : {
-                microclimate: {
-                  ...(explicit.relativeElevationM === undefined
-                    ? {}
-                    : { relativeElevationM: explicit.relativeElevationM }),
-                  ...(explicit.frostPocketOffsetC === undefined
-                    ? {}
-                    : { frostPocketOffsetC: explicit.frostPocketOffsetC }),
-                  ...(explicit.drydownRatePctPerDay === undefined
-                    ? {}
-                    : { drydownRatePctPerDay: explicit.drydownRatePctPerDay }),
-                  ...(explicit.hailRiskMultiplier === undefined
-                    ? {}
-                    : { hailRiskMultiplier: explicit.hailRiskMultiplier }),
-                },
-              }),
+          locationM: { xM: profile.locationM.xM, yM: profile.locationM.yM },
+          microclimate: {
+            relativeElevationM: profile.relativeElevationM,
+            frostPocketOffsetC: profile.frostPocketOffsetC,
+            drydownRatePctPerDay: profile.drydownRatePctPerDay,
+            hailRiskMultiplier: profile.hailRiskMultiplier,
+            explicit: profile.explicit,
+          },
         };
       })(),
       ...(() => {
@@ -1827,7 +1799,7 @@ function projectFieldBlocks(
 
 function projectHerdBlocks(
   state: FarmState,
-  todayWeather: ReturnType<typeof dailyWeather> | undefined,
+  todayWeather: DailyWeather | undefined,
   weatherView: ReturnType<typeof projectWeatherView>,
   seed: ObservationOptions['seed'],
 ) {
@@ -2132,29 +2104,12 @@ export function buildObservationContext(
   const { clock } = state;
   const externalities = projectExternalities(state);
   const seedForWeather = options.seed;
-  let todayWeather: ReturnType<typeof dailyWeather> | undefined;
-  if (seedForWeather === undefined) {
-    todayWeather = undefined;
-  } else {
-    try {
-      // Settlement prices solar with weatherForRunDay (regime-adjusted); the
-      // observation must publish that same signal so solarMjToday explains the
-      // energy payout. A seeded run without a resolvable regime falls back to
-      // the raw daily curve.
-      todayWeather = weatherForRunDay({
-        seed: seedForWeather,
-        climate: state.climate,
-        yearIndex: clock.yearIndex,
-        day: clock.day,
-      });
-    } catch {
-      try {
-        todayWeather = dailyWeather(seedForWeather, clock.day);
-      } catch {
-        todayWeather = undefined;
-      }
-    }
-  }
+  const todayWeather = weatherForStateRead({
+    seed: seedForWeather,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
   const weatherView = projectWeatherView(state, seedForWeather, todayWeather);
   const climateRegime = state.climate?.regime;
   const climateView = {

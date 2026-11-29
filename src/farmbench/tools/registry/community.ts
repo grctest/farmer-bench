@@ -24,6 +24,7 @@ import {
   neighbourSaleBlock,
   recordNeighbourComplaint,
   resolveDonationLot,
+  TRADE_COUNTERPARTY_KINDS,
 } from '../../engine/community.ts';
 import {
   COOP_DELIVERY_BUYER_ID,
@@ -359,7 +360,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_community',
       phase: '*',
       description:
-        'Return neighbours, their standing bands and complaint counts. Relationships are not assets and do not affect NAV.',
+        'Return neighbours, their standing bands and complaint counts. Only standing above the neutral 50 that was not earned by donations is priced into NAV; donated points are disclosed and neutral.',
       invoke: (state) => ({
         state,
         code: 'OK',
@@ -730,6 +731,18 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const neighbour = findNeighbour(state, neighbourId);
         if (neighbour === undefined) {
           return { state, code: 'UNKNOWN_NEIGHBOUR', data: { neighbourId } };
+        }
+        if (!TRADE_COUNTERPARTY_KINDS.includes(neighbour.kind)) {
+          return {
+            state,
+            code: 'INVALID_COUNTERPARTY' as const,
+            data: {
+              neighbourId,
+              kind: neighbour.kind,
+              validKinds: [...TRADE_COUNTERPARTY_KINDS],
+              enablingTool: 'get_community',
+            },
+          };
         }
         const productId =
           stringArg(input, 'product') || stringArg(input, 'productId');

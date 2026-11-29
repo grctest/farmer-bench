@@ -813,6 +813,29 @@ export function fieldWeatherProfileForField(
   };
 }
 
+export interface PublishedFieldWeatherProfile {
+  readonly relativeElevationM: number;
+  readonly frostPocketOffsetC: number;
+  readonly drydownRatePctPerDay: number;
+  readonly hailRiskMultiplier: number;
+  readonly locationM: FieldLocation;
+  readonly explicit: boolean;
+}
+
+export function publishedFieldWeatherForField(
+  field: FieldState,
+): PublishedFieldWeatherProfile {
+  const profile = fieldWeatherProfileForField(field);
+  return {
+    relativeElevationM: profile.relativeElevationM ?? 0,
+    frostPocketOffsetC: profile.frostPocketOffsetC ?? 0,
+    drydownRatePctPerDay: profile.drydownRatePctPerDay ?? 0,
+    hailRiskMultiplier: profile.hailRiskMultiplier ?? 1,
+    locationM: profile.locationM ?? fieldLocationFromId(field.id),
+    explicit: field.microclimate !== undefined,
+  };
+}
+
 /** Composes the live regime-aware regional weather with field-local effects. */
 export function weatherForField(input: {
   readonly seed: string;
@@ -1645,6 +1668,29 @@ export function weatherForRunDay(input: {
     ...applied,
     windMs: Math.round(stormGust * 10) / 10,
   };
+}
+
+export function weatherForStateRead(input: {
+  readonly seed: string | undefined;
+  readonly climate?: ClimateState | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+}): DailyWeather | undefined {
+  if (input.seed === undefined) return undefined;
+  try {
+    return weatherForRunDay({
+      seed: input.seed,
+      climate: input.climate,
+      yearIndex: input.yearIndex,
+      day: input.day,
+    });
+  } catch {
+    try {
+      return dailyWeather(input.seed, input.day);
+    } catch {
+      return undefined;
+    }
+  }
 }
 
 /** Regime-specific clear-sky and wind multipliers aligned with the shape table. */

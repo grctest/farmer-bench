@@ -315,12 +315,59 @@ export function attachRealismZonesToField(
   };
 }
 
+const MAX_OPENING_SETBACK_M = 1_000;
+
+function boundedOpeningSetback(value: number | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isFinite(value)) {
+    throw new RangeError('opening setback distance must be finite');
+  }
+  return Math.max(0, Math.min(MAX_OPENING_SETBACK_M, value));
+}
+
+function parcelSetbackDistances(features: readonly string[]): {
+  readonly distanceToWaterM: number;
+  readonly distanceToWellM: number;
+  readonly distanceToHouseM: number;
+} {
+  return {
+    distanceToWaterM: features.includes('flood_risk') ? 8 : 60,
+    distanceToWellM: features.includes('home_yard') ? 45 : 60,
+    distanceToHouseM: features.includes('home_yard') ? 25 : 60,
+  };
+}
+
+function boundedOpeningSetbackFields(input?: {
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+}): {
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
+} {
+  if (input === undefined) return {};
+  const water = boundedOpeningSetback(input.distanceToWaterM);
+  const well = boundedOpeningSetback(input.distanceToWellM);
+  const house = boundedOpeningSetback(input.distanceToHouseM);
+  return {
+    ...(water === undefined ? {} : { distanceToWaterM: water }),
+    ...(well === undefined ? {} : { distanceToWellM: well }),
+    ...(house === undefined ? {} : { distanceToHouseM: house }),
+  };
+}
+
 /** Options for realism zone attach on the canonical opening. */
 export interface StartingStateOptions {
   /** When `realism_v1`, F-001 carries explicit zones + gridRef + zoneSoils. */
   readonly rulesetId?: RulesetId;
   /** Grid cell size for the stored gridRef (raster alloc deferred to §B). */
   readonly cellM?: SpatialCellM;
+  readonly setbackDistances?: {
+    readonly distanceToWaterM?: number;
+    readonly distanceToWellM?: number;
+    readonly distanceToHouseM?: number;
+  };
 }
 
 /**
@@ -510,6 +557,14 @@ export function buildStartingState(
   );
 
   const soil = startingSoil();
+  const openingSetbacks = boundedOpeningSetbackFields(
+    options.setbackDistances === undefined
+      ? undefined
+      : {
+          ...parcelSetbackDistances(lease.features),
+          ...options.setbackDistances,
+        },
+  );
   const baseField: FieldState = {
     id: 'F-001',
     parcelId: lease.id,
@@ -526,6 +581,7 @@ export function buildStartingState(
       uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0),
     ),
     microclimate: microclimateForIdentity('F-001', lease.id),
+    ...openingSetbacks,
   };
   // Standard emits no zones key (implicit 1-zone mapping preserved).
   // Realism attaches explicit 1-zone truth + gridRef + zoneSoils.

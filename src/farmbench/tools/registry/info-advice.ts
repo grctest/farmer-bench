@@ -1,7 +1,7 @@
 /** Defines the priced advice tool, including lag, subscriptions and fidelity. */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
-import { advisorAdvice } from '../../engine/advisories.ts';
+import { advisorAdvice, standingRating } from '../../engine/advisories.ts';
 import { dealerEquipmentRecommendation } from '../../engine/equipment-advice.ts';
 import {
   adjustedRiskRate,
@@ -358,11 +358,17 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               current,
             ) === 0,
         }));
+        const standing = standingRating({
+          cashCents: state.finance.cashCents,
+          debtCents: state.finance.debtCents,
+          operatingLineCents: state.finance.operatingLineCents,
+        });
+        const report = advisorAdvice({
+          cashCents: state.finance.cashCents,
+          fieldCount: state.fields.length,
+          standing: standing.standing,
+        });
         if (sourceId.length === 0) {
-          const report = advisorAdvice({
-            cashCents: state.finance.cashCents,
-            fieldCount: state.fields.length,
-          });
           return {
             state,
             code: 'OK',
@@ -371,6 +377,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               lines: report.lines,
               cashCents: report.cashCents,
               fieldCount: report.fieldCount,
+              standing: report.standing,
+              appliedWeighting: report.standingWeight,
               expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
               freshnessDays: ADVICE_FRESHNESS_DAYS,
               sources,
@@ -617,6 +625,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             sourceId: source.id,
             kind: source.kind,
             topic,
+            standing: report.standing,
+            appliedWeighting: report.standingWeight,
             costCents: visitCostCents,
             publishedCostCents: source.costCents,
             subscriptionWaiver: visitCostCents === 0,

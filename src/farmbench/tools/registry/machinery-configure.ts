@@ -33,7 +33,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
     action: 'configure',
     phase: 'M/A/E',
     description:
-      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment bind requires an explicit operation or a live bound order. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.',
+      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment may be configured before a work order is bound. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -139,29 +139,6 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           };
         }
         attachmentRec = found;
-      }
-      // A single-capability attachment (loader bucket, blade, forks, …) has
-      // no independent job: without an explicit operation or a live bound
-      // order there is nothing to validate its only capability against, so the
-      // bind fails closed instead of deferring the refusal to activation.
-      if (
-        attachmentRec !== undefined &&
-        (attachmentRec.capabilities.length === 1 ||
-          attachmentRec.kind === 'loader') &&
-        operationArg === undefined &&
-        liveOrderForMachine === undefined
-      ) {
-        return {
-          state,
-          code: 'IMPLEMENT_INCOMPATIBLE',
-          data: {
-            machineId,
-            attachmentId: attachmentArg,
-            reason:
-              'operation is required to bind a single-capability attachment',
-            enablingTool: 'start_work_order',
-          },
-        };
       }
       const persistedAttachmentId =
         machine.attachmentId ?? machine.configure?.attachmentId;

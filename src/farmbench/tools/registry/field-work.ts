@@ -40,6 +40,7 @@ import {
   workerAvailable,
 } from '../../engine/labor.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import { daysToFull } from '../../engine/manure-storage.ts';
 import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
   assessSoilTestSamplingConditions,
@@ -659,6 +660,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               cureBlightPressure === undefined ? null : 'blight_cure_model',
             pestQuality: Math.round(observedQuality * 1000) / 1000,
             expectedLossPct: Math.round((1 - observedQuality) * 100),
+            manureStorage: (
+              state.extendedSystems?.manureStorage?.facilities ?? []
+            ).map((facility) => ({
+              facilityId: facility.id,
+              fillFraction:
+                facility.capacityKg > 0
+                  ? Math.round(
+                      (facility.levelKg / facility.capacityKg) * 1000,
+                    ) / 1000
+                  : 0,
+              daysToFull: daysToFull(state, facility.id),
+            })),
+            manureStorageEnablingTool: 'manage_manure',
             recentlyTreated: treated,
             outbreakActive: outbreak,
             resistance: resistance.resistance,

@@ -8,12 +8,14 @@ export const MIN_RANKED_ATTEMPTS = 5;
 /** Outcomes that rank normally when no failure class is present. */
 export const RANKABLE_OUTCOMES = new Set(['completed', 'bankrupt']);
 
-/** Verification telemetry consumed by the explicit ranking consequence. */
-export interface RankabilityVerification {
+/** Delegated task-review telemetry consumed by the explicit ranking consequence. */
+export interface DelegatedReviewVerification {
   readonly verified?: number;
   readonly reviewedBad?: number;
   readonly unreviewed?: number;
 }
+
+export type RankabilityVerification = DelegatedReviewVerification;
 
 /** Minimal record shape consumed by the policy. */
 export interface RankabilityRecord {
@@ -21,11 +23,13 @@ export interface RankabilityRecord {
   readonly score?: { readonly outcome?: string };
   readonly excludedFromRanking?: boolean;
   readonly failureClass?: FailureClass | string | null;
-  readonly verification?: RankabilityVerification;
+  readonly delegatedReview?: DelegatedReviewVerification;
+  readonly verification?: DelegatedReviewVerification;
 }
 
-/** Explicit reason code for verification-driven exclusion. */
+/** Explicit reason code for delegated-review exclusion. */
 export const VERIFICATION_EXCLUSION_REASON = 'UNVERIFIED_DELEGATED_WORK';
+export const DELEGATED_REVIEW_EXCLUSION_REASON = VERIFICATION_EXCLUSION_REASON;
 
 /** Explicit consequence of verification telemetry on ranking. */
 export interface RankabilityConsequence {
@@ -33,16 +37,16 @@ export interface RankabilityConsequence {
   readonly reason: typeof VERIFICATION_EXCLUSION_REASON | null;
 }
 
-/** Derives the explicit ranking consequence from verification telemetry. */
+/** Derives the explicit ranking consequence from delegated-review telemetry. */
 export function verificationRankabilityConsequence(
-  verification: RankabilityVerification | undefined,
+  review: DelegatedReviewVerification | undefined,
 ): RankabilityConsequence {
   const failed =
-    verification !== undefined &&
-    ((verification.reviewedBad ?? 0) > 0 ||
-      (verification.unreviewed ?? 0) > (verification.verified ?? 0));
+    review !== undefined &&
+    ((review.reviewedBad ?? 0) > 0 ||
+      (review.unreviewed ?? 0) > (review.verified ?? 0));
   return failed
-    ? { excludedFromRanking: true, reason: VERIFICATION_EXCLUSION_REASON }
+    ? { excludedFromRanking: true, reason: DELEGATED_REVIEW_EXCLUSION_REASON }
     : { excludedFromRanking: false, reason: null };
 }
 
@@ -53,7 +57,9 @@ export function shouldExcludeFromRanking(record: RankabilityRecord): boolean {
     return true;
   }
   if (
-    verificationRankabilityConsequence(record.verification).excludedFromRanking
+    verificationRankabilityConsequence(
+      record.delegatedReview ?? record.verification,
+    ).excludedFromRanking
   ) {
     return true;
   }

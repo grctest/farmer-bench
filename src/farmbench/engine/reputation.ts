@@ -142,9 +142,12 @@ export function getCounterpartyReputation(
   state: FarmState,
   counterpartyId: string,
 ): CounterpartyReputationState {
+  const key =
+    counterpartyId === COUNTERPARTY.landlord
+      ? landlordReputationKey(state)
+      : counterpartyId;
   return (
-    state.reputation?.counterparties[counterpartyId] ??
-    defaultCounterpartyReputation()
+    state.reputation?.counterparties[key] ?? defaultCounterpartyReputation()
   );
 }
 

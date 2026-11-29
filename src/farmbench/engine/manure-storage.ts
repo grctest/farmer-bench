@@ -872,6 +872,9 @@ export function turnCompost(
       facilities: current.facilities,
       windrows,
       hauls: current.hauls,
+      ...(current.massLedger === undefined
+        ? {}
+        : { massLedger: current.massLedger }),
     }),
     data: {
       id: windrow.id,
@@ -1003,6 +1006,9 @@ export function applyFinishedCompost(
         facilities: current.facilities,
         windrows: current.windrows.filter((item) => item.id !== windrowId),
         hauls: current.hauls,
+        ...(current.massLedger === undefined
+          ? {}
+          : { massLedger: current.massLedger }),
       },
     ),
     data: {

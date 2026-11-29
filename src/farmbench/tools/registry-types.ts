@@ -238,6 +238,7 @@ const EXTRA_DECLARED_ARG_KEYS: readonly string[] = [
   'inspect',
   'practice',
   'programmeId',
+  'rateLPerAc',
 ];
 
 function snakeCaseArgKey(key: string): string {

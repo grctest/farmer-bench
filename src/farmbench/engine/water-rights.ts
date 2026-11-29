@@ -1070,6 +1070,9 @@ export function fieldWaterSetbackCheck(input: {
   return { breach, efficacyFactor: breach ? 0.7 : 1, warnings };
 }
 
+export const WATER_RIGHT_EXPIRED_CODE = 'WATER_RIGHT_EXPIRED' as const;
+export const NO_WATER_RIGHT_CODE = 'NO_WATER_RIGHT' as const;
+
 /**
  * Applies an irrigation completion: enforce the permit and well, add only the
  * water that can actually be pumped, and post the electricity expense.
@@ -1114,7 +1117,30 @@ export function applyIrrigateCompletion(
     undefined,
     completedClock.day,
   );
-  if (resolved === undefined) return state;
+  if (resolved === undefined) {
+    const heldRight = (state.water?.rights ?? []).find(
+      (candidate) => candidate.id === permitId(field.id),
+    );
+    const expired =
+      heldRight?.expiresYearIndex !== undefined &&
+      heldRight.expiresYearIndex < completedClock.yearIndex;
+    const code = expired ? WATER_RIGHT_EXPIRED_CODE : NO_WATER_RIGHT_CODE;
+    const notice: NoticeState = {
+      id: uniqueNoticeId(`NOTICE-${code}-${order.id}`, state.notices),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code,
+      message:
+        `Irrigation ${order.id} on ${field.id} blocked: ` +
+        `${expired ? 'water right expired' : 'no water right'}; ` +
+        'acquire or renew a right with buy_water_right',
+      enablingTool: 'buy_water_right',
+    };
+    return state.notices.some((entry) => entry.id === notice.id)
+      ? state
+      : { ...state, notices: [...state.notices, notice] };
+  }
   const { right, well } = resolved;
   const remainingRightMl = Math.max(0, right.annualLimitMl - right.usedMl);
   const remainingRightMm =

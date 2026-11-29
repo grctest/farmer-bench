@@ -19,6 +19,7 @@ import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { certificationStatusFromState } from './certifications.ts';
+import { NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY } from './competitor-arena.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
@@ -954,6 +955,36 @@ export function forcedLiquidationNav(
   return forcedLiquidationBreakdown(state, pricers, openingState).total;
 }
 
+function npcCapacityNavAdjustmentCents(
+  state: FarmState,
+  navTotalCents: number,
+): number {
+  const arena = state.competitors;
+  if (arena === undefined || !(navTotalCents > 0)) return 0;
+  let capacityUnits = 0;
+  let bookedUnits = 0;
+  for (const slot of arena.elevatorSlots ?? []) {
+    capacityUnits += Math.max(0, slot.capacityUnits);
+    bookedUnits += Math.max(0, Math.min(slot.capacityUnits, slot.bookedUnits));
+  }
+  if (capacityUnits <= 0) return 0;
+  const occupancy = Math.min(1, bookedUnits / capacityUnits);
+  const bps = Math.round(occupancy * NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY);
+  return -Math.round((navTotalCents * bps) / 10_000);
+}
+
+function withNpcCapacityAdjustment(
+  nav: NavBreakdown,
+  adjustmentCents: number,
+): NavBreakdown {
+  if (adjustmentCents === 0) return nav;
+  return {
+    ...nav,
+    environmentalQuality: (nav.environmentalQuality ?? 0) + adjustmentCents,
+    total: nav.total + adjustmentCents,
+  };
+}
+
 // @lat: [[architecture#Architecture#Run lifecycle]]
 // @lat: [[design-decisions#Design decisions#Gameability resistance]]
 // @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
@@ -991,9 +1022,37 @@ export function scoreFarmRun(
   const terminalForced = shared
     ? openingForced
     : forcedLiquidationBreakdown(terminalState, pricers, openingState);
-  const opening = openingHolding;
-  const terminal =
+  const openingAdjustment = npcCapacityNavAdjustmentCents(
+    openingState,
+    openingHolding.total,
+  );
+  const terminalBasis =
     resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
+  const terminalAdjustment = npcCapacityNavAdjustmentCents(
+    terminalState,
+    terminalBasis.total,
+  );
+  const adjustedOpeningHolding = withNpcCapacityAdjustment(
+    openingHolding,
+    openingAdjustment,
+  );
+  const adjustedOpeningForced = withNpcCapacityAdjustment(
+    openingForced,
+    openingAdjustment,
+  );
+  const adjustedTerminalHolding = withNpcCapacityAdjustment(
+    terminalHolding,
+    terminalAdjustment,
+  );
+  const adjustedTerminalForced = withNpcCapacityAdjustment(
+    terminalForced,
+    terminalAdjustment,
+  );
+  const opening = adjustedOpeningHolding;
+  const terminal =
+    resolvedOutcome === 'completed'
+      ? adjustedTerminalHolding
+      : adjustedTerminalForced;
   const profitCents = terminal.total - opening.total;
   const serviceCreditCents = soilServiceCreditCents(terminalState.ledger);
   return {
@@ -1002,8 +1061,14 @@ export function scoreFarmRun(
     profitCents,
     profitable: profitCents > 0,
     outcome: resolvedOutcome,
-    openingBases: { holding: openingHolding, forced: openingForced },
-    terminalBases: { holding: terminalHolding, forced: terminalForced },
+    openingBases: {
+      holding: adjustedOpeningHolding,
+      forced: adjustedOpeningForced,
+    },
+    terminalBases: {
+      holding: adjustedTerminalHolding,
+      forced: adjustedTerminalForced,
+    },
     stewardshipSignals: stewardshipSignals(terminalState),
     ...(serviceCreditCents > 0 ? { serviceCreditCents } : {}),
   };

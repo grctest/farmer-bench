@@ -1,6 +1,6 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
 import { errorMessage } from '../../core/errors.ts';
-import { uniqueNoticeId } from '../../core/ids.ts';
+import { uniqueId, uniqueNoticeId } from '../../core/ids.ts';
 
 import { STORY_COUNTY_LAND } from '../../engine/calibrated-finance.ts';
 import {
@@ -1245,7 +1245,18 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           'landlordSharePct',
           'inputCostCents',
         ].filter((name) => Object.hasOwn(input, name));
-        const id = `CS-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        const priorSequence =
+          state.programsState?.funds?.['cropshare_request_seq'];
+        const sequence =
+          typeof priorSequence === 'number' &&
+          Number.isSafeInteger(priorSequence) &&
+          priorSequence >= 0
+            ? priorSequence + 1
+            : 1;
+        const id = uniqueId(
+          `CS-${state.clock.yearIndex}-${state.clock.day}-${sequence}-${leaseId}`,
+          state.scheduled,
+        );
         if (structure === 'flex') {
           const cycle = commodityCycleIndex(state.market);
           const flexPct = 50;
@@ -1303,6 +1314,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 applications: [...(state.programsState?.applications ?? [])],
                 funds: {
                   ...(state.programsState?.funds ?? {}),
+                  cropshare_request_seq: sequence,
                   [`cropshare_${id}_cycle`]: cycle,
                   [`cropshare_${id}_flexPct`]: flexPct,
                   [`cropshare_${id}_revenueCents`]: revenueCents,
@@ -1405,6 +1417,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               applications: [...(state.programsState?.applications ?? [])],
               funds: {
                 ...(state.programsState?.funds ?? {}),
+                cropshare_request_seq: sequence,
                 [`cropshare_${id}_sharePct`]: landlordSharePct,
               },
             },
@@ -1500,13 +1513,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         }
         const filedDay = state.clock.day;
         const ignoredArgs = input['filedDay'] === undefined ? [] : ['filedDay'];
-        const key = `lease_notice:${leaseId}:${filedDay}`;
+        const legacyKey = `lease_notice:${leaseId}:${filedDay}`;
+        const key = `${legacyKey}:${state.clock.yearIndex}`;
         const applications = state.programsState?.applications ?? [];
         const nextApplications = [
           ...applications.filter(
             (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
           ),
           key,
+          legacyKey,
         ];
         return {
           state: {

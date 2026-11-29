@@ -565,19 +565,25 @@ export function securityAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly requires: string;
+  readonly enablingTool: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    requires: string;
+    enablingTool: string;
   }[] = (state.extendedSystems?.security?.alarms ?? [])
     .filter((alarm) => !alarm.investigated)
     .map((alarm) => ({
       id: `security:${alarm.id}`,
       kind: 'event' as const,
-      message: `Uninvestigated alarm at ${alarm.siteId}`,
+      message: `Uninvestigated alarm at ${alarm.siteId}; call investigate_security_alarm`,
       severity: 'high' as const,
+      requires: 'investigate_security_alarm to clear the alarm',
+      enablingTool: 'investigate_security_alarm',
     }));
   const failedAssetIds = failedPerimeterAssetIds(state);
   if (failedAssetIds.length > 0) {
@@ -586,6 +592,8 @@ export function securityAlerts(state: FarmState): readonly {
       kind: 'event',
       message: `Failed perimeter assets ${failedAssetIds.join(', ')} raise theft exposure; use repair_infrastructure_asset`,
       severity: 'medium',
+      requires: 'repair_infrastructure_asset for each failed asset',
+      enablingTool: 'repair_infrastructure_asset',
     });
   }
   return alerts;

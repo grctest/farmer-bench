@@ -12,7 +12,11 @@ import { type CalibrationKind, calibrationOverdue } from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
-import { loggedActionsFor, operationsLogCoverage } from './operations-log.ts';
+import {
+  loggedActionsFor,
+  loggedWorkOrderIdsFor,
+  operationsLogCoverage,
+} from './operations-log.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderOperation,
@@ -214,6 +218,8 @@ export function verificationEvidenceForState(
   order?: WorkOrderState | undefined,
 ): {
   readonly loggedActions: readonly string[];
+  readonly loggedWorkOrderIds: readonly string[];
+  readonly workOrderId: string | undefined;
   readonly effectData: WorkOrderEffectData | undefined;
   readonly workerSkill: number | undefined;
   readonly auditReadings: VerifyAuditReadings;
@@ -230,6 +236,11 @@ export function verificationEvidenceForState(
       );
   return {
     loggedActions: loggedActionsFor(state),
+    loggedWorkOrderIds: loggedWorkOrderIdsFor(
+      state,
+      recordActionForCheck(checkKind) ?? undefined,
+    ),
+    workOrderId: matching?.id,
     effectData: matching?.effectData,
     workerSkill:
       matching?.operatorId === 'W-owner'
@@ -261,12 +272,21 @@ export function evaluateVerificationCheck(input: {
   readonly loggedActions?: readonly string[] | undefined;
   /** When supplied, missing evidence is derived from state instead of caller claims. */
   readonly state?: FarmState | undefined;
+  readonly workOrderId?: string | undefined;
 }): VerificationOutcome {
   const reasons: string[] = [];
   const derived =
     input.state === undefined
       ? undefined
-      : verificationEvidenceForState(input.state, input.checkKind);
+      : verificationEvidenceForState(
+          input.state,
+          input.checkKind,
+          input.workOrderId === undefined
+            ? undefined
+            : input.state.workOrders.find(
+                (candidate) => candidate.id === input.workOrderId,
+              ),
+        );
   const auditReadings = input.auditReadings ?? derived?.auditReadings;
   const loggedActions = input.loggedActions ?? derived?.loggedActions ?? [];
   const effectData = input.effectData ?? derived?.effectData;
@@ -283,8 +303,16 @@ export function evaluateVerificationCheck(input: {
     if (finding !== null) reasons.push(finding);
   }
   const requiredRecord = recordActionForCheck(input.checkKind);
-  if (requiredRecord !== null && !loggedActions.includes(requiredRecord)) {
-    reasons.push(`missing_record:${requiredRecord}`);
+  if (requiredRecord !== null) {
+    const boundRecorded =
+      derived !== undefined &&
+      derived.workOrderId !== undefined &&
+      derived.loggedWorkOrderIds.includes(derived.workOrderId);
+    const claimedRecorded =
+      input.state === undefined && loggedActions.includes(requiredRecord);
+    if (!boundRecorded && !claimedRecorded) {
+      reasons.push(`missing_record:${requiredRecord}`);
+    }
   }
   const effect = effectData;
   switch (input.checkKind) {

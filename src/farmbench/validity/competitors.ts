@@ -14,6 +14,7 @@ export {
   advanceCompetitorArena,
   clearSharedMarket,
   createCompetitorArena,
+  DAILY_RETURN_BPS,
   relativeNavRanking,
   shareArenaCapacity,
 } from '../runner/competitors.ts';

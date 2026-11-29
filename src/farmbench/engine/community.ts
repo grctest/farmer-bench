@@ -90,6 +90,11 @@ export const DONATION_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
   'town',
 ];
 
+export const TRADE_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
+  'farm',
+  'beekeeper',
+];
+
 /** Donation-channel class derived from a neighbour's catalog kind. */
 export type DonationCounterpartyClass =
   | 'food_bank'
@@ -378,6 +383,17 @@ export function neighbourSaleBlock(
   };
 }
 
+function pricedStandingPoints(standing: number, donatedPoints: number): number {
+  const clamped = clampStanding(standing);
+  const donated = Number.isFinite(donatedPoints)
+    ? Math.max(0, Math.min(COMMUNITY_MAX_STANDING, Math.round(donatedPoints)))
+    : 0;
+  return (
+    clamped -
+    Math.min(donated, Math.max(0, clamped - COMMUNITY_DEFAULT_STANDING))
+  );
+}
+
 /** Summarises the community for observation tools. */
 export function communityReport(state: {
   readonly neighbours?: readonly NeighbourState[];
@@ -419,6 +435,8 @@ export function communityReport(state: {
     readonly name: string;
     readonly kind: NeighbourKind;
     readonly standing: number;
+    readonly pricedStanding: number;
+    readonly donatedPoints: number;
     readonly band: CommunityStandingBand;
     readonly complaints: number;
     readonly distanceKm: number;
@@ -442,18 +460,23 @@ export function communityReport(state: {
             resetDay: intake.resetDay,
           },
     equipmentLoans: state.extendedSystems?.communityEquipmentLoans ?? [],
-    neighbours: (state.neighbours ?? []).map((neighbour) => ({
-      id: neighbour.id,
-      name: neighbour.name,
-      kind: neighbour.kind,
-      standing: neighbour.standing,
-      band: communityStandingBand(neighbour.standing),
-      complaints: neighbour.complaints,
-      distanceKm: neighbour.distanceKm,
-      bearing: neighbour.bearing,
-      sensitiveCrop: neighbour.sensitiveCrop,
-      waterBody: neighbour.waterBody,
-    })),
+    neighbours: (state.neighbours ?? []).map((neighbour) => {
+      const donatedPoints = intake?.donationStandingPoints?.[neighbour.id] ?? 0;
+      return {
+        id: neighbour.id,
+        name: neighbour.name,
+        kind: neighbour.kind,
+        standing: neighbour.standing,
+        pricedStanding: pricedStandingPoints(neighbour.standing, donatedPoints),
+        donatedPoints,
+        band: communityStandingBand(neighbour.standing),
+        complaints: neighbour.complaints,
+        distanceKm: neighbour.distanceKm,
+        bearing: neighbour.bearing,
+        sensitiveCrop: neighbour.sensitiveCrop,
+        waterBody: neighbour.waterBody,
+      };
+    }),
   };
 }
 

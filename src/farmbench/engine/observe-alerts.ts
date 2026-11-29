@@ -917,7 +917,7 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
       message: `Perennial block on ${field.id} cannot repay within the 365-day horizon: ${yearsToBearing} year(s) to bearing, realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
     });
   }
-  return alerts;
+  return alerts.map((alert) => noticeEnablingTool(alert));
 }
 
 // @lat: [[environmental-systems#Environmental readiness integration]]
@@ -2313,10 +2313,23 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   SPILL_PENALTY: 'contain_spill',
   NOTICE_FINE: 'get_waste_status',
   WASTE_INSPECTION: 'get_waste_status',
+  FORAGE_COMBUSTION: 'manage_forage',
+  FORAGE_BALE_BLOCKED: 'manage_forage',
 };
 
-/** Read tool that explains a notice code, when one is published. */
-export function noticeEnablingTool(code: string): string | undefined {
+export interface NoticeEnablingSource {
+  readonly id: string;
+  readonly message: string;
+  readonly severity?: 'low' | 'medium' | 'high';
+  readonly code?: string;
+  readonly enablingTool?: string;
+}
+
+export type NoticeWithEnablingTool<N extends NoticeEnablingSource> = N & {
+  readonly enablingTool?: string;
+};
+
+function mappedNoticeTool(code: string): string | undefined {
   const reference = NOTICE_TOOL_BY_CODE[code];
   if (reference === undefined) return undefined;
   return isRegisteredToolReference(reference)
@@ -2324,13 +2337,31 @@ export function noticeEnablingTool(code: string): string | undefined {
     : undefined;
 }
 
+export function noticeEnablingTool(code: string): string | undefined;
+export function noticeEnablingTool<N extends NoticeEnablingSource>(
+  notice: N,
+): NoticeWithEnablingTool<N>;
+export function noticeEnablingTool(
+  source: string | NoticeEnablingSource,
+): string | undefined | NoticeWithEnablingTool<NoticeEnablingSource> {
+  if (typeof source === 'string') return mappedNoticeTool(source);
+  const enablingTool =
+    source.enablingTool ??
+    (source.code === undefined ? undefined : mappedNoticeTool(source.code)) ??
+    salesAlertEnablingTool(source);
+  return {
+    ...source,
+    ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
 /**
  * Actionable read/act tool for alerts whose text carries no explicit call hint.
  * Keeps sell-side and valuation notices linked to a discoverable next step.
  */
-export function salesAlertEnablingTool(
-  alert: AlertObservation,
-): string | undefined {
+export function salesAlertEnablingTool(alert: {
+  readonly id: string;
+}): string | undefined {
   const id = alert.id;
   if (id.startsWith('perennial:')) return 'get_perennial_status';
   if (id.startsWith('value_added:')) return 'get_value_added_status';

@@ -79,6 +79,8 @@ import {
   dystociaAtCalving,
   herdDiscipline,
   herdUnderManagement,
+  parasiteLoadForHerd,
+  shearReliefActive,
 } from './livestock-husbandry.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
 import {
@@ -90,8 +92,10 @@ import {
   topUpWinterReserve,
 } from './livestock-nutrition.ts';
 import {
+  heatFactorForHerd,
   heatIntakeFactor,
   mitigateThermalLoad,
+  shelterThermalRelief,
   thermalBandsForDay,
 } from './livestock-ration.ts';
 import {
@@ -205,15 +209,7 @@ function thermalReserveForHerd(
   const windChillC = coldStressIndex(tMinC, runWx.windMs ?? 0);
   const coldDanger = stressIsDangerous(windChillC, 'cold');
   if (coldDanger && windChillC < tMinC) {
-    const shelter = herd.shelterKind;
-    const windCut =
-      shelter === 'barn'
-        ? 0.1
-        : shelter === 'shelter'
-          ? 0.35
-          : shelter === 'windbreak'
-            ? 0.6
-            : 1;
+    const windCut = shelterThermalRelief(herd.shelterKind).coldFactor;
     const addedPenalty =
       Math.round((tMinC - windChillC) * 0.05 * windCut * 100) / 100;
     thermalHealthPenalty += addedPenalty;
@@ -228,13 +224,9 @@ function thermalReserveForHerd(
   thermalMortality = relief.thermalMortality;
   thermalHealthPenalty = relief.thermalHealthPenalty;
   if (tMaxC >= 32 && thermalHealthPenalty > 0) {
-    // Persisted ventilation, stocking density and water availability move the
-    // same thermal term the agent sees at Night. The levers are herd state,
-    // never tool arguments, so a written airflow seam changes next tick's
-    // health penalty and mortality.
     const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
-    const baseline = heatIntakeFactor(runWx.tMaxC, runWx.relativeHumidityPct);
-    const levered = heatIntakeFactor({
+    const heat = heatFactorForHerd({
+      speciesId: herd.speciesId,
       tMaxC: runWx.tMaxC,
       relativeHumidityPct: runWx.relativeHumidityPct,
       ...(Number.isFinite(herd.ventilationAirflowHours)
@@ -242,10 +234,19 @@ function thermalReserveForHerd(
         : {}),
       densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
       waterAvailable: (herd.waterReserveL ?? 0) > 0,
+      ...(herd.shelterKind === undefined
+        ? {}
+        : { shelterKind: herd.shelterKind }),
+      shorn:
+        herd.speciesId === 'sheep' &&
+        shearReliefActive(
+          herd,
+          completedClock.yearIndex * 365 + completedClock.day,
+        ),
     });
     const multiplier = Math.max(
       0.75,
-      Math.min(1.25, baseline / Math.max(0.35, levered)),
+      Math.min(1.25, heat.baseline / Math.max(0.35, heat.levered)),
     );
     thermalHealthPenalty =
       Math.round(thermalHealthPenalty * multiplier * 1000) / 1000;
@@ -738,9 +739,36 @@ export function advanceHerdForTick(
       herd.speciesId === 'layer' && !herdUnderManagement(herd)
         ? heatIntakeFactor(runWx.tMaxC)
         : 1;
+    const parasite = parasiteLoadForHerd(state, herd);
     const effectiveYieldMultiplier =
-      Math.round(discipline.yieldMultiplier * baselineHeatFactor * 1000) / 1000;
-    const dHealth = night ? discipline.healthPenalty : 0;
+      Math.round(
+        discipline.yieldMultiplier *
+          baselineHeatFactor *
+          parasite.intakeFactor *
+          1000,
+      ) / 1000;
+    const effectiveDiscipline = {
+      ...discipline,
+      gainMultiplier:
+        Math.round(discipline.gainMultiplier * parasite.intakeFactor * 1000) /
+        1000,
+    };
+    const dHealth = night
+      ? discipline.healthPenalty + parasite.healthPenaltyPerDay
+      : 0;
+    if (night && parasite.load >= 0.3) {
+      notices.push({
+        id: uniqueNoticeId(
+          `NOTICE-PARASITE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
+        day: context.completedClock.day,
+        yearIndex: context.completedClock.yearIndex,
+        phase: context.completedClock.phase,
+        code: 'PADDOCK_PARASITE_LOAD',
+        message: `${herd.id} paddock ${parasite.paddockId ?? 'unknown'} parasite load ${parasite.load}: FEC target ~${parasite.fecTargetEpg} epg, then manage_livestock action=drench`,
+      });
+    }
     const dMortality = night ? discipline.mortalityRate / 4 : 0;
     if (night && discipline.headLost > 0) {
       headAfterFox = Math.max(0, headAfterFox - discipline.headLost);
@@ -904,6 +932,7 @@ export function advanceHerdForTick(
             ranging,
             currentTick: context.completedClock.ticks,
             introductionMultiplier: predationIntroductionMultiplier(herd),
+            poultryHpaiDrawEnabled: state.runConfig?.rulesetId === 'realism_v1',
           },
         )
       : { herd, newInfection: null };
@@ -1292,7 +1321,7 @@ export function advanceHerdForTick(
       herd,
       updated,
       growthRatio,
-      discipline,
+      discipline: effectiveDiscipline,
       night,
       context,
       thermalHealthPenalty,

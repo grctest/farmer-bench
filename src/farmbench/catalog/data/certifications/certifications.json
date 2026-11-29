@@ -27,7 +27,7 @@
         "alfalfa",
         "cover_mix"
       ],
-      "description": "Three-year transition, annual records and audit; earns an organic premium on eligible channels.",
+      "description": "Three-year transition, annual records and audit; the 18% organic premium is carryover-only and cannot be earned within one 365-day run.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -69,7 +69,7 @@
       "fee_cents_per_acre": 1500,
       "annual_record_requirement": 1,
       "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
-      "description": "Welfare standards audit for livestock products; earns a modest premium and buyer access.",
+      "description": "Welfare standards audit for livestock products; the 8% premium is carryover-only and cannot be earned within one 365-day run.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -82,7 +82,7 @@
       "fee_cents_per_acre": 1200,
       "annual_record_requirement": 1,
       "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
-      "description": "Forage-only feeding records for ruminant products; earns a grass-fed premium.",
+      "description": "Forage-only feeding records for ruminant products; the 10% grass-fed premium is carryover-only and cannot be earned within one 365-day run.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {

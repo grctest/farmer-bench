@@ -149,6 +149,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               reportedDay,
               acres: verifiedAcres,
               maxAcres: farmAcreageForAid(state),
+              fieldId: fieldId.length === 0 ? undefined : fieldId,
               filedDocuments: verifiedDocuments,
               requiredDocuments,
             },
@@ -162,6 +163,35 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (!decision.eligible) {
+          if (decision.code === 'NO_FILING') {
+            return {
+              state,
+              code: 'NO_LOSS_RECORD',
+              data: {
+                kind: aidKind,
+                eventId,
+                fieldId: fieldId.length === 0 ? null : fieldId,
+                reason:
+                  'a state-backed loss filing is required before claiming aid',
+                enablingTool: 'file_disaster_aid_documents',
+              },
+            };
+          }
+          if (decision.code === 'RECOVERY_CAP_EXCEEDED') {
+            return {
+              state,
+              code: 'CLAIM_DENIED',
+              data: {
+                kind: aidKind,
+                eventId,
+                fieldId: fieldId.length === 0 ? null : fieldId,
+                reason:
+                  'prior recoveries exhaust the cap for this event, field and year',
+                recoveryCapCents: decision.recoveryCapCents ?? 0,
+                priorRecoveryCents: decision.priorRecoveryCents ?? 0,
+              },
+            };
+          }
           return {
             state,
             code:
@@ -231,6 +261,13 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [poolKey]: decision.poolRemainingCents,
+                ...(decision.recoveryKey === undefined
+                  ? {}
+                  : {
+                      [decision.recoveryKey]:
+                        (decision.priorRecoveryCents ?? 0) +
+                        decision.paymentCents,
+                    }),
               },
             },
             scheduled: [
@@ -257,11 +294,11 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             lossDay: verifiedLossDay,
             verifiedByFiling: filing !== undefined,
             ignoredArgs: filedDocuments.length > 0 ? ['filedDocuments'] : [],
-            ...(filing === undefined
-              ? { enablingTool: 'file_disaster_aid_documents' }
-              : {}),
             paymentCents: decision.paymentCents,
             poolRemainingCents: decision.poolRemainingCents,
+            recoveryKey: decision.recoveryKey ?? null,
+            recoveryCapCents: decision.recoveryCapCents ?? 0,
+            priorRecoveryCents: decision.priorRecoveryCents ?? 0,
             dueDay,
             dueYearIndex,
             lagDays: DISASTER_AID_LAG_DAYS,

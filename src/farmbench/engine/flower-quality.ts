@@ -5,6 +5,7 @@ import {
   type FlowerGrade,
   isFlowerCropId,
 } from './flower-contract.ts';
+import { FLOWERING_HEAT_RULES } from './timing-curves.ts';
 
 /**
  * Immutable flower-quality snapshot stamped at harvest. Purpose: a later sale
@@ -36,6 +37,7 @@ export interface FlowerQualityInput {
   readonly frostDamagePct?: number;
   readonly waterStressPct?: number;
   readonly delayedDays?: number;
+  readonly floweringHotDays?: number;
 }
 
 const GRADE_ORDER: readonly FlowerGrade[] = FLOWER_GRADES;
@@ -51,13 +53,25 @@ function clamp(value: number, min: number, max: number): number {
  * engine/flower-quality.ts. Sync: grade names come from FLOWER_GRADES.
  */
 export function flowerHarvestGrade(input: FlowerQualityInput): FlowerGrade {
+  const hotDays = Number.isFinite(input.floweringHotDays)
+    ? Math.max(0, input.floweringHotDays ?? 0)
+    : 0;
+  const heatRule = isFlowerCropId(input.cropId)
+    ? FLOWERING_HEAT_RULES[input.cropId]
+    : undefined;
+  const heatLossPct =
+    heatRule === undefined || hotDays < heatRule.minimumHotDays
+      ? 0
+      : ((heatRule.minimumLossPctPerDay + heatRule.maximumLossPctPerDay) / 2) *
+        hotDays;
   const stress =
     clamp(input.cumulativeQuality, 0, 1) * 100 -
     (input.infectionPressurePct ?? 0) -
     (input.hailDamagePct ?? 0) -
     (input.frostDamagePct ?? 0) -
     (input.waterStressPct ?? 0) -
-    (input.delayedDays ?? 0) * 4;
+    (input.delayedDays ?? 0) * 4 -
+    heatLossPct;
   if (stress >= 88) return 'florist_a';
   if (stress >= 72) return 'florist_b';
   if (stress >= 50) return 'florist_c';

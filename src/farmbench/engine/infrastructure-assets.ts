@@ -1718,13 +1718,13 @@ export function advanceInfrastructureNight(
           asset.failed === true
             ? 'INFRASTRUCTURE_FAILED'
             : 'INFRASTRUCTURE_INSPECTION_DUE',
-        message: `${asset.kind} ${asset.id} ${asset.failed === true ? 'failed' : 'inspection due'}`,
+        message: `${asset.kind} ${asset.id} ${asset.failed === true ? 'failed; use repair_infrastructure_asset' : 'inspection due; use inspect_infrastructure_asset'}`,
         ...(asset.failed === true
           ? {
               failedAssetIds: [asset.id],
               enablingTool: 'repair_infrastructure_asset',
             }
-          : {}),
+          : { enablingTool: 'inspect_infrastructure_asset' }),
       })),
       ...flagged
         .filter((asset) => asset.failed === true)

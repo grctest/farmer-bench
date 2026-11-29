@@ -1,5 +1,6 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
+import { kilogramsPerHectareToPoundsPerAcre } from '../core/units.ts';
 import { firstTankMixConflict } from '../engine/application-constraints.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
@@ -18,6 +19,7 @@ import {
   isSplitNStage,
   isTopDressPastCutoff,
   mixingPadSpillOutcome,
+  nitrateCreditDecay,
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
@@ -34,6 +36,10 @@ import {
 } from '../engine/scheduler/work-orders.ts';
 import { prescriptionRatePerAcre } from '../engine/soil.ts';
 import { stoneCeilingByCrop } from '../engine/soil-grading.ts';
+import {
+  soilTestNitrateCredit,
+  soilTestResultAvailable,
+} from '../engine/soil-test.ts';
 import {
   extractSprayTicketFields,
   sprayTicketEffectFields,
@@ -301,11 +307,33 @@ export function createOperationWorkOrder(
     operation === 'construct'
       ? stringArgAny(input, 'structureId', 'structure_id')
       : '';
+  const assetId =
+    operation === 'construct' ? stringArgAny(input, 'assetId', 'asset_id') : '';
   const callerConditionGain = numberArg(input, 'conditionGain', 0);
   const ignoredConditionGain =
     input['conditionGain'] !== undefined &&
     callerConditionGain !== CONSTRUCT_CONDITION_GAIN_PCT;
   let constructEffect: WorkOrderEffectData | undefined;
+  if (assetId.length > 0) {
+    const asset = state.extendedSystems?.infrastructure?.assets.find(
+      (item) => item.id === assetId,
+    );
+    if (asset === undefined) {
+      return { state, code: 'UNKNOWN_ASSET', data: { assetId } };
+    }
+    if (fieldId.length === 0) {
+      fieldId =
+        asset.fieldId ??
+        state.fields.find((item) => item.trafficable)?.id ??
+        state.fields[0]?.id ??
+        '';
+    }
+    constructEffect = {
+      kind: 'construct_infrastructure',
+      assetId,
+      conditionGain: CONSTRUCT_CONDITION_GAIN_PCT,
+    } as unknown as WorkOrderEffectData;
+  }
   if (structureId.length > 0) {
     const structure = state.structures.find((item) => item.id === structureId);
     if (structure === undefined) {
@@ -332,11 +360,15 @@ export function createOperationWorkOrder(
       ...(attachmentKind === undefined ? {} : { attachmentKind }),
     };
   }
-  if (operation === 'construct' && structureId.length === 0) {
+  if (
+    operation === 'construct' &&
+    structureId.length === 0 &&
+    assetId.length === 0
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { reason: 'construct requires a structureId' },
+      data: { reason: 'construct requires a structureId or assetId' },
     };
   }
   const field = state.fields.find((item) => item.id === fieldId);
@@ -1041,17 +1073,21 @@ export function createFertilizerWorkOrder(
   const expiredStockRaw =
     input['expiredStock'] ?? input['expired_stock'] ?? input['expired'];
   const expiryDayRaw = input['expiryDay'] ?? input['expiry_day'];
-  const expiredOverrideRaw =
-    input['expiredOverride'] ?? input['expired_override'];
+  const lotExpiryDays = state.inventory
+    .filter((lot) => lot.productId === productId && lot.unit === 'lb')
+    .map((lot) => lot.expiryDay)
+    .filter(
+      (day): day is number => typeof day === 'number' && Number.isFinite(day),
+    );
+  const lotExpiryDay =
+    lotExpiryDays.length === 0 ? undefined : Math.min(...lotExpiryDays);
   const expiredCheck = isFertilizerProductExpired({
     ...(typeof expiredStockRaw === 'boolean'
       ? { expiredStock: expiredStockRaw }
       : {}),
     ...(typeof expiryDayRaw === 'number' ? { expiryDay: expiryDayRaw } : {}),
+    ...(lotExpiryDay === undefined ? {} : { expiryDay: lotExpiryDay }),
     currentDay: state.clock.day,
-    ...(typeof expiredOverrideRaw === 'boolean'
-      ? { expiredOverride: expiredOverrideRaw }
-      : {}),
   });
   if (expiredCheck.blocked) {
     return {
@@ -1103,6 +1139,31 @@ export function createFertilizerWorkOrder(
   let creditedNRecommendation:
     | ReturnType<typeof authoritativeCreditedNRecommendation>
     | undefined;
+  const latestCompletedSoilTest = field.soilTests
+    ?.filter((test) => soilTestResultAvailable(test, state.clock))
+    .slice()
+    .sort(
+      (left, right) =>
+        right.sampledAt.yearIndex * 365 +
+        right.sampledAt.day -
+        (left.sampledAt.yearIndex * 365 + left.sampledAt.day),
+    )[0];
+  const measuredNitrateCredit =
+    latestCompletedSoilTest === undefined
+      ? null
+      : soilTestNitrateCredit(latestCompletedSoilTest, state.clock, false);
+  const decayedNitrateCreditLbPerAcre =
+    measuredNitrateCredit === null
+      ? 0
+      : Math.round(
+          nitrateCreditDecay(
+            kilogramsPerHectareToPoundsPerAcre(
+              measuredNitrateCredit.measuredKgHa,
+            ),
+            measuredNitrateCredit.ageDays,
+            measuredNitrateCredit.halfLifeDays,
+          ) * 1000,
+        ) / 1000;
   const currentCropId = field.cropStand?.cropId;
   const lastCropId = field.fieldHistory?.at(-1)?.cropId;
   if (
@@ -1112,6 +1173,7 @@ export function createFertilizerWorkOrder(
   ) {
     const recommendation = authoritativeCreditedNRecommendation({
       previousCropId: 'corn',
+      soilNitrateLbNPerAcre: decayedNitrateCreditLbPerAcre,
     });
     creditedNRecommendation = recommendation;
     if (rateValue < recommendation.rateLbNPerAcre) {
@@ -1374,6 +1436,9 @@ export function createFertilizerWorkOrder(
         ? {}
         : { ignoredArgs: smallGrainIgnoredArgs }),
       ...(fallNitrogen === null ? {} : { fallNitrogen }),
+      ...(decayedNitrateCreditLbPerAcre === 0
+        ? {}
+        : { decayedNitrateCreditLbPerAcre }),
       ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
       ...(growthStageAtApplication === undefined
         ? {}

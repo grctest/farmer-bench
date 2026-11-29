@@ -931,7 +931,12 @@ export function applyHarvestCompletion(
       const candidate = profileForCropState(
         crop.id,
         { weeds: 0, insects: 0, disease: diseasePressure },
-        { stage: stand.stage },
+        {
+          ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+          ...(field.cropQuality?.settledPestProfileId === undefined
+            ? {}
+            : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+        },
       );
       const profile = candidate?.kind === 'disease' ? candidate : undefined;
       diseaseFactor = diseaseSeverityYieldFactor(
